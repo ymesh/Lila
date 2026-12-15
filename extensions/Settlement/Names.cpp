@@ -188,6 +188,8 @@ std::string defaultCulture(std::string_view profileName)
         return "latin";
     if (has("mexic") || has("sinaloa"))
         return "mexican";
+    if (has("japan"))
+        return "japanese";
     if (has("colonial") || has("spanish") || has("medina"))
         return "spanish";
     if (n.starts_with("us") || has("manhattan") || has("midwest") || has("grid"))

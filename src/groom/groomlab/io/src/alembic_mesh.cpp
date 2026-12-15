@@ -264,7 +264,7 @@ void AlembicMeshWriter::writeFrame(const ScalpMesh& mesh) {
     Impl& d = *impl_;
     if (d.frames > 0 && mesh.pointCount() != d.pointCount) {
         throw AlembicError("frame " + std::to_string(d.frames) + " has " + std::to_string(mesh.pointCount()) +
-                           " points; the first frame has " + std::to_string(d.pointCount));
+                           " points, but the first frame has " + std::to_string(d.pointCount));
     }
     try {
         std::vector<Imath::V3f> pts(mesh.pointCount());

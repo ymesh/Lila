@@ -8,6 +8,8 @@ param(
     [string]$Notes = "",
     # How many earlier releases get a patch. 0 builds only the full installer.
     [int]$Patches = 3,
+    # Replaces the staged resources\gpu-drivers.json; release.ps1 passes one brought up to date.
+    [string]$DriverList = "",
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 )
 $ErrorActionPreference = "Stop"
@@ -21,6 +23,7 @@ if (-not (Test-Path $Iscc)) {
 
 $version = (Select-String -Path "$repo\CMakeLists.txt" -Pattern 'project\(Lila VERSION ([0-9.]+)').Matches[0].Groups[1].Value
 & "$repo\scripts\steam\stage.ps1" -Config $Config -BuildDir $BuildDir -Destination $stage -AppLocalCrt
+if ($DriverList) { Copy-Item $DriverList "$stage\resources\gpu-drivers.json" -Force }
 python "$PSScriptRoot\patches.py" files $stage $version
 if ($LASTEXITCODE -ne 0) { throw "Listing the install's files failed" }
 Copy-Item "$stage\lila-files.json" "$output\files-$version.json"

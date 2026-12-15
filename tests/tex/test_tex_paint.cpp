@@ -449,7 +449,7 @@ TEST_CASE("texture paint: the live viewport composites a painted buffer")
     CHECK(at(file, uv)[0] > 0.8f);
 }
 
-TEST_CASE("texture paint: a committed or undone stroke redraws the viewport at full size only, never through a preview")
+TEST_CASE("texture paint: a live stroke's pages are current as it paints, and committing it evaluates nothing again")
 {
     if (!gpu())
         return;
@@ -473,43 +473,111 @@ TEST_CASE("texture paint: a committed or undone stroke redraws the viewport at f
         return out;
     };
     auto plans = [&] { return counts("plans"); };
-    auto swaps = [&] { return counts("swaps"); };
     const std::vector<uint64_t> start = plans();
-    // The 256 preview, then the 512 tile.
-    REQUIRE(start.size() == 2);
+    REQUIRE(start.size() == 1);
+    auto pages = [&](const char* key) -> int64_t {
+        for (const json& set : ui::texLive::status())
+            if (set["set"] == "Sharp")
+                return set["tiles"][0]["levels"][0]["pages"][key].get<int64_t>();
+        return -1;
+    };
+    auto shown = [&] { return readGpuImage(ui::texLive::channelImage("Sharp", "baseColor")); };
 
-    // Painted live and committed: the preview would write its upsampled images over the sharp ones.
+    // Painted live: the batch's own submission evaluates its pages. Committed: they already hold the stroke.
     makeSet("Scratch", 512);
     paintStroke("Scratch", "P", redStroke({{-25, 0, 0}, {-15, 0, 5}}, 15.0, {{"baseColor", {0.0, 0.0, 1.0}}}));
     tex::paint::Stroke rec = *tex::paint::readPaint(*tex::findSet(sg(), "Scratch"))->buffer("P")->strokes.front();
     rec.id = 100;
     REQUIRE(ui::texLive::waitIdle());
     const std::vector<uint64_t> before = plans();
-    const std::vector<uint64_t> swapsBefore = swaps();
+    const std::vector<uint8_t> unpainted = shown();
+    const int64_t madeBefore = pages("made");
     gp::beginLive(sg(), set, "P", std::make_shared<const tex::paint::Stroke>(rec));
     gp::liveDabs(set.id(), "P", rec.dabs);
     REQUIRE(ui::texLive::waitIdle());
+    CHECK(pages("live") > 0);
+    const std::vector<uint8_t> live = shown();
+    CHECK(live != unpainted);
     paintStroke("Sharp", "P", rec.toJson(false));
     REQUIRE(ui::texLive::waitIdle());
-    // Same graph: the full size takes the new paint in place, with no new plan (which would reload and redo the whole
-    // stack in one slice), and the preview stays put.
-    std::vector<uint64_t> now = plans();
-    CHECK(now[0] == before[0]);
-    CHECK(now[1] == before[1]);
-    CHECK(swaps()[1] > swapsBefore[1]);
+    CHECK(plans()[0] == before[0]);
+    CHECK(pages("made") == madeBefore);
+    CHECK(shown() == live);
 
     REQUIRE(UndoStack::get().undo());
     mainq::drain();
     REQUIRE(ui::texLive::waitIdle());
     CHECK(plans()[0] == before[0]);
+    CHECK(pages("made") > madeBefore);
+    CHECK(shown() == unpainted);
 
-    // An edit to the graph itself still shows a preview first.
+    // An edit to the graph itself plans again.
     tex::Graph edited = tex::readGraph(set);
     add(edited, "Extra", "color", {});
     tex::writeGraph(sg(), set, edited);
     mainq::drain();
     REQUIRE(ui::texLive::waitIdle());
     CHECK(plans()[0] > before[0]);
+    ui::texLive::shutdown();
+}
+
+TEST_CASE("texture paint: batch after batch over the same pages shows what evaluating everything would")
+{
+    if (!gpu())
+        return;
+    newScene();
+    addMesh("PanelMesh", seamPanel());
+    scene::Node& set = makeSet("Stack", 512);
+    // Two paint layers over a noise, the stroke on the lower one: its paint runs through the layer above.
+    tex::Graph g = tex::Graph::makeMaterial("Stack");
+    add(g, "Noise", "perlin", {{"scale", 7}, {"octaves", 3}});
+    add(g, "Low", "image", {{"file", tex::paint::imageRef("Low", "baseColor")}});
+    add(g, "High", "image", {{"file", tex::paint::imageRef("High", "baseColor")}});
+    add(g, "Rough", "image", {{"file", tex::paint::imageRef("Low", "roughness")}});
+    add(g, "MixLow", "blend", {{"opacity", 0.8}});
+    add(g, "MixHigh", "blend", {{"opacity", 0.5}});
+    link(g, "Noise.out", "MixLow.background");
+    link(g, "Low.out", "MixLow.foreground");
+    link(g, "MixLow.out", "MixHigh.background");
+    link(g, "High.out", "MixHigh.foreground");
+    link(g, "MixHigh.out", "Output.baseColor");
+    link(g, "Rough.out", "Output.roughness");
+    tex::writeGraph(sg(), set, g);
+    paintStroke("Stack", "High", redStroke({{20, 0, 0}}, 18.0));
+    paintStroke("Stack", "Low", redStroke({{30, 0, 0}}, 12.0, {{"baseColor", {0.1, 0.9, 0.2}}}));
+    ui::texLive::install();
+    REQUIRE(ui::texLive::mapsFor("M_Stack"));
+    REQUIRE(ui::texLive::waitIdle());
+
+    makeSet("Scratch", 512);
+    paintStroke("Scratch", "P", redStroke({{-25, 0, 0}, {-15, 0, 5}, {15, 0, 5}, {22, 0, -5}, {28, 0, 0}}, 14.0, {{"baseColor", {0.0, 0.2, 1.0}}}));
+    tex::paint::Stroke rec = *tex::paint::readPaint(*tex::findSet(sg(), "Scratch"))->buffer("P")->strokes.front();
+    rec.id = 100;
+    REQUIRE(rec.dabs.size() > 4);
+    gp::beginLive(sg(), set, "Low", std::make_shared<const tex::paint::Stroke>(rec));
+    for (int round = 0; round < 3; ++round)
+        for (size_t i = 0; i < rec.dabs.size(); i += 2)
+        {
+            gp::liveDabs(set.id(), "Low", std::span(rec.dabs).subspan(i, std::min<size_t>(2, rec.dabs.size() - i)));
+            gp::settleLive();
+        }
+    REQUIRE(ui::texLive::waitIdle());
+    auto shown = [&](const char* channel) { return readGpuImage(ui::texLive::channelImage("Stack", channel)); };
+    const std::vector<uint8_t> color = shown("baseColor"), rough = shown("roughness");
+    ui::texLive::shutdown();
+    ui::texLive::install();
+    REQUIRE(ui::texLive::mapsFor("M_Stack"));
+    REQUIRE(ui::texLive::waitIdle());
+    auto worst = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+        REQUIRE(a.size() == b.size());
+        int w = 0;
+        for (size_t i = 0; i < a.size(); ++i)
+            w = std::max(w, std::abs(int(a[i]) - int(b[i])));
+        return w;
+    };
+    CHECK(worst(color, shown("baseColor")) <= 1);
+    CHECK(worst(rough, shown("roughness")) <= 1);
+    gp::cancelLive(set.id(), "Low");
     ui::texLive::shutdown();
 }
 

@@ -72,6 +72,15 @@ Sample combine(const Sample& acc, const Sample& s, Op op, double k)
     return acc;
 }
 
+/** The join radius of one instruction at a point, given both sides. */
+double joinRadius(double blend, double blendTip, const Sample& acc, const Sample& s)
+{
+    if (blendTip < 0.0)
+        return blend;
+    const double t = std::clamp(double(std::max(acc.color.r, s.color.r)), 0.0, 1.0);
+    return blend + (blendTip - blend) * t;
+}
+
 Bounds transformed(const Bounds& b, const glm::dmat4& m)
 {
     Bounds out;
@@ -85,7 +94,7 @@ Bounds transformed(const Bounds& b, const glm::dmat4& m)
 
 double maxBlend(const Item& item)
 {
-    double k = std::max(item.blend, 0.0);
+    double k = std::max({item.blend, item.blendTip, 0.0});
     for (const Item& c : item.children)
         k = std::max(k, maxBlend(c));
     return k;
@@ -206,6 +215,8 @@ void Field::flatten(const Item& item, const glm::dmat4& parent)
 {
     const glm::dmat4 m = parent * item.matrix;
     const double blend = std::max(item.blend, 0.0);
+    const double blendTip = item.blendTip;
+    mCpuOnly = mCpuOnly || blendTip >= 0.0;
     if (item.shape)
     {
         Prim p;
@@ -214,11 +225,11 @@ void Field::flatten(const Item& item, const glm::dmat4& parent)
         p.scale = std::min({glm::length(dvec3(m[0])), glm::length(dvec3(m[1])), glm::length(dvec3(m[2]))});
         p.bounds = transformed(localBounds(p.shape), m).grown(mReach);
         mPrims.push_back(p);
-        mCode.push_back({.kind = Kind::Prim, .op = item.op, .blend = blend, .prim = int(mPrims.size()) - 1, .bounds = p.bounds});
+        mCode.push_back({.kind = Kind::Prim, .op = item.op, .blend = blend, .blendTip = blendTip, .prim = int(mPrims.size()) - 1, .bounds = p.bounds});
         return;
     }
     const size_t begin = mCode.size();
-    mCode.push_back({.kind = Kind::Begin, .op = item.op, .blend = blend});
+    mCode.push_back({.kind = Kind::Begin, .op = item.op, .blend = blend, .blendTip = blendTip});
     for (const Item& child : item.children)
         flatten(child, m);
     // A group can only be solid where one of its added children is; its subtracts and intersects only take away.
@@ -232,7 +243,7 @@ void Field::flatten(const Item& item, const glm::dmat4& parent)
     }
     mCode[begin].bounds = solid;
     mCode[begin].match = int(mCode.size());
-    mCode.push_back({.kind = Kind::End, .op = item.op, .blend = blend});
+    mCode.push_back({.kind = Kind::End, .op = item.op, .blend = blend, .blendTip = blendTip});
 }
 
 Sample Field::run(const std::vector<int>* code, const dvec3& p) const
@@ -256,7 +267,7 @@ Sample Field::run(const std::vector<int>* code, const dvec3& p) const
         {
             const Prim& prim = mPrims[size_t(in.prim)];
             const Sample s{distance(prim.shape, dvec3(prim.toLocal * glm::dvec4(p, 1.0))) * prim.scale, prim.shape.color};
-            stack[top] = combine(stack[top], s, in.op, in.blend);
+            stack[top] = combine(stack[top], s, in.op, joinRadius(in.blend, in.blendTip, stack[top], s));
             break;
         }
         case Kind::Begin:
@@ -268,7 +279,7 @@ Sample Field::run(const std::vector<int>* code, const dvec3& p) const
             if (top > 0)
             {
                 const Sample group = stack[top--];
-                stack[top] = combine(stack[top], group, in.op, in.blend);
+                stack[top] = combine(stack[top], group, in.op, joinRadius(in.blend, in.blendTip, stack[top], group));
             }
             break;
         }
@@ -370,7 +381,7 @@ std::optional<std::vector<Bounds>> Field::changes(const Field& a, const Field& b
     auto compare = [&](size_t i, size_t j) {
         const Instr& x = a.mCode[i];
         const Instr& y = b.mCode[j];
-        bool same = x.blend == y.blend && x.bounds == y.bounds;
+        bool same = x.blend == y.blend && x.blendTip == y.blendTip && x.bounds == y.bounds;
         if (x.kind == Kind::Prim)
             same = same && a.mPrims[size_t(x.prim)] == b.mPrims[size_t(y.prim)];
         if (same || x.kind == Kind::End)
@@ -379,7 +390,7 @@ std::optional<std::vector<Bounds>> Field::changes(const Field& a, const Field& b
         if (x.op == Op::Intersect)
             return false;
         // A group's own change is its join; its children report their own.
-        if (x.kind == Kind::Begin && x.blend == y.blend)
+        if (x.kind == Kind::Begin && x.blend == y.blend && x.blendTip == y.blendTip)
             return true;
         touch(x.bounds);
         touch(y.bounds);
@@ -389,7 +400,7 @@ std::optional<std::vector<Bounds>> Field::changes(const Field& a, const Field& b
         const Instr& x = a.mCode[i];
         const Instr& y = b.mCode[j];
         // A group's bounds follow its children, which report their own changes.
-        return alike(x, i, y, j) && x.blend == y.blend && (x.kind == Kind::Begin || x.bounds == y.bounds) &&
+        return alike(x, i, y, j) && x.blend == y.blend && x.blendTip == y.blendTip && (x.kind == Kind::Begin || x.bounds == y.bounds) &&
                (x.kind != Kind::Prim || a.mPrims[size_t(x.prim)] == b.mPrims[size_t(y.prim)]);
     };
     // The unchanged start and end; what lies between was edited, added or removed.

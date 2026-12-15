@@ -744,7 +744,7 @@ public:
         mMode = new QComboBox(this);
         mMode->addItems({"Automatic", "Same kind of body", "Different body"});
         setComboDefault(mMode, 0);
-        mMode->setToolTip("Different body: a clip on a body with other limbs (a person's walk on a dog or a spider), kept as a gait.");
+        mMode->setToolTip("Different body: a clip on a body with other limbs (a person's walk on a dog or a spider). It is kept as a gait.");
         form->addRow("Bodies", mMode);
         mGait = new QComboBox(this);
         for (const char* gait : {"auto", "walk", "trot", "pace", "canter", "gallop", "tripod", "tetrapod", "wave"})
@@ -930,7 +930,7 @@ void registerRetargetUi()
                                   log::warn("Characterize Skeleton: {}", n.get<std::string>());
                       },
                   .enabled = [] { return !selectedJoint().empty(); },
-                  .doc = "Find the pelvis, spine, limbs, fingers and tail of the selected skeleton for retargeting, as it is posed now.",
+                  .doc = "Find the selected skeleton's pelvis, spine, limbs, fingers and tail for retargeting. Uses its current pose.",
                   .python = "characterize('pelvis')",
                   .icon = "bone"});
     panels::add({.id = kRetargeterDock,

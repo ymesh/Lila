@@ -55,6 +55,8 @@ const char* kindName(Kind k)
         return "autosave";
     case Kind::Emergency:
         return "emergency";
+    case Kind::Unsaved:
+        return "unsaved";
     case Kind::Backup:
         return "backup";
     case Kind::Increment:
@@ -147,7 +149,7 @@ std::optional<ParsedName> parseName(const std::string& filename, const std::stri
     }
     if (rest == ".lila" || rest == ".lilaa")
         return out;
-    for (const char* tag : {"autosave", "emergency"})
+    for (const char* tag : {"autosave", "emergency", "unsaved"})
         if (rest == std::string(".") + tag + ".lila")
         {
             out.tag = tag;
@@ -278,6 +280,8 @@ std::vector<Version> list(const fs::path& scene)
         add(p, Kind::Autosave);
     for (const fs::path& p : entries(autos, stem, "emergency"))
         add(p, Kind::Emergency);
+    for (const fs::path& p : entries(autos, stem, "unsaved"))
+        add(p, Kind::Unsaved);
     if (!scene.empty())
     {
         for (const fs::path& p : entries(backupFolder(scene), stem, ""))

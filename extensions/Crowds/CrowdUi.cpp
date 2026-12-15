@@ -47,13 +47,13 @@ struct BehaviourRow
 
 const BehaviourRow kMove[] = {
     {"wander", "Wander", "walk", "Agents walk to random goals in an area (or on the network) and pause between them."},
-    {"goTo", "Go To", "map-pin", "Agents walk to a goal node or point and stand there; an animated goal is followed."},
+    {"goTo", "Go To", "map-pin", "Agents walk to a goal node or point and stand there. They follow an animated goal."},
     {"followPath", "Follow Path", "route", "Agents walk along a curve, once or round and round."},
     {"flee", "Flee", "run", "Agents run from a threat node when it comes within range."},
     {"chase", "Chase", "target-arrow", "Agents run after a target node, or the nearest agent of another group."},
 };
 const BehaviourRow kGather[] = {
-    {"queue", "Queue", "list-numbers", "Agents line up along a curve, its end the head; the head is served and leaves in turn."},
+    {"queue", "Queue", "list-numbers", "Agents line up along a curve, with the head at its end. The head is served and leaves in turn."},
     {"idle", "Idle Group", "users-group", "Agents stand in a ring and turn to each other now and then."},
     {"spot", "Spot", "armchair", "Agents walk to interaction spots (sit, pick up) and perform them."},
     {"stand", "Stand", "man", "Agents stand where they are spawned."},
@@ -439,7 +439,7 @@ void registerUi(ext::Context& ctx)
                        .command = "crowdSendToUnreal", .call = {{"mass", true}}, .icon = "route",
                        .keywords = words({"unreal", "mass", "masscrowd", "mass ai", "zonegraph", "statetree", "pedestrians", "city sample", "ue5"})});
     actions::add(ctx, {.id = "crowds.clearCache", .label = "Clear Crowd Cache", .category = cat,
-                       .doc = "Throw the crowd's cache away; the next frame simulates from the start.", .command = "clearSimCache", .icon = "trash",
+                       .doc = "Throw the crowd's cache away. The next frame simulates from the start.", .command = "clearSimCache", .icon = "trash",
                        .keywords = words({"cache", "clear"})});
 
     panels::add(ctx, {.id = "crowds", .title = "Crowds", .create = makePanel, .icon = "users-group", .open = false,

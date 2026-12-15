@@ -126,6 +126,7 @@ public:
     void setFieldOverrides(const std::vector<std::pair<size_t, Vector3>>* overrides) { m_fieldOverrides = overrides; }
     /** See CoverConstraints::forcedCorners. */
     void setForcedCorners(const std::unordered_set<size_t>* corners) { m_forcedCorners = corners; }
+    void setRoundingFraction(double fraction) { m_roundingFraction = fraction; }
     /** Sets the scaling from the quad count wanted, once the scaling field is known; 0 keeps the scaling as set. */
     void setTargetQuadCount(double count) { m_targetQuadCount = count; }
 
@@ -161,6 +162,7 @@ private:
     double m_targetQuadCount = 0.0;
     const std::vector<std::pair<size_t, Vector3>>* m_fieldOverrides = nullptr;
     const std::unordered_set<size_t>* m_forcedCorners = nullptr;
+    double m_roundingFraction = 0.0;
     int m_scalingSmoothing = 0;
     const std::vector<uint8_t>* m_unsizedFaces = nullptr;
     const std::vector<uint8_t>* m_uncountedFaces = nullptr;

@@ -10,6 +10,11 @@
 #include <string>
 #include <vector>
 
+namespace lila::geo
+{
+class Mesh;
+}
+
 namespace lila::scene
 {
 class Graph;
@@ -158,6 +163,45 @@ LILA_SCENE_API void setPointWeights(Graph& g, NodeId target, DataPtr weights);
  * remaining distance.
  */
 LILA_SCENE_API std::shared_ptr<MorphDeltas> invertSculpt(Graph& g, NodeId target, const std::vector<glm::dvec3>& sculpt, double* residual = nullptr);
+
+struct TransferOptions
+{
+    /** Match points by their place in the UV layout instead of on the surface. Both meshes need the set. */
+    bool uv = false;
+    std::string uvSet = "uv0";
+    /** Surface matching skips triangles facing more than this many degrees away from the point (keeps lips apart). */
+    double normalAngle = 80.0;
+    /** UV matching: points farther than this from every source UV triangle match on the surface instead. */
+    double uvTolerance = 1e-3;
+    /** Each destination shell keeps to the source shells most of it lands on, so touching shells (teeth) stay apart. */
+    bool matchShells = true;
+};
+
+/** Where each point of one mesh sits on another of different topology, to carry per-point offsets across. */
+struct Transfer
+{
+    std::vector<uint32_t> corners; // three source points per destination point; invalid points repeat 0
+    std::vector<glm::dvec3> bary;
+    std::vector<double> distance; // world space, cm
+    /** Points that found no source triangle facing their way, or no UV match, and took the plain closest point. */
+    std::vector<uint32_t> fallbacks;
+    /** Points moved to the surface their shell or their neighbours landed on. */
+    size_t rebound = 0;
+    /** Destination edges whose ends land on parts of the source its surface doesn't join nearby. */
+    std::vector<std::pair<uint32_t, uint32_t>> gaps;
+    glm::dmat3 toDest{1.0}; // source object space vectors to destination object space
+};
+
+/** Binds dest to source, both at rest and placed in the world by their matrices. */
+LILA_SCENE_API Transfer bindTransfer(const geo::Mesh& source, const glm::dmat4& sourceWorld, const geo::Mesh& dest, const glm::dmat4& destWorld,
+                                     const TransferOptions& o = {});
+/** Source offsets (object space, one per source point) carried to the destination's points, in its object space. */
+LILA_SCENE_API std::vector<glm::dvec3> transferOffsets(const Transfer& t, const std::vector<glm::dvec3>& sourceOffsets);
+/** Per-point scalars (weight maps) carried the same way; missing source values count as fallback. */
+LILA_SCENE_API std::vector<float> transferValues(const Transfer& t, const std::vector<float>& source, float fallback);
+
+/** The gap edges a shape pulls apart, worst first: a seam the destination closes that the source keeps open, such as the lips. */
+LILA_SCENE_API std::vector<std::pair<uint32_t, uint32_t>> tornEdges(const Transfer& t, const geo::Mesh& dest, const std::vector<glm::dvec3>& destOffsets);
 
 LILA_SCENE_API void registerTypes();
 LILA_SCENE_API void registerCommands();

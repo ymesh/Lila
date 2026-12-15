@@ -236,7 +236,7 @@ void registerKitUi(ext::Context& ctx)
                        .label = "Kit Place Tool",
                        .category = "Dress",
                        .run = [] { viewportTools::activate(kKitPlaceTool); },
-                       .doc = "Drag a piece over surfaces; it snaps to compatible snap points of other pieces."});
+                       .doc = "Drag a piece over surfaces. It snaps to compatible snap points of other pieces."});
     const struct
     {
         const char* id;
@@ -244,7 +244,7 @@ void registerKitUi(ext::Context& ctx)
         const char* command;
         const char* doc;
     } helpers[] = {
-        {"stagehand.dropToSurface", "Drop to Surface", "dropToSurface", "Move the selection straight down onto what is below it, no physics."},
+        {"stagehand.dropToSurface", "Drop to Surface", "dropToSurface", "Move the selection straight down onto what is below it without using physics."},
         {"stagehand.alignObjects", "Align Objects", "alignObjects", "Line the selection up on an axis by its bounds."},
         {"stagehand.distribute", "Distribute", "distribute", "Space the selection evenly along an axis."},
         {"stagehand.randomize", "Randomize Transforms", "randomizeTransforms", "Nudge, turn and scale the selection by seeded random amounts."},

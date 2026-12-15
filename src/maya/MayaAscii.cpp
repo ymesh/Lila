@@ -459,6 +459,10 @@ File readAscii(std::string_view text)
                         v.size = toInt(val, -1);
                     else if (fl == "-l" || fl == "-lock")
                         v.lock = val == "on" || val == "yes" || val == "true" || val == "1" ? 1 : 0;
+                    else if (fl == "-k" || fl == "-keyable")
+                        v.keyable = val == "on" || val == "yes" || val == "true" || val == "1" ? 1 : 0;
+                    else if (fl == "-cb" || fl == "-channelBox")
+                        v.channelBox = val == "on" || val == "yes" || val == "true" || val == "1" ? 1 : 0;
                     else if (fl == "-type" || fl == "-typ")
                         v.type = std::string(val);
                 }
@@ -540,10 +544,16 @@ File readAscii(std::string_view text)
             if (current < 0)
                 continue;
             AddedAttr a;
+            a.keyable = false;
             for (size_t i = 1; i + 1 < t.size(); ++i)
             {
                 std::string_view fl = t[i].text;
-                if (fl == "-ln" || fl == "-longName")
+                if (fl == "-k" || fl == "-keyable")
+                {
+                    std::string_view val = t[++i].text;
+                    a.keyable = val == "on" || val == "yes" || val == "true" || val == "1";
+                }
+                else if (fl == "-ln" || fl == "-longName")
                     a.longName = std::string(t[++i].text);
                 else if (fl == "-sn" || fl == "-shortName")
                     a.shortName = std::string(t[++i].text);

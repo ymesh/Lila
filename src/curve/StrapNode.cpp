@@ -303,16 +303,16 @@ void registerTypes()
                               .flags = AttrInput | AttrHidden | AttrArray, .doc = "Each mesh's world matrix, by the same element.",
                               .fileAlias = "meshMatrix"});
         t.ownAttrs.push_back({.name = "faces", .type = PlugType::String, .defaultValue = std::string(), .flags = helpers::kIn | AttrHidden,
-                              .doc = "Faces that count per inMeshes element, as JSON: [[ids] or null, ...]; empty is every face."});
+                              .doc = "Faces that count per inMeshes element, as JSON: [[ids] or null, ...]. Empty is every face."});
         for (AttrDef a : {hidden(vAttr("start", D3(0.0), "A point on the ray through the slash's start.")),
                           hidden(vAttr("startDir", D3(0, 0, -1), "That ray's direction.")),
                           hidden(vAttr("end", D3(0.0), "A point on the ray through the slash's end.")),
                           hidden(vAttr("endDir", D3(0, 0, -1), "That ray's direction.")),
-                          fAttr("width", 4.0, "Width the strap clears the surface across, cm; drives the strap's width.", 0.0),
+                          fAttr("width", 4.0, "Width the strap clears the surface across, cm. Drives the strap's width.", 0.0),
                           fAttr("gap", 0.0, "cm between the surface and the strap.", 0.0),
-                          fAttr("bridge", 0.0, "Span hollows narrower than twice this many cm, as a stiff strap would; 0 follows every dip.", 0.0),
+                          fAttr("bridge", 0.0, "Span hollows narrower than twice this many cm, as a stiff strap would. 0 follows every dip.", 0.0),
                           bAttr("taut", false, "Pulled tight: span every hollow (the convex hull of what the strap goes around)."),
-                          fAttr("tolerance", 0.01, "Simplify the path within this many cm; 0 keeps every crossing.", 0.0)})
+                          fAttr("tolerance", 0.01, "Simplify the path within this many cm. 0 keeps every crossing.", 0.0)})
             t.ownAttrs.push_back(std::move(a));
         t.ownAttrs.push_back(dataOut("outCurve", "The strap's path, world space."));
         t.ownAttrs.push_back(vOut("outUp", "The cutting plane's normal: an open path's outside is tangent x up."));
@@ -335,7 +335,7 @@ void registerTypes()
         fAttr("bevel", 0.0, "Band corners cut back this far, cm.", 0.0),
         iAttr("strands", 3, "Rope strands.", 1, 12),
         iAttr("strandSides", 8, "Sides around each strand.", 3, 64),
-        fAttr("lay", 7.0, "Rope length per turn of the strands, cm; loops round it to whole turns.", 0.1),
+        fAttr("lay", 7.0, "Rope length per turn of the strands, cm. Loops round it to whole turns.", 0.1),
         bAttr("buckle", false, "A buckle on a band, a whipping on rope."),
         fAttr("buckleAt", 0.0, "Where the buckle sits, as a fraction of the length.", 0.0, 1.0),
         fAttr("buckleLength", 4.0, "Buckle length along the strap, cm.", 0.0),
@@ -370,9 +370,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "strap",
-        .doc = "Strap meshes: the slash from start to end, seen along view, cuts them in its plane, and a band or rope goes round "
-               "the loops it crosses (several are bundled into one), sitting on the surface. The path curve and the strap stay "
-               "live while history is on. Returns [mesh, curve, curveStrap, curveStrapPath].",
+        .doc = "Strap meshes. The slash from start to end, seen along view, cuts them in its plane. A band or rope goes round the "
+               "loops it crosses (several are bundled into one) and rests on the surface. The path curve and the strap update "
+               "while history is on. Returns [mesh, curve, curveStrap, curveStrapPath].",
         .positionalDoc = "meshes (default: the selected meshes or components, else every visible mesh)",
         .flags = flags,
         .run = [](const Args& a) -> json {
@@ -468,8 +468,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "strapPreset",
-        .doc = "Apply a strap preset (strap, rope, tape, metalBand or zipTie) to strap nodes, or the straps feeding the given or "
-               "selected meshes.",
+        .doc = "Apply a strap preset to strap nodes, or the straps feeding the given or selected meshes. Presets are strap, rope, "
+               "tape, metalBand and zipTie.",
         .positionalDoc = "straps",
         .flags = {{"preset", "", T::String, "strap", "strap, rope, tape, metalBand or zipTie.", kPresets}},
         .run = [](const Args& a) -> json {

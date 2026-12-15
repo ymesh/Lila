@@ -9,6 +9,7 @@
 
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 /**
@@ -17,6 +18,24 @@
  */
 namespace lila::layout
 {
+/**
+ * Run paths kept between edits, so a batch of strokes (a random fill) traces each untouched run once instead of once
+ * per stroke. An entry is used only while its run, junctions and spacing are as they were.
+ */
+struct PathCache
+{
+    struct Entry
+    {
+        uint32_t a = 0, b = 0;
+        std::vector<Anchor> controls;
+        Anchor atA, atB;
+        double spacing = 0.0;
+        Path path;
+        glm::dvec3 lo{0.0}, hi{0.0};
+    };
+    std::unordered_map<uint32_t, Entry> entries;
+};
+
 struct EditContext
 {
     const Surface& surface;
@@ -24,6 +43,8 @@ struct EditContext
     double tolerance = 0.1;
     /** Sample spacing for run paths; 0 picks defaultSpacing. */
     double spacing = 0.0;
+    /** Paths kept across edits; null traces every path each time. */
+    PathCache* paths = nullptr;
 };
 
 struct StrokeOptions

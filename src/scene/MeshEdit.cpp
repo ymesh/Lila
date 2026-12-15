@@ -127,7 +127,7 @@ glm::dmat3 editSpace()
  * written back to inMesh (undoable) and its component selection replaced by what the op returns.
  */
 json editSelected(const char* label, ComponentMode kind, const EditFn& fn, bool allowWhole,
-                  const std::function<bool(const Node&)>& handledWhole)
+                  const std::function<bool(const Node&)>& handledWhole, const std::map<NodeId, Ids>* given)
 {
     LILA_ZONE();
 
@@ -135,7 +135,9 @@ json editSelected(const char* label, ComponentMode kind, const EditFn& fn, bool 
     g.evaluate();
     std::map<NodeId, Ids> targets;
     ComponentMode from = components::mode();
-    if (from != ComponentMode::Object)
+    if (given)
+        targets = *given;
+    else if (from != ComponentMode::Object)
         for (auto& [node, ids] : components::selected(from))
             if (Node* n = g.node(node); n && n->type().isA("mesh"))
                 if (MeshPtr cage = modifiers::cage(g, node))
@@ -273,7 +275,22 @@ void registerMeshEditCommands()
     {
         namespace opt = ops::options;
         opt::Override loop;
-        loop.ranges = {{"fraction", {0.0, 1.0, 0.01, ""}}, {"count", {1.0, 32.0, 1.0, ""}}, {"spacing", {0.0, 2.0, 0.05, ""}}};
+        loop.ranges = {{"fraction", {0.0, 1.0, 0.01, ""}}, {"count", {1.0, 32.0, 1.0, ""}}, {"spacing", {0.0, 2.0, 0.05, ""}}, {"distance", {0.0, 1e6, 0.1, " cm"}}};
+        loop.editors = {{"mode", "segmented"}};
+        loop.choices = {{"mode", {{"selected", "Selected Edge"}, {"relative", "Relative"}, {"equalDistance", "Equal Distance"}}}};
+        loop.choiceDocs = {{"mode",
+                            {{"selected", "Loops across the selected edge's ring. Fraction, Count and Spacing place them."},
+                             {"relative", "A tool. Drag along an edge, and the loop keeps the same fraction of every edge in the ring."},
+                             {"equalDistance", "A tool. Drag along an edge, and the loop keeps the same distance from the nearer side."}}}};
+        // In the option box the tool modes place the loop by dragging, so distance comes from the drag; the adjust popup edits it.
+        loop.hidden = {"distance", "fromEnd", "mesh", "edge"};
+        loop.popupHidden = {"mesh", "edge"};
+        loop.enabledWhen["fraction"] = {"mode", {"selected", "relative"}};
+        for (const char* f : {"count", "spacing"})
+            loop.enabledWhen[f] = {"mode", {"selected"}};
+        for (const char* f : {"distance", "fromEnd"})
+            loop.enabledWhen[f] = {"mode", {"equalDistance"}};
+        loop.popupToTool["mode"] = {"relative", "equalDistance"};
         opt::setOverride("polyInsertLoop", std::move(loop));
         opt::Override rings;
         rings.ranges = {{"count", {1.0, 32.0, 1.0, ""}}};

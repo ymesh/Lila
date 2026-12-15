@@ -48,7 +48,7 @@ public:
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length; negative turns the other way (mappable)",
+            ParamSpec{"turns", 1.0, "Turns around the axis per unit of its length. Negative turns the other way (mappable)",
                       "perLength"}
                 .soft(-2, 2),
             {"profile", Ramp::constant(1.0f), "How much of the twist along the length, root to tip"},
@@ -328,7 +328,7 @@ public:
                 .range(0, 256)
                 .soft(0, 32),
             ParamSpec{"width", 0.005, "Strand width until a Width node sets it", "width"}.atLeast(0).soft(0, 0.02),
-            {"channels", true, "Carry the guides' painted maps over as strand channels"},
+            {"channels", true, "Copy the guides' painted maps as strand channels"},
         };
     }
 

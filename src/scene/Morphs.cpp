@@ -15,6 +15,7 @@
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
 #include "scene/Skin.h"
+#include "deform/Deform.h"
 #include "rigmath/Easing.h"
 
 #include <Eigen/Dense>
@@ -22,6 +23,7 @@
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <mutex>
@@ -733,10 +735,20 @@ std::string uniqueMorphName(Graph& graph, NodeId morph, const std::string& wante
             return s;
 }
 
+/** A node name for a morph's target. Morph names come from files and may hold any character, e.g. FBX's "blendShape1.smile". */
+std::string targetNodeName(const std::string& morphName)
+{
+    std::string s = morphName + "Target";
+    for (char& c : s)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_')
+            c = '_';
+    return std::isdigit(static_cast<unsigned char>(s[0])) ? "_" + s : s;
+}
+
 NodeId newTarget(Graph& graph, NodeId morph, const std::string& morphName)
 {
     std::string name = uniqueMorphName(graph, morph, morphName);
-    Node* t = guarded([&] { return graph.createNode(*types::find("morphTarget"), name + "Target", kNoNode, true); });
+    Node* t = guarded([&] { return graph.createNode(*types::find("morphTarget"), targetNodeName(name), kNoNode, true); });
     graph.setValue({t->id(), kMorphName, -1}, name);
     appendTarget(graph, morph, t->id());
     return t->id();
@@ -991,7 +1003,7 @@ std::shared_ptr<Compiled> compile(const Node& t, const geo::Mesh& base)
     c->fit.error = error;
     c->fit.capped = error > tolerance;
     if (c->fit.capped)
-        log::warn("{}: its {} exported shapes stay up to {:.4g} cm off its {} path; raise fitShapes or fitTolerance", t.name(), c->fit.shapes,
+        log::warn("{}: its {} exported shapes stay up to {:.4g} cm off its {} path. Raise fitShapes or fitTolerance", t.name(), c->fit.shapes,
                   error, c->mode == Interpolation::Arc ? "arc" : "pivot");
     return c;
 }
@@ -1410,7 +1422,7 @@ std::shared_ptr<MorphDeltas> invertSculpt(Graph& graph, NodeId target, const std
         graph.setValue(deltasPlug, DataPtr(std::move(d)));
         std::vector<glm::dvec3> out = evaluatedPoints(graph, mesh);
         if (out.size() != n)
-            throw CommandError(graph.node(mesh)->name() + ": a modifier above the morph changes the point count; correctives need point-wise deformers");
+            throw CommandError(graph.node(mesh)->name() + ": a modifier above the morph changes the point count, but correctives need point-wise deformers");
         return out;
     };
 
@@ -1472,8 +1484,8 @@ void registerTypes()
     data::registerKind("morphInBetweens", &MorphInBetweens::fromJson);
 
     deformers::registerDeformer({"morph", "mood-smile",
-                                 "Morph targets: blends the mesh toward target shapes by their weights, with in-betweens and pose driven "
-                                 "correctives. Sits under any skinCluster. Exported to Unreal as morph targets with their curves.",
+                                 "Morph targets. Blends the mesh toward target shapes by their weights, with in-betweens and pose driven "
+                                 "correctives. Goes below any skinCluster. Exported to Unreal as morph targets with their curves.",
                                  {connected("targets", PlugType::Data, DataPtr(), "The last morphTarget in the chain.")},
                                  [] { return std::make_unique<MorphNode>(); }});
 
@@ -1485,19 +1497,19 @@ void registerTypes()
         keyable("weight", PlugType::Float, 0.0, "How much of the target applies, usually 0 to 1."),
         stored("morphName", PlugType::String, std::string(), "The morph target's name in exports."),
         hiddenStored("deltas", PlugType::Data, DataPtr(), "Full shape offsets from the base, object space."),
-        connected("targetMesh", PlugType::Mesh, MeshPtr(), "A live target's outMesh; overrides the stored offsets."),
+        connected("targetMesh", PlugType::Mesh, MeshPtr(), "A live target's outMesh. Overrides the stored offsets."),
         connected("previous", PlugType::Data, DataPtr(), "The target before this one."),
         {.name = "link", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrOutput | AttrHidden,
          .doc = "This target plus everything before it."},
         hiddenStored("inBetweens", PlugType::Data, DataPtr(), "In-between shapes, each with the weight it is reached at."),
-        connected("editMesh", PlugType::Mesh, MeshPtr(), "The mesh being sculpted in edit mode; stands in for the shape it edits."),
+        connected("editMesh", PlugType::Mesh, MeshPtr(), "The mesh being sculpted in edit mode. Replaces the shape it edits."),
         hiddenStored("editWeight", PlugType::Float, 1.0, "Which shape the edit mesh edits: 1 the full shape, else an in-between's weight."),
-        hiddenStored("pointWeights", PlugType::Data, DataPtr(), "Per-point weights scaling every shape of this target; points past the end weigh 1."),
+        hiddenStored("pointWeights", PlugType::Data, DataPtr(), "Per-point weights scaling every shape of this target. Points past the end weigh 1."),
         {.name = "sliderMin", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable,
-         .doc = "The weight at the left end of the Morph Targets panel's slider; negative weights push the shape the other way.",
+         .doc = "The weight at the left end of the Morph Targets panel's slider. Negative weights push the shape the other way.",
          .category = "Slider"},
         {.name = "sliderMax", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrInput | AttrStorable,
-         .doc = "The weight at the right end of the Morph Targets panel's slider; past 1 overshoots the shape.", .category = "Slider"},
+         .doc = "The weight at the right end of the Morph Targets panel's slider. Past 1 overshoots the shape.", .category = "Slider"},
         {.name = "interpolation", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
          .enumNames = interpolationNames(),
          .enumDocs = {"Straight from shape to shape.", "A smooth curve through the in-betweens.",
@@ -1533,7 +1545,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "morph",
         .doc = "Add a morph deformer (morph targets) to the base mesh, the last argument, with a target per other mesh. Targets need "
-               "the base's point count. It sits under any skinCluster, so morphs apply before skinning, as in Unreal. Returns the "
+               "the base's point count. It goes below any skinCluster, so morphs apply before skinning, as in Unreal. Returns the "
                "morph.",
         .positionalDoc = "targets..., base",
         .flags = {{"live", "", T::Bool, false, "Keep targets connected so editing a target mesh updates the morph."},
@@ -1546,7 +1558,7 @@ void registerCommands()
             NodeId base = meshNamed(objs.back(), "morph").id();
             objs.pop_back();
             if (find(graph, base) != kNoNode)
-                throw CommandError("morph: " + graph.node(base)->name() + " already has a morph; use addMorphTarget");
+                throw CommandError("morph: " + graph.node(base)->name() + " already has a morph. Use addMorphTarget");
             NodeId m = create(graph, base, a.has("name") ? a.get<std::string>("name") : "Morph");
             for (const std::string& name : objs)
                 addTargetFromMesh(graph, m, meshNamed(name, "morph").id(), name, a.get<bool>("live"));
@@ -1609,8 +1621,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "morphTargets",
         .doc = "A morph's targets in order: [{node, name, weight, sliderMin, sliderMax, live, inBetweens, driver, editing}]. "
-               "driver is the plug setting the weight (a pose driver for a corrective), editing the edit mesh in edit mode, "
-               "sliderMin and sliderMax the panel slider's range. Set a weight with setAttr(node + \".weight\", w).",
+               "The driver is the plug setting the weight (a pose driver for a corrective). The editing field is the edit mesh in edit "
+               "mode. sliderMin and sliderMax are the panel slider's range. Set a weight with setAttr(node + \".weight\", w).",
         .positionalDoc = "morph, mesh or target",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1650,7 +1662,7 @@ void registerCommands()
         .doc = "Build a new mesh in a target's shape (base plus offsets): the full shape, or the in-between at inBetween=. "
                "Sculpt it and put it back with setMorphTarget, or use editMorphTarget. Returns the new mesh.",
         .positionalDoc = "target",
-        .flags = {{"inBetween", "", T::Float, nullptr, "The in-between's weight; default the full shape."}},
+        .flags = {{"inBetween", "", T::Float, nullptr, "The in-between's weight. Default is the full shape."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -1665,7 +1677,7 @@ void registerCommands()
                 throw CommandError("extractMorphTarget: the base has no geometry");
             const double w = a.has("inBetween") ? a.get<double>("inBetween") : 1.0;
             std::vector<glm::dvec3> off = guarded([&] { return shapeOffsets(graph, n.id(), w, *base); });
-            auto shape = std::make_shared<geo::Mesh>(*base);
+            auto shape = std::make_shared<geo::Mesh>(*base, geo::Mesh::Share{});
             for (size_t p = 0; p < off.size(); ++p)
                 shape->setPosition(geo::Index(p), shape->position(geo::Index(p)) + off[p]);
             std::string morph = n.as<std::string>(kMorphName);
@@ -1680,7 +1692,7 @@ void registerCommands()
         .doc = "Replace a target's shape with a mesh's (same point count as the base): the full shape, or the in-between at "
                "inBetween= (added if missing). A live target becomes stored offsets.",
         .positionalDoc = "target, mesh",
-        .flags = {{"inBetween", "", T::Float, nullptr, "The in-between's weight; default the full shape."}},
+        .flags = {{"inBetween", "", T::Float, nullptr, "The in-between's weight. Default is the full shape."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -1706,7 +1718,7 @@ void registerCommands()
         .doc = "Add an in-between shape to a target, reached at weight (say 0.5) on the way to the full shape at 1: from mesh when "
                "given, else the shape the target has at that weight now, ready to edit with editMorphTarget(inBetween=).",
         .positionalDoc = "target, mesh?",
-        .flags = {{"weight", "w", T::Float, 0.5, "Where the in-between is reached; not 0 or 1."}},
+        .flags = {{"weight", "w", T::Float, 0.5, "Where the in-between is reached. Can't be 0 or 1."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -1767,14 +1779,14 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "morphPath",
-        .doc = "Set or query how a target's points travel to its shapes. interpolation linear, smooth (a curve through the "
-               "in-betweens), arc (circular arcs through each point's in-betweens) or pivot (a swing about pivot=, no in-between "
-               "needed); response eases the weight first, with Control Rig's easing curves. Returns {interpolation, response, "
-               "pivot, shapes, fitError, capped}: shapes are the exported shape names, fitError how far arc and pivot exports "
-               "stray from the path, in cm.",
+        .doc = "Set or query how a target's points travel to its shapes. interpolation is linear, smooth (a curve through the "
+               "in-betweens), arc (circular arcs through each point's in-betweens) or pivot (a swing about pivot= that needs no "
+               "in-between). The response eases the weight first, with Control Rig's easing curves. Returns {interpolation, response, "
+               "pivot, shapes, fitError, capped}. The shapes are the exported shape names. The fitError is how far arc and pivot "
+               "exports stray from the path, in cm.",
         .positionalDoc = "target",
         .flags = {{"interpolation", "i", T::String, nullptr, "linear | smooth | arc | pivot", {"linear", "smooth", "arc", "pivot"}},
-                  {"response", "r", T::String, nullptr, "An easing name, as the response attr lists them; linear for none."},
+                  {"response", "r", T::String, nullptr, "An easing name, as the response attr lists them. linear for no easing."},
                   {"pivot", "p", T::Any, nullptr, "A node whose position becomes the pivot, or [x, y, z] in the mesh's object space."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
@@ -1819,9 +1831,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "mirrorMorphTarget",
-        .doc = "Mirror a target through the base's symmetry (points matched across the axis plane in object space). mode flip "
-               "makes a new target with the shape on the other side, named with left and right swapped; symmetrize copies one "
-               "side onto the other in place. In-betweens go along. Returns the target written.",
+        .doc = "Mirror a target through the base's symmetry (points matched across the axis plane in object space). "
+               "mode flip makes a new target with the shape on the other side, named with left and right swapped. "
+               "symmetrize copies one side onto the other in place. In-betweens go along. Returns the target "
+               "written.",
         .positionalDoc = "target",
         .flags = {{"axis", "", T::String, "x", "Mirror axis, object space.", {"x", "y", "z"}},
                   {"mode", "", T::String, "flip", "flip | symmetrize", {"flip", "symmetrize"}},
@@ -1860,12 +1873,160 @@ void registerCommands()
     });
 
     ops::registerCommand({
+        .name = "transferMorphTargets",
+        .doc = "Copy morph targets onto meshes of different topology, such as a retopologized copy. Each point of a destination "
+               "follows the spot nearest to it on the source surface, skipping surfaces that face away so lips and lids stay apart, "
+               "or with space=uv the spot at the same place in the UV layout. Meshes match at rest, as placed in the world. "
+               "In-betweens, paths, sliders, point weights and weight drivers are copied too. Same-named targets on a destination are "
+               "replaced. Returns, per destination, the targets written with any torn edges (points that follow the wrong "
+               "surface), and the points that found no surface facing them.",
+        .positionalDoc = "source, destinations...",
+        .flags = {{"targets", "", T::List, nullptr, "Morph target names to copy. Default: all."},
+                  {"space", "", T::String, "surface", "surface | uv", {"surface", "uv"}},
+                  {"uvSet", "", T::String, "uv0", "space=uv: the UV set both meshes share."},
+                  {"normalAngle", "", T::Float, 80.0, "Surface: skip source triangles facing more than this many degrees away.", {}, {}, 0.0, 180.0},
+                  {"matchShells", "", T::Bool, true, "Keep each destination shell on the source shells it mostly lands on, so touching shells such as teeth stay apart."},
+                  {"smooth", "", T::Int, 0, "Relax passes over the copied offsets.", {}, {}, 0.0, 100.0},
+                  {"drivers", "", T::Bool, true, "Connect each target's weight to what drives the source's: animation, pose drivers, expressions."}},
+        .run = [](const Args& a) -> json {
+            constexpr const char* kCmd = "transferMorphTargets";
+            Graph& graph = Graph::current();
+            auto objs = a.objects();
+            if (objs.size() < 2)
+                throw CommandError("transferMorphTargets: give the source, then the meshes to copy onto");
+            const NodeId sm = resolveMorph(graph, objs[0], kCmd);
+            const NodeId sourceMesh = modifiers::meshOf(graph, sm);
+            MeshPtr sbase = morphInput(graph, sm);
+            if (!sbase)
+                throw CommandError("transferMorphTargets: the source has no geometry");
+
+            std::vector<NodeId> chosen;
+            std::vector<std::string> wanted;
+            if (a.has("targets"))
+                wanted = a.flags["targets"].get<std::vector<std::string>>();
+            for (NodeId t : targetNodes(graph, sm))
+            {
+                const std::string name = graph.node(t)->as<std::string>(kMorphName);
+                if (wanted.empty() || std::find(wanted.begin(), wanted.end(), name) != wanted.end())
+                    chosen.push_back(t);
+            }
+            if (chosen.empty())
+                throw CommandError("transferMorphTargets: no morph targets to copy");
+
+            TransferOptions o;
+            o.uv = a.get<std::string>("space") == "uv";
+            o.uvSet = a.get<std::string>("uvSet");
+            o.normalAngle = a.get<double>("normalAngle");
+            o.matchShells = a.get<bool>("matchShells");
+            const int smoothPasses = a.get<int>("smooth");
+            const bool drivers = a.get<bool>("drivers");
+            const glm::dmat4 sourceWorld = worldOf(*graph.node(sourceMesh));
+
+            json out = json::array();
+            for (size_t i = 1; i < objs.size(); ++i)
+            {
+                const NodeId dmesh = meshNamed(objs[i], kCmd).id();
+                if (dmesh == sourceMesh)
+                    throw CommandError("transferMorphTargets: " + objs[i] + " is the source");
+                NodeId dm = find(graph, dmesh);
+                if (dm == kNoNode)
+                    dm = create(graph, dmesh, "Morph");
+                MeshPtr dbase = morphInput(graph, dm);
+                if (!dbase)
+                    throw CommandError("transferMorphTargets: " + objs[i] + " has no geometry");
+                const glm::dmat4 destWorld = worldOf(*graph.node(dmesh));
+                const Transfer tr = guarded([&] { return bindTransfer(*sbase, sourceWorld, *dbase, destWorld, o); });
+                deform::Adjacency adj;
+                if (smoothPasses > 0)
+                    adj = deform::pointAdjacency(*dbase);
+
+                json written = json::array();
+                for (NodeId st : chosen)
+                {
+                    const Node& s = *graph.node(st);
+                    const std::string name = s.as<std::string>(kMorphName);
+                    NodeId dt = kNoNode;
+                    for (NodeId t : targetNodes(graph, dm))
+                        if (graph.node(t)->as<std::string>(kMorphName) == name)
+                            dt = t;
+                    if (dt == kNoNode)
+                        dt = newTarget(graph, dm, name);
+                    else
+                        graph.setValue({dt, kInBetweens, -1}, DataPtr());
+
+                    size_t torn = 0;
+                    json worst = nullptr;
+                    for (double w : knotWeightsOf(s))
+                    {
+                        const std::vector<glm::dvec3> so = shapeOffsets(graph, st, w, *sbase);
+                        std::vector<glm::dvec3> off = transferOffsets(tr, so);
+                        if (smoothPasses > 0)
+                            deform::smooth(off, adj, smoothPasses, 0.5, false);
+                        const auto te = tornEdges(tr, *dbase, off);
+                        if (te.size() > torn)
+                        {
+                            torn = te.size();
+                            worst = {te[0].first, te[0].second};
+                        }
+                        setShape(graph, dt, w, sparse(off));
+                    }
+
+                    for (TargetAttr attr : {kSliderMin, kSliderMax, kInterpolation, kResponse, kFitShapes, kFitTolerance})
+                        graph.setValue({dt, attr, -1}, graph.value({st, attr, -1}));
+                    const glm::dvec3 pivot = s.as<glm::dvec3>(kPivot);
+                    graph.setValue({dt, kPivot, -1}, glm::dvec3(glm::inverse(destWorld) * sourceWorld * glm::dvec4(pivot, 1.0)));
+                    DataPtr pw;
+                    if (const auto* w = dynamic_cast<const PointWeights*>(s.as<DataPtr>(kPointWeights).get()))
+                    {
+                        auto moved = std::make_shared<PointWeights>();
+                        moved->values = transferValues(tr, w->values, 1.0f);
+                        pw = std::move(moved);
+                    }
+                    setPointWeights(graph, dt, std::move(pw));
+
+                    const auto driver = drivers ? graph.source({st, kWeight, -1}) : std::nullopt;
+                    if (graph.source({dt, kWeight, -1}))
+                        graph.disconnect({dt, kWeight, -1});
+                    if (driver)
+                        graph.connect(*driver, {dt, kWeight, -1});
+                    else
+                        graph.setValue({dt, kWeight, -1}, graph.value({st, kWeight, -1}));
+
+                    if (torn > 0)
+                        log::warn("transferMorphTargets: {} on {}: {} edges tear, worst between points {} and {}", name, objs[i], torn,
+                                  worst[0].get<uint32_t>(), worst[1].get<uint32_t>());
+                    written.push_back({{"name", name}, {"node", graph.node(dt)->name()}, {"tornEdges", torn}, {"worstEdge", worst}});
+                }
+
+                double maxDistance = 0.0;
+                for (double d : tr.distance)
+                    maxDistance = std::max(maxDistance, d);
+                if (!tr.fallbacks.empty())
+                    log::warn("transferMorphTargets: {} points of {} found no source surface facing them{} and follow the closest point",
+                              tr.fallbacks.size(), objs[i], o.uv ? " or no UV match" : "");
+                json fallbacks = json::array();
+                for (size_t k = 0; k < tr.fallbacks.size() && k < 100; ++k)
+                    fallbacks.push_back(tr.fallbacks[k]);
+                out.push_back({{"mesh", graph.node(dmesh)->name()},
+                               {"morph", graph.node(dm)->name()},
+                               {"targets", written},
+                               {"fallbackCount", tr.fallbacks.size()},
+                               {"fallbacks", fallbacks},
+                               {"rebound", tr.rebound},
+                               {"gapEdges", tr.gaps.size()},
+                               {"maxDistance", maxDistance}});
+            }
+            return out;
+        },
+    });
+
+    ops::registerCommand({
         .name = "editMorphTarget",
-        .doc = "Edit mode for sculpting a target: on makes an edit mesh in the target's shape (or the in-between at inBetween=) "
-               "where the base is, hides the base and selects the edit mesh; the morph follows it live. off bakes the edit "
+        .doc = "Edit mode for sculpting a target. Turning it on makes an edit mesh in the target's shape (or the in-between at inBetween=) "
+               "where the base is, hides the base and selects the edit mesh. The morph follows it live. Turning it off bakes the edit "
                "mesh into the target, deletes it and shows the base. Returns the edit mesh while on.",
         .positionalDoc = "target",
-        .flags = {{"on", "", T::Bool, nullptr, "Default: toggle."}, {"inBetween", "", T::Float, nullptr, "Edit this in-between; default the full shape."}},
+        .flags = {{"on", "", T::Bool, nullptr, "Default: toggle."}, {"inBetween", "", T::Float, nullptr, "Edit this in-between. Default is the full shape."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -1885,7 +2046,7 @@ void registerCommands()
                     return graph.node(editing->node)->name();
                 const double w = a.has("inBetween") ? a.get<double>("inBetween") : 1.0;
                 std::vector<glm::dvec3> off = guarded([&] { return shapeOffsets(graph, t.id(), w, *base); });
-                auto shape = std::make_shared<geo::Mesh>(*base);
+                auto shape = std::make_shared<geo::Mesh>(*base, geo::Mesh::Share{});
                 for (size_t p = 0; p < off.size(); ++p)
                     shape->setPosition(geo::Index(p), shape->position(geo::Index(p)) + off[p]);
                 Node* edit = duplicateShape(graph, baseMesh, shape, t.as<std::string>(kMorphName) + "_edit");
@@ -1905,7 +2066,7 @@ void registerCommands()
             if (edited && edited->pointCapacity() == base->pointCapacity())
                 setShape(graph, t.id(), w, deltasBetween(*base, *edited));
             else
-                log::warn("editMorphTarget: the edit mesh's points no longer match the base; the target is unchanged");
+                log::warn("editMorphTarget: the edit mesh's points no longer match the base, so the target is unchanged");
             graph.deleteNode(editNode);
             setVisible(graph, baseMesh, true);
             graph.select({baseMesh});
@@ -1938,8 +2099,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "addCorrective",
         .doc = "Turn a sculpt of the posed mesh into a corrective morph target. The fix is taken back through the skin into rest "
-               "space (pose-space inversion) so it applies before skinning and matches the sculpt at this pose, and a pose driver "
-               "reading each driver joint against its rest drives the weight: 1 at this pose, 0 at rest. Several drivers "
+               "space (pose-space inversion) so it applies before skinning and matches the sculpt at this pose. A pose driver "
+               "reading each driver joint against its rest drives the weight, 1 at this pose and 0 at rest. Several drivers "
                "multiply (a combination corrective). Give the sculpt then the base (the base can be left out for a sculpt made "
                "by sculptCorrective). Returns {target, drivers, residual}.",
         .positionalDoc = "sculpt, base?",

@@ -9,10 +9,15 @@
 #include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/Ink.h"
+#include "scene/SceneIndex.h"
 #include "scene/MeshNodes.h"
 #include "scene/SoftSelect.h"
 #include "ui/Actions.h"
+#include "ui/ColorPopup.h"
 #include "ui/Controls.h"
+#include "ui/InkPanel.h"
+#include "ui/Panels.h"
 #include "ui/DisplayAids.h"
 #include "ui/GizmoMath.h"
 #include "ui/Icons.h"
@@ -32,6 +37,7 @@
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportHud.h"
 #include "ui/ViewportLayout.h"
+#include "ui/BasicRenderer.h"
 #include "ui/ViewportRenderers.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolbar.h"
@@ -55,6 +61,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
+#include <QStyle>
 #include <QToolButton>
 #include <QKeyEvent>
 #include <QWidgetAction>
@@ -79,7 +86,7 @@ constexpr int kRowLabelWidth = 72;
 constexpr const char* kStateProp = "lilaHeaderState";
 /** Which layout entry an item came from (left from 0, right from 1000), for the header's right-click Remove. */
 constexpr const char* kEntryIndexProp = "lilaHeaderEntry";
-constexpr const char* kMaskActions[] = {"select.mask.mesh", "select.mask.curve", "select.mask.joint", "select.mask.light", "select.mask.locator", "select.mask.other"};
+constexpr const char* kMaskActions[] = {"select.mask.mesh", "select.mask.collision", "select.mask.curve", "select.mask.joint", "select.mask.light", "select.mask.locator", "select.mask.other"};
 
 QString hdrLabel(const std::string& id)
 {
@@ -469,7 +476,7 @@ bool hdrShiftClick(QToolButton* b, const std::string& action)
     }
     if (action == "view.drone")
     {
-        // Speed and smoothing, set before or between flights; while flying, R and right drag + wheel change the speed.
+        // Speed and keys, set before or between flights; while flying, R and right drag + wheel change the speed.
         auto* menu = new QMenu(b);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         auto* tabs = new DroneTabRing(menu);
@@ -511,6 +518,17 @@ bool hdrShiftClick(QToolButton* b, const std::string& action)
                   {"1 m/s: walking through a room", "10 m/s: across a building or street", "100 m/s: across a town or terrain",
                    "1000 m/s: across a region"},
                   "Flying speed. R and right drag + wheel change it while flying.", [](double v) { drone::setSpeed(v * 100.0); });
+        {
+            QWidget* holder = nullptr;
+            QHBoxLayout* row = hdrRow(menu, "Keys", &holder);
+            auto* strip = new controls::Segmented(holder);
+            strip->add("Edit", QString(), "As in Unreal: click selects, W/E/R pick the transform tools, right drag + WASD flies", 1);
+            strip->add("Fly", QString(), "WASD flies without a mouse button. Nothing in the scene can be edited.", 0);
+            strip->setCurrent(drone::editKeys() ? 1 : 0);
+            QObject::connect(strip, &controls::Segmented::picked, strip, [](int id) { drone::setEditKeys(id == 1); });
+            row->addWidget(strip);
+            row->addStretch();
+        }
         // Camera smoothing is off for now (see cameraSmoothing in ViewportWidget.cpp).
         // namespace vd = viewportDisplay;
         // const std::vector<std::pair<QString, double>> amounts = {{"Off", 0.0}, {"Light", 0.4}, {"Medium", 0.7}, {"Strong", 1.0}};
@@ -658,6 +676,7 @@ void ViewportHeader::rebuildItems()
     mShading = nullptr;
     mSymmetry = nullptr;
     mSoftSelect = nullptr;
+    mSnap = nullptr;
     mCamera = nullptr;
     mQuad = nullptr;
     mLighting = nullptr;
@@ -691,14 +710,13 @@ void ViewportHeader::buildEntry(const json& e)
             buildCamera();
         else if (id == "snap")
         {
-            QToolButton* snap = popover("magnet", "Snap", [this](QMenu* m) { fillSnapMenu(m); });
-            add(snap, true, 4, [this](QMenu* m) { hdrSubmenu(m, "Snap", [this](QMenu* s) { fillSnapMenu(s); }); }, {snap});
+            buildSnap();
         }
         else if (id == "overlays")
         {
-            QToolButton* overlays = popover("eye", "Overlays", [this](QMenu* m) { fillOverlaysMenu(m); });
-            optionBox::decorateMenu(overlays->menu());
-            add(overlays, true, 7, [this](QMenu* m) { hdrSubmenu(m, "Overlays", [this](QMenu* s) { fillOverlaysMenu(s); }); }, {overlays});
+            QToolButton* show = popover("eye", "Show", [this](QMenu* m) { fillShowMenu(m); });
+            optionBox::decorateMenu(show->menu());
+            add(show, true, 7, [this](QMenu* m) { hdrSubmenu(m, "Show", [this](QMenu* s) { fillShowMenu(s); }); }, {show});
         }
         else if (id == "lighting")
         {
@@ -780,6 +798,36 @@ void ViewportHeader::buildSelectionMasks()
     });
 }
 
+namespace
+{
+/** Turns a click on a menu's tear-off row into the Ink panel. */
+class InkTearOff : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        auto* menu = qobject_cast<QMenu*>(o);
+        if (!menu || (e->type() != QEvent::MouseButtonPress && e->type() != QEvent::MouseButtonRelease))
+            return false;
+        const QStyle* st = menu->style();
+        const int top = st->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, menu) + st->pixelMetric(QStyle::PM_MenuVMargin, nullptr, menu);
+        const QPoint pos = static_cast<QMouseEvent*>(e)->position().toPoint();
+        if (pos.y() >= top + st->pixelMetric(QStyle::PM_MenuTearoffHeight, nullptr, menu))
+            return false;
+        if (e->type() == QEvent::MouseButtonRelease)
+        {
+            for (int i = 0; i < 32 && QApplication::activePopupWidget(); ++i)
+                QApplication::activePopupWidget()->close();
+            panels::show(inkPanel::kDock);
+        }
+        return true;
+    }
+};
+} // namespace
+
 void ViewportHeader::fillCommandMenu(QMenu* m, const json& items)
 {
     m->setToolTipsVisible(true);
@@ -796,6 +844,14 @@ void ViewportHeader::fillCommandMenu(QMenu* m, const json& items)
         if (id == "jointSize")
         {
             addJointSizeRow(m);
+            continue;
+        }
+        if (id == "viewport.toggleOutline")
+        {
+            QMenu* ink = hdrSubmenu(m, "Ink", [this](QMenu* s) { fillInkMenu(s); });
+            // The tear-off row opens the Ink panel: a menu bar tear-off would drop the width and colour fields.
+            ink->setTearOffEnabled(true);
+            ink->installEventFilter(new InkTearOff(ink));
             continue;
         }
         if (!actions::find(id))
@@ -819,6 +875,68 @@ void ViewportHeader::fillCommandMenu(QMenu* m, const json& items)
     if (m->isEmpty())
         m->addAction("Empty: add commands in Customize Viewport Header")->setEnabled(false);
     optionBox::decorateMenu(m);
+}
+
+void ViewportHeader::fillInkMenu(QMenu* m)
+{
+    m->setToolTipsVisible(true);
+    actionRow(m, "viewport.toggleOutline");
+    scene::Graph& g = scene::Graph::current();
+    std::vector<scene::Node*> sets(scene::sceneIndex::ofType(g, "inkSet").begin(), scene::sceneIndex::ofType(g, "inkSet").end());
+    if (sets.empty())
+    {
+        // With no Line Set the viewport draws a plain outline, set here.
+        m->addSection("Outline");
+        QWidget* holder = nullptr;
+        inkPanel::addPlainOutline(hdrRow(m, "Width", &holder), holder);
+    }
+    else
+    {
+        // Each Line Set: on or off, width and colour here; the rest in the Attribute Editor.
+        m->addSection("Line Sets");
+        std::ranges::sort(sets, {}, [](const scene::Node* n) { return n->name(); });
+        for (const scene::Node* n : sets)
+        {
+            namespace ik = scene::ink;
+            const std::string name = n->name();
+            QWidget* holder = nullptr;
+            QHBoxLayout* row = hdrRow(m, QString(), &holder);
+            auto* on = new QCheckBox(QString::fromStdString(name), holder);
+            on->setChecked(n->as<bool>(ik::kEnabled));
+            on->setToolTip("Draw this Line Set");
+            connect(on, &QCheckBox::toggled, this, [name](bool v) { inkPanel::setAttr(name + ".enabled", v); });
+            row->addWidget(on, 1);
+            QDoubleSpinBox* width = controls::valueField(0.0, 100.0, 1, n->as<int64_t>(ik::kWidthUnits) == 1 ? "cm" : "px", holder);
+            width->setSingleStep(0.5);
+            width->setValue(n->as<double>(ik::kWidth));
+            width->setToolTip("Line width");
+            width->setFixedWidth(72);
+            connect(width, &QDoubleSpinBox::valueChanged, this, [name](double v) { inkPanel::setAttr(name + ".width", v); });
+            row->addWidget(width);
+            row->addWidget(inkPanel::swatch(holder, n->as<glm::dvec3>(ik::kColor), [name](const glm::dvec3& c) {
+                inkPanel::setAttr(name + ".color", json::array({c.r, c.g, c.b}));
+            }));
+            auto* edit = new QToolButton(holder);
+            edit->setIcon(icon("adjustments-horizontal"));
+            edit->setAutoRaise(true);
+            edit->setToolTip("Select it to edit every setting in the Attribute Editor");
+            connect(edit, &QToolButton::clicked, this, [m, name] {
+                m->close();
+                try
+                {
+                    ops::execute("select", {{"args", {name}}}, CallSource::UI);
+                }
+                catch (const CommandError& e)
+                {
+                    log::error("{}", e.what());
+                }
+            });
+            row->addWidget(edit);
+        }
+    }
+    m->addSeparator();
+    actionRow(m, "render.inkSet");
+    actionRow(m, "render.inkBake");
 }
 
 void ViewportHeader::addJointSizeRow(QMenu* m)
@@ -1016,6 +1134,28 @@ void ViewportHeader::buildSoftSelect()
         {mSoftSelect});
 }
 
+void ViewportHeader::buildSnap()
+{
+    mSnap = button("magnet", "Snap");
+    mSnap->setCheckable(true);
+    mSnap->setPopupMode(QToolButton::MenuButtonPopup);
+    auto* menu = new HeaderMenu(mView, mSnap);
+    mSnap->setMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        activateView();
+        menu->clear();
+        fillSnapMenu(menu);
+    });
+    connect(mSnap, &QToolButton::clicked, this, [this] {
+        activateView();
+        const Tool t = tools::current() == Tool::Rotate || tools::current() == Tool::Scale ? tools::current() : Tool::Move;
+        actions::run(std::string("snap.") + tools::snapKey(t) + "Increment");
+        refresh();
+    });
+    // Not in the labelled list: its text is the snap state, shown at every header width.
+    add(mSnap, true, 4, [this](QMenu* m) { hdrSubmenu(m, "Snap", [this](QMenu* s) { fillSnapMenu(s); }); });
+}
+
 void ViewportHeader::buildCamera()
 {
     mCamera = popover("camera", "Camera", [this](QMenu* m) { fillCameraMenu(m); }, false);
@@ -1025,7 +1165,7 @@ void ViewportHeader::buildCamera()
         const scene::Node* n = scene::Graph::current().node(mView->lookThroughCamera());
         if (!n)
         {
-            log::info("{} is a built-in view; there is no camera node to select.", mView->viewName());
+            log::info("{} is a built-in view, so there is no camera node to select.", mView->viewName());
             return;
         }
         try
@@ -1186,6 +1326,35 @@ void ViewportHeader::fillSoftSelectMenu(QMenu* m, bool withToggle)
     m->addAction(a);
 }
 
+/** The snap button lights while any snapping is on and names what is: each increment's step, then the snap targets. */
+void ViewportHeader::refreshSnap()
+{
+    QStringList on;
+    auto step = [](double v) { return QString::number(v, 'g', 4); };
+    if (IncrementSnap s = tools::incrementSnap(Tool::Move); s.enabled)
+        on << step(s.step) + " cm";
+    if (IncrementSnap s = tools::incrementSnap(Tool::Rotate); s.enabled)
+        on << step(s.step) + QChar(0x00B0);
+    if (IncrementSnap s = tools::incrementSnap(Tool::Scale); s.enabled)
+        on << QChar(0x00D7) + step(s.step);
+    for (auto [flag, label] : {std::pair{SnapGrid, "Grid"}, {SnapEdge, "Edge"}, {SnapVertex, "Vertex"}, {SnapSurface, "Surface"}})
+        if (tools::snaps() & flag)
+            on << label;
+    const QString text = on.join("  ");
+    {
+        QSignalBlocker block(mSnap);
+        mSnap->setChecked(!on.isEmpty());
+    }
+    if (const QVariant shown = mSnap->property("lilaLabel"); shown.isValid() && shown.toString() == text)
+        return;
+    mSnap->setProperty("lilaLabel", text);
+    mSnap->setText(text);
+    mSnap->setToolButtonStyle(text.isEmpty() ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+    mSnap->setToolTip(text.isEmpty() ? QString("Snap: off\nClick to snap the current tool to its increment")
+                                     : "Snap: " + on.join(", ") + "\nClick to turn the current tool's increment snap on or off");
+    layoutItems();
+}
+
 void ViewportHeader::fillSnapMenu(QMenu* m)
 {
     m->addSection("Increments");
@@ -1238,7 +1407,7 @@ void ViewportHeader::fillSnapMenu(QMenu* m)
     QAction* abs = m->addAction("Snap to World Grid");
     abs->setCheckable(true);
     abs->setChecked(PrefStore::get().value<bool>("general", absKey, false));
-    abs->setToolTip("Move increments land on multiples of the increment instead of stepping from where the drag started");
+    abs->setToolTip("Moves snap to multiples of the increment instead of stepping from where the drag started");
     connect(abs, &QAction::triggered, this, [absKey](bool on) { PrefStore::get().set("general", absKey, on); });
 
     m->addSection("Snap To");
@@ -1289,53 +1458,23 @@ void ViewportHeader::fillSnapMenu(QMenu* m)
     }
 }
 
-void ViewportHeader::fillOverlaysMenu(QMenu* m)
+void ViewportHeader::fillShowMenu(QMenu* m)
 {
     namespace vc = viewportContext;
     m->setToolTipsVisible(true);
-    const bool lilaDraws = viewportRenderers::selected(mView->hudPanel()) == viewportRenderers::kLila;
     auto row = [this, m](const std::string& id, bool enabled = true) { return actionRow(m, id, enabled); };
 
-    m->addSection("Shading");
-    row("viewport.wireOnShaded");
-    row("viewport.modifierEdges");
-    for (const char* id : {"viewport.defaultMaterial", "viewport.greyBaseColor"})
-        if (hdrRelevant(vc::Materials, id, mView))
-            row(id);
-    row("viewport.randomColors");
-    hdrSubmenu(m, "Vertex Colors", [this](QMenu* s) {
-        hdrRadioRows(s, {"viewport.vertexColors.off", "viewport.vertexColors.shaded", "viewport.vertexColors.unlit"}, mView, {});
-        s->addSeparator();
-        hdrRadioRows(s, {"viewport.colorChannel.rgb", "viewport.colorChannel.r", "viewport.colorChannel.g", "viewport.colorChannel.b",
-                         "viewport.colorChannel.a"},
-                     mView, {});
-        s->addSeparator();
-        QAction* gray = s->addAction(hdrLabel("viewport.grayscaleWeights"));
-        gray->setCheckable(true);
-        gray->setChecked(viewportActionState("viewport.grayscaleWeights", mView).value_or(false));
-        connect(gray, &QAction::triggered, this, [] { actions::run("viewport.grayscaleWeights"); });
-    });
-    row("viewport.monotone");
-    row("viewport.toggleBackfaceCulling");
-    row("viewport.toggleOutline");
-    row("viewport.toggleKuwahara");
+    m->addSection("Objects");
+    addObjectTypeRows(m);
 
-    m->addSection("Renderer");
-    hdrSubmenu(m, "Renderer", [this](QMenu* s) { fillRendererMenu(s); });
-    row("viewport.pathTraced", lilaDraws);
-    row("viewport.toggleAA", lilaDraws);
-    QMenu* samples = hdrSubmenu(m, "Antialiasing Samples", [this](QMenu* s) {
-        hdrRadioRows(s, {"viewport.aaSamples2", "viewport.aaSamples4", "viewport.aaSamples8", "viewport.aaTemporal"}, mView, {});
-    });
-    samples->setEnabled(lilaDraws && generalPref(vd::kAaEnabled, true));
-
-    m->addSection("Show");
-    for (const char* id : {"viewport.show.mesh", "viewport.show.curve", "viewport.show.joint", "viewport.show.light", "viewport.toggleGrid",
-                           "viewport.toggleFilmGate", "viewport.toggleResolutionGate", "viewport.toggleImagePlanes"})
+    m->addSection("View");
+    for (const char* id : {"viewport.toggleGrid", "viewport.toggleFilmGate", "viewport.toggleResolutionGate", "viewport.toggleImagePlanes"})
         row(id);
     hdrSubmenu(m, "Image Planes", [this](QMenu* s) { imagePlanes::fillCameraMenu(s, mView->viewName()); });
     for (const viewOverlays::Overlay& o : viewOverlays::all())
         row(viewOverlays::actionId(o.id));
+    if (actions::find("deform.showMorphPaths"))
+        row("deform.showMorphPaths");
     row("viewport.isolate");
     hdrSubmenu(m, "Level of Detail", [this](QMenu* s) { lodDisplay::fillMenu(s, mView); });
 
@@ -1347,17 +1486,82 @@ void ViewportHeader::fillOverlaysMenu(QMenu* m)
     m->addSection("Aids");
     hdrSubmenu(m, "Mesh Display", [this](QMenu* s) { displayAids::fillMenu(s, mView); });
 
-    m->addSection("Selectable");
-    namespace sm = scene::selectionMask;
-    for (sm::Kind k : {sm::Kind::Mesh, sm::Kind::Curve, sm::Kind::Joint, sm::Kind::Light, sm::Kind::Locator, sm::Kind::Other})
-        row(std::string("select.mask.") + sm::name(k));
-
     m->addSection("HUD");
     row("viewport.toggleKeys");
     row("viewport.hud.originAxis");
     QMenu* hudMenu = hdrSubmenu(m, "Heads Up Display", [this](QMenu* s) { hud::fillMenu(s, mView); });
     // Decorated after the fill above is connected, so the option box marks go onto the rows it just made.
     optionBox::decorateMenu(hudMenu);
+}
+
+/**
+ * One row per kind of object with two toggles: whether it draws (eye) and whether clicks can pick it (pointer). Hidden kinds
+ * can't be picked either, so the pointer greys out while the eye is off.
+ */
+void ViewportHeader::addObjectTypeRows(QMenu* m)
+{
+    namespace sm = scene::selectionMask;
+    static constexpr std::pair<sm::Kind, const char*> kTypes[] = {{sm::Kind::Mesh, "Geometry"}, {sm::Kind::Collision, "Collision"},
+                                                                  {sm::Kind::Curve, "Curves"},  {sm::Kind::Joint, "Joints"},
+                                                                  {sm::Kind::Light, "Lights"},  {sm::Kind::Locator, "Locators"},
+                                                                  {sm::Kind::Other, "Other"}};
+    auto* holder = new QWidget(m);
+    auto* grid = new QGridLayout(holder);
+    // Labels start where the menu's own item text does, past the check column.
+    grid->setContentsMargins(28, 0, 8, 0);
+    grid->setHorizontalSpacing(2);
+    grid->setVerticalSpacing(0);
+    grid->setColumnStretch(0, 1);
+    int r = 0;
+    for (auto [kind, label] : kTypes)
+    {
+        const std::string showId = std::string("viewport.show.") + sm::name(kind);
+        const std::string pickId = std::string("select.mask.") + sm::name(kind);
+        auto* name = new QLabel(label, holder);
+        grid->addWidget(name, r, 0);
+        auto toggle = [&](const std::string& id, const char* on, const char* off, int column) -> QToolButton* {
+            if (!actions::find(id))
+                return nullptr;
+            auto* b = new QToolButton(holder);
+            // Not checkable: the eye or eye-off glyph is the state, which reads without a filled box or colour.
+            b->setAutoRaise(true);
+            b->setFixedSize(24, 22);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setIconSize(QSize(kHeaderIcon, kHeaderIcon));
+            b->setToolTip(hdrTip(id));
+            b->setProperty("lilaOnIcon", on);
+            b->setProperty("lilaOffIcon", off);
+            grid->addWidget(b, r, column);
+            return b;
+        };
+        QToolButton* eye = toggle(showId, "eye", "eye-off", 1);
+        QToolButton* pick = toggle(pickId, "pointer", "pointer-off", 2);
+        auto sync = [this, eye, pick, name, showId, pickId] {
+            const bool shown = !eye || viewportActionState(showId, mView).value_or(true);
+            for (auto [b, id] : {std::pair{eye, showId}, {pick, pickId}})
+                if (b)
+                {
+                    const bool on = viewportActionState(id, mView).value_or(true);
+                    b->setIcon(icon(b->property(on ? "lilaOnIcon" : "lilaOffIcon").toString()));
+                }
+            if (pick)
+                pick->setEnabled(shown);
+            name->setEnabled(shown);
+        };
+        for (auto [b, id] : {std::pair{eye, showId}, {pick, pickId}})
+            if (b)
+                connect(b, &QToolButton::clicked, this, [this, id, sync] {
+                    activateView();
+                    actions::run(id);
+                    sync();
+                    refresh();
+                });
+        sync();
+        ++r;
+    }
+    auto* a = new QWidgetAction(m);
+    a->setDefaultWidget(holder);
+    m->addAction(a);
 }
 
 QAction* ViewportHeader::actionRow(QMenu* m, const std::string& id, bool enabled)
@@ -1514,6 +1718,7 @@ void ViewportHeader::fillRendererMenu(QMenu* s)
             connect(s->addAction("Renderer Settings..."), &QAction::triggered, this, [this] { hdrShowRendererSettings(this, mView->hudPanel()); });
         }
     }
+    basicRenderer::addMenuItem(s);
 }
 
 void ViewportHeader::fillCameraMenu(QMenu* m)
@@ -1554,6 +1759,8 @@ void ViewportHeader::refresh()
         QSignalBlocker block(mSoftSelect);
         mSoftSelect->setChecked(generalPref(scene::softSelect::kEnabled, false));
     }
+    if (mSnap)
+        refreshSnap();
     for (auto& [b, id] : mActionButtons)
     {
         if (std::optional<bool> on = hdrActionState(id, mView))

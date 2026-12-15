@@ -2,9 +2,20 @@
 #include "core/Release.h"
 
 #include "scene/LightingChannels.h"
+#include "scene/MeshPaging.h"
+#include "scene/NodeBounds.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/SceneIndex.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/VolumeDisplay.h"
+
+#include "core/Progress.h"
+#include "ui/ViewportTool.h"
+
+#include <QCoreApplication>
+#include <QTimer>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <thread>
 
@@ -19,7 +30,7 @@ struct MeshSettings
 {
     bool render = false; // a render view: shaded, no wire, highlight, isolation or preselection
     heightfieldDisplay::Settings terrain; // terrains drawn from their heights, and how
-    bool wireframe = false, wireOnShaded = false, showMaterials = false, smoothSubdivisions = false, inherit = false, maskShown = true;
+    bool wireframe = false, wireOnShaded = false, showMaterials = false, smoothSubdivisions = false, inherit = false, maskShown = true, collisionShown = true;
     bool modifierEdges = false; // component editing draws the modifiers' added edges, faintly
     bool randomColors = false;
     viewportDisplay::RandomPalette randomPalette = viewportDisplay::RandomPalette::Contrast;
@@ -52,28 +63,211 @@ struct MeshEntry
     /** Set instead of draws when the node is a terrain on the heightfield draw path, with the paint layers it was built from. */
     std::optional<render::HeightfieldDraw> heightfield;
     std::string layers;
+    /** Drawn from the mesh's stored stand-in (far away), not the mesh. */
+    bool proxy = false;
 };
 
 /** Modifier-added edges are drawn at this fraction of the wire colour the mesh would otherwise get. */
 constexpr float kModifierWireShade = 0.5f;
 
+/** The edges of a cube from 0 to 1. */
+std::shared_ptr<const render::RenderMesh> unitBoxWire()
+{
+    static const std::shared_ptr<const render::RenderMesh> box = [] {
+        auto m = std::make_shared<render::RenderMesh>();
+        for (int axis = 0; axis < 3; ++axis)
+            for (int k = 0; k < 4; ++k)
+            {
+                glm::vec3 a(0.0f);
+                a[(axis + 1) % 3] = float(k & 1);
+                a[(axis + 2) % 3] = float(k >> 1);
+                glm::vec3 b = a;
+                b[axis] = 1.0f;
+                m->edgePoints.push_back(a);
+                m->edgePoints.push_back(b);
+            }
+        m->boundsMax = glm::vec3(1.0f);
+        return m;
+    }();
+    return box;
+}
+
+/** A box from lo to hi (object space) as wire, at the node and its array copies. */
+render::MeshDraw boxDraw(const scene::Graph& g, const scene::Node& n, const glm::dvec3& lo, const glm::dvec3& hi, float drawOffset)
+{
+    render::MeshDraw b;
+    b.mesh = unitBoxWire();
+    const glm::dvec3 size = glm::max(hi - lo, glm::dvec3(1e-6));
+    const glm::dmat4 box = glm::translate(glm::dmat4(1.0), lo) * glm::scale(glm::dmat4(1.0), size);
+    b.world = shownWorld(n) * box;
+    b.node = uint64_t(n.id());
+    b.drawOffset = drawOffset;
+    b.flags = render::DrawWire | render::DrawWireDepth;
+    b.wireColor = layerLineColor(g, n.id(), glm::vec4(0.0f));
+    if (const auto copies = arrayPlacements(g, n.id(), n.as<glm::dmat4>(scene::Transform::kWorldMatrix)))
+    {
+        auto placed = std::make_shared<std::vector<glm::mat4>>();
+        for (const glm::mat4& c : *copies)
+            placed->push_back(glm::mat4(glm::inverse(box) * glm::dmat4(c) * box));
+        b.instances = std::move(placed);
+    }
+    return b;
+}
+
+/** The bounding box of a node's mesh as wire, at the node and its array copies. */
+render::MeshDraw boxDraw(const scene::Graph& g, const scene::Node& n, const render::RenderMesh& mesh, float drawOffset)
+{
+    return boxDraw(g, n, glm::dvec3(mesh.boundsMin), glm::dvec3(mesh.boundsMax), drawOffset);
+}
+
+/**
+ * Once: redraw when a paged mesh lands, and every couple of seconds drop meshes read in long ago while over budget.
+ * Never while a modal operation runs, which may hold meshes it read.
+ */
+void ensurePagingHooks()
+{
+    static bool done = false;
+    if (std::exchange(done, true) || !QCoreApplication::instance())
+        return;
+    scene::paging::addListener([] { viewportTools::requestRedraw(); });
+    // Landing meshes arrive with their render copies built on the reader thread, so the frame that shows them is cheap.
+    scene::paging::setReadHooks([](const scene::MeshPtr& m) { return buildRenderMeshDetached(m, true); },
+                                [](const scene::MeshPtr& m, const std::shared_ptr<void>& built) { adoptRenderMesh(m, built); });
+    auto* timer = new QTimer(QCoreApplication::instance());
+    timer->setInterval(2000);
+    QObject::connect(timer, &QTimer::timeout, [] {
+        if (progress::modal())
+            return;
+        scene::paging::trim(scene::Graph::current());
+        // Over budget, views let go of their off-screen meshes as they draw, for the next trim to drop.
+        if (scene::paging::overBudget())
+            viewportTools::requestRedraw();
+    });
+    timer->start();
+}
+
+/** What paged meshes need from the view: its frustum, eye and pixels per unit at unit distance. */
+struct PagingView
+{
+    std::array<glm::dvec4, 5> planes;
+    glm::dvec3 eye{0.0};
+    double focal = 1.0;
+    bool ortho = false;
+    double minPixels = 2.0;
+    double proxyPixels = 250.0;
+
+    PagingView(const render::FrameState& s, int heightPx)
+    {
+        const glm::dmat4 m = s.proj * s.view;
+        auto row = [&](int r) { return glm::dvec4(m[0][r], m[1][r], m[2][r], m[3][r]); };
+        planes = {row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1), row(3) - row(2)};
+        for (glm::dvec4& p : planes)
+            if (const double len = glm::length(glm::dvec3(p)); len > 0.0)
+                p /= len;
+        eye = glm::dvec3(glm::inverse(s.view)[3]);
+        ortho = s.proj[3][3] == 1.0;
+        // Vulkan's projection flips Y, so [1][1] is negative.
+        focal = std::abs(s.proj[1][1]) * 0.5 * double(std::max(heightPx, 1));
+        minPixels = PrefStore::get().value<double>("general", "/viewport/streamMinPixels", 2.0);
+        proxyPixels = PrefStore::get().value<double>("general", "/viewport/proxyPixels", 250.0);
+    }
+
+    /** How many pixels across a sphere shows, 0 when it is off screen. */
+    double pixels(const glm::dvec3& c, double r) const
+    {
+        for (const glm::dvec4& p : planes)
+            if (glm::dot(glm::dvec3(p), c) + p.w < -r)
+                return 0.0;
+        const double dist = ortho ? 1.0 : glm::length(c - eye) - r;
+        return dist <= 1e-6 ? 1e12 : 2.0 * r * focal / dist;
+    }
+};
+
+/** How many pixels across a paged mesh shows, by its stored bounds: 0 off screen, huge without bounds. */
+double recordPixels(const scene::Node& n, const scene::paging::PagedMesh& rec, const PagingView& view)
+{
+    const auto bounds = rec.bounds();
+    if (!bounds)
+        return 1e12;
+    const glm::dmat4 world = shownWorld(n);
+    const glm::dvec3 lo = bounds->first, hi = bounds->second;
+    const glm::dvec3 c = glm::dvec3(world * glm::dvec4((lo + hi) * 0.5, 1.0));
+    const double scale = std::sqrt(std::max({glm::dot(glm::dvec3(world[0]), glm::dvec3(world[0])), glm::dot(glm::dvec3(world[1]), glm::dvec3(world[1])),
+                                             glm::dot(glm::dvec3(world[2]), glm::dvec3(world[2]))}));
+    return view.pixels(c, glm::length(hi - lo) * 0.5 * scale);
+}
+
+/**
+ * A mesh node whose mesh is still on disk: its bounding box while it is read in, nothing when it is off screen or too
+ * small to see. Returns how many pixels it shows across, to order the reads; 0 for none wanted, a huge value when the
+ * file gave no bounds to judge by.
+ */
+double pagedEntry(MeshEntry& e, const scene::Graph& g, const scene::Node& n, const scene::sceneIndex::Hierarchy& hierarchy,
+                  const scene::isolation::Set* iso, const PagingView& view)
+{
+    e.draws.clear();
+    e.modifierWire.clear();
+    e.shown.reset();
+    e.heightfield.reset();
+    // Built again as soon as the read lands.
+    e.pass = ~uint64_t(0);
+    const scene::NodeId id = n.id();
+    if (!hierarchy.visible(id) || (iso && !iso->shows(id)))
+        return 0.0;
+    const scene::paging::PagedPtr rec = scene::paging::record(n, scene::MeshNode::kOutMesh);
+    const auto bounds = rec ? rec->bounds() : std::nullopt;
+    if (!bounds)
+        return 1e12;
+    const double px = recordPixels(n, *rec, view);
+    if (px < view.minPixels)
+        return 0.0;
+    e.draws.push_back(boxDraw(g, n, bounds->first, bounds->second, 0.0f));
+    e.world = shownWorld(n);
+    return px;
+}
+
+/** True when a mesh trim could free is off screen, so its draws can let go of it while memory is short. */
+bool pagedOffscreen(scene::Graph& g, const scene::Node& n, const MeshEntry& e, const PagingView& view)
+{
+    // Stored bounds for a paged mesh, the mesh's own for one in memory.
+    const geo::Bounds b = scene::objectBounds(g, n.id());
+    if (!b.valid())
+        return false;
+    const glm::dvec3 lo = b.min, hi = b.max;
+    const glm::dvec3 c = glm::dvec3(e.world * glm::dvec4((lo + hi) * 0.5, 1.0));
+    const double scale = std::sqrt(std::max({glm::dot(glm::dvec3(e.world[0]), glm::dvec3(e.world[0])),
+                                             glm::dot(glm::dvec3(e.world[1]), glm::dvec3(e.world[1])),
+                                             glm::dot(glm::dvec3(e.world[2]), glm::dvec3(e.world[2]))}));
+    return view.pixels(c, glm::length(hi - lo) * 0.5 * scale) < view.minPixels;
+}
+
 /** The node's draws under these settings, or none when it is hidden. */
 void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const scene::sceneIndex::Hierarchy& hierarchy,
-                const scene::isolation::Set* iso, bool hilite, bool selected)
+                const scene::isolation::Set* iso, bool hilite, bool selected, const scene::MeshPtr* proxy = nullptr)
 {
     const scene::Node& n = *e.node;
     const scene::NodeId id = n.id();
     e.pass = n.evaluatedPass();
+    e.proxy = proxy != nullptr;
+    // A stand-in draws plainly: no smoothing, partial isolation, instancing or modifier edges.
+    if (proxy)
+        iso = nullptr;
     e.hilite = hilite;
     e.draws.clear();
     e.modifierWire.clear();
     e.wireDeferred = false;
     e.shown.reset();
     e.heightfield.reset();
-    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !set.maskShown)
+    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !(scene::selectionMask::isCollisionName(n.name()) ? set.collisionShown : set.maskShown))
         return;
+    using scene::objectDisplay::State;
+    const auto applies = [&](State s) { return scene::objectDisplay::source(g, id, s) != scene::kNoNode; };
+    if (set.render && applies(State::NoRender))
+        return;
+    const uint32_t shadows = (applies(State::NoCast) ? uint32_t(render::DrawNoCast) : 0u) | (applies(State::NoReceive) ? uint32_t(render::DrawNoReceive) : 0u);
+    const bool boxed = !set.render && !hilite && applies(State::BoundingBox);
     // Component editing works on the mesh, so a terrain being edited draws as one.
-    if (set.terrain.drawsHeightfields() && !hilite)
+    if (set.terrain.drawsHeightfields() && !hilite && !boxed)
         if (std::optional<render::HeightfieldDraw> d = heightfieldDisplay::drawFor(g, id, set.terrain, set.showMaterials))
         {
             e.world = shownWorld(n);
@@ -82,29 +276,30 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
             d->flags = set.wireframe ? render::DrawWire : render::DrawShaded | (set.wireOnShaded ? render::DrawWire : 0u);
             if (const scene::displayLayers::Display layer = scene::displayLayers::display(g, id); layer.color)
                 d->wireColor = glm::vec4(viewportDisplay::layerTint(glm::vec3(*layer.color)), 1.0f);
+            d->flags |= shadows;
             e.layers = heightfieldDisplay::layersSource(n);
             e.heightfield = std::move(d);
             return;
         }
-    const int smooth = int(n.as<int64_t>(scene::MeshNode::kSmoothPreview));
-    const scene::MeshPtr& outMesh = n.as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    const int smooth = proxy ? 0 : int(n.as<int64_t>(scene::MeshNode::kSmoothPreview));
+    const scene::MeshPtr& outMesh = proxy ? *proxy : n.as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
     scene::MeshPtr shown = smoothedFor(outMesh, smooth);
     std::vector<render::Material> hooked;
     const bool previewed = shown && viewportHooks::hookedMaterials(id, *shown, hooked);
     const bool textured = (set.showMaterials || previewed) && shown;
     const bool tangents = textured && (previewed || needsTangents(*shown));
     // Geometry nodes instances draw each referenced mesh once, instanced, unless something needs the flat mesh's own draw.
-    const auto cageWire = set.smoothSubdivisions ? nullptr : smoothCageFor(outMesh, smooth);
+    const auto cageWire = set.smoothSubdivisions || proxy ? nullptr : smoothCageFor(outMesh, smooth);
     // Modifiers that add edges (a bevel) get their added edges drawn apart from the mesh's real ones.
     auto part = isolate::masked(iso, id, shown, smooth, tangents, cageWire.get());
     gn::InstanceViewPtr instanced;
-    if (smooth == 0 && !previewed && !hilite && !part && !cageWire)
+    if (smooth == 0 && !previewed && !hilite && !part && !cageWire && !proxy)
         instanced = gn::instanceViewFor(g, id);
     // The flattened output of an instanced result holds only the geometry beside its instances, so its instances
     // draw even where its modifiers added edges (a generator on an empty mesh always does).
-    const scene::MeshPtr cage = instanced || set.render || n.type().isA("lattice") ? nullptr : scene::modifiers::cage(g, id);
+    const scene::MeshPtr cage = instanced || proxy || set.render || n.type().isA("lattice") ? nullptr : scene::modifiers::cage(g, id);
     const bool modified = modifiersAddEdges(cage, outMesh);
-    auto rm = instanced ? nullptr : renderMeshFor(shown, tangents, id);
+    auto rm = instanced ? nullptr : renderMeshFor(shown, tangents, proxy ? scene::kNoNode : id);
     if (!rm && !instanced)
     {
         // A mesh with faces but no render copy yet tries again next frame.
@@ -143,7 +338,14 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
         d.vertexColors = set.vertexColors;
         d.colorChannel = set.colorChannel;
     }
-    d.flags = 0;
+    if (boxed)
+    {
+        if (const auto whole = renderMeshFor(shown, tangents, id))
+            e.draws.push_back(boxDraw(g, n, *whole, d.drawOffset));
+        e.arrayed = hierarchy.arrayAbove(id);
+        return;
+    }
+    d.flags = shadows;
     // Lattices are cages to see through, so they only ever draw as wire.
     const bool wireOnly = n.type().isA("lattice");
     const scene::displayLayers::Display layer = scene::displayLayers::display(g, id);
@@ -178,7 +380,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     }
     else if (!modified)
         e.draws.push_back(std::move(d));
-    else if (!(showsWire || set.modifierEdges || selected))
+    else if (!(showsWire || selected))
     {
         // Laying the cage onto the result costs seconds on a big generated mesh: wait until something shows the wire.
         e.draws.push_back(std::move(d));
@@ -211,7 +413,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
         if (set.modifierEdges && wire.added)
             lines(wire.added, render::DrawWire, 1);
         if (!hilite && wire.real)
-            lines(wire.real, showsWire || set.modifierEdges ? render::DrawWire : 0u, 0);
+            lines(wire.real, showsWire ? render::DrawWire : 0u, 0);
     }
 }
 
@@ -231,6 +433,7 @@ MeshSettings meshSettings(scene::Graph& g, const ViewportWidget::RenderView* rv,
     set.modifierEdges = p.value<bool>("general", viewportDisplay::kModifierEdges, false);
     set.inherit = scene::inheritVisibility();
     set.maskShown = scene::selectionMask::shown(scene::selectionMask::Kind::Mesh);
+    set.collisionShown = scene::selectionMask::shown(scene::selectionMask::Kind::Collision);
     set.vertexColors = viewportDisplay::vertexColorMode();
     set.colorChannel = viewportDisplay::colorChannel();
     set.componentWire = componentPalette().wire;
@@ -268,9 +471,16 @@ struct ViewportWidget::MeshDrawCache
     render::DrawList emitted;
     std::vector<EmittedDraw> emittedFrom;
     glm::vec4 emittedSnapColor{0.0f};
+    /** The view and paging state the paged entries' boxes were judged for; they are judged again when either changes. */
+    glm::dmat4 pagedView{0.0}, pagedProj{0.0};
+    uint64_t pagedVersion = ~uint64_t(0), pagedStructure = 0;
 };
 
-void ViewportWidget::MeshDrawCacheDelete::operator()(MeshDrawCache* c) const { delete c; }
+void ViewportWidget::MeshDrawCacheDelete::operator()(MeshDrawCache* c) const
+{
+    scene::paging::endRequester(c);
+    delete c;
+}
 
 namespace
 {
@@ -307,6 +517,9 @@ void prewarmRebuilds(scene::Graph& g, Cache& cache, const std::vector<scene::Nod
             continue;
         if (set.terrain.drawsHeightfields() && heightfieldDisplay::heightfieldOf(g, id))
             continue;
+        // A mesh still on disk is read in the background (live) or when the frame finds it in view (captures).
+        if (scene::paging::pagedOut(n, scene::MeshNode::kOutMesh))
+            continue;
         const scene::MeshPtr& outMesh = n.as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
         // An instanced result draws the geometry beside its instances and each referenced mesh.
         if (gn::InstanceViewPtr view = gn::instanceViewFor(g, id))
@@ -342,7 +555,13 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
     MeshDrawCache& c = *mMeshDraws;
     const std::vector<scene::Node*>* meshList = nullptr;
     const scene::sceneIndex::Hierarchy* hierarchyOf = nullptr;
-    const MeshSettings set = meshSettings(g, rv, mIsolation, mDisplayEpoch, devicePixelRatioF());
+    MeshSettings set = meshSettings(g, rv, mIsolation, mDisplayEpoch, devicePixelRatioF());
+    if (mCapture && mCapture->wireframe)
+        set.wireframe = *mCapture->wireframe;
+    if (mCapture && mCapture->wireOnShaded)
+        set.wireOnShaded = *mCapture->wireOnShaded;
+    // A capture builds its own draws, so the live view's cache is left as it is.
+    const bool live = !rv && !mCapture;
     {
         LILA_ZONE_N("drawMeshNodes index");
         meshList = &scene::sceneIndex::ofType(g, "mesh");
@@ -354,8 +573,8 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
 
     // A render view draws its own way and keeps nothing.
     MeshDrawCache scratch;
-    MeshDrawCache& cache = rv ? scratch : c;
-    if (!rv && !(set == c.settings))
+    MeshDrawCache& cache = live ? c : scratch;
+    if (live && !(set == c.settings))
     {
         c.settings = set;
         ++c.settingsId;
@@ -394,7 +613,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
     }
 
     // Meshes die when the releaser frees what held them, long after the frame that let go of them.
-    if (!rv && release::finished() != cache.sweptAt)
+    if (live && release::finished() != cache.sweptAt)
     {
         cache.sweptAt = release::finished();
         dropExpiredRenderMeshes();
@@ -402,7 +621,7 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
 
     std::unordered_set<scene::NodeId> hilite;
     const bool componentMode = scene::components::mode() != scene::ComponentMode::Object;
-    if (!rv && componentMode)
+    if (!rv && componentMode && (!mCapture || mCapture->components))
         for (scene::NodeId id : hilited(mIsolation))
             hilite.insert(id);
     std::unordered_set<scene::NodeId> selected;
@@ -410,15 +629,29 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         selected.insert(g.selection().begin(), g.selection().end());
     const viewportDisplay::SelectionOrderColors order = viewportDisplay::selectionOrderColors(g);
     const glm::vec4 snapColor = themeLinear("wireSnapSurface", kSnapSurfaceWireColor);
-    const std::vector<scene::NodeId> snaps = rv ? std::vector<scene::NodeId>() : surfaceSnap::surfaces();
-    const ViewportTool* tool = rv ? nullptr : viewportTools::active();
+    const std::vector<scene::NodeId> snaps = live ? surfaceSnap::surfaces() : std::vector<scene::NodeId>();
+    const ViewportTool* tool = live ? viewportTools::active() : nullptr;
     std::vector<EmittedDraw> from;
     from.reserve(meshes.size());
     bool rebuilt = false;
-    const scene::NodeId pickHover = rv ? scene::kNoNode : viewportTools::hoverHighlight();
-    const bool preselecting = !rv &&mPreselect.mode == scene::ComponentMode::Object && !componentMode && mPreselect.node != scene::kNoNode;
+    const scene::NodeId pickHover = live ? viewportTools::hoverHighlight() : scene::kNoNode;
+    const bool preselecting = live && mPreselect.mode == scene::ComponentMode::Object && !componentMode && mPreselect.node != scene::kNoNode;
 
     prewarmRebuilds(g, cache, meshes, set, hierarchy, iso, lodHidden, hilite);
+    const PagingView pagingView(s, rv ? rv->height : pixelSize().height());
+    const bool pagingTight = live && scene::paging::overBudget();
+    // Paged entries are judged again only when the view, the scene or a landed read changes what they show.
+    const bool pagingFresh = !live || s.view != cache.pagedView || s.proj != cache.pagedProj || scene::paging::version() != cache.pagedVersion ||
+                             g.structure() != cache.pagedStructure;
+    if (live)
+    {
+        ensurePagingHooks();
+        cache.pagedView = s.view;
+        cache.pagedProj = s.proj;
+        cache.pagedVersion = scene::paging::version();
+        cache.pagedStructure = g.structure();
+    }
+    std::vector<std::pair<double, const scene::Node*>> pagedWanted, pagedProxies;
     for (size_t i = 0; i < meshes.size(); ++i)
     {
         MeshEntry& e = cache.entries[i];
@@ -427,10 +660,53 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         auto [over, added] = cache.overridden.try_emplace(&n.type());
         if (added)
             over->second = overridden(n);
-        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id))
+        // Checked every frame as well as on rebuild: a rename does not rebuild the entry.
+        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id) ||
+            (!set.collisionShown && scene::selectionMask::isCollisionName(n.name())))
             continue;
         const bool hot = hilite.contains(id);
-        if (e.pass != n.evaluatedPass() || e.settings != cache.settingsId || e.hilite != hot || rv ||
+        // Live views read meshes still on disk in the background; captures and renders read them now.
+        const bool pagedOut = !hot && scene::paging::pagedOut(n, scene::MeshNode::kOutMesh);
+        if (!live && pagedOut && pagedEntry(e, g, n, hierarchy, iso, pagingView) <= 0.0)
+            continue; // off a capture's view: stays on disk
+        // Far away, a paged mesh draws its stored stand-in, read on its own; up close the mesh itself.
+        const scene::paging::PagedPtr rec = live && !hot ? scene::paging::record(n, scene::MeshNode::kOutMesh) : nullptr;
+        const double recPx = rec && rec->proxy ? recordPixels(n, *rec, pagingView) : -1.0;
+        const bool far = recPx >= 0.0 && recPx < pagingView.proxyPixels * (e.proxy ? 1.25 : 1.0);
+        const scene::MeshPtr proxy = far ? scene::paging::proxyMesh(n, scene::MeshNode::kOutMesh) : nullptr;
+        if (far && !proxy && recPx >= pagingView.minPixels && pagingFresh)
+            pagedProxies.emplace_back(recPx, &n);
+        if (proxy)
+        {
+            if (!e.proxy || e.shown != proxy || e.settings != cache.settingsId || e.hilite)
+            {
+                buildEntry(e, g, set, hierarchy, iso, false, selected.contains(id), &proxy);
+                e.settings = cache.settingsId;
+                e.pass = ~uint64_t(0);
+                rebuilt = true;
+            }
+        }
+        else if (live && pagedOut)
+        {
+            if (pagingFresh || e.pass != ~uint64_t(0))
+            {
+                rebuilt = true;
+                if (const double px = pagedEntry(e, g, n, hierarchy, iso, pagingView); px > 0.0 && !far)
+                    pagedWanted.emplace_back(px, &n);
+            }
+        }
+        else if (live && pagingTight && !hot && !selected.contains(id) && (e.shown || e.pass == ~uint64_t(0)) &&
+                 scene::paging::mayPage(g, n) && pagedOffscreen(g, n, e, pagingView))
+        {
+            // Memory is short: an off-screen paged mesh lets go of its draws so trim can drop it, and stays let go
+            // (not rebuilt) while it is off screen.
+            e.draws.clear();
+            e.modifierWire.clear();
+            e.shown.reset();
+            e.pass = ~uint64_t(0);
+            continue;
+        }
+        else if (e.pass != n.evaluatedPass() || e.settings != cache.settingsId || e.hilite != hot || !live ||
             (e.heightfield && e.layers != heightfieldDisplay::layersSource(n)) || (e.wireDeferred && selected.contains(id)))
         {
             LILA_ZONE_N("buildFrame rebuild mesh node");
@@ -438,6 +714,8 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
             e.settings = cache.settingsId;
             rebuilt = true;
         }
+        if (live && e.shown && !e.proxy)
+            scene::paging::touch(n);
         if (e.draws.empty() && !e.heightfield)
             continue;
         if (aids && !e.heightfield)
@@ -459,12 +737,25 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
             continue;
         }
         const bool snap = !snaps.empty() && std::ranges::find(snaps, id) != snaps.end();
+        // Modifier edges show only on the selection; entries keep them so selecting needs no rebuild.
+        const bool modifierEdgesShown = hot || selected.contains(id);
         for (uint32_t k = 0; k < e.draws.size(); ++k)
-            from.push_back({uint32_t(i), k, flags, snap});
+            if (modifierEdgesShown || k >= e.modifierWire.size() || !e.modifierWire[k])
+                from.push_back({uint32_t(i), k, flags, snap});
+    }
+
+    // A fresh look replaces what this view asked for before: reads it no longer wants are dropped unread.
+    if (live && pagingFresh)
+    {
+        scene::paging::beginRequestRound(&c);
+        for (const auto& [px, node] : pagedWanted)
+            scene::paging::requestAsync(g, *node, scene::MeshNode::kOutMesh, px, &c);
+        for (const auto& [px, node] : pagedProxies)
+            scene::paging::requestProxyAsync(g, *node, scene::MeshNode::kOutMesh, px, &c);
     }
 
     // The same draws as last frame: hand its list over rather than copying every draw again.
-    const bool share = !rv && s.meshes.empty();
+    const bool share = live && s.meshes.empty();
     if (share && !rebuilt && from == c.emittedFrom && snapColor == c.emittedSnapColor)
     {
         s.meshes = c.emitted;

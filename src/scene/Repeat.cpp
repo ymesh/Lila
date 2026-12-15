@@ -6,7 +6,6 @@
 #include "scene/TransformOps.h"
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtx/matrix_decompose.hpp>
 
 namespace lila::scene::repeat
 {
@@ -28,6 +27,10 @@ void setWorldMatrix(Graph& g, NodeId id, const glm::dmat4& world, std::optional<
     const glm::dmat4 parentWorld = parent == kNoNode ? glm::dmat4(1.0) : std::get<glm::dmat4>(g.value({parent, Transform::kWorldMatrix, -1}));
     const glm::dmat4 m = glm::inverse(parentWorld) * world;
 
+    glm::dvec3 scale;
+    glm::dquat orientation;
+    if (!scaleAndRotation(m, scale, orientation))
+        return;
     // Placing a copy is not a channel edit, so locked channels (copied from its source) take the new value too.
     std::vector<PlugRef> relock;
     for (int attr : {Transform::kTranslate, Transform::kRotate, Transform::kScale})
@@ -38,10 +41,6 @@ void setWorldMatrix(Graph& g, NodeId id, const glm::dmat4& world, std::optional<
                 g.setLocked(relock.back(), false);
             }
 
-    glm::dvec3 scale, translation, skew;
-    glm::dquat orientation;
-    glm::dvec4 perspective;
-    glm::decompose(m, scale, orientation, translation, skew, perspective);
     const auto order = RotateOrder(n->as<int64_t>(Transform::kRotateOrder));
     const auto* t = dynamic_cast<const Transform*>(n);
     const glm::dmat3 pre = t ? glm::dmat3(t->preRotation()) : glm::dmat3(1.0);

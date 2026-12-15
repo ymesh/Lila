@@ -128,9 +128,9 @@ TEST_CASE("seamFind: a terrain past the stepped-preview size is read as its full
 {
     load();
     run("newScene");
-    const json t = run("terrainCreate", {{"flat", true}, {"size", json::array({4000, 4000})}, {"resolution", 2101}, {"name", "Big"}});
+    const json t = run("terrainCreate", {{"flat", true}, {"size", json::array({4000, 4000})}, {"resolution", 2901}, {"name", "Big"}});
     const std::string terrain = t["mesh"].get<std::string>();
-    REQUIRE(evaluatedMesh(terrain).numPoints() < size_t(2101) * 2101);
+    REQUIRE(evaluatedMesh(terrain).numPoints() < size_t(2901) * 2901);
     const std::string wall = box("BigWall", {-200, -20, -10}, {200, 280, 10}, 4);
     const json r = run("seamFind", {{"args", {wall}}, {"terrain", terrain}});
     CHECK(r["terrain"] == "heightfield");

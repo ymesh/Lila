@@ -10,6 +10,11 @@
 #include <string>
 #include <vector>
 
+namespace lila::nedo
+{
+class Network;
+}
+
 namespace tailor
 {
 
@@ -230,11 +235,26 @@ struct Sdf
 Sdf sdfFromMesh(const std::vector<Vec3>& points, const std::vector<std::array<int, 3>>& tris, float cell, float padding,
                 const Vec3* clipLo = nullptr, const Vec3* clipHi = nullptr);
 
+/** Vbd: augmented vertex block descent. Nedo: the learned optimizer (src/nedo), which reads only energy gradients. */
+enum class SolverKind : uint8_t
+{
+    Vbd,
+    Nedo
+};
+
 struct SolverSettings
 {
     float dt = 1.f / 60.f;
     int substeps = 2;
     int iterations = 10;
+    SolverKind solver = SolverKind::Vbd;
+    int nedoSubsteps = 5;   // 1/300 s steps at 60 fps, the step the network trained on
+    int nedoIterations = 5; // the quality dial: 4-5 for previews, 20-30 for finals
+    const lila::nedo::Network* network = nullptr; // NeDO weights; null reads the shipped ones
+    /** Plastic creases: a fold bent further than this from its rest angle (radians) keeps the excess. 0 is elastic. */
+    float creaseYield = 0.f;
+    /** Each radian of plastic folding raises that fold's yield by this much (work hardening). */
+    float creaseHardening = 0.5f;
     Vec3 gravity{0.f, -9.81f, 0.f};
     float collisionThickness = 0.004f;
     bool selfCollision = true;
@@ -272,6 +292,25 @@ public:
     std::vector<Vec3>& velocitiesMutable() { return v_; }
     /** Per-vertex stretch ratio (current / rest), for the fit map. */
     std::vector<float> strainMap() const;
+
+    /** How the last substep ended, measured the same way whichever solver ran. */
+    struct Stats
+    {
+        double residual = 0.0;  // RMS gradient of the incremental potential over the moving vertices, N
+        double potential = 0.0; // the incremental potential itself, J
+        int intersections = 0;  // vertices that crossed a triangle they were near when the substep began
+        int bodyPenetrations = 0; // moving vertices inside a collider
+        int iterations = 0;
+    };
+    /** Measures the state the last step ended in. Costs about one solver iteration. */
+    Stats measure() const;
+    /**
+     * The solver's model and state as JSON text: rest shapes, stiffnesses, hinges, links, masses and positions, all
+     * a trainer needs to rebuild the incremental potential (tools/nedo reads it).
+     */
+    std::string describe() const;
+    /** False when NeDO was asked for and no network could be read; the solver then ran VBD. */
+    bool nedoAvailable() const;
 
 private:
     struct Impl;

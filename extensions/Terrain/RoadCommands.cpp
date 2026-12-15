@@ -451,16 +451,16 @@ std::vector<FlagDef> addRoadFlags()
     return {
         {"path", "pa", T::List, nullptr, "The line [[x, z] or [x, y, z], ...] in world space (x, y on a Z-up scene)."},
         nodeFlag({"object", "obj", T::String, nullptr, "A curve the road follows live (or give it as the second positional)."}, "curve"),
-        {"id", "id", T::String, "", "Stable id; the same id again replaces that road. Empty makes one."},
+        {"id", "id", T::String, "", "Stable id. The same id again replaces that road. Empty makes one."},
         {"kind", "k", T::String, "road", "road, path, track, rail or runway: sets the design defaults.", roadKindNames()},
-        {"profile", "pr", T::String, "", "Cross-section preset; empty takes the kind's (road: rural).", [] {
+        {"profile", "pr", T::String, "", "Cross-section preset. Empty takes the kind's (rural for road).", [] {
              std::vector<std::string> o{""};
              for (const std::string& n : roadProfileNames())
                  o.push_back(n);
              return o;
          }()},
         {"layer", "ly", T::String, "Roads", "Roads layer (a Terrain Roads node)."},
-        {"stage", "sg", T::String, "final", "final: after erosion, before the stamps; base: before erosion, which then leaves the road alone (erosionProtect).",
+        {"stage", "sg", T::String, "final", "final is after erosion, before the stamps. base is before erosion, which then leaves the road alone (erosionProtect).",
          {"final", "base"}},
         {"keys", "ky", T::List, nullptr, "Heights the road must pass through: [[x, y, z], ...] world points (z up on a Z-up scene)."},
         {"width", "w", T::Float, nullptr, "Carriageway width, cm (split over the lanes).", {}, {}, 1.0},
@@ -477,14 +477,14 @@ std::vector<FlagDef> addRoadFlags()
         {"maxGrade", "mg", T::Float, nullptr, "Steepest grade, percent.", {}, {}, 0.0},
         {"minVerticalRadius", "vr", T::Float, nullptr, "Smallest crest or sag radius, cm.", {}, {}, 0.0},
         {"maxBank", "mb", T::Float, nullptr, "Largest superelevation, percent.", {}, {}, 0.0},
-        {"minCurveRadius", "cr", T::Float, nullptr, "Smallest horizontal curve radius, cm; default from designSpeed.", {}, {}, 0.0},
+        {"minCurveRadius", "cr", T::Float, nullptr, "Smallest horizontal curve radius, cm. Default comes from designSpeed.", {}, {}, 0.0},
         {"cutAngle", "ca", T::Float, nullptr, "Cutting slope, degrees.", {}, {}, 5.0, 89.0},
         {"fillAngle", "fa", T::Float, nullptr, "Embankment slope, degrees.", {}, {}, 5.0, 89.0},
         {"wallHeight", "wh", T::Float, nullptr, "Slopes taller than this become retaining walls, cm; 0 never.", {}, {}, 0.0},
         {"bridgeHeight", "bh", T::Float, nullptr, "Fill deeper than this becomes a bridge, cm; 0 never.", {}, {}, 0.0},
         {"tunnelDepth", "td", T::Float, nullptr, "Cut deeper than this becomes a tunnel, cm; 0 never.", {}, {}, 0.0},
         {"smooth", "sm", T::Bool, true, "Round the path's corners into curves."},
-        {"masks", "mk", T::List, nullptr, "Extra masks over the paved surface; default paved for roads and runways."},
+        {"masks", "mk", T::List, nullptr, "Extra masks over the paved surface. Default is paved for roads and runways."},
         {"settings", "set", T::Any, nullptr, "Any other profile or design field: {kerbReturn: 600, poleSpacing: 3000, ...}."},
         {"build", "b", T::Bool, false, "Also build its meshes (terrainRoadBuild)."},
         {"detail", "dt", T::Bool, false, "Return every station, not a sample of them."},
@@ -700,38 +700,87 @@ std::vector<size_t> meshStations(const RoadResult& r, size_t from, size_t to, do
 }
 
 /**
- * A sweep along stations of the road: the path curve (tilted by the bank) and a profile laid across the first station in
- * world space, (lateral left +, up) pairs, swept with extrude. Returns the mesh.
+ * The road surface laid station by station with the profile across each, banked as the road is. Where a curve is tighter
+ * than the profile is wide, a point on its inside would run backwards along the road; it stays where it was instead, so the
+ * inside of a hairpin closes to a point rather than folding over itself.
  */
-std::string sweepAlong(const Terrain& f, const RoadResult& r, const std::vector<size_t>& at, const std::vector<std::pair<double, double>>& profile,
-                       double drop, const std::string& name, std::vector<std::string>& made_)
+std::string sweepSurface(const Terrain& p, const RoadResult& r, const std::vector<size_t>& at, const std::vector<std::pair<double, double>>& profile,
+                         double lift, bool middleUp, const std::string& name, std::vector<std::string>& made_)
 {
-    const Terrain& p = f;
     std::vector<glm::dvec3> w;
-    json pts = json::array(), tilt = json::array();
     for (size_t i : at)
     {
         glm::dvec3 q = r.centreline[i];
-        q.y -= drop;
+        q.y += lift;
         w.push_back(p.world(q));
-        pts.push_back(vec3(w.back()));
-        tilt.push_back(std::atan(r.bank[i] * p.vertical() / p.across()));
     }
-    const std::string path = made(ops::execute("curve", {{"points", pts}, {"type", "poly"}, {"tilt", tilt}, {"name", name + "_path"}}));
-    const SweepFrame fr = frameAt(w, 0);
-    const double tau = tilt[0].get<double>();
-    const glm::dvec3 bt = fr.b * std::cos(tau) - fr.n * std::sin(tau), nt = fr.n * std::cos(tau) + fr.b * std::sin(tau);
-    json prof = json::array();
-    for (const auto& [d, up] : profile)
-        prof.push_back(vec3(w[0] + bt * (d * p.across()) + nt * (up * p.vertical())));
-    const std::string profileCurve = made(ops::execute("curve", {{"points", prof}, {"type", "poly"}, {"name", name + "_profile"}}));
-    const json ex = ops::execute("extrude", {{"args", {path, profileCurve}}, {"alignProfile", false}, {"frameMode", "fixedUp"}, {"upVector", vec3(upVector())}, {"name", name}});
-    made_.push_back(path);
-    made_.push_back(profileCurve);
-    const std::string mesh = made(ex);
+    const glm::dvec3 up = upVector();
+    auto plan = [&](glm::dvec3 v) { return v - up * glm::dot(v, up); };
+    const size_t cols = profile.size();
+    std::vector<glm::dvec3> pts;
+    pts.reserve(w.size() * cols);
+    for (size_t s = 0; s < w.size(); ++s)
+    {
+        const SweepFrame fr = frameAt(w, s);
+        const double tau = std::atan(r.bank[at[s]] * p.vertical() / p.across());
+        const glm::dvec3 bt = fr.b * std::cos(tau) - fr.n * std::sin(tau), nt = fr.n * std::cos(tau) + fr.b * std::sin(tau);
+        for (size_t k = 0; k < cols; ++k)
+        {
+            glm::dvec3 q = w[s] + bt * (profile[k].first * p.across()) + nt * (profile[k].second * p.vertical());
+            if (s > 0)
+            {
+                const glm::dvec3 prev = pts[(s - 1) * cols + k];
+                if (glm::dot(plan(q - prev), plan(fr.t)) <= 0.0)
+                    q = prev;
+            }
+            // A surface lies on the formation the ground was stamped to, a lift over it, wherever its point ends up: in a
+            // hairpin that is not where the centreline's bank would put it.
+            if (middleUp)
+            {
+                glm::dvec3 l = p.toLocal(q);
+                l.y = r.surfaceAt({l.x, l.z}).height + lift + profile[k].second;
+                q = p.world(l);
+            }
+            pts.push_back(q);
+        }
+    }
+    std::vector<std::vector<int>> faces;
+    for (size_t s = 1; s < w.size(); ++s)
+        for (size_t k = 0; k + 1 < cols; ++k)
+        {
+            const int a = int((s - 1) * cols + k), b = int(s * cols + k);
+            faces.push_back({a, b, b + 1, a + 1});
+        }
+    // Wound so the profile's middle face faces up (a surface) or down (a deck's underside).
+    if (!faces.empty())
+    {
+        const size_t mid = cols / 2 > 0 ? cols / 2 - 1 : 0;
+        const glm::dvec3 a = pts[mid], b = pts[cols + mid], c = pts[cols + mid + 1];
+        if ((glm::dot(glm::cross(b - a, c - a), up) < 0.0) == middleUp)
+            for (std::vector<int>& f : faces)
+                std::reverse(f.begin(), f.end());
+    }
+    const std::string mesh = makeMesh(pts, faces, name);
     made_.push_back(mesh);
     return mesh;
 }
+
+/** The road id a terrainRoadBuild group holds, so the next build finds it whatever the naming policy called it. */
+constexpr const char* kRoadGroupAttr = "terrainRoad";
+
+/** The groups an earlier terrainRoadBuild made for this road. */
+std::vector<scene::NodeId> roadGroups(const Graph& g, const std::string& id)
+{
+    std::vector<scene::NodeId> out;
+    for (scene::NodeId n : g.nodes())
+        if (const Node* node = g.node(n))
+            if (const int i = node->type().attrIndex(kRoadGroupAttr); i >= 0 && node->as<std::string>(i) == id)
+                out.push_back(n);
+    return out;
+}
+
+/** cm the road surface mesh stands over the formation stamped into the ground. */
+constexpr double kSurfaceLift = 6.0;
 
 std::vector<std::pair<double, double>> surfaceProfile(const Road& rd, double skirt)
 {
@@ -743,8 +792,13 @@ std::vector<std::pair<double, double>> surfaceProfile(const Road& rd, double ski
         left.push_back({ph, top});
     left.push_back({ph, 0.0});
     std::vector<std::pair<double, double>> out = left;
+    // Points across the carriageway too, so a banked or warped stretch lies on the formation across its width.
+    for (double f : {0.5, 0.0, -0.5})
+        out.push_back({ph * f, 0.0});
     for (auto it = left.rbegin(); it != left.rend(); ++it)
         out.push_back({-it->first, it->second});
+    // Right to left, so the sweep's faces face up and out.
+    std::reverse(out.begin(), out.end());
     return out;
 }
 
@@ -789,12 +843,14 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
     const Terrain& p = f;
     std::vector<std::string> nodes;
     const std::string base = layerName(rd.id);
-    const double step = std::max(200.0, r.along.size() > 1 ? r.along[1] - r.along[0] : 200.0);
+    // Every station: the centreline is sampled finely enough for a curve, and the surface and decks follow it.
+    const double step = r.along.size() > 1 ? r.along[1] - r.along[0] : 100.0;
     json out = {{"id", rd.id}};
 
     // The surface: one sweep per stretch on the ground or over a bridge; tunnels keep their road too.
-    const std::string surface = sweepAlong(f, r, meshStations(r, 0, r.centreline.size() - 1, step), surfaceProfile(rd, 50.0 / p.vertical()), 0.0,
-                                           base + "_surface", nodes);
+    // A few cm over the formation the ground is stamped to, so the two never fight for the same depth.
+    const std::string surface = sweepSurface(f, r, meshStations(r, 0, r.centreline.size() - 1, step), surfaceProfile(rd, 50.0 / p.vertical()),
+                                             kSurfaceLift / p.vertical(), true, base + "_surface", nodes);
     out["surface"] = surface;
 
     json bridges = json::array();
@@ -810,8 +866,8 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
             continue;
         const size_t a = span->from > 0 ? span->from - 1 : span->from, z = std::min(r.centreline.size() - 1, span->to + 1);
         const double half = r.formationHalf + 30.0 / p.across(), dd = rd.design.deckDepth;
-        const std::string deck = sweepAlong(f, r, meshStations(r, a, z, step), {{half, 0.0}, {half, -dd}, {-half, -dd}, {-half, 0.0}}, 1.0 / p.vertical(),
-                                            base + "_bridge" + std::to_string(b + 1), nodes);
+        const std::string deck = sweepSurface(f, r, meshStations(r, a, z, step), {{half, 0.0}, {half, -dd}, {-half, -dd}, {-half, 0.0}}, -1.0 / p.vertical(),
+                                              false, base + "_bridge" + std::to_string(b + 1), nodes);
         json entry = {{"deck", deck}};
         if (!br.pillars.empty())
         {
@@ -963,21 +1019,36 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
     for (const RoadResult::Prop& q : r.props)
         groups[{q.kind, q.side}].push_back(&q);
     std::set<std::string> boxed;
+    std::map<std::string, size_t> handedOut;
     for (const auto& [key, list] : groups)
     {
         const std::string& kind = key.first;
-        // A library asset stands at each place, turned along the road; boxes stand in when there is none.
-        if (const std::string asset = propAssets.is_object() ? propAssets.value(kind, std::string()) : std::string(); !asset.empty() && !boxed.count(kind))
+        // A library asset stands at each place, turned along the road; boxes stand in when there is none. A list of assets is
+        // handed out in order along the road (numbered bend signs), starting again past its end.
+        const json given = propAssets.is_object() ? propAssets.value(kind, json()) : json();
+        std::vector<std::string> assets;
+        if (given.is_string() && !given.get<std::string>().empty())
+            assets.push_back(given.get<std::string>());
+        else if (given.is_array())
+            for (const json& one : given)
+                if (one.is_string() && !one.get<std::string>().empty())
+                    assets.push_back(one.get<std::string>());
+        if (!assets.empty() && !boxed.count(kind))
         {
+            std::string asset = assets.front();
             try
             {
                 for (const RoadResult::Prop* q : list)
                 {
+                    asset = assets[handedOut[kind]++ % assets.size()];
                     const json placed = ops::execute("place", {{"args", {asset}}, {"at", vec3(p.world(q->at))}, {"snap", false}, {"rotate", headingOf(p.direction(q->direction))}});
                     for (const json& one : placed)
                     {
-                        nodes.push_back(one.at("node").get<std::string>());
-                        props.push_back(one.at("node"));
+                        // Full paths: a later asset's library copy can share this short name and make it ambiguous.
+                        const Node* placedNode = Graph::current().find(one.at("node").get<std::string>());
+                        const std::string at = placedNode ? placedNode->fullPath() : one.at("node").get<std::string>();
+                        nodes.push_back(at);
+                        props.push_back(at);
                     }
                 }
                 continue;
@@ -993,6 +1064,14 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
             boxes = {{{-12.0, 0.0, -12.0}, {12.0, kind == "mast" ? 650.0 : 800.0, 12.0}}};
         else if (kind == "edgeLight")
             boxes = {{{-15.0, 0.0, -15.0}, {15.0, 35.0, 15.0}}};
+        else if (kind == "curveMirror")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 300.0, 4.0}}, {{-40.0, 220.0, 4.0}, {40.0, 300.0, 10.0}}};
+        else if (kind == "bendSign")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 250.0, 4.0}}, {{-30.0, 190.0, 4.0}, {30.0, 250.0, 8.0}}};
+        else if (kind == "chevron")
+            boxes = {{{-4.0, 0.0, -4.0}, {4.0, 120.0, 4.0}}, {{-22.0, 60.0, 4.0}, {22.0, 120.0, 8.0}}};
+        else if (kind == "snowPole")
+            boxes = {{{-3.0, 0.0, -3.0}, {3.0, 500.0, 3.0}}};
         else
             boxes = {{{-6.0, 0.0, -6.0}, {6.0, 100.0, 6.0}}};
         // Runs break where props were skipped (tunnels, guardrails), so copies spread evenly only where they were evenly placed.
@@ -1031,7 +1110,10 @@ json buildRoad(const Terrain& f, const RoadEntry& e, const json& propAssets, jso
     json args = json::array();
     for (const std::string& n : unique)
         args.push_back(n);
-    out["group"] = ops::execute("group", {{"args", args}, {"name", base + "_Road"}});
+    const std::string group = made(ops::execute("group", {{"args", args}, {"name", base + "_Road"}}));
+    ops::execute("addAttr", {{"args", {group}}, {"longName", kRoadGroupAttr}, {"dataType", "string"}, {"hidden", true}});
+    ops::execute("setAttr", {{"args", {group + "." + kRoadGroupAttr, rd.id}}});
+    out["group"] = group;
     out["nodes"] = unique.size();
     return out;
 }
@@ -1142,20 +1224,20 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddRoad",
-        .doc = "Lay a road, path, track, rail line or runway into a terrain along path= or a curve (object=, live: editing the "
-               "curve re-lays it).\n\n"
-               "The plan is rounded into curves of the design radius; the longitudinal profile is a chain of grades no steeper "
+        .doc = "Lay a road, path, track, rail line or runway into a terrain along path= or a curve (object=, which is live and "
+               "re-lays the road when you edit the curve).\n\n"
+               "The plan is rounded into curves of the design radius. The longitudinal profile is a chain of grades no steeper "
                "than maxGrade joined by vertical curves of at least minVerticalRadius, fitted to the smoothed ground and passing "
-               "through keys=; curves bank toward their inside as designSpeed asks, capped at maxBank and ramped in. Across its "
-               "width the surface is one banked plane. Cuttings and embankments slope at cutAngle and fillAngle; slopes taller "
-               "than wallHeight become retaining walls; fill deeper than bridgeHeight becomes a bridge span and cut deeper than "
-               "tunnelDepth a tunnel span (left to the volume; returned as tunnels with axis, radius and portals). A road meeting "
+               "through keys=. Curves bank toward their inside as designSpeed asks, capped at maxBank and ramped in. Across its "
+               "width the surface is one banked plane. Cuttings and embankments slope at cutAngle and fillAngle, and slopes taller "
+               "than wallHeight become retaining walls. Fill deeper than bridgeHeight becomes a bridge span and cut deeper than "
+               "tunnelDepth a tunnel span (left to the volume and returned as tunnels with axis, radius and portals). A road meeting "
                "an earlier one in its layer joins it at grade, matching its cross fall, with kerb returns at the corners. Writes "
                "masks roadSurface, roadVerge, roadDirtEdge, roadWear and erosionProtect.\n\n"
-               "Profiles: rural, highway, urban, lane, path, track, rail, runway; any field can be set by flag or settings=. "
-               "Returns length, maxGrade and maxBank (percent), the radii built, cut and fill, the centreline with grade and bank, "
-               "spans, bridges (deck, pillars), tunnels, walls, guardrails, props, junctions, kerb returns, warnings and the "
-               "revision.",
+               "Profiles: rural, highway, urban, lane, path, track, rail, runway. Any field can be set by flag or settings=. "
+               "Returns length, maxGrade and maxBank (percent), the radii built, cut and fill, and the centreline with grade and "
+               "bank. Also returns spans, bridges (deck, pillars), tunnels, walls, guardrails, props, junctions, kerb returns, "
+               "warnings and the revision.",
         .positionalDoc = "terrain mesh or its modifier [curve]",
         .flags = addRoadFlags(),
         .run = [](const Args& a) -> json { return runAddRoad(a, "terrainAddRoad"); },
@@ -1166,23 +1248,23 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddRoundabout",
-        .doc = "Lay a roundabout into a terrain's roads layer: a level ring road around a raised central island, its cross "
-               "fall running away from the island. Roads in the layer that reach the ring are cut back to its centreline (one "
-               "running through becomes two approaches) and laid after it, so each joins at grade with kerb returns and a "
+        .doc = "Lay a roundabout into a terrain's roads layer. It is a level ring road around a raised central island, with its "
+               "cross fall away from the island. Roads in the layer that reach the ring are cut back to its centreline (one "
+               "running through becomes two approaches) and laid after it. Each joins at grade with kerb returns and a "
                "splitter island between its entry and exit lanes. Writes the roadIsland mask besides the road masks. Returns "
                "the ring as terrainAddRoad does, with its islands and the approach ids.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"at", "at", T::List, nullptr, "Centre [x, z] or [x, y, z] in world space (x, y on a Z-up scene)."},
                   {"radius", "r", T::Float, 2500.0, "Radius of the ring's centreline, cm.", {}, {}, 100.0},
-                  {"id", "id", T::String, "", "Stable id; the same id again replaces that roundabout. Empty makes one."},
+                  {"id", "id", T::String, "", "Stable id. The same id again replaces that roundabout. Empty makes one."},
                   {"layer", "ly", T::String, "Roads", "Roads layer (a Terrain Roads node)."},
-                  {"roads", "rd", T::List, nullptr, "Ids of the roads to join to it; default every road with a path reaching the ring."},
+                  {"roads", "rd", T::List, nullptr, "Ids of the roads to join to it. Defaults to every road with a path reaching the ring."},
                   {"profile", "pr", T::String, "urban", "Cross-section preset of the ring.", roadProfileNames()},
                   {"lanes", "ln", T::Int, 1, "Circulating lanes.", {}, {}, 1.0, 4.0},
                   {"laneWidth", "lw", T::Float, 500.0, "Circulating lane width, cm.", {}, {}, 100.0},
-                  {"kerbHeight", "kh", T::Float, nullptr, "Kerb height, cm; also how high the islands stand.", {}, {}, 0.0},
+                  {"kerbHeight", "kh", T::Float, nullptr, "Kerb height and height of the islands, cm.", {}, {}, 0.0},
                   {"crossFall", "cf", T::Float, 2.0, "Cross fall away from the island, percent.", {}, {}, 0.0, 10.0},
-                  {"height", "ht", T::Float, nullptr, "Ring height along the up axis, cm; default the mean ground under it."},
+                  {"height", "ht", T::Float, nullptr, "Ring height along the up axis, cm. Defaults to the mean ground under it."},
                   {"detail", "dt", T::Bool, false, "Return every station, not a sample of them."}},
         .run = [](const Args& a) -> json { return runAddRoundabout(a, "terrainAddRoundabout"); },
         .examples = {"terrainAddRoad('Terrain', id='main', path=[[-40000, 0], [40000, 0]])\n"
@@ -1239,6 +1321,13 @@ bool registerRoads(ext::Context& ctx)
             node->values["roads"] = kept.dump();
             dropUnusedSources(t.group, kRoadSourcePrefix, "TerrainRoads", {"roads"});
             commitGroup(t, "terrainRoadRemove");
+            // The meshes terrainRoadBuild made for a road go with it.
+            json built = json::array();
+            for (const json& id : removed)
+                for (scene::NodeId n : roadGroups(g, id.get<std::string>()))
+                    built.push_back(g.fullPath(n));
+            if (!built.empty())
+                ops::execute("delete", {{"args", built}});
             return removed;
         },
         .examples = {"terrainRoadRemove('Terrain', ids=['passRoad'])"},
@@ -1246,17 +1335,18 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainRoadBuild",
-        .doc = "Build a terrain's roads as meshes, each under a group <id>_Road made again on every call: the surface swept along "
-               "the banked centreline with the road's cross-section (extrude), bridge decks swept likewise with pillars by "
-               "arrayAlongCurve, tunnel portal arches, retaining walls, junction corner patches, guardrails bent along their "
-               "runs, raised islands, and markers, edge lights, poles and masts from the Set Dressing library (props=). The meshes are made from the road as it is "
-               "now: call again after the terrain or the road changes. Returns the nodes made per road.",
+        .doc = "Build a terrain's roads as meshes, each under a group <id>_Road made again on every call. The surface is swept along "
+               "the banked centreline with the road's cross-section (extrude), and bridge decks are swept likewise with pillars by "
+               "arrayAlongCurve. It builds tunnel portal arches, retaining walls, junction corner patches, raised islands, and "
+               "guardrails bent along their runs. Markers, edge lights, poles and masts come from the Set Dressing library "
+               "(props=). The meshes don't update, so call it again after the terrain or the road changes. Returns the nodes made per road.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"ids", "i", T::List, json::array(), "Road ids; empty builds every road."},
+        .flags = {{"ids", "i", T::List, json::array(), "Road ids. Empty builds every road."},
                   {"layer", "ly", T::String, "", "Only this roads layer."},
                   {"props", "pp", T::Any, "library",
-                   "library: Set Dressing assets Road/Delineator, Road/StreetLight, Road/EdgeLight and Road/CatenaryMast; boxes: plain "
-                   "stand-ins; or {kind: asset id} for marker, pole, edgeLight and mast (the rest from the library)."}},
+                   "library uses the Set Dressing assets Road/Delineator, Road/StreetLight, Road/EdgeLight and Road/CatenaryMast. boxes "
+                   "uses plain stand-ins. Or give {kind: asset id} for marker, pole, edgeLight, mast, curveMirror, chevron, snowPole and "
+                   "bendSign (the rest from the library). A list of ids is handed out in order along each road, as for numbered bend signs."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             const Terrain f = firstTerrain(a, "terrainRoadBuild");
@@ -1271,11 +1361,11 @@ bool registerRoads(ext::Context& ctx)
                 else if (pp.is_object())
                     assets.update(pp);
                 else if (!pp.is_string() || pp.get<std::string>() != "library")
-                    throw CommandError("terrainRoadBuild: props is library, boxes or {kind: asset id}");
+                    throw CommandError("terrainRoadBuild: props is library, boxes or {kind: asset id or list of ids}");
             }
             if (!assets.empty() && !ops::find("place"))
             {
-                log::warn("terrainRoadBuild: road props are boxes: the Set Dressing (Stagehand) extension is not loaded");
+                log::warn("terrainRoadBuild: road props are boxes because the Set Dressing (Stagehand) extension is not loaded");
                 assets = json::object();
             }
             json warnings = json::array();
@@ -1284,8 +1374,14 @@ bool registerRoads(ext::Context& ctx)
             {
                 if ((!ids.empty() && !ids.count(e.road.id)) || (!layer.empty() && layerName(layer) != e.layer) || e.result.empty())
                     continue;
-                if (Node* old = g.find(layerName(e.road.id) + "_Road"))
-                    ops::execute("delete", {{"args", {old->path()}}});
+                std::vector<scene::NodeId> old = roadGroups(g, e.road.id);
+                if (Node* named = g.find(layerName(e.road.id) + "_Road"); named && std::find(old.begin(), old.end(), named->id()) == old.end())
+                    old.push_back(named->id());
+                json paths = json::array();
+                for (scene::NodeId n : old)
+                    paths.push_back(g.fullPath(n));
+                if (!paths.empty())
+                    ops::execute("delete", {{"args", paths}});
                 out.push_back(buildRoad(f, e, assets, warnings));
             }
             for (const json& w : warnings)
@@ -1297,12 +1393,12 @@ bool registerRoads(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainRoadExport",
-        .doc = "Write a terrain's roads to a JSON file: per road its settings, stats, spans, bridges, tunnels, walls, junctions "
-               "and props, and its curve as points with world position, Unreal position (cm, Unreal axes), distance along, grade "
+        .doc = "Write a terrain's roads to a JSON file. Each road has its settings, stats, spans, bridges, tunnels, walls, junctions "
+               "and props. Its curve is written as points with world position, Unreal position (cm, Unreal axes), distance along, grade "
                "and bank (percent), curvature, width and span (ground, bridge, tunnel, junction). terrainExport writes it next to "
                "the heights. Returns the file and the road count.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"file", "f", T::String, "", "Output .json; default <folder>/<name>_roads.json."},
+        .flags = {{"file", "f", T::String, "", "Output .json. Default <folder>/<name>_roads.json."},
                   {"folder", "fd", T::String, "", "Folder for the default file name."},
                   {"name", "n", T::String, "Terrain", "Stem for the default file name."},
                   {"spacing", "sp", T::Float, 500.0, "Distance between curve points, cm.", {}, {}, 1.0},
@@ -1337,19 +1433,19 @@ bool registerRoads(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainSendRoadsToUnreal",
         .doc = "Send a terrain's roads to the connected Unreal editor as landscape splines on its landscape (the one "
-               "terrainSendToUnreal made, or landscape=): a control point every spacing cm with the road's width, bank (roll) "
-               "and side falloff, segments carrying segmentMesh as spline meshes, paintLayer as the layer they paint, and "
-               "raise/lower for whether they deform the landscape (off by default: Lila's heights already hold the road). "
+               "terrainSendToUnreal made, or landscape=). There is a control point every spacing cm with the road's width, bank "
+               "(roll) and side falloff. Segments have segmentMesh as spline meshes and paintLayer as the layer they paint. "
+               "Set raise/lower for whether they deform the landscape (off by default, as Lila's heights already include the road). "
                "kind='meshTerrain' sends them to the Mesh Terrain terrainSendToUnreal(kind='meshTerrain') made instead, as Mesh "
-               "Partition spline modifiers (needs the LilaLinkMeshTerrain plugin): a plateau of the road's half width, the "
-               "falloff beyond, paintLayer as the channel they write. Sending again replaces them. Returns what LilaLink made.",
+               "Partition spline modifiers (needs the LilaLinkMeshTerrain plugin). These have a plateau of the road's half width, "
+               "the falloff beyond, and paintLayer as the channel they write. Sending again replaces them. Returns what LilaLink made.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"kind", "k", T::String, "landscape", "landscape: landscape splines; meshTerrain: Mesh Partition spline modifiers.", {"landscape", "meshTerrain"}},
-                  {"landscape", "ls", T::String, "", "Landscape label in Unreal; default the terrain's name, as terrainSendToUnreal names it."},
+        .flags = {{"kind", "k", T::String, "landscape", "landscape: landscape splines. meshTerrain: Mesh Partition spline modifiers.", {"landscape", "meshTerrain"}},
+                  {"landscape", "ls", T::String, "", "Landscape label in Unreal. Defaults to the terrain's name, as terrainSendToUnreal names it."},
                   {"segmentMesh", "sm", T::String, "", "Static mesh asset each segment carries, such as /Game/Roads/SM_Road."},
                   {"meshForwardAxis", "mfa", T::String, "x", "The segment mesh's forward axis.", {"x", "y", "z"}},
                   {"scaleToWidth", "stw", T::Bool, true, "Scale the segment mesh to the road's width."},
-                  {"paintLayer", "pl", T::String, "", "Landscape paint layer the splines paint; empty paints none."},
+                  {"paintLayer", "pl", T::String, "", "Landscape paint layer the splines paint. Empty paints none."},
                   {"raise", "r", T::Bool, false, "Splines raise the landscape to the road."},
                   {"lower", "l", T::Bool, false, "Splines lower the landscape to the road."},
                   {"falloff", "fo", T::Float, 500.0, "Side and end falloff, cm.", {}, {}, 0.0},
@@ -1380,9 +1476,9 @@ bool registerRoads(ext::Context& ctx)
             const bool meshTerrain = a.get<std::string>("kind", "landscape") == "meshTerrain";
             const std::string feature = meshTerrain ? "meshTerrainRoads" : "terrainRoads";
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json(feature)) == features.end())
-                throw CommandError(meshTerrain ? "terrainSendRoadsToUnreal: Mesh Terrain roads need the LilaLinkMeshTerrain plugin in Unreal, built from "
+                throw CommandError(meshTerrain ? "terrainSendRoadsToUnreal: Mesh Terrain roads need the LilaLinkMeshTerrain plugin in Unreal. Build it from "
                                                  "Lila's ue/LilaLinkMeshTerrain"
-                                               : "terrainSendRoadsToUnreal: the LilaLink plugin in Unreal predates terrain roads; rebuild it from Lila's ue/LilaLink");
+                                               : "terrainSendRoadsToUnreal: the LilaLink plugin in Unreal predates terrain roads. Update it with File > Install LilaLink in Project...");
             std::string landscape = a.get<std::string>("landscape", "");
             if (landscape.empty())
                 landscape = layerName(f.mesh ? f.mesh->name() : std::string("Terrain"));
@@ -1432,9 +1528,9 @@ void registerRoadNode(ext::Context& ctx)
         .type = "TerrainRoads",
         .label = "Terrain Roads",
         .category = "Terrain",
-        .doc = "Roads, paths, tracks, rail lines and runways laid into the heightfield in order: graded with vertical curves, banked "
-               "into curves, cut and filled at their talus angles with retaining walls, bridge and tunnel spans left open, joined "
-               "at junctions, and painted into the masks roadSurface, roadVerge, roadDirtEdge, roadWear and erosionProtect. A road "
+        .doc = "Lays roads, paths, tracks, rail lines and runways into the heightfield in order. They are graded with vertical "
+               "curves, banked into curves, and cut and filled at their talus angles with retaining walls. Bridge and tunnel spans "
+               "are left open. Roads join at junctions and are painted into the masks roadSurface, roadVerge, roadDirtEdge, roadWear and erosionProtect. A road "
                "follows a path or a curve through an Object Info node in this group. terrainAddRoad writes the list.",
         .props = {{.id = "roads", .defaultValue = "[]", .doc = "The roads, a JSON list in the heightfield's own space (see terrainAddRoad)."}},
         .sockets = {.inputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}, .outputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}},

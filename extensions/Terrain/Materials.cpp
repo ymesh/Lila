@@ -329,7 +329,7 @@ MaterialRules MaterialRules::fromJson(const json& j)
         std::vector<std::vector<Term>> any;
         readWhen(lj.value("when", json()), l.terms, any, l.biomes, l.name);
         if (!any.empty())
-            throw std::runtime_error(l.name + ": when is one {input: range} object; use another layer for an alternative");
+            throw std::runtime_error(l.name + ": when is one {input: range} object. Use another layer for an alternative");
         if (lj.contains("noise"))
         {
             const json& n = lj["noise"];

@@ -1152,7 +1152,7 @@ void registerBakerPanel()
                   .label = "Cancel Bake",
                   .category = "Bake",
                   .run = [] { cancelBakes(); },
-                  .doc = "Stop the running bake; nothing is written for the maps not finished.",
+                  .doc = "Stop the running bake. Unfinished maps aren't written.",
                   .python = "lila.ui.run_action(\"bake.cancel\")"});
     actions::add({.id = "bake.removeRows",
                   .label = "Remove from Bake Group",

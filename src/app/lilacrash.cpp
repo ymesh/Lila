@@ -176,7 +176,7 @@ void layOut(DialogState& st, bool ask)
 
     // Sending gets the only large buttons; declining is a text link in the footer.
     const wchar_t* sendNote = L"The call stack and a memory snapshot go to Lila's developer so this crash gets fixed. "
-                              L"Your name, computer name and file paths are removed.";
+                              L"Your name and computer name are blanked out of the file paths in it.";
     st.sendRestart = std::wstring(L"Send Report and Restart Lila\n") + sendNote;
     st.sendClose = canRestart ? std::wstring(L"Send Report and Close") : std::wstring(L"Send Report\n") + sendNote;
     st.buttons.clear();

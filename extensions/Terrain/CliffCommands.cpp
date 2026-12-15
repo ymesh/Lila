@@ -317,7 +317,7 @@ std::vector<std::string> regionNames(const std::string& terrain, const json& fla
             return a.size() != b.size() ? a.size() < b.size() : a < b;
         });
         if (out.empty())
-            throw CommandError(cmd + ": the terrain has no cliff regions; run terrainCliffs first");
+            throw CommandError(cmd + ": the terrain has no cliff regions. Run terrainCliffs first");
     }
     else if (flag.is_string())
         out.push_back(flag.get<std::string>());
@@ -408,7 +408,7 @@ json runCliffs(const Args& a)
         replaceRegions(path, "cliff_", stored, cmd);
     json result = {{"regions", out}, {"count", out.size()}, {"dropped", dropped}, {"areaM2", totalArea}, {"slope", worldSlope}};
     if (regions.empty())
-        result["warnings"] = json::array({"no slope passed " + std::format("{:.0f}", worldSlope) + " degrees over a large enough area; lower slope, minArea or minHeight"});
+        result["warnings"] = json::array({"no slope passed " + std::format("{:.0f}", worldSlope) + " degrees over a large enough area. Lower slope, minArea or minHeight"});
     if (a.get<bool>("mesh", false) && !regions.empty())
         result["meshes"] = ops::execute("terrainCliffMesh", {{"args", {path}}, {"region", "all"}});
     return result;
@@ -655,9 +655,9 @@ json runCliffExtrude(const Args& a)
         settings["custom"] = custom;
         settings["profile"] = "custom";
     }
-    json nodes = json::array({{{"name", "Curve"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 0})}, {"props", {{"object", cn->path()}, {"transformSpace", "world"}}}},
-                              {{"name", "Terrain"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 140})}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}},
-                              {{"name", "Wall"}, {"type", "TerrainCliffWall"}, {"position", json::array({0, 0})},
+    json nodes = json::array({{{"name", "Curve"}, {"type", "ObjectInfo"}, {"props", {{"object", cn->path()}, {"transformSpace", "world"}}}},
+                              {{"name", "Terrain"}, {"type", "ObjectInfo"}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}},
+                              {{"name", "Wall"}, {"type", "TerrainCliffWall"},
                                {"props", {{"curve", "Curve"}, {"terrain", "Terrain"}, {"settings", settings.dump()}}}}});
     json links = json::array({"Wall.geometry -> GroupOutput.geometry"});
     const std::string groupName = name + "_Wall";
@@ -795,15 +795,14 @@ json runCliffKit(const Args& a)
                      {"gap", a.get<double>("gap", 150.0)},
                      {"seed", a.get<int64_t>("seed", 1)}};
     json names = json::array();
-    json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 0})}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}}});
-    int row = 1;
+    json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"props", {{"object", t.mesh->path()}, {"transformSpace", "world"}}}}});
     for (const std::string& pth : pieces)
     {
         const std::string item = identifier(g.find(pth)->name());
         names.push_back(item);
-        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"position", json::array({-400, 140 * row++})}, {"props", {{"object", pth}}}});
+        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"props", {{"object", pth}}}});
     }
-    nodes.push_back({{"name", "Kit"}, {"type", "TerrainCliffKit"}, {"position", json::array({0, 0})},
+    nodes.push_back({{"name", "Kit"}, {"type", "TerrainCliffKit"},
                      {"props", {{"terrain", "Terrain"}, {"region", region.dump()}, {"pieces", names.dump()}, {"settings", settings.dump()}}}});
     const std::string name = identifier(a.get<std::string>("name", (t.mesh->name()) + "_" + r["name"].get<std::string>() + "_Kit"));
     Node* mod = liveHost(g, name, name + "_Fit", nodes, json::array({"Kit.instances -> GroupOutput.geometry"}), json::array(),
@@ -822,7 +821,7 @@ json runCliffKit(const Args& a)
     out["mesh"] = g.find(name)->path();
     out["region"] = r["name"];
     out["kit"] = pieces;
-    // Export: HISM through unrealPlaceInstances, or a Nanite Assembly (UE 5.7+) built from the same placements.
+    // Export: HISM through unrealPlaceInstances, or a Nanite Assembly (UE 5.8) built from the same placements.
     const std::string send = a.get<std::string>("send", "none");
     if (send == "hism")
         out["unreal"] = ops::execute("unrealPlaceInstances", {{"args", {g.find(name)->path()}}, {"mode", "hism"}});
@@ -855,12 +854,12 @@ json runCliffScatter(const Args& a)
         Node* n = g.find(e.value("mesh", std::string()));
         if (!n)
             continue;
-        const std::string info = "Cliff" + std::to_string(row);
+        const std::string info = "Cliff" + std::to_string(row++);
         sources.push_back(info);
-        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({-600, 140 * row++})}, {"props", {{"object", n->path()}, {"transformSpace", "world"}}}});
+        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"props", {{"object", n->path()}, {"transformSpace", "world"}}}});
     }
     if (sources.empty())
-        throw CommandError(cmd + ": the terrain has no cliff meshes; run terrainCliffMesh or terrainCliffExtrude first");
+        throw CommandError(cmd + ": the terrain has no cliff meshes. Run terrainCliffMesh or terrainCliffExtrude first");
     json tiers = json::array();
     if (a.has("tiers"))
         tiers = a.flags["tiers"];
@@ -874,7 +873,6 @@ json runCliffScatter(const Args& a)
         for (const json& i : tr.value("items", json::array()))
             items.insert(i.get<std::string>());
     json placeholders = json::array();
-    int irow = 0;
     for (const std::string& item : items)
     {
         std::string mesh;
@@ -887,11 +885,11 @@ json runCliffScatter(const Args& a)
             placeholders.push_back(item);
             continue;
         }
-        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"position", json::array({-300, 140 * irow++})}, {"props", {{"object", mesh}}}});
+        nodes.push_back({{"name", "Item_" + item}, {"type", "ObjectInfo"}, {"props", {{"object", mesh}}}});
     }
     for (const json& p : placeholders)
         log::warn("{}: no mesh for item {}; its pieces are empty instances (give items={{'{}': '<mesh>'}})", cmd, p.get<std::string>(), p.get<std::string>());
-    nodes.push_back({{"name", "Scatter"}, {"type", "TerrainCliffScatter"}, {"position", json::array({0, 0})}, {"props", {{"tiers", tiers.dump()}, {"sources", sources.dump()}}}});
+    nodes.push_back({{"name", "Scatter"}, {"type", "TerrainCliffScatter"}, {"props", {{"tiers", tiers.dump()}, {"sources", sources.dump()}}}});
     const std::string name = identifier(a.get<std::string>("name", (t.mesh ? t.mesh->name() : std::string("Terrain")) + "_CliffScatter"));
     json inputs = json::array({{{"name", "seed"}, {"type", "int"}, {"default", a.get<int64_t>("seed", 1)}, {"description", "Another seed gives another scatter."}}});
     Node* mod = liveHost(g, name, name + "_Tiers", nodes, json::array({"GroupInput.seed -> Scatter.seed", "Scatter.instances -> GroupOutput.geometry"}), inputs,
@@ -967,7 +965,7 @@ void writeTileFbx(const Tile& tile, const fs::path& file, const std::string& nam
 
 /**
  * Sends one cliff kit: hism through unrealPlaceInstances, or assembly: its pieces imported with Nanite and one Nanite
- * Assembly (USD, UE 5.7+) drawing every fitted piece, placed as a single actor.
+ * Assembly (USD, UE 5.8) drawing every fitted piece, placed as a single actor.
  */
 json sendKit(Graph& g, const json& entry, const std::string& kitAs, const std::string& id, const std::string& content, const std::string& hlod,
              const std::function<json(const char*, const json&)>& call, const std::string& cmd)
@@ -1188,7 +1186,7 @@ json runSendCliffs(const Args& a)
         if (!features.is_array() || std::find(features.begin(), features.end(), json("cliffMaterial")) == features.end())
         {
             material = false;
-            out["warnings"].push_back("the LilaLink plugin in Unreal predates cliff materials: the tiles keep their imported material; rebuild LilaLink from Lila's ue/LilaLink");
+            out["warnings"].push_back("the LilaLink plugin in Unreal predates cliff materials, so the tiles keep their imported material. Update it with File > Install LilaLink in Project...");
         }
     }
     for (size_t i = 0; i < planned.size(); ++i)
@@ -1298,7 +1296,7 @@ std::vector<FlagDef> meshFlags()
 {
     return shapeFlags({{"region", "r", T::Any, "all", "Region(s) to build: 'cliff_1' (or 'region:cliff_1'), a list, or 'all'."},
                        nodeFlag({"blockout", "bo", T::String, nullptr, "Build from this mesh instead of a region: any blockout, refined and shaped along its normals."}, "mesh"),
-                       {"mode", "m", T::String, "proud", "proud: the cliff stands on the terrain, its base sunk below the ground and its top tucked under the plateau, the ground set back behind it. inset: holes under the cliff and the mesh fills them, its edge on the ground's heights and normals.", {"proud", "inset"}},
+                       {"mode", "m", T::String, "proud", "With proud, the cliff stands on the terrain. Its base sinks below the ground, its top tucks under the plateau and the ground is set back behind it. With inset, holes are cut under the cliff and the mesh fills them. Its edge follows the ground's heights and normals.", {"proud", "inset"}},
                        {"detail", "dt", T::Float, 4.0, "Mesh edges per heightfield cell.", {}, {}, 0.25, 32.0},
                        {"margin", "mg", T::Int, int64_t(1), "Samples beyond the region the mesh covers.", {}, {}, 0.0, 16.0},
                        {"blend", "bl", T::Float, 300.0, "Width of the band where the shape fades onto the ground at the mesh's edge, cm.", {}, {}, 1.0},
@@ -1307,11 +1305,11 @@ std::vector<FlagDef> meshFlags()
                        {"recess", "rc", T::Float, 1.2, "Proud: the ground behind the cliff is set back this many times depth.", {}, {}, 0.0, 4.0},
                        {"skirt", "sk", T::Float, 200.0, "Inset: how far a skirt drops below the ground at the edge, cm.", {}, {}, 0.0},
                        {"talusWidth", "tw", T::Float, 800.0, "Band below the cliff written to the cliffTalus mask for scree, cm.", {}, {}, 0.0},
-                       {"maxTriangles", "mt", T::Int, int64_t(4000000), "Most triangles per cliff; past it the detail drops, with a warning.", {}, {}, 1000.0},
+                       {"maxTriangles", "mt", T::Int, int64_t(4000000), "Most triangles per cliff. Past it the detail drops and you get a warning.", {}, {}, 1000.0},
                        {"lowPoly", "lp", T::Bool, false, "Also make <cliff>_low, reduced, with a normal and AO map baked from the full cliff (for non-Nanite targets)."},
                        {"lowPolyRatio", "lpr", T::Float, 0.05, "Triangles the low poly keeps.", {}, {}, 0.001, 1.0},
                        {"bakeResolution", "br", T::Int, int64_t(2048), "Low poly map size.", {}, {}, 64.0, 16384.0},
-                       {"name", "n", T::String, nullptr, "Blockout: the cliff mesh's name; defaults to <blockout>_cliff."}});
+                       {"name", "n", T::String, nullptr, "Blockout: the cliff mesh's name. Defaults to <blockout>_cliff."}});
 }
 } // namespace
 
@@ -1319,12 +1317,12 @@ void registerCliffCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainCliffs",
-        .doc = "Find the cliffs on a terrain: regions steeper than slope degrees, at least minArea m2 and minHeight cm from foot "
-               "to top, with patches closer than mergeDistance joined. Named cliff_1, cliff_2, ... largest first and stored "
-               "as regions, so every terrain command takes 'region:cliff_1' and material rules read the mask region_cliff_1. "
-               "Each has its facing (outward, downhill), bearing (0 facing -Z, 90 facing +X, like the aspect field), strata "
-               "direction (strataDip tilts it toward the face), height range, area and slope. mesh=True builds every cliff "
-               "mesh at once (terrainCliffMesh). list=True lists the stored cliffs and what was built from them.",
+        .doc = "Find the cliffs on a terrain. They are regions steeper than slope degrees, at least minArea m2 and minHeight cm from "
+               "foot to top, with patches closer than mergeDistance joined. They are named cliff_1, cliff_2, ... largest first and "
+               "stored as regions. Terrain commands take 'region:cliff_1' and material rules read the mask region_cliff_1. "
+               "Each has its facing (outward, downhill), bearing (0 facing -Z, 90 facing +X, like the aspect field) and strata "
+               "direction (strataDip tilts it toward the face). It also has its height range, area and slope. Use mesh=True to "
+               "build all the cliff meshes at once (terrainCliffMesh). Use list=True for the stored cliffs and what was built from them.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"slope", "sl", T::Float, 50.0, "Steepest slope that is still ground, degrees.", {}, {}, 1.0, 89.0},
                   {"minArea", "ma", T::Float, 40.0, "Smallest cliff face, m2.", {}, {}, 0.0},
@@ -1342,21 +1340,21 @@ void registerCliffCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCliffMesh",
-        .doc = "Build cliff meshes from terrain regions (terrainCliffs) or from a blockout mesh: the face at detail edges per "
-               "heightfield cell, pushed in by depth, then shaped back out by rock layers (each cut back at its base by "
-               "undercut, some standing out over the next as ledges), noise, overhang and a rock height map, never past "
+        .doc = "Build cliff meshes from terrain regions (terrainCliffs) or from a blockout mesh. The face has detail edges per "
+               "heightfield cell and is pushed in by depth. It is then shaped back out by rock layers (each cut back at its base by "
+               "undercut, some standing out over the next as ledges), noise, overhang and a rock height map. It never goes past "
                "where the terrain or blockout was. The masks go into the mesh's vertex colour (R strata, G 1 - cavity, B up-facing, "
-               "A scatter zones) and as point attributes (strata, cavity, upFacing, ledge, scatter, talus) for materials, "
-               "PCG and scatterProps(mask=); uv0 is projected along the cliff's facing, one island per layer.\n\n"
-               "mode='proud' (default) keeps the landscape whole: the ground behind the cliff is set back (recess) so the mesh "
-               "stands in front, the bottom edge sinks baseSink below the ground and the top tucks lipSink under the plateau. "
-               "mode='inset' opens holes under the cliff (the holes mask, sent as the landscape's visibility layer) and the "
-               "mesh fills them exactly, its edge on the ground's heights and normals with a skirt below. Either way the "
-               "terrain gains masks cliff, cliffTalus (the band below each cliff; ground cover's scree preset reads it) and "
-               "cliffTop. Meshes are <terrain>_<region> under <terrain>_Cliffs; building again replaces them. lowPoly=True "
-               "adds a reduced copy with normal and AO maps baked from the full cliff. Returns per cliff the mesh, vertices, "
-               "triangles, layers, deepestCut, baseClearance (proud: the highest bottom vertex relative to the ground, "
-               "negative is buried) and hidden (the part of a proud cliff the ground still covers).",
+               "A scatter zones). They are also point attributes (strata, cavity, upFacing, ledge, scatter, talus) for materials, "
+               "PCG and scatterProps(mask=). UVs (uv0) are projected along the cliff's facing, one island per layer.\n\n"
+               "The default mode='proud' cuts no holes in the landscape. The ground behind the cliff is set back (recess) so the "
+               "mesh stands in front. The bottom edge sinks baseSink below the ground and the top tucks lipSink under the plateau. "
+               "With mode='inset', holes open under the cliff (the holes mask is the landscape's visibility layer in Unreal) and the "
+               "mesh fills them. Its edge is on the ground's heights and normals with a skirt below. Either way the "
+               "terrain gains masks cliff, cliffTalus (the band below each cliff, read by ground cover's scree preset) and "
+               "cliffTop. Meshes are <terrain>_<region> under <terrain>_Cliffs, and building again replaces them. Use lowPoly=True "
+               "to add a reduced copy with normal and AO maps baked from the full cliff. Returns the mesh, vertices, "
+               "triangles, layers and deepestCut per cliff. Also returns baseClearance (for proud, the highest bottom vertex relative "
+               "to the ground, negative is buried) and hidden (the part of a proud cliff the ground still covers).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = meshFlags(),
         .run = [](const Args& a) { return runCliffMesh(a); },
@@ -1367,11 +1365,11 @@ void registerCliffCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainCliffExtrude",
         .doc = "Raise a cliff wall along a curve on a terrain, selected mesh edges (edges={mesh, ids}) or a region's outline "
-               "(region=): from the ground up height cm, with a profile (vertical, battered: leaning back by batter, overhang: "
-               "leaning out, stepped: steps terraces, or profileCurve= drawn in its XY plane, X out and Y up), the same strata, "
-               "ledges and noise as terrainCliffMesh, and its masks. The face looks to the right of the curve's direction "
+               "(region=). It rises height cm from the ground. The profile is vertical, battered (leans back by batter), overhang "
+               "(leans out), stepped (steps terraces), or profileCurve= drawn in its XY plane, X out and Y up. It has the same "
+               "strata, ledges, noise and masks as terrainCliffMesh. The face looks to the right of the curve's direction "
                "(flip=True turns it). With stamp=True the terrain is raised to a plateau behind the wall (plateau cm wide) and "
-               "cut down to its base in front (cut cm). Live: edit the curve and the wall and terrain follow. Returns the wall "
+               "cut down to its base in front (cut cm). It is live, so when you edit the curve the wall and terrain update. Returns the wall "
                "mesh, its group and the ground edit.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = shapeFlags({nodeFlag({"curve", "cv", T::String, nullptr, "The curve the wall follows."}, "curve"),
@@ -1380,7 +1378,7 @@ void registerCliffCommands(ext::Context& ctx)
                              {"height", "ht", T::Float, 1500.0, "Wall height, cm.", {}, {}, 1.0},
                              {"profile", "pf", T::String, "vertical", "Cross-section.", {"vertical", "battered", "overhang", "stepped"}},
                              nodeFlag({"profileCurve", "pc", T::String, nullptr, "A curve for the cross-section, in its XY plane: X out from the face, Y up."}, "curve"),
-                             {"batter", "bt", T::Float, 0.2, "Battered and stepped: how far the top sits back (overhang: out), as a fraction of height.", {}, {}, 0.0, 2.0},
+                             {"batter", "bt", T::Float, 0.2, "Battered and stepped: how far the top is set back (out for overhang), as a fraction of height.", {}, {}, 0.0, 2.0},
                              {"steps", "stp", T::Int, int64_t(3), "Stepped: terraces.", {}, {}, 1.0, 32.0},
                              {"sink", "snk", T::Float, 150.0, "How far the wall's foot goes below the ground, cm.", {}, {}, 0.0},
                              {"detail", "dt", T::Float, 4.0, "Mesh edges per heightfield cell.", {}, {}, 0.25, 32.0},
@@ -1389,7 +1387,7 @@ void registerCliffCommands(ext::Context& ctx)
                              {"plateau", "pl", T::Float, 1500.0, "Width of the plateau behind, cm.", {}, {}, 0.0},
                              {"cut", "ct", T::Float, 600.0, "Width of the cut in front, cm.", {}, {}, 0.0},
                              {"falloff", "fo", T::Float, 800.0, "Blend back to the ground past plateau and cut, cm.", {}, {}, 1.0},
-                             {"name", "n", T::String, nullptr, "The wall mesh; defaults to <curve>_cliff."}}),
+                             {"name", "n", T::String, nullptr, "The wall mesh. Defaults to <curve>_cliff."}}),
         .run = [](const Args& a) { return runCliffExtrude(a); },
         .examples = {"terrainCliffExtrude('Terrain', curve='Escarpment', height=2500, profile='battered', strataHeight=350)",
                      "terrainCliffExtrude('Terrain', region='cliff_2', height=1200, profile='stepped', steps=4)"},
@@ -1397,20 +1395,20 @@ void registerCliffCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCliffKit",
-        .doc = "Dress a cliff region with your own kit pieces instead of a generated mesh: each piece faces out from the cliff, "
-               "scaled to its height (jittered), overlapped (overlap under 1) and turned up to rotate degrees to hide repeats, "
-               "its base sunk by sink of its height. Pieces floating more than floatTolerance cm above the ground or buried "
+        .doc = "Dress a cliff region with your own kit pieces instead of a generated mesh. Each piece faces out from the cliff "
+               "and is scaled to its height (jittered). Pieces overlap (overlap under 1) and turn up to rotate degrees to hide repeats, "
+               "and their base sinks by sink of their height. Pieces floating more than floatTolerance cm above the ground or buried "
                "past maxPenetration are dropped, and gaps wider than gap cm get smaller pieces. Kit pieces stand on their "
-               "base with their face toward +Z. Live: a mesh <terrain>_<region>_Kit of instances (piece, filler) that follows "
-               "the terrain and the pieces. saveAssembly= keeps the kit as a named assembly, assembly= reuses one. send='hism' "
-               "sends it as HISM instances, send='assembly' as a Nanite Assembly (UE 5.7+, r.Nanite.AllowAssemblies=1). "
+               "base with their face toward +Z. The result is a live mesh <terrain>_<region>_Kit of instances (piece, filler) that "
+               "follows the terrain and the pieces. Use saveAssembly= to save the kit as a named assembly and assembly= to reuse one. "
+               "Use send='hism' to send it as HISM instances, or send='assembly' for a Nanite Assembly (UE 5.8, r.Nanite.AllowAssemblies=1). "
                "Returns placed, fillers, rejectedFloating, rejectedPenetrating and coverage (of the region's outline).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"region", "r", T::String, nullptr, "The cliff region ('cliff_1' or 'region:cliff_1')."},
                   nodeFlag({"kit", "k", T::Any, nullptr, "Kit meshes, or a group holding them."}, "mesh|transform"),
                   {"assembly", "as", T::String, nullptr, "Use a saved assembly's pieces."},
                   {"saveAssembly", "sa", T::String, nullptr, "Save these pieces as a named assembly."},
-                  {"overlap", "ov", T::Float, 0.8, "Spacing as a fraction of a piece's width; under 1 overlaps.", {}, {}, 0.2, 2.0},
+                  {"overlap", "ov", T::Float, 0.8, "Spacing as a fraction of a piece's width. Under 1 overlaps.", {}, {}, 0.2, 2.0},
                   {"rotate", "ro", T::Float, 15.0, "Random turn either way, degrees.", {}, {}, 0.0, 90.0},
                   {"scaleJitter", "sj", T::Float, 0.2, "Scale variation, 0 to 1.", {}, {}, 0.0, 1.0},
                   {"sink", "sk", T::Float, 0.1, "Base sunk into the ground, as a fraction of a piece's height.", {}, {}, 0.0, 1.0},
@@ -1419,7 +1417,7 @@ void registerCliffCommands(ext::Context& ctx)
                   {"gap", "gp", T::Float, 150.0, "Gaps wider than this get smaller pieces, cm.", {}, {}, 1.0},
                   {"seed", "sd", T::Int, int64_t(1), "Another seed gives another arrangement."},
                   {"send", "se", T::String, "none", "Send it to Unreal: none, hism or assembly.", {"none", "hism", "assembly"}},
-                  {"name", "n", T::String, nullptr, "The kit mesh; defaults to <terrain>_<region>_Kit."}},
+                  {"name", "n", T::String, nullptr, "The kit mesh. Defaults to <terrain>_<region>_Kit."}},
         .run = [](const Args& a) { return runCliffKit(a); },
         .examples = {"terrainCliffKit('Terrain', region='cliff_1', kit=['Rock_A', 'Rock_B', 'Rock_C'], overlap=0.7)",
                      "terrainCliffKit('Terrain', region='cliff_2', kit='CliffKit', saveAssembly='granite', send='hism')"},
@@ -1427,18 +1425,18 @@ void registerCliffCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCliffScatter",
-        .doc = "Scatter on a terrain's cliff meshes by tiers, each tier on its own grid with a seed per grid cell (big rocks on a "
-               "coarse grid, debris on a fine one, as PCG's hierarchical generation does), so editing one cliff only changes "
+        .doc = "Scatter on a terrain's cliff meshes by tiers. Each tier is on its own grid with a seed per grid cell (big rocks on a "
+               "coarse grid, debris on a fine one, as PCG's hierarchical generation does). Editing one cliff only changes "
                "the cells it touches. A tier is {name, grid (cm), density (per m2 where its mask is 1), mask (a cliff mesh "
                "attribute: scatter, ledge, talus, upFacing, cavity), align (0 upright, 1 on the surface), scale: [min, max], "
-               "items}; the default tiers put boulders on talus, rocks on scatter zones and debris on ledges. Instances carry "
-               "tier, item, slope and downhill. Live: a mesh <terrain>_CliffScatter. Returns the count per tier.",
+               "items}. The default tiers put boulders on talus, rocks on scatter zones and debris on ledges. Instances have "
+               "tier, item, slope and downhill. The result is a live mesh <terrain>_CliffScatter. Returns the count per tier.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"tiers", "t", T::Any, nullptr, "The tiers; default boulders, rocks and debris."},
+        .flags = {{"tiers", "t", T::Any, nullptr, "The tiers. Defaults to boulders, rocks and debris."},
                   {"items", "it", T::Any, nullptr, "{item name: mesh}."},
                   {"seed", "sd", T::Int, int64_t(1), "Another seed gives another scatter."},
                   {"sendToUnreal", "ue", T::Bool, false, "Then send it to Unreal as HISM instances."},
-                  {"name", "n", T::String, nullptr, "The scatter mesh; defaults to <terrain>_CliffScatter."}},
+                  {"name", "n", T::String, nullptr, "The scatter mesh. Defaults to <terrain>_CliffScatter."}},
         .run = [](const Args& a) { return runCliffScatter(a); },
         .examples = {"terrainCliffScatter('Terrain', items={'boulder': 'SM_Boulder', 'rock': 'SM_Rock', 'debris': 'SM_Pebble'})"},
     });
@@ -1446,14 +1444,14 @@ void registerCliffCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainSendCliffs",
         .doc = "Send a terrain's cliffs (and extra= meshes, such as contact skirts or strips) to Unreal cut on the World "
-               "Partition grid (cellSize cm, lines at whole multiples from the origin): tiles share their border vertices "
-               "exactly, every LOD and the collision are reduced with their borders kept so neighbours meet at any LOD, each "
-               "tile's pivot is its centre so its actor lands in its own cell, Nanite per tile (nanite: auto turns it on past "
+               "Partition grid (cellSize cm, lines at whole multiples from the origin). Tiles share their border vertices "
+               "exactly, and the LODs and collision are reduced with their borders kept so neighbours meet at any LOD. Each "
+               "tile's pivot is its centre so its actor goes in its own cell. Nanite is per tile (nanite: auto turns it on past "
                "naniteTriangles), and without Nanite the collision comes from the last LOD. Tiles go one at a time "
-               "through LilaLink with progress; only tiles whose content changed, or whose asset or actor Unreal lost, are sent "
-               "again (a lost actor is placed again without reimporting); an interrupted send "
-               "carries on where it stopped. hlodLayer= puts every actor on that HLOD layer. Tiles get MI_<terrain>_Cliffs "
-               "(MF_LilaTerrainVolume). dryRun=True plans the tiles (and writes their FBX to folder= when given) without "
+               "through LilaLink with progress. Only tiles whose content changed, or whose asset or actor Unreal lost, are sent "
+               "again (a lost actor is placed again without reimporting). An interrupted send "
+               "carries on where it stopped. Use hlodLayer= to put the actors on that HLOD layer. Tiles get MI_<terrain>_Cliffs "
+               "(MF_LilaTerrainVolume). Use dryRun=True to plan the tiles (and write their FBX to folder= when given) without "
                "Unreal. Returns the tiles, sent, skipped, restored, replaced, failed, stale and assets.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"cellSize", "cs", T::Float, 12800.0, "World Partition cell size, cm.", {}, {}, 100.0},
@@ -1466,8 +1464,8 @@ void registerCliffCommands(ext::Context& ctx)
                   nodeFlag({"extra", "ex", T::List, json::array(), "More meshes to tile and send (contact skirts, strips)."}, "mesh"),
                   {"only", "on", T::List, json::array(), "Send only these cliffs, by name."},
                   {"kitAs", "ka", T::String, "assembly", "Kits: assembly (a Nanite Assembly) or hism.", {"assembly", "hism"}},
-                  {"contentFolder", "cf", T::String, nullptr, "Where the tile assets go in Unreal; defaults to /Game/LilaLink/Landscapes/<terrain>/Cliffs."},
-                  {"material", "mat", T::Bool, true, "Give the cliff tiles MI_<terrain>_Cliffs; extra= meshes keep their own material slots."},
+                  {"contentFolder", "cf", T::String, nullptr, "Where the tile assets go in Unreal. Defaults to /Game/LilaLink/Landscapes/<terrain>/Cliffs."},
+                  {"material", "mat", T::Bool, true, "Give the cliff tiles MI_<terrain>_Cliffs. The extra= meshes keep their own material slots."},
                   {"force", "fc", T::Bool, false, "Send every tile, changed or not."},
                   {"collectEvery", "ce", T::Int, int64_t(8), "Ask Unreal to collect garbage after this many tiles.", {}, {}, 0.0},
                   {"stopAfter", "sa", T::Int, int64_t(-1), "Stop after this many tiles (a resumable partial send); -1 sends all.", {}, {}, -1.0},

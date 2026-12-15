@@ -131,16 +131,16 @@ void registerOptimizeCommands()
 
     ops::registerCommand({
         .name = "uvBff",
-        .doc = "Boundary First Flattening of the selected faces' islands: conformal, with the boundary chosen first. free keeps the boundary "
-               "lengths (least area distortion), disk makes a circle, rectangle straight sides between four corners (the selected vertices, "
-               "else the sharpest), polygon one straight side per selected corner. cones adds automatic cone points that cut the island "
+        .doc = "Boundary First Flattening of the selected faces' islands: conformal, with the boundary chosen first. With free it keeps the "
+               "boundary lengths (least area distortion), and disk makes a circle. A rectangle has straight sides between four corners (the "
+               "selected vertices, else the sharpest), and a polygon one straight side per selected corner. cones adds automatic cone points that cut the island "
                "open to cut area distortion. Islands keep their place unless pack=True or they had no uvs.",
         .flags = {uvSetFlag(),
                   {"boundary", "", T::String, "free", "free, disk, rectangle or polygon.", {"free", "disk", "rectangle", "polygon"}},
-                  {"cones", "", T::Int, 0, "Cone points placed automatically (free boundary only); each adds a short seam.", {}, {}, 0.0, 64.0},
+                  {"cones", "", T::Int, 0, "Cone points placed automatically (free boundary only). Each adds a short seam.", {}, {}, 0.0, 64.0},
                   {"coneSource", "", T::String, "stretch",
-                   "stretch: where flattening stretches most. flow: where the surface's flow turns (caps and saddles), most curved first; "
-                   "with cones 0, every one that bends enough.",
+                   "stretch is where flattening stretches most. flow is where the surface's flow turns (caps and saddles), most curved first. "
+                   "With cones 0, flow uses every one that bends enough.",
                    {"stretch", "flow"}},
                   {"exactLengths", "", T::Bool, false, "free boundary: bend rather than stretch to close it, so its lengths are exact."},
                   {"pack", "", T::Bool, false, "Pack the islands into 0-1 afterwards."},
@@ -228,9 +228,9 @@ void registerOptimizeCommands()
 
     ops::registerCommand({
         .name = "uvFlowUnwrap",
-        .doc = "Unwrap the selected faces' islands so U and V follow the surface's flow (its curvature, creases and borders): panels come "
+        .doc = "Unwrap the selected faces' islands so U and V follow the surface's flow (its curvature, creases and borders). Panels come "
                "out as rectangles and bevels as straight strips, ready for trim sheets. Each island is cut open from the points its flow "
-               "turns round; one that would fold or overlap itself that way is unwrapped for least stretch instead and counted in fellBack. Islands keep "
+               "turns round. One that would fold or overlap itself that way is unwrapped for least stretch instead and counted in fellBack. Islands keep "
                "their place unless pack=True or they had no uvs.",
         .flags = {uvSetFlag(),
                   {"straighten", "", T::Bool, true, "Lay border and crease edges that run nearly along U or V exactly along it."},
@@ -368,7 +368,7 @@ void registerOptimizeCommands()
     ops::registerCommand({
         .name = "uvMosaic",
         .doc = "Split the selected uv islands that cannot flatten below threshold along short, hidden, creased cuts, then re-solve every piece with "
-               "the optimise mode. Pieces keep the island's scale; the largest stays in place, the rest line up beside it.",
+               "the optimise mode. Pieces keep the island's scale. The largest stays in place and the rest line up beside it.",
         .flags = [] {
             std::vector<FlagDef> f{uvSetFlag(),
                                    {"threshold", "", ArgType::Float, 0.08, "Largest stretch (symmetric Dirichlet excess) an island may keep.", {}, {}, 0.0},
@@ -399,8 +399,8 @@ void registerOptimizeCommands()
 
     ops::registerCommand({
         .name = "uvUnwrapSymmetric",
-        .doc = "Symmetry-aware unwrap of the selected faces using the mesh's symmetry pairs: islands on one side are solved and mirrored onto "
-               "their partners (flip lays the mirror image beside, stack shares the same uvs), islands across the plane come out exactly "
+        .doc = "Symmetry-aware unwrap of the selected faces using the mesh's symmetry pairs. Islands on one side are solved and mirrored onto "
+               "their partners (flip lays the mirror image beside, stack shares the same uvs). Islands across the plane come out exactly "
                "mirror symmetric. Seams are mirrored first so islands pair up. With radial symmetry, one wedge's faces are unwrapped and "
                "every other wedge's copies stack on them.",
         .flags = {uvSetFlag(),

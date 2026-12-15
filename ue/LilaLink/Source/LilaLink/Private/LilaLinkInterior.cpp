@@ -135,7 +135,7 @@ void BuildInteriorFunction(UMaterialFunction* Function)
 
 	G.Output(Colour, TEXT("BaseColor"), TEXT("The room's colour."));
 	G.Output(Emissive, TEXT("Emissive"), TEXT("The room lighting itself."));
-	G.Output(Rough, TEXT("Roughness"), TEXT("Fully rough: the glass in front carries the reflections."));
+	G.Output(Rough, TEXT("Roughness"), TEXT("Fully rough, because the glass in front has the reflections."));
 	G.Output(RoomUv, TEXT("RoomUV"), TEXT("Where in the image each pixel looks, for your own maps."));
 	G.Finish();
 }
@@ -293,7 +293,7 @@ UMaterial* LilaLink::InteriorMaster(bool bRegenerate, bool& bOutBuilt, TArray<FS
 		{
 			if (FCString::Atoi(*C->Description.RightChop(FCString::Strlen(InteriorVersionTag))) < InteriorVersion)
 			{
-				OutWarnings.Add(FString::Printf(TEXT("%s is older than this plugin's; it is kept as edited (regenerate rebuilds it)"), InteriorMasterName));
+				OutWarnings.Add(FString::Printf(TEXT("%s is older than this plugin's. It is kept as edited (regenerate rebuilds it)"), InteriorMasterName));
 			}
 			break;
 		}

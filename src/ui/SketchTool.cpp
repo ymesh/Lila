@@ -159,7 +159,7 @@ public:
                     break;
                 }
         mMode = mNode == scene::kNoNode ? SketchMode::Line : SketchMode::Select;
-        log::info("Sketch: L line, A arc, R circle, S select; select geometry then a constraint key or D to dimension; double-click a "
+        log::info("Sketch: L line, A arc, R circle, S select. Select geometry, then a constraint key or D to dimension. Double-click a "
                   "dimension to type its value");
     }
 

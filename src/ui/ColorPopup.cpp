@@ -783,7 +783,7 @@ public:
     explicit Compare(QWidget* parent) : QWidget(parent)
     {
         setFixedHeight(30);
-        setToolTip("Left: the colour it opened with; click to swap back and forth with the new one. Right: the new colour (drag it to a palette).");
+        setToolTip("Left: the colour it opened with. Click to swap back and forth with the new one. Right: the new colour (drag it to a palette).");
     }
 
 protected:
@@ -1103,7 +1103,7 @@ private:
         });
         mSpaceBox = new QComboBox(this);
         mSpaceBox->addItems({"Linear", "sRGB", "sRGB 0-255"});
-        mSpaceBox->setToolTip("The numbers' space. Linear is what Lila stores and renders with (Maya's rendering space); sRGB matches "
+        mSpaceBox->setToolTip("The numbers' space. Linear is what Lila stores and renders with (Maya's rendering space). sRGB matches "
                               "image editors. The wheel and hex are always sRGB.");
         mSpaceBox->setCurrentIndex(int(mSpace));
         mSpaceBox->setFocusPolicy(Qt::NoFocus);

@@ -72,11 +72,11 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
         boolean = track(controls::splitRow("mesh.booleanUnion", {"mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection"}, "layers-subtract", body, "Boolean"),
                         "mesh.booleanUnion");
     add("Mesh", modelingGroup({push("mesh.combine", "Combine", body), push("mesh.separate", "Separate", body), push("mesh.extract", "Extract", body),
-                               push("mesh.mirror", "Mirror", body), push("mesh.subdivide", "Subdivide", body), boolean},
-                              {"mesh.triangulate", "mesh.quadrangulate", "mesh.transferAttributes", "mesh.repair", "mesh.relax", "mesh.bakeModifierStack"},
+                               push("mesh.mirror", "Mirror", body), push("edit.array", "Array", body), push("mesh.subdivide", "Subdivide", body), boolean},
+                              {"edit.bakeArray", "mesh.triangulate", "mesh.quadrangulate", "mesh.transferAttributes", "mesh.repair", "mesh.relax", "mesh.bakeModifierStack"},
                               kModelingGroupColumns, body));
 
-    add("Components", modelingGroup({push("mesh.collapse", "Collapse", body), push("mesh.dissolve", "Dissolve", body), push("mesh.poke", "Poke", body),
+    add("Components", modelingGroup({push("mesh.slide", "Slide", body), push("mesh.collapse", "Collapse", body), push("mesh.dissolve", "Dissolve", body), push("mesh.poke", "Poke", body),
                                      push("mesh.spin", "Spin Edge", body), push("mesh.circularize", "Circularize", body),
                                      push("mesh.straighten", "Straighten", body)},
                                     {"mesh.connect", "mesh.mergeCenter", "mesh.targetWeld", "mesh.gridFill", "mesh.splitRings", "mesh.offsetLoop", "edit.delete"},
@@ -97,8 +97,9 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
 
     add("Normals",
         modelingGroup({push("mesh.softenEdges", "Soften", body), push("mesh.hardenEdges", "Harden", body), push("mesh.setNormalAngle", "By Angle", body),
-                       push("mesh.flip", "Flip", body), push("mesh.conform", "Conform", body), push("mesh.softFoliageNormals", "Foliage", body)},
-                      {}, kModelingGroupColumns, body),
+                       push("mesh.flip", "Flip", body), push("mesh.conform", "Conform", body), push("mesh.softFoliageNormals", "Foliage", body),
+                       push("mesh.proxyNormals", "Proxy", body), push("mesh.outlineMesh", "Outline", body)},
+                      {"mesh.outlineNormals"}, kModelingGroupColumns, body),
         false);
     add("Shape",
         modelingGroup({push("mesh.editEdgeFlow", "Edge Flow", body), push("mesh.spherize", "Spherize", body), push("mesh.flatten", "Flatten", body),
@@ -113,7 +114,7 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
     add("Auto Bevel",
         modelingGroup({push("modifier.autoBevel", "Auto Bevel", body), push("select.foldEdges", "Fold Edges", body), push("bevel.showEdges", "Show Edges", body),
                        push("bevel.editEdges", "Edit Edges", body), push("bevel.applyEdges", "Apply", body), push("bevel.cancelEdges", "Cancel", body)},
-                      {"bevel.measureThin", "bevel.clearOverrides"}, kModelingGroupColumns, body),
+                      {"bevel.measureThin", "bevel.clearOverrides", "mesh.debevel"}, kModelingGroupColumns, body),
         false);
     add("Curves to Mesh",
         modelingGroup({push("curve.extrude", "Sweep", body), push("curve.revolve", "Revolve", body), push("curve.loft", "Loft", body),

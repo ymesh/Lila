@@ -10,6 +10,7 @@ lila_module(lila_scene Scene
     Repeat.cpp
     ArrayGroup.cpp ArrayGroup.h
     AutoBevel.cpp
+    Debevel.cpp
     BooleanModifier.cpp
     Booleans.cpp
     BoundingMesh.cpp
@@ -17,6 +18,8 @@ lila_module(lila_scene Scene
     CenterInMesh.cpp
     ComponentPick.cpp
     ComponentQuery.cpp
+    ContactCheck.cpp ContactCheck.h
+    Targets.cpp Targets.h
     ConformCommands.cpp
     Components.cpp
     SelectPaths.cpp
@@ -33,6 +36,7 @@ lila_module(lila_scene Scene
     Drivers.cpp
     Duplicate.cpp
     DisplayLayers.cpp
+    ObjectDisplay.cpp ObjectDisplay.h
     EditSkeleton.cpp
     ExtrudeModifier.cpp ExtrudeModifier.h
     SplitRingsModifier.cpp SplitRingsModifier.h
@@ -57,10 +61,12 @@ lila_module(lila_scene Scene
     LastOp.cpp
     Light.cpp Light.h
     PostProcess.cpp PostProcess.h
+    Ink.cpp Ink.h
     SkyAtmosphere.cpp SkyAtmosphere.h
     FloatPrecision.cpp FloatPrecision.h
     ColorManagement.cpp ColorManagement.h
     LodGroup.cpp LodGroup.h
+    MaterialInstances.cpp
     Materials.cpp
     MathNodes.cpp MathNodes.h
     Expression.cpp Expression.h
@@ -79,8 +85,10 @@ lila_module(lila_scene Scene
     MeshBoolean.cpp
     MeshFileCommands.cpp
     MeshNodes.cpp
+    MeshPaging.cpp
     ModifierCommands.cpp
     Morphs.cpp
+    MorphTransfer.cpp
     Modifiers.cpp
     Naming.cpp
     NodeBounds.cpp NodeBounds.h
@@ -128,6 +136,7 @@ lila_module(lila_scene Scene
     Take.cpp
     TextureFolders.cpp
     TransferAttributes.cpp
+    ProxyNormalsModifier.cpp
     Transform.cpp
     TransformCommands.cpp
     TransformOps.cpp

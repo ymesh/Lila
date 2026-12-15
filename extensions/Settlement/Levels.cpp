@@ -69,7 +69,7 @@ void addRamp(Layout& l, const Ground& g, Vec2 top, double height, Vec2 dir, int 
             l.graph.addStreet(foot, foot + (foot - top) / std::max(glm::length(foot - top), 1e-9) * l.graph.snap(), cls);
     }
     else
-        l.gen->warnings.push_back("levels: a ramp's foot has no ground street within reach; it ends unconnected");
+        l.gen->warnings.push_back("levels: a ramp's foot has no ground street within reach, so it ends unconnected");
 }
 
 void layAir(Layout& l, const Ground& g, const LevelsSpec& spec)
@@ -143,7 +143,7 @@ void layLevels(Layout& l, const Ground& g, const Options& o, const LevelsSpec& s
         Polygon poly = makePolygon(d.polygon);
         if (poly.pts.size() < 3)
         {
-            gen.warnings.push_back("levels: deck " + d.name + " has no area; left out");
+            gen.warnings.push_back("levels: deck " + d.name + " has no area and was left out");
             continue;
         }
         const int layer = int(gen.levels.size()) + 1;

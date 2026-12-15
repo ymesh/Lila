@@ -908,14 +908,14 @@ void registerRotationCurveType()
          .enumNames = {std::begin(kOrderNames), std::end(kOrderNames)}, .doc = "Euler order of the output, kept equal to the driven transform's."},
         {.name = "interpolation", .shortName = "itp", .type = PlugType::Enum, .defaultValue = int64_t(RotInterp::Smooth),
          .enumNames = {std::begin(kInterpNames), std::end(kInterpNames)},
-         .doc = "slerp: constant speed along the shortest arc between keys. smooth: cubic through the keys, honouring tangents."},
+         .doc = "slerp is constant speed along the shortest arc between keys. smooth is cubic through the keys and honours tangents."},
         output,
         {.name = "mute", .shortName = "mu", .type = PlugType::Bool, .defaultValue = false,
          .doc = "Hold the value at muteTime instead of playing the curve (the Channel Box's Mute)."},
         {.name = "muteTime", .shortName = "mut", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Seconds: the time a muted curve holds."},
         {.name = "modifiers", .shortName = "mods", .type = PlugType::String, .defaultValue = std::string(),
-         .flags = AttrInput | AttrStorable | AttrHidden, .doc = "Non-destructive modifiers as JSON; see the curveModifier command."},
+         .flags = AttrInput | AttrStorable | AttrHidden, .doc = "Non-destructive modifiers as JSON. See the curveModifier command."},
     };
     t.create = [] { return std::make_unique<RotationCurveNode>(); };
     types::registerType(std::move(t));

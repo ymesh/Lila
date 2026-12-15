@@ -929,7 +929,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "breakdown",
-        .doc = "Turn keys into breakdowns (or back, with value=False) on channels, at a time or in a range; all keys by default. "
+        .doc = "Turn keys into breakdowns (or back, with value=False) on channels, at a time or in a range. Defaults to all keys. "
                "query=True lists the breakdown times of the first channel. Returns how many keys changed.",
         .positionalDoc = "objects",
         .flags = {attrFlag, timeFlag,
@@ -999,7 +999,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "pasteKey",
         .doc = "Paste copied keys starting at time (default the current time). One copied channel pastes onto every "
-               "target; several match by channel name. option: merge (replace keys at the same times) or replace "
+               "target. Several match by channel name. option: merge (replace keys at the same times) or replace "
                "(clear the pasted span first). Returns the number pasted.",
         .positionalDoc = "objects",
         .flags = {
@@ -1116,8 +1116,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "keyframe",
-        .doc = "Query or edit keys. query=True returns key times (valueChange=True: values; keyCount=True: the "
-               "count). Without query, moves the keys in time by timeChange and/or sets valueChange; relative=True "
+        .doc = "Query or edit keys. query=True returns key times (values with valueChange=True, the count with "
+               "keyCount=True). Without query, moves the keys in time by timeChange and/or sets valueChange. relative=True "
                "offsets instead of setting.",
         .positionalDoc = "objects",
         .flags = {
@@ -1536,7 +1536,7 @@ void registerCommands()
                "recomputing. Any change to the scene drops the cache. fill evaluates the whole playback range now. Returns "
                "{enabled, frames, bytes}.",
         .flags = {
-            {"state", "st", T::Bool, nullptr, "Turn cached playback on or off; remembered as a preference."},
+            {"state", "st", T::Bool, nullptr, "Turn cached playback on or off. Remembered as a preference."},
             {"fill", "f", T::Bool, false, "Evaluate every frame of the playback range into the cache (turns it on)."},
             {"clear", "cl", T::Bool, false, "Drop every cached frame."},
             {"query", "q", T::Bool, false, ""},
@@ -1586,7 +1586,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "playbackOptions",
         .doc = "Query or set playback: ranges in seconds, fps (default 30), loop, playbackSpeed (realTime, half, twice, "
-               "everyFrame, everyFrameMaxRealTime, custom), speedMultiplier for custom; speed is a user pref, not saved in "
+               "everyFrame, everyFrameMaxRealTime, custom), speedMultiplier for custom. Speed is a user pref and isn't saved in "
                "the scene. Returns the settings.",
         .flags = {
             {"minTime", "min", T::Float, nullptr, "Playback start, seconds."},

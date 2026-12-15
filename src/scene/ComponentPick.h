@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -117,9 +118,13 @@ enum class Kind : uint8_t
     Locator,
     Other,
     Light,
+    Collision,
 };
 
-inline constexpr Kind kAll[] = {Kind::Curve, Kind::Mesh, Kind::Joint, Kind::Light, Kind::Locator, Kind::Other};
+inline constexpr Kind kAll[] = {Kind::Curve, Kind::Mesh, Kind::Collision, Kind::Joint, Kind::Light, Kind::Locator, Kind::Other};
+
+/** Unreal's simple collision proxies: meshes named UCX_, UBX_, USP_ or UCP_. */
+LILA_SCENE_API bool isCollisionName(std::string_view name);
 
 /** "mesh", "joint", ...: the leaf of the pref key and of the "select.mask.<name>" action. */
 LILA_SCENE_API const char* name(Kind k);

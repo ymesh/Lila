@@ -1,5 +1,5 @@
 // Naming cultures: street and district words (Settlement's cultures and mexican) and the vocabularies places and
-// businesses are named from: mexican, english, french, latin and scifi.
+// businesses are named from: mexican, japanese, english, french, latin and scifi.
 
 #include "names/Names.h"
 
@@ -98,6 +98,20 @@ const std::vector<Culture>& all()
           "Brookside", "Greenwood", "Elmwood", "Ironbound"},
          {}},
         {"sector", {}, {Words{"Trunk"}, Words{"Corridor"}, Words{"Spur"}, Words{"Duct"}, Words{"Walkway"}}, true, {}, {}, "", "scifi"},
+        {"japanese",
+         {"Hinode", "Tsukimi", "Sakura", "Kaede", "Matsukaze", "Shiokaze", "Hotaru", "Tsubaki", "Hibari", "Kasumi", "Asahi",
+          "Yuhi", "Momiji", "Yanagi", "Kirisame", "Minato", "Ichoh", "Fujimi", "Hoshikage", "Kawabata", "Kogane", "Shirasagi",
+          "Kamome", "Akane", "Wakaba", "Midori", "Nanohana", "Ajisai", "Suzuran", "Kiri", "Tachibana", "Ume", "Sugi",
+          "Hayate", "Shinonome", "Akatsuki", "Komorebi", "Nagisa", "Kazahana", "Hanabi", "Kanade", "Ginga", "Hibiki"},
+         {Words{"Kaido", "Dori"}, Words{"Dori", "Dori", "Michi"}, Words{"Dori", "Michi", "Yokocho"}, Words{"Yokocho", "Roji"},
+          Words{"Zaka", "Komichi", "Kaidan"}},
+         false,
+         {"Kiri", "Hana", "Kawa", "Mori", "Ishi", "Taka", "Naga", "Shira", "Kuro", "Aka", "Ao", "Matsu", "Sugi", "Take", "Ume",
+          "Asa", "Tsuki", "Hoshi", "Kaze", "Mizu", "Oka", "Hira", "Tama", "Kane", "Shio", "Hagi", "Yuki", "Kasa", "Sakai"},
+         {"zawa", "mura", "yama", "kawa", "hara", "saki", "shima", "oka", "no", "dai", "tani", "machi", "bashi", "gaya",
+          "kubo", "mine", "ura", "hama", "zaki", "sato"},
+         "",
+         "japanese"},
         {"mexican",
          {"Las Palmas", "Los Laureles", "Los Mangos", "Las Gaviotas", "del Pescador", "de los Almendros", "Las Jacarandas",
           "del Mar", "de la Ribera", "Los Tabachines", "Las Bugambilias", "del Carrizal", "de las Garzas", "Los Guayabos",
@@ -260,6 +274,11 @@ const Vocab& mexicanVocab()
         p["cruiseTerminal"] = {"Terminal de Cruceros {e}", "Muelle de Cruceros {s}"};
         p["customs"] = {"Aduana Marítima {e}", "Aduana {s}"};
         p["mausoleum"] = {"Familia {s} {s}", "Capilla Familiar {s} {s}", "Familia {s}"};
+        p["junkyard"] = {"Yonke {s}", "Deshuesadero {e}", "Autopartes Usadas {s}"};
+        p["fishingCamp"] = {"Campo Pesquero {e}", "Cooperativa Pesquera {e}"};
+        p["ranch"] = {"Rancho {e}", "Rancho {s}", "Hacienda {e}"};
+        p["palenque"] = {"Palenque {e}", "Palenque {s}"};
+        p["impoundLot"] = {"Corralón {e}", "Depósito Vehicular {#}"};
         x.business = {"Comercial {s}", "Tienda {e}", "Negocio {g}"};
         auto& k = x.kinds;
         k[Kind::Town] = {"{a} de {n}", "Villa {s}", "{n}", "Puerto {e}", "Real de {n}"};
@@ -274,6 +293,143 @@ const Vocab& mexicanVocab()
         k[Kind::Mountain] = {"Cerro {e}", "Cerro {n}"};
         k[Kind::Park] = {"Parque {e}", "Jardín {a}"};
         k[Kind::Landmark] = {"Monumento {e}", "Glorieta {e}", "Mirador {e}"};
+        return x;
+    }();
+    return v;
+}
+
+const Vocab& japaneseVocab()
+{
+    static const Vocab v = [] {
+        Vocab x;
+        x.given = {"Ken", "Taka", "Hiro", "Yuki", "Mama", "Tetsu", "Shin", "Masa", "Kazu", "Nobu", "Toshi", "Aki", "Michi",
+                   "Kiyo", "Fumi", "Haru", "Natsu", "Tomo", "Sachi", "Emi", "Rie", "Mitsu", "Goro", "Jiro", "Saburo", "Tatsu",
+                   "Kuma", "Hana", "Ume", "Kiku", "Yoshi", "Isamu", "Daisuke", "Junko", "Keiko", "Midori"};
+        x.surnames = {"Kanemura", "Hanaoka", "Asahina", "Kirishima", "Mizutani", "Tachibana", "Kuroda", "Shirakawa", "Onodera",
+                      "Hayami", "Morikawa", "Ishizuka", "Kagami", "Nanase", "Okabe", "Sakaki", "Tsuruta", "Yanagi", "Ezaki",
+                      "Fujimaki", "Hoshino", "Igarashi", "Kamiya", "Midorikawa", "Natsume", "Shinoda", "Takeuchi", "Uehara",
+                      "Wakabayashi", "Yoshizawa", "Arakaki", "Chiba", "Domoto", "Furuya", "Hagiwara", "Iwasaki", "Kurosawa",
+                      "Matsuzaki", "Nishiyama", "Ogata", "Sawada", "Tokunaga", "Umeda", "Yamabe"};
+        x.evocative = {"Hinode", "Tsukimi", "Hanabi", "Kogane", "Shiokaze", "Hotaru", "Asagao", "Komorebi", "Kirameki", "Sakura",
+                       "Matsukaze", "Shinonome", "Akatsuki", "Murasaki", "Ginga", "Taiyo", "Kaminari", "Tanuki", "Kitsune",
+                       "Maneki", "Fukuro", "Hibiki", "Nagisa", "Kazaguruma", "Yume", "Shirasagi", "Kamome", "Daikoku", "Ebisu",
+                       "Fuku", "Kotobuki", "Mangetsu", "Aozora", "Tsubame", "Hayabusa", "Ryusei", "Sazanami", "Hotaru-bi",
+                       "Benibana", "Momiji", "Yukimi", "Neon", "Silver Moon", "Star Dust", "Blue Lagoon", "Sunrise"};
+        x.nature = {"Matsubara", "Sugino", "Kaedeyama", "Mizusawa", "Shirahama", "Takenoko", "Kirigaoka", "Hanazono",
+                    "Tsubakidai", "Hotarugawa", "Yanagibashi", "Ishigaki", "Momijidani", "Kawasemi", "Isozaki", "Asahigaoka",
+                    "Sakuradai", "Midorino", "Hibarigaoka", "Kasumigaura", "Fujimidai", "Umegaoka", "Takanosu", "Shiomi",
+                    "Kirizawa", "Aobadai", "Hoshigaoka", "Wakabadai", "Nagisa", "Tsukishiro"};
+        x.saints = {"Hachiman", "Inari", "Tenjin", "Kannon", "Jizo", "Benten", "Ebisu", "Konpira", "Yakushi", "Fudo", "Dainichi",
+                    "Myoken", "Hakusan", "Sengen", "Atago", "Kumano", "Suitengu", "Daikoku"};
+        x.persons = {"Kanemura Tetsuo", "Hanaoka Michiko", "Asahina Goro", "Kirishima Fumiko", "Mizutani Isamu",
+                     "Tachibana Kiyoshi", "Shirakawa Nobuko", "Onodera Masao", "Hayami Sachiko", "Morikawa Jiro",
+                     "Ishizuka Haruko", "Kagami Toshio", "Natsume Kazuko", "Fujimaki Shigeru", "Hoshino Teruko",
+                     "Igarashi Kunio", "Wakabayashi Yaeko", "Yoshizawa Hideo", "Tokunaga Setsuko", "Sawada Ichiro"};
+        auto& p = x.programs;
+        p["taqueria"] = {"Yatai {g}", "Takoyaki {g}", "Yakitori {e}"};
+        p["restaurant"] = {"{s} Shokudo", "Ramen {e}", "Soba {s}", "Teishoku {g}", "Tonkatsu {e}", "Udon {s}", "Okonomiyaki {g}"};
+        p["seafood"] = {"Sushi {e}", "Sushi {g}", "Kaisen {e}", "Robata {e}"};
+        p["cafe"] = {"Kissa {e}", "Coffee {e}", "Kissaten {g}"};
+        p["bar"] = {"Snack {g}", "Bar {e}", "Izakaya {e}", "Izakaya {g}"};
+        p["cantina"] = {"Izakaya {e}", "Tachinomi {g}"};
+        p["nightclub"] = {"Club {e}", "Disco {e}", "Cabaret {e}"};
+        p["fastFood"] = {"{e} Burger", "Gyudon {s}", "Bento {e}", "Onigiri {g}"};
+        p["bakery"] = {"{e} Bakery", "{s} Pan", "Wagashi {s}"};
+        p["iceCream"] = {"Kakigori {g}", "{e} Ice", "Kanmi {e}"};
+        p["tortilleria"] = {"Tofu {s}", "Mochi {s}"};
+        p["pharmacy"] = {"{s} Yakkyoku", "{e} Drug", "{s} Pharmacy"};
+        p["grocery"] = {"{s} Shoten", "{e} Mart", "{g}-ya", "Yaoya {s}"};
+        p["supermarket"] = {"Super {e}", "{s} Store", "{e} Foods"};
+        p["butcher"] = {"{s} Seiniku", "{s} Meat"};
+        p["carParts"] = {"{s} Auto Parts", "{e} Buhin", "{s} Parts"};
+        p["tyres"] = {"{s} Tire", "{e} Tire Center"};
+        p["carRepair"] = {"{s} Jidosha", "{e} Motors", "{s} Seibi", "{s} Body Shop"};
+        p["carWash"] = {"{e} Car Wash"};
+        p["hardware"] = {"{s} Kanamono", "{e} Home Center"};
+        p["clothes"] = {"Boutique {e}", "{s} Yofuku", "{e} Fashion"};
+        p["shoes"] = {"{s} Kutsu", "{e} Shoes"};
+        p["electronics"] = {"{s} Denki", "{e} Denki", "{e} Radio"};
+        p["furniture"] = {"{s} Kagu", "{e} Interior"};
+        p["stationery"] = {"{s} Bungu", "{e} Stationery"};
+        p["hairdresser"] = {"Salon {e}", "{s} Barber", "Biyoshitsu {g}"};
+        p["laundry"] = {"{e} Coin Laundry", "{s} Cleaning"};
+        p["bank"] = {"{e} Ginko", "{s} Shinkin", "{e} Credit"};
+        p["fuel"] = {"{e} Sekiyu", "{s} Service Station", "{e} Oil"};
+        p["hotel"] = {"Hotel {e}", "Ryokan {e}", "{e} Inn", "Minshuku {s}"};
+        p["motel"] = {"Hotel {e}", "Motel {e}"};
+        p["mall"] = {"{e} Plaza", "{n} Shopping Center"};
+        p["market"] = {"{n} Ichiba", "{e} Shotengai", "{n} Market"};
+        p["liquor"] = {"{s} Sakaten", "{e} Liquor"};
+        p["florist"] = {"{s} Hanaya", "Flower {e}"};
+        p["jewelry"] = {"{s} Hoseki"};
+        p["optician"] = {"{s} Megane", "{e} Optical"};
+        p["clinic"] = {"{s} Iin", "{s} Clinic", "{n} Shinryojo"};
+        p["dentist"] = {"{s} Shika", "{s} Dental"};
+        p["vet"] = {"{s} Animal Hospital"};
+        p["gym"] = {"{e} Gym", "{s} Dojo", "{e} Boxing"};
+        p["cinema"] = {"{e} Gekijo", "Cinema {e}"};
+        p["church"] = {"{a} Jinja", "{a}-do", "{e}-ji", "{a} Shrine"};
+        p["cathedral"] = {"{e} Taisha", "{a}-ji"};
+        p["school"] = {"{n} Shogakko", "{n} Chugakko", "{n} Koko", "{e} Gakuen"};
+        p["university"] = {"{e} Daigaku", "{s} Gakuin", "{n} College"};
+        p["hospital"] = {"{n} Byoin", "{e} General Hospital", "{s} Byoin"};
+        p["police"] = {"{n} Koban", "{n} Police Station", "Chuzaisho {#}"};
+        p["fireStation"] = {"{n} Shobosho", "Fire Station {#}"};
+        p["townhall"] = {"{n} Yakuba", "{n} Town Office"};
+        p["government"] = {"{n} Godo Chosha", "Prefectural Office {#}", "{n} Zeimusho"};
+        p["courthouse"] = {"{n} Saibansho"};
+        p["military"] = {"Camp {e}", "{n} Base", "Garrison {#}"};
+        p["postOffice"] = {"{n} Yubinkyoku"};
+        p["library"] = {"{n} Toshokan"};
+        p["museum"] = {"{e} Bijutsukan", "{n} Museum", "{p} Memorial Hall"};
+        p["theatre"] = {"{e} Hall", "{e}-za"};
+        p["stadium"] = {"{e} Stadium", "{n} Kyujo"};
+        p["sports"] = {"{n} Undo Koen", "{n} Ground"};
+        p["port"] = {"{n} Ko", "{e} Wharf", "{n} Pier"};
+        p["ferryTerminal"] = {"{n} Ferry Terminal"};
+        p["marina"] = {"{e} Marina", "{n} Yacht Harbour"};
+        p["airport"] = {"{n} Kuko", "{e} Airfield"};
+        p["airstrip"] = {"{n} Hikojo", "{e} Airstrip"};
+        p["busStation"] = {"{n} Bus Terminal", "{n} Eki-mae Terminal"};
+        p["cemetery"] = {"{n} Reien", "{e}-ji Bochi", "{n} Cemetery"};
+        p["park"] = {"{n} Koen", "{e} Koen", "{n} Ryokuchi"};
+        p["office"] = {"{s} Shoji", "{e} Building", "{s} Sangyo"};
+        p["warehouse"] = {"{s} Soko", "{e} Logistics", "{s} Butsuryu"};
+        p["factory"] = {"{s} Kogyo", "{e} Seisakusho", "{s} Industries"};
+        p["packingPlant"] = {"{e} Shokuhin", "{s} Foods"};
+        p["coldStorage"] = {"{e} Reizo"};
+        p["truckYard"] = {"{s} Unyu", "{e} Transport"};
+        p["farm"] = {"{s} Noen", "{e} Farm"};
+        p["greenhouse"] = {"{s} Engei"};
+        p["lighthouse"] = {"{n} Todai"};
+        p["shop"] = {"{s} Shoten", "{e} Shop", "{g}-ya"};
+        p["building"] = {"{e} Building", "{s} Building", "{n} Center"};
+        p["apartments"] = {"{e} Mansion", "{e} Heights", "{e}-so", "Coop {n}"};
+        p["mansion"] = {"{s} Tei", "{s} Villa"};
+        p["shipping"] = {"{e} Kaiun", "{s} Kisen", "{e} Lines"};
+        p["cruiseLine"] = {"{e} Cruise", "{s} Kisen"};
+        p["cruiseTerminal"] = {"{n} Passenger Terminal", "{e} Cruise Pier"};
+        p["customs"] = {"{n} Zeikan"};
+        p["mausoleum"] = {"{s}-ke no Haka", "{s} Family Grave"};
+        p["junkyard"] = {"{s} Kaitai", "{e} Scrap", "{s} Recycle"};
+        p["fishingCamp"] = {"{n} Gyoko", "{n} Fishing Co-op"};
+        p["ranch"] = {"{s} Bokujo", "{e} Ranch"};
+        p["palenque"] = {"{e} Arena", "{s} Kentosho"};
+        p["impoundLot"] = {"{n} Hokanjo", "Impound Lot {#}"};
+        x.business = {"{s} Shoten", "{e} Shop", "{s} Shokai"};
+        auto& k = x.kinds;
+        k[Kind::Town] = {"{n}", "{n} Onsen", "{e}mura", "{n}-machi"};
+        k[Kind::River] = {"{e} Gawa", "{n} Gawa"};
+        k[Kind::Stream] = {"{e} Sawa", "{n} Sawa"};
+        k[Kind::Lake] = {"{e} Ko", "{n} Ko"};
+        k[Kind::Reservoir] = {"{n} Dam Ko", "{e} Ko"};
+        k[Kind::Dam] = {"{n} Dam", "{e} Dam"};
+        k[Kind::Island] = {"{e} Jima", "{n} Shima"};
+        k[Kind::Beach] = {"{n} Kaigan", "{e} Beach", "{n} Hama"};
+        k[Kind::Bay] = {"{n} Wan", "{e} Wan"};
+        k[Kind::Mountain] = {"{e} Yama", "{n} Dake", "{e} San"};
+        k[Kind::Park] = {"{n} Koen", "{e} Koen"};
+        k[Kind::Landmark] = {"{e} Tenbodai", "{e} Torii", "{e} Tower"};
         return x;
     }();
     return v;
@@ -384,6 +540,11 @@ const Vocab& englishVocab()
         p["cruiseTerminal"] = {"{e} Cruise Terminal", "{s} Pier"};
         p["customs"] = {"{e} Customs House", "{s} Customs Post"};
         p["mausoleum"] = {"{s} Family", "{s}-{s} Family", "{s} Family Chapel"};
+        p["junkyard"] = {"{s} Salvage", "{e} Auto Wreckers"};
+        p["fishingCamp"] = {"{e} Fishing Camp"};
+        p["ranch"] = {"{s} Ranch", "{e} Ranch"};
+        p["palenque"] = {"{e} Cockfight Pit"};
+        p["impoundLot"] = {"{e} Impound Lot", "Vehicle Pound {#}"};
         x.business = {"{s} & Co.", "{e} Store", "{g}'s"};
         auto& k = x.kinds;
         k[Kind::Town] = {"{n}", "Port {s}", "{s}ville", "{s} Springs", "New {s}"};
@@ -1110,7 +1271,7 @@ const Vocab& scifiVocab()
 const Vocab& vocab(std::string_view culture)
 {
     const std::string name = vocabularyOf(culture);
-    return name == "mexican" ? mexicanVocab() : name == "french" ? frenchVocab() : name == "latin" ? latinVocab() : name == "scifi" ? scifiVocab() : englishVocab();
+    return name == "mexican" ? mexicanVocab() : name == "japanese" ? japaneseVocab() : name == "french" ? frenchVocab() : name == "latin" ? latinVocab() : name == "scifi" ? scifiVocab() : englishVocab();
 }
 
 /** The program a kind names its things as when it has no patterns of its own. */
@@ -1190,7 +1351,7 @@ std::string cultureLabel(std::string_view culture)
 {
     static const std::pair<const char*, const char*> kLabels[] = {{"oldEnglish", "Old English"}, {"latin", "Latin"}, {"french", "French"},
                                                                  {"spanish", "Spanish"},        {"usGrid", "US Grid"}, {"sector", "Sector Codes"},
-                                                                 {"mexican", "Mexican"}};
+                                                                 {"mexican", "Mexican"}, {"japanese", "Japanese"}};
     for (const auto& [k, v] : kLabels)
         if (culture == k)
             return v;
@@ -1216,6 +1377,7 @@ std::string cultureForLocation(double lat, double lon, std::string* why)
     // Rough national boxes, first match wins: enough to choose words, not to draw borders.
     static const Box boxes[] = {
         {"mexican", "Mexico", 14.3, -118.5, 32.8, -86.5},
+        {"japanese", "Japan", 24.0, 122.9, 45.6, 146.0},
         {"usGrid", "the United States", 24.0, -125.0, 49.5, -66.0},
         {"usGrid", "Canada", 41.6, -141.0, 72.0, -52.0},
         {"spanish", "Spain", 35.9, -9.5, 43.9, 3.4},
@@ -1231,7 +1393,7 @@ std::string cultureForLocation(double lat, double lon, std::string* why)
             return b.culture;
         }
     if (why)
-        *why = "no culture is set for the data's location; oldEnglish used";
+        *why = "no culture is set for the data's location, so oldEnglish was used";
     return "oldEnglish";
 }
 
@@ -1273,6 +1435,12 @@ std::string districtName(std::string_view culture, uint64_t h, int attempt)
     if (!c.districtEnds.empty())
         root += pick(c.districtEnds, hash64(k ^ 0x33));
     return c.districtPrefix + root;
+}
+
+std::string familyName(std::string_view culture, uint64_t key)
+{
+    requireCulture(culture);
+    return pick(vocab(culture).surnames, hash64(key ^ 0x5851F42D4C957F2Dull));
 }
 
 std::string placeName(std::string_view culture, Kind kind, std::string_view program, uint64_t key, int attempt)

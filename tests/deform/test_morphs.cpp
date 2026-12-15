@@ -623,3 +623,13 @@ TEST_CASE("scene files with the older morph type names load as morphs")
     CHECK(graph().find("Faces")->type().isA("morph"));
     CHECK(near(points(base)[0], rest[0] + glm::dvec3(0, 5, 0)));
 }
+
+TEST_CASE("morph targets named with characters a node name can't hold keep their morph name")
+{
+    run("newScene");
+    std::string mesh = run("polyCube", {{"name", "Face"}})[0];
+    std::string morph = run("morph", {{"args", {mesh}}});
+    NodeId t = morphs::addTarget(graph(), graph().find(morph)->id(), "BS_eyes.Blink-L", std::make_shared<MorphDeltas>(), 0.0);
+    CHECK(graph().node(t)->name() == "BS_eyes_Blink_LTarget");
+    CHECK(graph().node(t)->as<std::string>(morphs::kMorphName) == "BS_eyes.Blink-L");
+}

@@ -19,6 +19,16 @@
 
 namespace lila::scene::detail
 {
+double mirrorPlaneOffset(const Node& n, const geo::Mesh& base, const std::string& space, int axis)
+{
+    if (space == "object")
+        return n.as<glm::dvec3>(Transform::kRotatePivot)[axis];
+    if (space == "boundingBox")
+        if (const geo::Bounds b = base.bounds(); b.valid())
+            return b.center()[axis];
+    return 0.0;
+}
+
 void registerMeshEditMeshOpsCommands()
 {
     using T = ArgType;
@@ -31,9 +41,9 @@ void registerMeshEditMeshOpsCommands()
                "the mesh's symmetry: one half (or one radial wedge) is reduced and mirrored (or repeated).",
         .positionalDoc = "objects",
         .flags = {{"ratio", "", T::Float, 0.5, "Fraction of triangles to keep, 0 to 1.", {}, {}, 0.0, 1.0},
-                  {"targetTriangles", "", T::Int, 0, "Triangles to keep; above 0 it overrides ratio.", {}, {}, 0.0},
-                  {"keepBorders", "", T::Bool, true, "Open borders stay exactly where they are."},
-                  {"keepHardEdges", "", T::Bool, true, "Hard edges stay intact, as UV seams and material borders always do; off lets them collapse for a lower count."},
+                  {"targetTriangles", "", T::Int, 0, "Triangles to keep. Above 0 it overrides ratio.", {}, {}, 0.0},
+                  {"keepBorders", "", T::Bool, true, "Open borders don't move."},
+                  {"keepHardEdges", "", T::Bool, true, "Hard edges stay intact, as UV seams and material borders always do. Off lets them collapse for a lower count."},
                   {"symmetry", "", T::String, "auto", "auto (the mesh's symmetry setting), off, x, y or z.", {"auto", "off", "x", "y", "z"}},
                   {"quads", "", T::Bool, false, "Join triangle pairs back into quads where they make good ones."}},
         .run = [](const Args& a) -> json {
@@ -102,13 +112,23 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polyQuadrangulate",
-        .doc = "Join neighbouring triangles into quads.",
+        .doc = "Join neighbouring triangles of the selected faces (the whole mesh in object mode) into quads with even edge flow. "
+               "Hard edges, seams, uv borders and material borders stay. With symmetry on, the mirrored faces join the mirrored way.",
         .flags = {{"maxAngle", "", T::Float, 40.0, "Largest angle between the two triangles, degrees.", {}, {}, 0.0, 180.0}},
         .run = [](const Args& a) -> json {
-            return editSelected("Quadrangulate", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap*) {
+            return editSelected("Quadrangulate", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 geo::QuadrangulateOptions o;
                 o.maxFaceAngle = a.get<double>("maxAngle");
-                return faces(geo::quadrangulateFaces(m, sel, o));
+                Ids all = withMirror(m, s, sel, K::Face);
+                if (all.empty())
+                    for (Index f = 0; f < m.faceCapacity(); ++f)
+                        if (m.faceValid(f))
+                            all.push_back(f);
+                const Index before = m.numFaces();
+                Ids made = geo::quadrangulateFaces(m, all, o, s);
+                if (m.numFaces() == before)
+                    log::warn("Quadrangulate: no triangles could be joined");
+                return sel.empty() ? EditResult{} : faces(std::move(made));
             }, true);
         },
     });
@@ -118,8 +138,9 @@ void registerMeshEditMeshOpsCommands()
         .doc = "Catmull-Clark subdivide whole meshes (crease-aware).",
         .positionalDoc = "objects",
         .flags = {{"levels", "", T::Int, 1, "Subdivision levels.", {}, {}, 1.0, 5.0},
-                  {"keepHardEdges", "", T::Bool, false, "Keep normals split along hard edges; off smooths the shading across them."},
-                  {"uvs", "", T::String, "fitSurface", "Island interior uvs: fitSurface spreads them evenly over the smoothed surface; blend smooths them like the points.",
+                  {"keepHardEdges", "", T::Bool, false, "Keep normals split along hard edges. Off smooths the shading across them."},
+                  {"uvs", "", T::String, "fitSurface", "Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them "
+                                                       "like the points.",
                    {"fitSurface", "blend"}},
                   {"uvCorners", "", T::String, "keep", "Island corner uvs: keep or smooth.", {"keep", "smooth"}}},
         .run = [](const Args& a) -> json {
@@ -143,14 +164,18 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polyMirror",
-        .doc = "Mirror whole meshes across the plane through the object's or the world's origin facing an axis, welding along "
-               "the seam. direction positive keeps the + side and rebuilds the - side from it, cutting faces that cross the "
-               "plane; negative does the reverse; both adds a mirrored copy of the whole mesh. flip=True reflects the mesh "
-               "across the plane instead, keeping nothing of the original.",
+        .doc = "Mirror whole meshes across a plane facing an axis, welding along the seam. The plane passes through "
+               "the object's pivot, the centre of its bounding box or the world origin. The direction positive keeps "
+               "the + side and rebuilds the - side from it, cutting faces that cross the plane. negative does the "
+               "reverse. both adds a mirrored copy of the whole mesh. flip=True reflects the mesh across the plane "
+               "and keeps nothing of the original.",
         .positionalDoc = "objects",
         .flags = {{"axis", "", T::String, "x", "x, y or z.", {"x", "y", "z"}},
                   {"direction", "", T::String, "positive", "positive (+ to -), negative (- to +) or both.", {"positive", "negative", "both"}},
-                  {"space", "", T::String, "object", "object or world: whose origin and axes the plane uses.", {"object", "world"}},
+                  {"space", "", T::String, "object",
+                   "Where the plane sits: object (through the pivot, object axes), boundingBox (through the mesh's bounding box "
+                   "centre, object axes) or world (through the world origin, world axes).",
+                   {"object", "boundingBox", "world"}},
                   {"weld", "", T::Bool, true, "Weld points on the plane."},
                   {"tolerance", "", T::Float, 0.001, "Points this close to the plane are cut onto it and welded, cm.", {}, {}, 0.0},
                   {"flip", "", T::Bool, false, "Reflect the mesh across the plane rather than adding a mirrored copy: the original is not kept."}},
@@ -163,20 +188,23 @@ void registerMeshEditMeshOpsCommands()
             if (direction != "positive" && direction != "negative" && direction != "both")
                 throw CommandError("polyMirror: direction must be positive, negative or both");
             const std::string space = a.get<std::string>("space", "object");
-            if (space != "object" && space != "world")
-                throw CommandError("polyMirror: space must be object or world");
+            if (space != "object" && space != "boundingBox" && space != "world")
+                throw CommandError("polyMirror: space must be object, boundingBox or world");
             if (space == "world")
                 g.evaluate();
+            const int ax = axis[0] - 'x';
             UndoChunk chunk("Mirror");
             for (const std::string& name : meshObjects(a, "polyMirror"))
             {
                 Node& n = meshArg(name, "polyMirror");
                 PlugRef base = basePlug(n);
                 geo::Mesh m = baseMesh(base);
+                const double offset = mirrorPlaneOffset(n, m, space, ax);
                 if (a.get<bool>("flip"))
                 {
                     glm::dmat4 reflect(1.0);
-                    reflect[axis[0] - 'x'][axis[0] - 'x'] = -1.0;
+                    reflect[ax][ax] = -1.0;
+                    reflect[3][ax] = 2.0 * offset;
                     if (space == "world")
                     {
                         const glm::dmat4 w = n.as<glm::dmat4>(Transform::kWorldMatrix);
@@ -193,7 +221,8 @@ void registerMeshEditMeshOpsCommands()
                 }
                 geo::MirrorOptions o;
                 o.plane.normal = glm::dvec3(0.0);
-                o.plane.normal[axis[0] - 'x'] = 1.0;
+                o.plane.normal[ax] = 1.0;
+                o.plane.offset = offset;
                 o.direction = direction == "positive" ? geo::MirrorDirection::Positive
                             : direction == "negative" ? geo::MirrorDirection::Negative
                                                       : geo::MirrorDirection::Both;
@@ -382,6 +411,16 @@ void registerMeshEditMeshOpsCommands()
         .flags = {{"value", "v", T::Float, 10.0, "Crease: levels the edge stays sharp for.", {}, {}, 0.0, 10.0}},
         .run = [setEdgeWeight](const Args& a) -> json {
             return setEdgeWeight("Crease Edges", geo::attr::kCrease, float(a.get<double>("value")));
+        },
+    });
+
+    ops::registerCommand({
+        .name = "inkMarkEdges",
+        .doc = "Mark the selected edges for Ink: Line Sets with strokes and strokeMarked draw them as strokes, and inkBake bakes them. "
+               "With clear, unmarks them.",
+        .flags = {{"clear", "c", T::Bool, false, "Unmark them."}},
+        .run = [setEdgeWeight](const Args& a) -> json {
+            return setEdgeWeight("Mark Ink Edges", "inkEdge", a.get<bool>("clear", false) ? 0.0f : 1.0f);
         },
     });
 

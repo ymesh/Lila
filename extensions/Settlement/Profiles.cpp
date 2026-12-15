@@ -122,6 +122,27 @@ Profile mexicanCity()
     return p;
 }
 
+/**
+ * A Japanese town: an uneven grid of small blocks, through roads with sidewalks and narrow shared lanes without them,
+ * detached houses a step back from the lane behind block walls, shophouses on the through roads.
+ */
+Profile japaneseTown()
+{
+    Profile p;
+    p.name = "japaneseTown";
+    p.pattern = Pattern::Grid;
+    p.era = "modern";
+    p.widthArterial = 1100.0, p.widthCollector = 900.0, p.widthLocal = 450.0, p.widthAlley = 300.0, p.widthPath = 200.0;
+    p.roadArterial = "kaidoStreet", p.roadCollector = "machiStreet", p.roadLocal = "sharedLane", p.roadAlley = "alley", p.roadPath = "footpath";
+    p.gridWidth = 6000.0, p.gridDepth = 4500.0, p.gridAngle = 4.0, p.arterialEvery = 4, p.maxBlock = 8000.0;
+    p.plaza = false, p.maxGrade = 0.15;
+    p.lotWidth = 900.0, p.lotDepth = 1500.0, p.minLot = 40.0;
+    p.frontSetback = 120.0, p.sideSetback = 60.0, p.buildDepth = 1000.0;
+    p.minFloors = 1, p.maxFloors = 3, p.floorHeight = 300.0, p.roof = "hip", p.commercial = 0.3, p.falloff = 2.0;
+    p.shopHouseFloors = 3;
+    return p;
+}
+
 /** Manhattan: long thin blocks, avenues every few streets, towers rising to the centre. */
 Profile manhattan()
 {
@@ -190,7 +211,7 @@ struct Builtin
 
 constexpr Builtin kBuiltins[] = {
     {"hamlet", hamlet},           {"streetVillage", streetVillage}, {"medievalTown", medievalTown},
-    {"usTown", usTown},           {"mexicanCity", mexicanCity},     {"manhattan", manhattan},
+    {"usTown", usTown},           {"mexicanCity", mexicanCity},     {"japaneseTown", japaneseTown}, {"manhattan", manhattan},
     {"europeanCity", europeanCity}, {"modernCity", modernCity},     {"scifiMegacity", scifiMegacity},
 };
 } // namespace
@@ -251,6 +272,10 @@ json toJson(const Profile& p)
     j["era"] = eraOf(p);
     j["blockType"] = p.blockType;
     j["lotMethod"] = p.lotMethod;
+    for (const auto& [k, v] : {std::pair{"roadArterial", &p.roadArterial}, std::pair{"roadCollector", &p.roadCollector},
+                               std::pair{"roadLocal", &p.roadLocal}, std::pair{"roadAlley", &p.roadAlley}, std::pair{"roadPath", &p.roadPath}})
+        if (!v->empty())
+            j[k] = *v;
     for (const DoubleField& f : kDoubles)
         j[f.name] = p.*f.member;
     for (const IntField& f : kInts)
@@ -296,6 +321,13 @@ void applyJson(Profile& p, const json& j)
             p.blockType = v.get<std::string>();
         else if (k == "lotMethod" && v.is_string())
             p.lotMethod = v.get<std::string>();
+        else if ((k == "roadArterial" || k == "roadCollector" || k == "roadLocal" || k == "roadAlley" || k == "roadPath") && v.is_string())
+        {
+            std::string& out = k == "roadArterial" ? p.roadArterial : k == "roadCollector" ? p.roadCollector : k == "roadLocal" ? p.roadLocal
+                              : k == "roadAlley"   ? p.roadAlley
+                                                   : p.roadPath;
+            out = v.get<std::string>();
+        }
         else if (k == "siting")
             applyJson(p.siting, v);
         else if (k == "pattern" && v.is_string())
@@ -354,6 +386,9 @@ const std::vector<RoadProfile>& roadBuiltins()
         road("street", 2, 300.0, 0.0, 200.0, 0.0, 40.0),
         parked(road("parkedStreet", 2, 300.0, 0.0, 200.0, 0.0, 40.0), 220.0),
         road("lane", 2, 250.0, 0.0, 100.0, 0.0, 30.0),
+        road("kaidoStreet", 2, 300.0, 0.0, 250.0, 0.0, 50.0),
+        road("machiStreet", 2, 275.0, 0.0, 150.0, 0.0, 40.0),
+        road("sharedLane", 1, 400.0, 0.0, 0.0, 0.0, 20.0),
         road("alley", 1, 300.0, 0.0, 0.0, 0.0, 15.0),
         road("serviceRoad", 2, 300.0, 0.0, 0.0, 50.0, 30.0),
         road("track", 1, 300.0, 0.0, 0.0, 0.0, 20.0),

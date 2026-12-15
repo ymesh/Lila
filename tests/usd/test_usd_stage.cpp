@@ -362,6 +362,26 @@ TEST_CASE("usd stage: material edits go over their material prims, new materials
     CHECK(near(materials::find(graph(), "Red")->as<glm::dvec3>(material::kBaseColor), {0, 0, 1}, 1e-6));
 }
 
+TEST_CASE("usd stage: instances of a stage's material follow it when the file's material changes")
+{
+    UpAxisScope axis(math::UpAxis::Z);
+    fresh();
+    const fs::path dir = workDir("materialInstances");
+    const fs::path src = copyFixture(dir, "live.usda");
+    openStage(src);
+    Node* mi = materials::createInstance(graph(), materials::find(graph(), "Red")->id(), "MI_Red");
+    graph().setValue({mi->id(), material::kRoughness, -1}, 0.123);
+    writeFile(src, replaced(readAll(src), "inputs:diffuseColor = (1, 0, 0)", "inputs:diffuseColor = (0.25, 0.5, 0.75)"));
+    run("usdStageUpdate");
+    graph().evaluate();
+    const Node* red = materials::find(graph(), "Red");
+    REQUIRE(red);
+    CHECK(materials::parentOf(graph(), *mi) == red);
+    CHECK(materials::overrides(graph(), *mi) == std::vector<std::string>{"roughness"});
+    CHECK(mi->as<glm::dvec3>(material::kBaseColor) == red->as<glm::dvec3>(material::kBaseColor));
+    CHECK(near(mi->as<glm::dvec3>(material::kBaseColor), {0.25, 0.5, 0.75}, 1e-6));
+}
+
 TEST_CASE("usd stage: new objects under the stage become prims, renames keep the link")
 {
     UpAxisScope axis(math::UpAxis::Z);

@@ -466,7 +466,8 @@ bool GpuImage::prepare(VulkanContext& vk, VkCommandBuffer cmd, std::vector<compu
     return true;
 }
 
-void GpuImage::recordMips(VkCommandBuffer cmd, VkImageLayout from, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, const int* rect)
+void GpuImage::recordMips(VkCommandBuffer cmd, VkImageLayout from, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                          std::span<const std::array<int, 4>> rects)
 {
     constexpr auto transfer = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     if (mMips == 1)
@@ -474,35 +475,89 @@ void GpuImage::recordMips(VkCommandBuffer cmd, VkImageLayout from, VkPipelineSta
         imageBarrier(cmd, mImage, 0, 1, from, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, srcStage, srcAccess, kReadStages, kReadAccess);
         return;
     }
-    // A region only once the mips hold the rest; a stroke's store then costs its own size, not the image's.
-    const bool region = rect && mMipsBuilt && rect[2] > rect[0] && rect[3] > rect[1];
+    // Regions only once the mips hold the rest; a stroke's store then costs its own size, not the image's.
+    std::vector<std::array<int, 4>> regions;
+    if (mMipsBuilt)
+        for (const std::array<int, 4>& r : rects)
+            if (r[2] > r[0] && r[3] > r[1])
+                regions.push_back(r);
+    const bool partial = !regions.empty();
+    if (!partial)
+        regions.push_back({0, 0, mDesc.width, mDesc.height});
     imageBarrier(cmd, mImage, 0, 1, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, srcStage, srcAccess, transfer, VK_ACCESS_2_TRANSFER_READ_BIT);
-    imageBarrier(cmd, mImage, 1, mMips - 1, region ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+    imageBarrier(cmd, mImage, 1, mMips - 1, partial ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kReadStages, 0, transfer, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    int x0 = region ? rect[0] : 0, y0 = region ? rect[1] : 0, x1 = region ? rect[2] : mDesc.width, y1 = region ? rect[3] : mDesc.height;
     for (uint32_t mip = 1; mip < mMips; ++mip)
     {
         const int32_t sw = std::max(mDesc.width >> (mip - 1), 1), sh = std::max(mDesc.height >> (mip - 1), 1);
         const int32_t dw = std::max(mDesc.width >> mip, 1), dh = std::max(mDesc.height >> mip, 1);
-        // The level's texels over the region, rounded out, and the texels of the level above that make them.
-        x0 = std::clamp(x0 / 2, 0, dw - 1);
-        y0 = std::clamp(y0 / 2, 0, dh - 1);
-        x1 = std::clamp((x1 + 1) / 2, x0 + 1, dw);
-        y1 = std::clamp((y1 + 1) / 2, y0 + 1, dh);
-        VkImageBlit b{};
-        b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip - 1, 0, 1};
-        b.srcOffsets[0] = {std::min(x0 * 2, sw - 1), std::min(y0 * 2, sh - 1), 0};
-        b.srcOffsets[1] = {std::min(x1 * 2, sw), std::min(y1 * 2, sh), 1};
-        b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
-        b.dstOffsets[0] = {x0, y0, 0};
-        b.dstOffsets[1] = {x1, y1, 1};
-        vkCmdBlitImage(cmd, mImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+        std::vector<VkImageBlit> blits;
+        std::vector<std::array<int, 4>> next;
+        for (const std::array<int, 4>& r : regions)
+        {
+            // The level's texels over the region, rounded out, and the texels of the level above that make them.
+            std::array<int, 4> d;
+            d[0] = std::clamp(r[0] / 2, 0, dw - 1);
+            d[1] = std::clamp(r[1] / 2, 0, dh - 1);
+            d[2] = std::clamp((r[2] + 1) / 2, d[0] + 1, dw);
+            d[3] = std::clamp((r[3] + 1) / 2, d[1] + 1, dh);
+            // Regions soon round out to the same few texels.
+            if (std::ranges::any_of(next, [&](const std::array<int, 4>& o) { return o[0] <= d[0] && o[1] <= d[1] && o[2] >= d[2] && o[3] >= d[3]; }))
+                continue;
+            next.push_back(d);
+            VkImageBlit b{};
+            b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip - 1, 0, 1};
+            b.srcOffsets[0] = {std::min(d[0] * 2, sw - 1), std::min(d[1] * 2, sh - 1), 0};
+            b.srcOffsets[1] = {std::min(d[2] * 2, sw), std::min(d[3] * 2, sh), 1};
+            b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
+            b.dstOffsets[0] = {d[0], d[1], 0};
+            b.dstOffsets[1] = {d[2], d[3], 1};
+            blits.push_back(b);
+        }
+        regions = std::move(next);
+        vkCmdBlitImage(cmd, mImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(blits.size()), blits.data(),
+                       VK_FILTER_LINEAR);
         imageBarrier(cmd, mImage, mip, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, transfer,
                      VK_ACCESS_2_TRANSFER_WRITE_BIT, transfer, VK_ACCESS_2_TRANSFER_READ_BIT);
     }
     imageBarrier(cmd, mImage, 0, mMips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, transfer,
                  VK_ACCESS_2_TRANSFER_READ_BIT, kReadStages, kReadAccess);
     mMipsBuilt = true;
+}
+
+void GpuImage::recordFromLevel(VkCommandBuffer cmd, int level, VkBuffer from, VkDeviceSize offset)
+{
+    constexpr auto transfer = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+    level = std::clamp(level, 0, int(mMips) - 1);
+    const auto [lw, lh] = levelSize(level);
+    imageBarrier(cmd, mImage, 0, mMips, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kReadStages, 0, transfer,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkBufferImageCopy region{};
+    region.bufferOffset = offset;
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(level), 0, 1};
+    region.imageExtent = {uint32_t(lw), uint32_t(lh), 1};
+    vkCmdCopyBufferToImage(cmd, from, mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    imageBarrier(cmd, mImage, uint32_t(level), 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, transfer,
+                 VK_ACCESS_2_TRANSFER_WRITE_BIT, transfer, VK_ACCESS_2_TRANSFER_READ_BIT);
+    for (int mip = 0; mip < int(mMips); ++mip)
+    {
+        if (mip == level)
+            continue;
+        const auto [dw, dh] = levelSize(mip);
+        VkImageBlit b{};
+        b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(mip < level ? level : mip - 1), 0, 1};
+        const auto [sw, sh] = levelSize(mip < level ? level : mip - 1);
+        b.srcOffsets[1] = {sw, sh, 1};
+        b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(mip), 0, 1};
+        b.dstOffsets[1] = {dw, dh, 1};
+        vkCmdBlitImage(cmd, mImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+        imageBarrier(cmd, mImage, uint32_t(mip), 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, transfer,
+                     VK_ACCESS_2_TRANSFER_WRITE_BIT, transfer, VK_ACCESS_2_TRANSFER_READ_BIT);
+    }
+    imageBarrier(cmd, mImage, 0, mMips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, transfer,
+                 VK_ACCESS_2_TRANSFER_READ_BIT, kReadStages, kReadAccess);
+    mMipsBuilt = mMips > 1;
+    changed(0, 0, 0, 0);
 }
 
 void GpuImage::beginWrite(VkCommandBuffer cmd)
@@ -530,7 +585,10 @@ void GpuImage::endWrite(VkCommandBuffer cmd)
         std::swap(r, mWrite);
         std::swap(regions, mWriteRegions);
     }
-    recordMips(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, r);
+    // ALL_COMMANDS: the texels may have come from a shader or a buffer copy.
+    const std::array<int, 4> box{r[0], r[1], r[2], r[3]};
+    recordMips(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+               regions.empty() ? std::span(&box, 1) : std::span<const std::array<int, 4>>(regions));
     if (regions.empty() || r[2] <= r[0] || r[3] <= r[1])
         changed(r[0], r[1], r[2], r[3]);
     else

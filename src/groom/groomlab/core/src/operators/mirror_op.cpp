@@ -43,8 +43,8 @@ public:
             ParamSpec{"axis", std::string("x"), "The plane's normal: x, y or z", "", {"x", "y", "z"}}.world(),
             ParamSpec{"offset", 0.0, "Where the plane crosses that axis (scene units)", "length"}.soft(-10, 10),
             {"mode", std::string("replace"),
-             "replace: the side's strands mirrored onto the other side, which loses its own; add: every strand's mirror "
-             "added", "", {"replace", "add"}},
+             "replace mirrors the side's strands onto the other side, which loses its own. add adds every strand's "
+             "mirror", "", {"replace", "add"}},
             ParamSpec{"side", std::string("positive"), "Replace: the side kept and mirrored (by the roots)", "", {"positive", "negative"}}
                 .when("mode", {"replace"}),
             {"reattach", true, "Root each mirrored strand again on the scalp where its mirrored root lands"},

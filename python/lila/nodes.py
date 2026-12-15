@@ -1,4 +1,4 @@
-"""Object API over the scene: handles that survive renames, attributes as properties.
+"""Object API over the scene: handles that still work after renames, attributes as properties.
 
     loc = locator("Target", position=(0, 10, 0))
     loc.translate = (5, 0, 0)
@@ -27,7 +27,7 @@ _CAMEL = re.compile(r"_([a-z])")
 
 
 def _camel(name):
-    """rotate_order -> rotateOrder; camelCase names pass through."""
+    """rotate_order -> rotateOrder. camelCase names pass through."""
     return _CAMEL.sub(lambda m: m.group(1).upper(), name)
 
 
@@ -149,7 +149,7 @@ class Node:
         return [a["name"] for a in _lila.node_attrs(self._id) if keyable is None or a["keyable"] == keyable]
 
     def get(self, attr):
-        """The attribute's value; a whole array input gives a list of its elements' values."""
+        """The attribute's value. A whole array input gives a list of its elements' values."""
         name = _camel(attr)
         value = ops.getAttr(f"{self.path}.{name}")
         return _vector(value) if isinstance(value, list) and len(value) == 3 and not self.is_array_attr(name) else value
@@ -162,7 +162,7 @@ class Node:
         ops.setAttr(f"{self.path}.{_camel(attr)}", value)
 
     def lock(self, *attrs, locked=True):
-        """Lock attributes (translate locks all three of tx/ty/tz) so nothing can change them; locked=False unlocks."""
+        """Lock attributes (translate locks all three of tx/ty/tz) so they can't be changed. locked=False unlocks."""
         for attr in attrs:
             ops.setAttr(f"{self.path}.{_camel(attr)}", lock=locked)
 
@@ -356,7 +356,7 @@ class Node:
         return _lila.mesh_normals_array(self.path, base, out)
 
     def tangents_array(self, uv_set="uv0", base=False, out=None):
-        """(C, 4) float32 numpy array of MikkTSpace tangents per face-vertex, in normals_array's order; w is the bitangent
+        """(C, 4) float32 numpy array of MikkTSpace tangents per face-vertex, in normals_array's order. w is the bitangent
         sign (see bitangents_array). Cached like normals_array."""
         return _lila.mesh_tangents_array(self.path, uv_set, base, out)
 
@@ -414,7 +414,7 @@ class Node:
 
     @property
     def color_sets(self):
-        """Color set names in order; the first is the vertex color exporters write first (Unreal's)."""
+        """Color set names in order. The first is the vertex color exporters write first (Unreal's)."""
         return ops.polyColorSet(self.path, query=True)["sets"]
 
     @property
@@ -427,7 +427,7 @@ class Node:
         ops.polyColorSet(self.path, colorSet=name, current=True)
 
     def add_color_set(self, name="", fill=(1.0, 1.0, 1.0, 1.0)):
-        """Adds a color set filled with a linear RGBA color; returns its name."""
+        """Adds a color set filled with a linear RGBA color and returns its name."""
         before = set(self.color_sets)
         sets = ops.polyColorSet(self.path, create=True, colorSet=name, fill=list(fill))["sets"]
         return next((s for s in sets if s not in before), name)
@@ -442,7 +442,7 @@ class Node:
         return fn(self.path, color_set, base)
 
     def set_colors(self, values, color_set=""):
-        """Sets a color set from an (N, 4) array-like in get_colors' order; one undo step. Creates the set when missing."""
+        """Sets a color set from an (N, 4) array-like in get_colors' order, in one undo step. Creates the set when missing."""
         import numpy as np
         arr = np.ascontiguousarray(values, dtype=np.float32).reshape(-1, 4)
         fn = getattr(_lila, "set_color_set_array", None)
@@ -564,7 +564,7 @@ def display_layers():
 
 
 def display_layer(*items, name=None):
-    """A new display layer holding the items (Node handles or names); none makes an empty one."""
+    """A new display layer holding the items (Node handles or names). Giving no items makes an empty one."""
     flags = {"name": name} if name else {}
     names = [Node(i).path for i in items]
     if not names:
@@ -577,7 +577,7 @@ def _member(item):
 
 
 def object_sets(quick_select=None):
-    """Every object set in creation order; quick_select=True only quick select sets, False only plain ones."""
+    """Every object set in creation order. quick_select=True gives only quick select sets, False only plain ones."""
     flags = {} if quick_select is None else {"quickSelect": quick_select}
     return [Node(n) for n in ops.listSets(**flags)]
 
@@ -611,10 +611,10 @@ def instance(*items, reference=False, name=None):
 
 def array(*items, mode="linear", count=5, offset=None, rotate=None, scale=None, axis=None, angle=None, angle_mode=None, rise=None,
           count_y=None, count_z=None, spacing=None, center=None, name=None):
-    """A live array of the items (Nodes or names), which become its children: shown repeated in a row (mode "linear", by
+    """A live array of the items (Nodes or names), which become its children. It repeats them in a row (mode "linear", by
     offset), around a circle ("radial", over angle about axis, climbing rise per copy) or in a grid ("grid", count by count_y
     by count_z copies, spacing apart), about center (default the items' pivot). count includes the original. The copies are
-    drawn and exported as instances and follow every edit to the items. Returns the array Node; edit it through its
+    drawn and exported as instances and follow every edit to the items. Returns the array Node. Edit it through its
     attributes (array.count = 8) and bake it with bake_array()."""
     flags = {"mode": mode, "count": count}
     for key, value in (("offset", offset), ("rotate", rotate), ("scale", scale), ("axis", axis), ("angle", angle),

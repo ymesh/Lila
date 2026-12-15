@@ -3,6 +3,7 @@
 #include "ops/CommandOptions.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
+#include "io/ReferenceReaders.h"
 #include "io/SceneFile.h"
 #include "ops/Undo.h"
 
@@ -44,6 +45,38 @@ void sortByPriority(std::vector<const FileTranslator*>& list, Op op)
             return a->open.supported();
         return a->priority > b->priority;
     });
+}
+
+std::string filterFor(const std::vector<const FileTranslator*>& list, std::string_view all, bool formatsOnly)
+{
+    if (list.empty())
+        return {};
+    auto patterns = [](const std::vector<std::string>& exts) {
+        std::string s;
+        for (const std::string& e : exts)
+            s += (s.empty() ? "*" : " *") + e;
+        return s;
+    };
+    std::vector<std::string> every;
+    std::set<std::string> seen;
+    std::string entries;
+    for (const FileTranslator* t : list)
+    {
+        for (const std::string& e : t->extensions)
+            if (seen.insert(e).second)
+                every.push_back(e);
+        entries += ";;" + t->label + " (" + patterns(t->extensions) + ")";
+    }
+    if (formatsOnly)
+        return entries.substr(2);
+    return std::string(all) + " (" + patterns(every) + ")" + entries;
+}
+
+std::vector<const FileTranslator*> referenceable()
+{
+    std::vector<const FileTranslator*> out = supporting(Op::Open);
+    std::erase_if(out, [](const FileTranslator* t) { return !t->referenceable(); });
+    return out;
 }
 
 json invoke(const Operation& o, const fs::path& path, const json& options, CallSource source)
@@ -173,29 +206,21 @@ const FileTranslator* forPath(Op op, const fs::path& path)
 
 std::string dialogFilter(Op op, std::string_view all)
 {
-    std::vector<const FileTranslator*> list = supporting(op);
-    if (list.empty())
-        return {};
-    auto patterns = [](const std::vector<std::string>& exts) {
-        std::string s;
-        for (const std::string& e : exts)
-            s += (s.empty() ? "*" : " *") + e;
-        return s;
-    };
-    std::vector<std::string> every;
-    std::set<std::string> seen;
-    std::string entries;
-    for (const FileTranslator* t : list)
-    {
-        for (const std::string& e : t->extensions)
-            if (seen.insert(e).second)
-                every.push_back(e);
-        entries += ";;" + t->label + " (" + patterns(t->extensions) + ")";
-    }
     // Export dialogs pick the format from the chosen entry, so they list formats only.
-    if (op == Op::Export)
-        return entries.substr(2);
-    return std::string(all) + " (" + patterns(every) + ")" + entries;
+    return filterFor(supporting(op), all, op == Op::Export);
+}
+
+const FileTranslator* forReference(const fs::path& path)
+{
+    for (const FileTranslator* t : referenceable())
+        if (t->handles(path))
+            return t;
+    return nullptr;
+}
+
+std::string referenceFilter(std::string_view all)
+{
+    return filterFor(referenceable(), all, false);
 }
 
 json run(Op op, const fs::path& path, const json& options, CallSource source, std::string_view translatorId)
@@ -241,6 +266,7 @@ json describe(const FileTranslator& t)
             {"open", describeOp(t.open)},
             {"import", describeOp(t.import)},
             {"export", describeOp(t.exportSelection)},
+            {"reference", t.referenceable()},
             {"priority", t.priority},
             {"owner", owner ? *owner : std::string()}};
 }
@@ -253,70 +279,85 @@ void registerBuiltins()
          .label = "Lila scenes",
          .doc = "Lila's own scene files: binary .lila and text .lilaa.",
          .extensions = {".lila", ".lilaa"},
-         .open = {.command = "openScene"}});
+         .open = {.command = "openScene"},
+         .referenceCommand = "createReference"});
     add({.id = "maya",
          .label = "Maya scenes",
-         .doc = "Maya ASCII and binary scenes, read without Maya. Opening one starts an untitled scene; saving it makes the .lila.",
+         .doc = "Maya ASCII and binary scenes, read without Maya. Opening one starts an untitled scene, and saving it makes the .lila.",
          .extensions = {".ma", ".mb"},
          .open = {.command = "mayaOpen", .flags = {{"force", true}}},
-         .import = {.command = "mayaImport"}});
+         .import = {.command = "mayaImport"},
+         .referenceCommand = "mayaReference"});
     add({.id = "blender",
          .label = "Blender scenes",
-         .doc = "Blender .blend files, read without Blender: objects, collections, meshes, materials, cameras, lights, curves, armatures, "
-                "shape keys, animation and the modifiers Lila has. Opening one starts an untitled scene; saving it makes the .lila.",
+         .doc = "Blender .blend files, read without Blender. Reads objects, collections, meshes, materials, cameras and lights. Also "
+                "reads curves, armatures, shape keys, animation and the modifiers Lila has. Opening one starts an untitled scene, and saving it makes the .lila.",
          .extensions = {".blend"},
          .open = {.command = "blendOpen", .flags = {{"force", true}}},
-         .import = {.command = "blendImport"}});
+         .import = {.command = "blendImport"},
+         .readInto = readers::blend});
     add({.id = "fbx",
          .label = "FBX",
          .doc = "Autodesk FBX: meshes, skeletons, skin weights, morph targets and animation. Exports convert to Unreal's axes.",
          .extensions = {".fbx"},
          .import = {.command = "importFbx"},
          .exportSelection = {.command = "exportFbx", .flags = {{"profile", "ue5"}}},
-         .priority = 1});
+         .priority = 1,
+         .readInto = readers::fbx});
     add({.id = "gltf",
          .label = "glTF",
-         .doc = "Khronos glTF 2.0, JSON .gltf and binary .glb: meshes, skeletons, skin weights, morph targets, animation, cameras and "
-                "PBR materials with their textures. Converts to and from glTF's Y-up metres.",
+         .doc = "Khronos glTF 2.0, JSON .gltf and binary .glb. Contents: meshes, skeletons, skin weights, morph targets, animation, cameras "
+                "and PBR materials with their textures. Converts to and from glTF's Y-up metres.",
          .extensions = {".gltf", ".glb"},
          .import = {.command = "importGltf"},
-         .exportSelection = {.command = "exportGltf"}});
+         .exportSelection = {.command = "exportGltf"},
+         .readInto = readers::gltf});
     add({.id = "collada",
          .label = "COLLADA",
          .doc = "COLLADA 1.4.1 .dae: meshes, skeletons, skin weights, animation and materials. Exports match Maya's COLLADA exporter "
                 "and its jointOrients, so pipelines built on Maya's files read it.",
          .extensions = {".dae"},
          .import = {.command = "importCollada"},
-         .exportSelection = {.command = "exportCollada"}});
+         .exportSelection = {.command = "exportCollada"},
+         .readInto = readers::collada});
     add({.id = "obj",
          .label = "OBJ",
          .doc = "Wavefront OBJ meshes.",
          .extensions = {".obj"},
          .import = {.command = "importObj"},
-         .exportSelection = {.command = "exportObj"}});
+         .exportSelection = {.command = "exportObj"},
+         .readInto = readers::obj});
     add({.id = "stl",
          .label = "STL",
          .doc = "STL, binary and ASCII: triangle meshes for 3D printing and CAD, welded on import. Millimetres, Z up by default.",
          .extensions = {".stl"},
          .import = {.command = "importStl"},
-         .exportSelection = {.command = "exportStl"}});
+         .exportSelection = {.command = "exportStl"},
+         .readInto = readers::stl});
     add({.id = "ifc",
          .label = "IFC",
-         .doc = "IFC building models: elements as meshes, the spatial structure as groups, property sets as attributes, placed by IfcMapConversion.",
+         .doc = "IFC building models: elements as meshes, the spatial structure as groups, property sets as attributes. IfcMapConversion places them.",
          .extensions = {".ifc"},
          .import = {.command = "importIfc"}});
     add({.id = "pointCloud",
          .label = "Point Cloud",
-         .doc = "LAS, LAZ and E57 scans as streamed point clouds, placed by their CRS.",
+         .doc = "LAS, LAZ and E57 scans as streamed point clouds. Their CRS places them.",
          .extensions = {".las", ".laz", ".e57"},
          .import = {.command = "importPointCloud"}});
+    add({.id = "gaussianSplat",
+         .label = "Gaussian Splat",
+         .doc = "Gaussian splat captures: .sog and .ply from SuperSplat, .spz from Scaniverse, .splat, and .ply from trainers and capture "
+                "apps (a .ply with splat properties imports as a splat through the PLY translator).",
+         .extensions = {".sog", ".spz", ".splat"},
+         .import = {.command = "importGaussianSplat"}});
     add({.id = "ply",
          .label = "PLY",
          .doc = "Stanford PLY, binary and ASCII: meshes and point clouds with normals, UVs and colors, as scanners and "
                 "photogrammetry write them. Metres, Z up by default.",
          .extensions = {".ply"},
          .import = {.command = "importPly"},
-         .exportSelection = {.command = "exportPly"}});
+         .exportSelection = {.command = "exportPly"},
+         .readInto = readers::ply});
 }
 
 void registerCommands()

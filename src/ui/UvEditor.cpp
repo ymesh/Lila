@@ -295,7 +295,7 @@ UvEditor::UvEditor(QWidget* parent) : QWidget(parent)
     flow->addWidget(selectedFaces);
     QToolButton* packPreview = uvKitPush("Pack Preview",
                                          "Pack Preview: show the shown objects' islands as if packed together, with the Pack options' "
-                                         "padding and rotation. View and select only; the UVs stay as they are",
+                                         "padding and rotation. You can view and select, and the UVs don't change.",
                                          this, true, false);
     flow->addWidget(packPreview);
     // A texture set channel under the UVs, and the texture paint brush in UV space.
@@ -394,7 +394,7 @@ UvEditor::UvEditor(QWidget* parent) : QWidget(parent)
     setRow->addWidget(mAddSet);
     mDeleteSet = new QToolButton(setBox);
     mDeleteSet->setIcon(icon("trash"));
-    mDeleteSet->setToolTip("Delete UV Set: removes the set from the selected meshes; later sets renumber (polyUVSet)");
+    mDeleteSet->setToolTip("Delete UV Set: removes the set from the selected meshes and renumbers later sets (polyUVSet)");
     mDeleteSet->setAccessibleName("Delete UV Set");
     controls::setRole(mDeleteSet, "push");
     setRow->addWidget(mDeleteSet);
@@ -1125,12 +1125,12 @@ void registerUvActions()
         "Mirror each selected island left to right about its centre.");
     cmd("uv.flipY", "Flip Islands Y", "uvTransform", json{{"scale", {1.0, -1.0}}, {"perIsland", true}},
         "Mirror each selected island top to bottom about its centre.");
-    cmd("uv.delete", "Delete UVs", "uvDelete", json::object(), "Delete the selected faces' uvs, keeping the faces; whole meshes lose the uv set.");
+    cmd("uv.delete", "Delete UVs", "uvDelete", json::object(), "Delete the selected faces' uvs, keeping the faces. Whole meshes lose the uv set.");
     cmd("uv.lightmap", "Lightmap UVs", "uvLightmap", json::object(), "Generate Unreal lightmap uvs in uv1.");
     cmd("uv.bff", "BFF Unwrap", "uvBff", json::object(), "Boundary First Flattening: conformal, boundary lengths kept, least area stretch.");
     cmd("uv.bffDisk", "BFF Unwrap to Disk", "uvBff", json{{"boundary", "disk"}}, "Flatten islands conformally onto circles.");
     cmd("uv.bffRectangle", "BFF Unwrap to Rectangle", "uvBff", json{{"boundary", "rectangle"}},
-        "Flatten islands conformally onto rectangles; the selected vertices (or the sharpest four) are the corners.");
+        "Flatten islands conformally onto rectangles. The selected vertices (or the sharpest four) are the corners.");
     cmd("uv.bffCones", "BFF Unwrap with Cones", "uvBff", json{{"cones", 6}}, "BFF with six automatic cone points to cut area stretch.");
     cmd("uv.bffFlowCones", "BFF Unwrap with Flow Cones", "uvBff", json{{"coneSource", "flow"}},
         "BFF with cone points where the surface's flow turns (tips, corners, saddles).");
@@ -1146,9 +1146,9 @@ void registerUvActions()
     cmd("uv.autoSeams2", "Auto Seams 2", "uvAutoSeams", json{{"method", "optcuts"}},
         "Seams and stretch optimised together (OptCuts): short, hidden seams under a stretch bound.");
     cmd("uv.unwrapSymmetric", "Unwrap Symmetric", "uvUnwrapSymmetric", json::object(),
-        "Unwrap one side and mirror it onto the other; islands across the plane come out symmetric.");
+        "Unwrap one side and mirror it onto the other. Islands across the plane come out symmetric.");
     cmd("uv.unwrapSymmetricStack", "Unwrap Symmetric Stacked", "uvUnwrapSymmetric", json{{"mode", "stack"}},
-        "Unwrap one side; mirrored islands share its uvs.");
+        "Unwrap one side. Mirrored islands share its uvs.");
     cmd("uv.straightenEdges", "Straighten UV Edges", "uvStraightenEdges", json::object(),
         "Lay the selected edge chains straight in uv and re-solve around them.");
     cmd("uv.alignU", "Align Side to U", "uvAlignToEdge", json{{"axis", "u"}}, "Turn islands so the selected edges run along U.");

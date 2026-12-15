@@ -106,6 +106,38 @@ struct StrandDraw
 };
 
 /**
+ * Gaussian splats on the GPU, uploaded once by key. Each splat is `stride` words: centre (3 floats, node space), colour
+ * and opacity (RGBA8, sRGB), covariance (6 halves: xx xy xz yy yz zz), a pad word, then its SH coefficients past the base
+ * colour as halves, RGB per coefficient.
+ */
+struct SplatBuffer
+{
+    std::vector<uint32_t> words;
+    uint32_t count = 0;
+    uint32_t stride = 8;
+    int shDegree = 0;
+    uint64_t key = nextResourceKey();
+};
+
+/** The order a view draws a splat buffer in, back to front, with clipped splats left out. */
+struct SplatOrder
+{
+    std::vector<uint32_t> index;
+    uint64_t key = nextResourceKey();
+};
+
+/** A Gaussian splat node's draw: its buffer, the order for this view, and where it sits. */
+struct SplatDraw
+{
+    std::shared_ptr<const SplatBuffer> splats;
+    std::shared_ptr<const SplatOrder> order;
+    glm::dmat4 world{1.0};
+    float splatScale = 1.0f;
+    /** Highlight colour (linear) mixed in for a selected or preselected node; black for none. */
+    glm::vec3 tint{0.0f};
+};
+
+/**
  * One octree node of a streamed point cloud: its points packed as three words each (x | y << 16, z | r << 16 | g << 24,
  * b | class << 8 | intensity << 16), positions 0 to 65535 across the node's cube. Kept on the GPU by key.
  */
@@ -385,6 +417,14 @@ struct VolumeDraw
     glm::vec3 absorption{0.0f};    // absorption per unit of density
     float anisotropy = 0.0f;       // Henyey-Greenstein g
     glm::vec3 emission{0.0f};      // radiance per unit of density per cm
+    /**
+     * Fire: a second grid on the same voxels, 0 to 1, glowing as a black body at heat times heatTemperature (Kelvin),
+     * brightness rising with the fourth power of that temperature. Null for none.
+     */
+    std::shared_ptr<const std::vector<float>> heat;
+    float heatTemperature = 1800.0f;
+    float heatIntensity = 1.0f;     // radiance per cm at heat 1
+    glm::vec3 heatTint{1.0f};
     uint64_t node = 0;
 };
 
@@ -424,6 +464,58 @@ struct LightDraw
     glm::vec4 shadowDepth{0.0f};
     /** Lighting channel bits (at most 20): it lights only meshes that share one. */
     uint32_t lightingChannels = 1;
+};
+
+/** The most Line Sets a frame draws. */
+constexpr size_t kMaxInkSets = 8;
+
+/** One Line Set of the ink pass: which lines it finds and how it draws them (ink.slang). */
+struct InkSet
+{
+    enum Types : uint32_t
+    {
+        Outline = 1,      // against the background
+        Contour = 2,      // a depth jump to a surface behind
+        Crease = 4,       // normals turning sharply on one object
+        MaterialEdge = 8, // material change on one object
+        Intersection = 16, // two objects meeting with no depth jump
+        ObjectEdge = 32,  // any edge between two objects
+    };
+    uint32_t types = Outline | Contour | Crease;
+    float creaseAngle = 50.0f; // degrees between neighbouring normals
+    float depthStep = 0.04f;   // contour: depth jump past the surface's own slope, relative to distance
+    float width = 1.5f;        // device pixels, or cm with worldWidth
+    bool worldWidth = false;
+    float maxWidth = 6.0f;     // device pixels: worldWidth lines never draw wider
+    float innerWidth = 0.6f;   // scale for crease, material and intersection lines
+    float lightWidth = 0.0f;   // 0 to 1: how much thinner lines get on lit faces
+    float taperDistance = 0.0f; // cm from the camera where the width reaches taperMin; 0 off
+    float taperMin = 0.3f;
+    glm::vec3 color{0.01f};    // linear
+    float opacity = 1.0f;
+    float surface = 0.0f;      // 0 paints the colour, 1 darkens the surface under the line instead
+    float darken = 0.35f;      // what the surface is multiplied by at surface 1
+    float wobble = 0.0f;       // device pixels
+    float wobbleScale = 30.0f; // device pixels per wave
+};
+
+/** An object's own ink: the sets it is in and its overrides. */
+struct InkObject
+{
+    uint64_t node = 0;
+    uint32_t sets = 0;
+    float width = 1.0f;
+    glm::vec4 color{0.0f}; // linear rgb, a its mix over the set's colour
+};
+
+/** Lines drawn into the scene (ink.slang), from the scene's Line Sets. */
+struct InkSettings
+{
+    bool on = false;
+    std::vector<InkSet> sets;
+    /** The sets of every object objects does not list, heightfields included. */
+    uint32_t defaultSets = 1;
+    std::vector<InkObject> objects; // sorted by node
 };
 
 /**
@@ -589,12 +681,10 @@ struct FrameState
     bool aoRayTraced = false;
     float aoRadius = 30.0f;             // world units (cm)
     float aoIntensity = 1.0f;
-    // Preview-only post over the shaded scene (not lines or overlays): a painterly anisotropic Kuwahara filter and outlines.
+    // Preview-only post over the shaded scene (not lines or overlays): a painterly anisotropic Kuwahara filter.
     bool kuwahara = false;
     float kuwaharaRadius = 4.0f; // device pixels
-    bool outline = false;
-    float outlineWidth = 1.0f;  // device pixels
-    glm::vec3 outlineColor{0.01f}; // linear
+    InkSettings ink;
     std::vector<ImagePlaneDraw> imagePlanes;
     /** Terrains on the heightfield draw path, shaded in the scene pass beside the meshes. */
     std::vector<HeightfieldDraw> heightfields;
@@ -604,6 +694,14 @@ struct FrameState
      * On with no colour yet (the first frame has not arrived), the view shows the plain background.
      */
     bool externalScene = false;
+    /** What the path-traced view changed when it took this state's scene over, put back before the state draws again. */
+    struct HandedOver
+    {
+        DrawList meshes;
+        bool envBackground, ambientOcclusion, kuwahara, ink;
+        float groundShadow;
+    };
+    std::optional<HandedOver> pathTraceHandOver;
     /** Straight alpha over the background, row 0 at the top: RGBA8 sRGB or RGBA16F linear. Stretched to the view. */
     TexturePtr externalColor;
     /** R32F distance along the view axis in cm, 0 or less where nothing was hit; null when the renderer gave none. */
@@ -640,9 +738,13 @@ struct FrameState
     std::vector<LineVertex> curveHalo, curveLines, curveHaloBold, curveLinesBold;
     float curveWidth = 2.0f, curveBoldWidth = 3.0f, curveHaloWidth = 4.0f, curveHaloBoldWidth = 5.0f;
     std::vector<LineVertex> tris3d;     // world-space triangle list, blended and biased toward the camera, no depth write
+    /** Ink strokes, world-space triangle lists drawn in the scene pass (so temporal AA smooths them): those in front, and those hidden. */
+    std::vector<LineVertex> inkStrokes, inkHidden;
+    float inkStrokePull = 2.0f; // device pixels the strokes are pulled toward the camera, so a silhouette clears its own surface
     std::vector<PointDraw> points;      // component dots, drawn after tris3d
     std::vector<StrandDraw> strands;    // hair, drawn in the scene pass after the meshes
     std::vector<PointCloudDraw> pointClouds; // scans, drawn in the scene pass after the strands
+    std::vector<SplatDraw> splats;           // Gaussian splats, blended back to front after the clouds
     std::vector<LineVertex> linesXray;  // world-space lines with no depth test, over every surface (x-ray joints)
     /** Debug drawing (debug/DebugDraw.h), shared between frames while it doesn't change. Triangles are blended and depth tested. */
     std::shared_ptr<const std::vector<LineBatch>> debugLines;
@@ -676,6 +778,8 @@ inline void reuseBuffers(FrameState& to, FrameState& from)
     take(to.curveHaloBold, from.curveHaloBold);
     take(to.curveLinesBold, from.curveLinesBold);
     take(to.tris3d, from.tris3d);
+    take(to.inkStrokes, from.inkStrokes);
+    take(to.inkHidden, from.inkHidden);
     take(to.linesXray, from.linesXray);
     take(to.overlay, from.overlay);
     take(to.overlayTris, from.overlayTris);

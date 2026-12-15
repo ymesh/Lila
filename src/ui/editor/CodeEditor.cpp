@@ -6,7 +6,9 @@
 #include "ui/editor/CompletionPopup.h"
 #include "ui/editor/DocFormat.h"
 #include "ui/editor/DocPopup.h"
+#include "ops/Command.h"
 #include "ui/editor/EditorPalette.h"
+#include "ui/editor/FlagText.h"
 #include "ui/editor/Format.h"
 #include "ui/editor/Interpreter.h"
 #include "ui/editor/LspClient.h"
@@ -162,6 +164,31 @@ bool isLilaApiPath(const QString& path)
     static const QString lila = QDir::cleanPath(QString::fromStdWString((paths::pythonDir() / "lila").wstring()));
     QString p = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
     return p.compare(lila, Qt::CaseInsensitive) == 0 || p.startsWith(lila + "/", Qt::CaseInsensitive);
+}
+
+/** The last name of the call the text ends inside (`ops.move(by=(1, 0), ` gives move), or empty. Strings are not skipped. */
+QString enclosingCallee(QStringView before)
+{
+    int depth = 0;
+    for (qsizetype i = before.size() - 1; i >= 0; --i)
+    {
+        const QChar c = before[i];
+        if (c == ')' || c == ']' || c == '}')
+            ++depth;
+        else if ((c == '[' || c == '{') && depth > 0)
+            --depth;
+        else if (c == '(' && depth-- == 0)
+        {
+            qsizetype end = i;
+            while (end > 0 && before[end - 1].isSpace())
+                --end;
+            qsizetype start = end;
+            while (start > 0 && text::isIdentChar(before[start - 1]))
+                --start;
+            return before.mid(start, end - start).toString();
+        }
+    }
+    return {};
 }
 
 /** The server's `name=` items for the call the cursor is in. */
@@ -1945,7 +1972,7 @@ void CodeEditor::requestCompletion(bool manual)
     int ws = text::wordStart(line, col);
     mCompletionStart = c.block().position() + ws;
     mCompletionBase = text::dottedPrefixAt(line, col).base;
-    mInterpreterEntries = interp::complete(mCompletionBase);
+    mInterpreterEntries = completer ? completer(mCompletionBase) : interp::complete(mCompletionBase);
     int generation = ++mCompletionGeneration;
     bool arguments = false;
     if (!manual && ws == col)
@@ -2277,32 +2304,55 @@ void CodeEditor::documentKeywordArguments()
         return;
     const QStringList docLines = markupText(mLastSignature.value("documentation", json())).split('\n');
     const QString label = QString::fromStdString(mLastSignature.value("label", std::string()));
+    // A Lila command's flags describe themselves; other functions fall back to the signature's annotations.
+    QTextCursor head = textCursor();
+    head.setPosition(std::max(0, head.position() - 4000), QTextCursor::KeepAnchor);
+    const QString callee = enclosingCallee(head.selectedText().replace(QChar::ParagraphSeparator, '\n'));
+    const CommandDef* command = callee.isEmpty() ? nullptr : ops::find(callee.toStdString());
     bool changed = false;
     for (CompletionEntry& e : mPopup->entries())
     {
-        if (!isKeywordArgument(e) || !e.documentation.isEmpty())
+        if (!isKeywordArgument(e) || !e.summary.isEmpty())
             continue;
         const QString name = e.label.chopped(1);
-        for (const QString& line : docLines)
-            if (line.trimmed().startsWith(name + ": "))
-            {
-                e.documentation = line.trimmed().mid(name.size() + 2);
-                changed = true;
-                break;
-            }
-        // The parameter's annotation from the signature, "bool | None = None".
-        qsizetype at = label.indexOf(QRegularExpression("\\b" + QRegularExpression::escape(name) + ": "));
-        if (e.detail.isEmpty() && at >= 0)
+        if (e.documentation.isEmpty())
+            for (const QString& line : docLines)
+                if (line.trimmed().startsWith(name + ": "))
+                {
+                    e.documentation = line.trimmed().mid(name.size() + 2);
+                    break;
+                }
+        const FlagDef* flag = nullptr;
+        if (command)
+            for (const FlagDef& f : command->flags)
+                if (name == QString::fromStdString(f.name) || (!f.shortName.empty() && name == QString::fromStdString(f.shortName)))
+                    flag = &f;
+        if (flag)
         {
-            qsizetype start = at + name.size() + 2;
-            qsizetype end = label.indexOf(QRegularExpression(", (?=\\*|\\w+:)|\\) ->"), start);
-            e.detail = label.mid(start, end < 0 ? -1 : end - start);
-            changed = true;
+            e.detail = flagText::spec(*flag);
+            e.summary = flagText::summary(*flag);
+            // Short names have no Args line of their own.
+            if (e.documentation.isEmpty())
+                e.documentation = QString::fromStdString(flag->doc);
         }
+        else
+        {
+            // The parameter's annotation from the signature, "bool | None = None".
+            qsizetype at = label.indexOf(QRegularExpression("\\b" + QRegularExpression::escape(name) + ": "));
+            if (e.detail.isEmpty() && at >= 0)
+            {
+                qsizetype start = at + name.size() + 2;
+                qsizetype end = label.indexOf(QRegularExpression(", (?=\\*|\\w+:)|\\) ->"), start);
+                e.detail = label.mid(start, end < 0 ? -1 : end - start).remove(QRegularExpression(" \\| None(?= = None$)| = None$"));
+            }
+            e.summary = flagText::firstSentence(e.documentation);
+        }
+        changed = true;
     }
     if (changed)
     {
         mPopup->refreshDocumentation();
+        mPopup->refreshColumns();
         mPopup->update();
     }
 }

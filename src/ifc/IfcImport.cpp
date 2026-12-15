@@ -513,10 +513,10 @@ void registerCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "importIfc",
-        .doc = "Import an IFC file (IFC2x3, IFC4, IFC4x3): each building element a mesh with its colours in the ifcColor set, the spatial "
-               "structure (project, site, building, storeys, spaces) as groups, and every property set value as an attribute named "
-               "<set>_<property>, with ifcType and ifcGlobalId.\n\n"
-               "IfcMapConversion places it: it sets the scene's georeference or moves the model into it; without one the model is read "
+        .doc = "Import an IFC file (IFC2x3, IFC4, IFC4x3). Each building element becomes a mesh with its colours in the ifcColor set. The "
+               "spatial structure (project, site, building, storeys, spaces) becomes groups. Every property set value becomes an "
+               "attribute named <set>_<property>, with ifcType and ifcGlobalId.\n\n"
+               "IfcMapConversion places it. It sets the scene's georeference or moves the model into it. Without one the model is read "
                "as metres. The log says which. Returns the counts.",
         .positionalDoc = "path",
         .flags = {{"georeference", "", T::Bool, true, "Place it by its IfcMapConversion."},

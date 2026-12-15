@@ -38,6 +38,7 @@ bool fromDxgi(uint32_t dxgi, Format& f, bool& srgb)
     srgb = false;
     switch (dxgi)
     {
+    case 10: f = Format::RGBA16F; return true;
     case 28: f = Format::RGBA8; return true;
     case 29: f = Format::RGBA8; srgb = true; return true;
     case 87: f = Format::BGRA8; return true;
@@ -69,6 +70,36 @@ uint8_t unorm8(float v)
     return uint8_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
 }
 
+float halfToFloat(uint16_t h)
+{
+    const uint32_t sign = uint32_t(h & 0x8000) << 16, exp = (h >> 10) & 0x1f, mant = h & 0x3ff;
+    uint32_t bits;
+    if (exp == 0)
+    {
+        if (mant == 0)
+            bits = sign;
+        else
+        {
+            // Subnormal: normalize it.
+            int e = -1;
+            uint32_t m = mant;
+            do
+            {
+                ++e;
+                m <<= 1;
+            } while ((m & 0x400) == 0);
+            bits = sign | uint32_t(127 - 15 - e) << 23 | (m & 0x3ff) << 13;
+        }
+    }
+    else if (exp == 31)
+        bits = sign | 0x7f800000u | mant << 13;
+    else
+        bits = sign | (exp + 127 - 15) << 23 | mant << 13;
+    float f;
+    std::memcpy(&f, &bits, 4);
+    return f;
+}
+
 /** Blue from a two-channel normal: the Z that makes (X, Y, Z) unit length. */
 uint8_t rebuildZ(uint8_t x, uint8_t y)
 {
@@ -80,7 +111,7 @@ uint8_t rebuildZ(uint8_t x, uint8_t y)
 
 bool isBlockCompressed(Format f)
 {
-    return f != Format::RGBA8 && f != Format::BGRA8;
+    return f != Format::RGBA8 && f != Format::BGRA8 && f != Format::RGBA16F;
 }
 
 int blockBytes(Format f)
@@ -101,19 +132,18 @@ int blockBytes(Format f)
 size_t levelBytes(Format f, int w, int h)
 {
     if (!isBlockCompressed(f))
-        return size_t(w) * size_t(h) * 4;
+        return size_t(w) * size_t(h) * (f == Format::RGBA16F ? 8 : 4);
     return size_t(std::max(1, (w + 3) / 4)) * size_t(std::max(1, (h + 3) / 4)) * size_t(blockBytes(f));
 }
 
-bool read(const fs::path& path, File& out, std::string* err)
+namespace
 {
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-        return fail(err, "cannot open file");
-    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (bytes.size() < 128 || u32(bytes.data()) != fourCC('D', 'D', 'S', ' '))
+/** The header's format, size and level table, offsets from the first texel; dataStart is where texels begin in the file. */
+bool parseHeader(const uint8_t* bytes, size_t size, File& f, size_t& dataStart, std::string* err)
+{
+    if (size < 128 || u32(bytes) != fourCC('D', 'D', 'S', ' '))
         return fail(err, "not a DDS file");
-    const uint8_t* h = bytes.data() + 4;
+    const uint8_t* h = bytes + 4;
     const uint32_t flags = u32(h + 4), height = u32(h + 8), width = u32(h + 12), mipCount = u32(h + 24);
     const uint32_t pfFlags = u32(h + 76), pfFourCC = u32(h + 80), bitCount = u32(h + 84), rMask = u32(h + 88);
     const uint32_t caps2 = u32(h + 108);
@@ -123,8 +153,8 @@ bool read(const fs::path& path, File& out, std::string* err)
     if (caps2 & (0x200 | 0x200000))
         return fail(err, "DDS cube maps and volume textures aren't supported");
 
-    size_t dataStart = 128;
-    File f;
+    dataStart = 128;
+    f = File();
     f.width = int(width);
     f.height = int(height);
     if (pfFlags & 0x4)
@@ -142,9 +172,9 @@ bool read(const fs::path& path, File& out, std::string* err)
         case fourCC('B', 'C', '5', 'U'): f.format = Format::BC5; break;
         case fourCC('D', 'X', '1', '0'):
         {
-            if (bytes.size() < 148)
+            if (size < 148)
                 return fail(err, "truncated DDS header");
-            const uint8_t* dx = bytes.data() + 128;
+            const uint8_t* dx = bytes + 128;
             const uint32_t dimension = u32(dx + 4), miscFlag = u32(dx + 8), arraySize = u32(dx + 12);
             if (dimension != 3 || (miscFlag & 0x4) || arraySize > 1)
                 return fail(err, "only 2D DDS textures are supported");
@@ -160,28 +190,144 @@ bool read(const fs::path& path, File& out, std::string* err)
         f.format = rMask == 0x00ff0000 ? Format::BGRA8 : Format::RGBA8;
     else
         return fail(err, "unsupported DDS pixel format");
-
     const int levels = (flags & 0x20000) ? std::clamp(int(mipCount), 1, 16) : 1;
     size_t offset = 0;
-    const size_t available = bytes.size() - dataStart;
     for (int i = 0, w = f.width, hh = f.height; i < levels; ++i, w = std::max(1, w / 2), hh = std::max(1, hh / 2))
     {
-        const size_t size = levelBytes(f.format, w, hh);
-        if (offset + size > available)
-            break;
-        f.levels.push_back({w, hh, offset, size});
-        offset += size;
+        const size_t bytesOf = levelBytes(f.format, w, hh);
+        f.levels.push_back({w, hh, offset, bytesOf});
+        offset += bytesOf;
     }
+    return true;
+}
+} // namespace
+
+bool read(const fs::path& path, File& out, std::string* err)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return fail(err, "cannot open file");
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    File f;
+    size_t dataStart = 0;
+    if (!parseHeader(bytes.data(), bytes.size(), f, dataStart, err))
+        return false;
+    const size_t available = bytes.size() - std::min(bytes.size(), dataStart);
+    while (!f.levels.empty() && f.levels.back().offset + f.levels.back().size > available)
+        f.levels.pop_back();
     if (f.levels.empty())
         return fail(err, "truncated DDS file");
-    f.data.assign(bytes.begin() + std::ptrdiff_t(dataStart), bytes.begin() + std::ptrdiff_t(dataStart + offset));
+    const size_t used = f.levels.back().offset + f.levels.back().size;
+    f.data.assign(bytes.begin() + std::ptrdiff_t(dataStart), bytes.begin() + std::ptrdiff_t(dataStart + used));
     out = std::move(f);
+    return true;
+}
+
+bool readLevels(const fs::path& path, File& out, int firstLevel, std::string* err)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return fail(err, "cannot open file");
+    uint8_t head[148] = {};
+    in.read(reinterpret_cast<char*>(head), sizeof(head));
+    const size_t got = size_t(in.gcount());
+    in.clear();
+    in.seekg(0, std::ios::end);
+    const size_t fileSize = size_t(in.tellg());
+    File f;
+    size_t dataStart = 0;
+    if (!parseHeader(head, got, f, dataStart, err))
+        return false;
+    const size_t available = fileSize - std::min(fileSize, dataStart);
+    while (!f.levels.empty() && f.levels.back().offset + f.levels.back().size > available)
+        f.levels.pop_back();
+    if (f.levels.empty())
+        return fail(err, "truncated DDS file");
+    firstLevel = std::clamp(firstLevel, 0, int(f.levels.size()) - 1);
+    const size_t from = f.levels[size_t(firstLevel)].offset, to = f.levels.back().offset + f.levels.back().size;
+    f.data.resize(to - from);
+    in.seekg(std::streamoff(dataStart + from));
+    in.read(reinterpret_cast<char*>(f.data.data()), std::streamsize(f.data.size()));
+    if (size_t(in.gcount()) != f.data.size())
+        return fail(err, "truncated DDS file");
+    f.levels.erase(f.levels.begin(), f.levels.begin() + firstLevel);
+    for (Level& l : f.levels)
+        l.offset -= from;
+    out = std::move(f);
+    return true;
+}
+
+namespace
+{
+uint32_t toDxgi(Format f, bool srgb)
+{
+    switch (f)
+    {
+    case Format::RGBA8: return srgb ? 29 : 28;
+    case Format::BGRA8: return srgb ? 91 : 87;
+    case Format::BC1: return srgb ? 72 : 71;
+    case Format::BC2: return srgb ? 75 : 74;
+    case Format::BC3: return srgb ? 78 : 77;
+    case Format::BC4: return 80;
+    case Format::BC5: return 83;
+    case Format::BC6H: return 95;
+    case Format::BC7: return srgb ? 99 : 98;
+    case Format::RGBA16F: return 10;
+    }
+    return 0;
+}
+
+void put32(std::vector<uint8_t>& out, size_t at, uint32_t v)
+{
+    std::memcpy(out.data() + at, &v, 4);
+}
+} // namespace
+
+bool write(const fs::path& path, const File& f, std::string* err)
+{
+    if (f.width <= 0 || f.height <= 0 || f.levels.empty())
+        return fail(err, "empty texture");
+    std::vector<uint8_t> head(148, 0);
+    put32(head, 0, fourCC('D', 'D', 'S', ' '));
+    put32(head, 4, 124);
+    // CAPS | HEIGHT | WIDTH | PIXELFORMAT | MIPMAPCOUNT | LINEARSIZE
+    put32(head, 8, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000);
+    put32(head, 12, uint32_t(f.height));
+    put32(head, 16, uint32_t(f.width));
+    put32(head, 20, uint32_t(f.levels.front().size));
+    put32(head, 28, uint32_t(f.levels.size()));
+    put32(head, 76, 32);
+    put32(head, 80, 0x4);
+    put32(head, 84, fourCC('D', 'X', '1', '0'));
+    // TEXTURE | MIPMAP | COMPLEX
+    put32(head, 108, 0x1000 | 0x400000 | 0x8);
+    put32(head, 128, toDxgi(f.format, f.srgb));
+    put32(head, 132, 3);
+    put32(head, 140, 1);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return fail(err, "cannot write file");
+    out.write(reinterpret_cast<const char*>(head.data()), std::streamsize(head.size()));
+    const size_t used = f.levels.back().offset + f.levels.back().size;
+    out.write(reinterpret_cast<const char*>(f.data.data()), std::streamsize(std::min(used, f.data.size())));
+    if (!out)
+        return fail(err, "cannot write file");
     return true;
 }
 
 std::vector<uint8_t> decodeRgba8(Format format, int width, int height, const uint8_t* texels)
 {
     std::vector<uint8_t> rgba(size_t(width) * size_t(height) * 4);
+    if (format == Format::RGBA16F)
+    {
+        for (size_t i = 0; i < rgba.size(); ++i)
+        {
+            uint16_t h;
+            std::memcpy(&h, texels + i * 2, 2);
+            rgba[i] = unorm8(halfToFloat(h));
+        }
+        return rgba;
+    }
     if (format == Format::RGBA8 || format == Format::BGRA8)
     {
         std::memcpy(rgba.data(), texels, rgba.size());
@@ -259,6 +405,16 @@ std::vector<float> decodeFloat(const File& f, size_t level)
                         o[3] = 1.0f;
                     }
             }
+        return out;
+    }
+    if (f.format == Format::RGBA16F)
+    {
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            uint16_t h;
+            std::memcpy(&h, texels + i * 2, 2);
+            out[i] = halfToFloat(h);
+        }
         return out;
     }
     const std::vector<uint8_t> rgba = decodeRgba8(f.format, l.width, l.height, texels);

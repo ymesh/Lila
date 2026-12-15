@@ -315,7 +315,7 @@ void setValues(gn::GNode& n, const json& settings, const std::string& cmd)
 void checkDevice(const std::string& device, const std::string& cmd)
 {
     if (device == "gpu" && !gpu::available())
-        throw CommandError(cmd + ": no GPU here (it needs Lila's renderer running); use device='cpu' or 'auto'");
+        throw CommandError(cmd + ": no GPU here (it needs Lila's renderer running). Use device='cpu' or 'auto'");
 }
 
 /** The mesh name a terrain's Sculpt Region proxy takes. */
@@ -363,7 +363,7 @@ json followUplift(const std::string& terrain, const std::string& mask)
     json out = {{"upliftMask", mask}};
     if (!erode)
     {
-        out["note"] = "the terrain has no Erode Terrain node, so nothing lifts by the painted mask; add one (terrainCreate makes it)";
+        out["note"] = "the terrain has no Erode Terrain node, so nothing lifts by the painted mask. Add one (terrainCreate makes it)";
         log::warn("{}: {}", cmd, out["note"].get<std::string>());
         return out;
     }
@@ -397,13 +397,13 @@ json finishRegion(Node& proxy, const json& info, bool keep, bool cancel, bool ke
     const std::string cmd = "terrainSculptRegion";
     const std::string terrain = info.value("terrain", std::string());
     const std::string proxyPath = proxy.path();
-    // The proxy's sculpt session closes first, so its last strokes are in the mesh.
+    // The proxy's sculpt session closes first.
     if (auto s = sculpt::active(); s && s->node == proxy.id() && ops::find("sculptExit"))
     {
         // The bake reads the proxy's grid, which is its level 0.
         if (!cancel && s->level > 0)
             ops::execute("sculptLevel", {{"level", 0}});
-        ops::execute(cancel ? "sculptCancel" : "sculptExit", json::object());
+        ops::execute("sculptExit", json::object());
     }
     const Target t = findTarget(terrain, cmd);
     const int x0 = info.value("x0", 0), z0 = info.value("z0", 0), step = std::max(1, info.value("step", 1));
@@ -746,16 +746,17 @@ void registerLandformCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainLandform",
         .doc = "Add an erosion or shaping step to a terrain, or change or remove one.\n\n"
-               "process= picks it: analytic (stream power at an age), amplify (more samples keeping the drainage), debris "
-               "(debris flow scars and cones), thermal (scree, with a talus angle per material mask), hydraulic (droplet "
-               "rills), deposition (fans, valley and lake fill), snow, filter (the erosion filter: instant gullies), terrace, "
-               "strata, fold, warp, ridgeSharpen, cliff, preset (the Erode chain). settings= sets the node's inputs by name "
+               "process= picks the step. The erosion ones are analytic (stream power at an age), amplify (more samples keeping the "
+               "drainage) and thermal (scree, with a talus angle per material mask). Use debris for debris flow scars and cones, "
+               "hydraulic for droplet rills and deposition for fans, valley and lake fill. Use filter for instant gullies from the "
+               "erosion filter, and preset for the Erode chain. The others are snow, terrace, strata, fold, warp, ridgeSharpen and "
+               "cliff. Use settings= to set the node's inputs by name "
                "(lengths and heights in the terrain's own units, cm). The step goes after erosion, before stamps and final "
-               "sculpting (stage='base' puts it before Erode Terrain; after= right after a named node). Calling again with "
+               "sculpting. stage='base' puts it before Erode Terrain and after= right after a named node. Calling again with "
                "the same id changes it. Returns terrainInfo's stats (masks with coverage), the node and the evaluation time.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"process", "p", T::String, nullptr, "The step.", processNames()},
-                  {"id", "i", T::String, "", "Node name; default from the process (Debris, Snow, ...)."},
+                  {"id", "i", T::String, "", "Node name. Default: from the process (Debris, Snow, ...)."},
                   {"settings", "s", T::Any, nullptr, "{input: value} for the node, e.g. {'age': 0.6} or {'step': 1500}."},
                   {"device", "d", T::String, nullptr, "filter, thermal and preset: cpu (exact), gpu or auto.", {"cpu", "gpu", "auto"}},
                   {"stage", "sg", T::String, "final", "final (after erosion) or base (before it).", {"base", "final"}},
@@ -844,8 +845,8 @@ void registerLandformCommands(ext::Context& ctx)
         std::vector<FlagDef> flags = strokeFlags();
         ctx.registerCommand({
             .name = "terrainStroke",
-            .doc = "A brush stroke on a terrain: terrainSculpt with the brush named by brush= (raise, lower, smooth, flatten, noise, "
-                   "ramp, terrace, stamp, erode, uplift, relax, mask). Every flag is terrainSculpt's; the Sculpt Terrain tool "
+            .doc = "Make a brush stroke on a terrain. It is terrainSculpt with the brush named by brush= (raise, lower, smooth, flatten, "
+                   "noise, ramp, terrace, stamp, erode, uplift, relax, mask) and has the same flags. The Sculpt Terrain tool "
                    "records its strokes this way, so a stroke replays exactly from its call. Returns terrainSculpt's result.",
             .positionalDoc = "terrain mesh or its modifier",
             .flags = flags,
@@ -873,24 +874,24 @@ void registerLandformCommands(ext::Context& ctx)
         .name = "terrainSculptRegion",
         .doc = "Sculpt part of a terrain with the mesh sculpt brushes.\n\n"
                "Copies the patch around center= (size= cm square) to a mesh, <terrain>_region, hides the terrain and enters "
-               "sculpt mode on it. Sculpt with any brush, then finish=True (or Exit Sculpt in the app) bakes it back: "
-               "the change in height goes into a patch stroke in the terrain's sculpt layer (stage final by default, so after "
+               "sculpt mode on it. Sculpt with any brush, then finish=True (or Exit Sculpt in the app) bakes it back. "
+               "The change in height goes into a patch stroke in the terrain's sculpt layer (stage final by default, so after "
                "erosion), faded at the patch rim, and the proxy is deleted. Where the sculpt folds under itself (an overhang a "
-               "heightfield can't hold) the cells are listed in the result's overhangs, and the hollow under them is carved from "
+               "heightfield can't hold) the cells are listed in the result's overhangs. The hollow under them is carved from "
                "the terrain's volume (a hidden <terrain>_overhangHollow mesh stamped with mode subtract, listed as overhangVolume) "
-               "so the overhang becomes a volume piece; keepOverhangs=False only lists them. "
+               "so the overhang becomes a volume piece. With keepOverhangs=False they are only listed. "
                "cancel=True drops the proxy without baking. Returns the proxy and patch size, or on finish terrainInfo's stats "
                "with changedSamples, largestChange and overhangs.",
         .positionalDoc = "terrain mesh (or the region proxy, for finish and cancel)",
         .flags = {{"center", "c", T::List, nullptr, "Middle of the patch: [x, z] or [x, y, z]."},
                   {"size", "sz", T::Float, 20000.0, "Width of the square patch, cm.", {}, {}, 1.0},
-                  {"resolution", "r", T::Int, int64_t(256), "Most samples along a side of the proxy; denser terrains are skipped through.", {}, {}, 8.0, 2048.0},
+                  {"resolution", "r", T::Int, int64_t(256), "Most samples along a side of the proxy. On denser terrains some samples are skipped.", {}, {}, 8.0, 2048.0},
                   {"stage", "sg", T::String, "final", "Where the bake goes: final (after erosion) or base (before it).", {"base", "final"}},
                   {"enter", "e", T::Bool, true, "Enter sculpt mode on the proxy."},
                   {"finish", "f", T::Bool, false, "Bake the proxy back into the terrain."},
                   {"cancel", "cn", T::Bool, false, "Drop the proxy without baking."},
                   {"keep", "k", T::Bool, false, "finish: keep the proxy mesh."},
-                  {"keepOverhangs", "ko", T::Bool, true, "finish: carve the hollow under each overhang into the terrain's volume, so it survives as a mesh piece."}},
+                  {"keepOverhangs", "ko", T::Bool, true, "finish: carve the hollow under each overhang into the terrain's volume, so it is kept as a mesh piece."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -965,7 +966,7 @@ void registerLandformCommands(ext::Context& ctx)
                 }
                 else
                 {
-                    note = "sculpt mode isn't available here; sculpt the proxy another way, then finish=True";
+                    note = "sculpt mode isn't available here. Sculpt the proxy another way, then finish=True";
                     log::warn("{}: {}", cmd, note);
                 }
             }

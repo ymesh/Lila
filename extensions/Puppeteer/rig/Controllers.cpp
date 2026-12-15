@@ -44,7 +44,7 @@ void registerControllers(ext::Context& ctx)
         .positionalDoc = "reverse feet, their chains or ankles (default the selection)",
         .flags = {
             {"pivot", "pv", T::String, nullptr, "Which pivot.", {"heel", "ball", "toe", "inner", "outer"}},
-            {"position", "p", T::Vec3, nullptr, "World position; its height is dropped onto the sole."},
+            {"position", "p", T::Vec3, nullptr, "World position. Its height is dropped onto the sole."},
         },
         .run = [](const Args& a) -> json { return ops::execute("footPivot", forwarded(a)); },
     });
@@ -55,8 +55,8 @@ void registerControllers(ext::Context& ctx)
                "chain's new state.",
         .positionalDoc = "IK controllers, reverse feet or joints in IK chains (default the selection)",
         .flags = {
-            {"time", "t", T::Float, nullptr, "Seconds; default the current time."},
-            {"state", "s", T::Bool, nullptr, "Locked or not; default the opposite of now."},
+            {"time", "t", T::Float, nullptr, "Seconds. Defaults to the current time."},
+            {"state", "s", T::Bool, nullptr, "Locked or not. Defaults to the opposite of now."},
         },
         .run = [](const Args& a) -> json { return ops::execute("ikLock", forwarded(a)); },
     });

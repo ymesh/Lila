@@ -207,11 +207,11 @@ public:
                 .soft(0, 0.1),
             {"rankBy", std::string("rootDistance"),
              "Which feathers lie on top: rootDistance (roots farther along `direction`), length (shorter feathers over longer "
-             "ones: coverts over flight feathers), channel (a higher rankChannel value) or random",
+             "ones, like coverts over flight feathers), channel (a higher rankChannel value) or random",
              "", {"rootDistance", "length", "channel", "random"}},
             ParamSpec{"direction", Vec3f{0.0f, 0.0f, 0.0f},
-                      "rootDistance: feathers rooted farther along this lie on top. (0, 0, 0): each two neighbouring "
-                      "feathers against their mean direction, so each feather's tip lies over the base of the one "
+                      "For rootDistance, feathers rooted farther along this lie on top. With (0, 0, 0), each two neighbouring "
+                      "feathers are compared against their mean direction, so each feather's tip lies over the base of the one "
                       "behind it (roof tiles), wherever the feathers point"}
                 .world()
                 .when("rankBy", {"rootDistance"}),

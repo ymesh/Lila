@@ -436,7 +436,7 @@ void Writer::planSkeletons()
                         sk = skelOf[size_t(c.joint)];
                     else if (sk != skelOf[size_t(c.joint)])
                     {
-                        res.warnings.push_back(std::format("{}: skinned to joints of more than one skeleton; bound to the first", e.name));
+                        res.warnings.push_back(std::format("{}: skinned to joints of more than one skeleton, so it was bound to the first", e.name));
                         break;
                     }
                 }

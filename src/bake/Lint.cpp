@@ -109,7 +109,7 @@ void hardEdges(const GroupInputs& gi, const LowInput& low, LintReport& r)
     }
     if (count)
         r.issues.push_back({"hardEdges", "warning", gi.name, s.name,
-                            std::to_string(count) + " hard edge(s) are not UV seams; the normal map can't hide their shading split. Split the UVs there, or soften them with Surface > Soften Normals",
+                            std::to_string(count) + " hard edge(s) are not UV seams, so the normal map can't hide their shading split. Split the UVs there, or soften them with Surface > Soften Normals",
                             {{"count", count}, {"positions", where}, {"edgePoints", edgePoints}}});
 }
 
@@ -143,7 +143,7 @@ void uvMissing(const GroupInputs& gi, const LowInput& low, const ProjectSettings
     const MeshSoup& s = low.soup;
     if (s.uvs.empty())
     {
-        r.issues.push_back({"uvMissing", "warning", gi.name, s.name, "has no uv0; it bakes nothing", json::object()});
+        r.issues.push_back({"uvMissing", "warning", gi.name, s.name, "has no uv0, so it bakes nothing", json::object()});
         return;
     }
     const double texels = double(ps.output.width) * ps.output.height;
@@ -152,7 +152,7 @@ void uvMissing(const GroupInputs& gi, const LowInput& low, const ProjectSettings
         uvAll += std::abs(uvArea(&s.uvs[t * 3]));
     if (uvAll * texels < kMinTexels)
     {
-        r.issues.push_back({"uvMissing", "warning", gi.name, s.name, "its uv0 has no area; it bakes nothing", json::object()});
+        r.issues.push_back({"uvMissing", "warning", gi.name, s.name, "its uv0 has no area, so it bakes nothing", json::object()});
         return;
     }
     const std::vector<double> density = islandDensities(low, texels);
@@ -172,7 +172,7 @@ void uvMissing(const GroupInputs& gi, const LowInput& low, const ProjectSettings
     }
     if (collapsed)
         r.issues.push_back({"uvMissing", "warning", gi.name, s.name,
-                            std::to_string(collapsed) + " triangle(s) are collapsed in UV; their texels smear into a line",
+                            std::to_string(collapsed) + " triangle(s) are collapsed in UV, so their texels smear into a line",
                             {{"count", collapsed}, {"faces", faces}}});
 }
 
@@ -247,11 +247,11 @@ void mirroredTangents(const GroupInputs& gi, const LowInput& low, const ProjectS
     }
     if (mismatched)
         r.issues.push_back({"mirroredTangents", "warning", gi.name, s.name,
-                            std::to_string(mismatched) + " triangle(s) have a tangent sign that disagrees with their UV winding; mirrored UVs will decode inverted",
+                            std::to_string(mismatched) + " triangle(s) have a tangent sign that disagrees with their UV winding, so mirrored UVs will decode inverted",
                             {{"count", mismatched}, {"mirroredTriangles", mirrored}, {"faces", faces}}});
     if (folded)
         r.issues.push_back({"mirroredTangents", "warning", gi.name, s.name,
-                            std::to_string(folded) + " UV island(s) fold over themselves (triangles wound both ways); their texels bake twice",
+                            std::to_string(folded) + " UV island(s) fold over themselves (triangles wound both ways), so their texels bake twice",
                             {{"islands", folded}}});
 }
 
@@ -373,9 +373,9 @@ void uvOverlap(const BakeInputs& in, const ProjectSettings& ps, LintReport& r)
         std::snprintf(buf, sizeof buf, "%.2f%%", pct);
         std::string msg;
         if (pair.first == pair.second)
-            msg = std::to_string(v.second) + " pair(s) of its UV islands overlap (" + buf + " of the tile); stacked islands bake into the same texels";
+            msg = std::to_string(v.second) + " pair(s) of its UV islands overlap (" + buf + " of the tile). Stacked islands bake into the same texels";
         else if (a.group != b.group)
-            msg = "UVs overlap " + nb + " of group " + gb.name + " in a texture both write (" + buf + " of the tile); the later group overwrites those texels";
+            msg = "UVs overlap " + nb + " of group " + gb.name + " in a texture both write (" + buf + " of the tile). The later group overwrites those texels";
         else
             msg = "UVs overlap " + nb + " (" + buf + " of the tile) in the texture they share";
         r.issues.push_back({"uvOverlap", "warning", ga.name, na, msg,
@@ -513,12 +513,12 @@ void highRange(const BakeInputs& in, const Backend& backend, const LintOptions& 
             if (missed == samples.size())
                 r.issues.push_back({"highRange", "warning", gi.name, s.name,
                                     "no high within range: every ray missed (frontal " + std::to_string(gi.frontal) + " cm, rear " + std::to_string(gi.rear) +
-                                        " cm); move the high onto the low or raise the distances",
+                                        " cm). Move the high onto the low or raise the distances",
                                     {{"rays", samples.size()}, {"missed", missed}}});
             else if (frac > 0.25)
             {
                 char buf[96];
-                std::snprintf(buf, sizeof buf, "%.0f%% of test rays find no high; raise frontal/rear or paint bakeOffset there", frac * 100.0);
+                std::snprintf(buf, sizeof buf, "%.0f%% of test rays find no high. Raise frontal/rear or paint bakeOffset there", frac * 100.0);
                 r.issues.push_back({"highRange", "warning", gi.name, s.name, buf, {{"rays", samples.size()}, {"missed", missed}}});
             }
         }
@@ -619,14 +619,14 @@ void cageContainment(const BakeInputs& in, const LintOptions& o, LintReport& r)
         char buf[200];
         if (out)
         {
-            std::snprintf(buf, sizeof buf, "%zu of %zu sampled high points lie outside the cage, up to %.3g cm beyond it; raise frontal or paint bakeOffset",
+            std::snprintf(buf, sizeof buf, "%zu of %zu sampled high points lie outside the cage, up to %.3g cm beyond it. Raise frontal or paint bakeOffset",
                           out, sample.size(), double(maxOut));
             r.issues.push_back({"cageContainment", "warning", gi.name, gi.highs.front().source, buf,
                                 {{"outside", out}, {"sampled", sample.size()}, {"maxBeyond", maxOut}, {"suggestedFrontal", gi.frontal + maxOut}}});
         }
         if (in2)
         {
-            std::snprintf(buf, sizeof buf, "%zu of %zu sampled high points lie deeper than rear (%.3g cm), up to %.3g cm; raise rear", in2, sample.size(),
+            std::snprintf(buf, sizeof buf, "%zu of %zu sampled high points lie deeper than rear (%.3g cm), up to %.3g cm. Raise rear", in2, sample.size(),
                           double(gi.rear), double(maxIn));
             r.issues.push_back({"cageContainment", "warning", gi.name, gi.highs.front().source, buf,
                                 {{"inside", in2}, {"sampled", sample.size()}, {"maxBeyond", maxIn}, {"suggestedRear", gi.rear + maxIn}}});
@@ -693,7 +693,7 @@ void triangulation(scene::Graph& g, const GroupInputs& gi, LintReport& r)
         {
             char buf[220];
             std::snprintf(buf, sizeof buf,
-                          "%zu non-planar face(s) (folding up to %.1f deg) bake on Lila's triangle split; export triangulated (the game exporter's default) "
+                          "%zu non-planar face(s) (folding up to %.1f deg) bake on Lila's triangle split. Export triangulated (the game exporter's default) "
                           "or triangulate them so the target shades the same triangles",
                           folded, worst);
             r.issues.push_back({"triangulation", "warning", gi.name, n->path(), buf, {{"faces", folded}, {"maxFold", worst}, {"faceIds", faces}}});
@@ -824,13 +824,13 @@ void cageTopology(scene::Graph& g, const GroupInputs& gi, LintReport& r)
     scene::Node* cage = meshNamed(g, s.cage);
     if (!cage)
     {
-        r.issues.push_back({"cageTopology", "warning", gi.name, s.cage, "the cage is not a mesh in the scene; the auto cage is used", json::object()});
+        r.issues.push_back({"cageTopology", "warning", gi.name, s.cage, "the cage is not a mesh in the scene, so the auto cage is used", json::object()});
         return;
     }
     if (s.lows.size() != 1)
     {
         r.issues.push_back({"cageTopology", "warning", gi.name, cage->path(),
-                            "an editable cage needs a group with exactly one low; the auto cage is used", {{"lows", s.lows.size()}}});
+                            "an editable cage needs a group with exactly one low, so the auto cage is used", {{"lows", s.lows.size()}}});
         return;
     }
     scene::Node* low = meshNamed(g, s.lows.front());
@@ -1001,12 +1001,12 @@ void explainModifierIssues(scene::Graph& g, LintReport& r, const ProjectSettings
         i.data["fromModifiers"] = mods;
         if (i.check == "hardEdges")
         {
-            i.message = what + " on the exported mesh only: its modifiers (" + names + ") split the normals there; the base mesh is fine. "
+            i.message = what + " on the exported mesh only: its modifiers (" + names + ") split the normals there, and the base mesh is fine. "
                         "Split the UVs along those edges or change the modifiers' angle";
             continue;
         }
         i.message = what + " on the exported mesh only: its modifiers (" + names +
-                    ") move the surface under UVs they keep; the base mesh's UVs are fine. Relax or Unwrap the mesh to solve its UVs on the "
+                    ") move the surface under UVs they keep, and the base mesh's UVs are fine. Relax or Unwrap the mesh to solve its UVs on the "
                     "exported mesh, or UV > Unwrap Exported Mesh to apply the modifiers and unwrap the result";
         i.data["fix"] = "uvUnwrapExported";
     }

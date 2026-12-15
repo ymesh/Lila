@@ -144,7 +144,7 @@ UvPackPanel::UvPackPanel(QWidget* parent) : QWidget(parent)
                    "Pack: Around Selected keeps the selected islands put and packs the rest around them. Selected Into Gaps packs only "
                    "the selected islands pack, into the space the others leave");
     mFixPinned = new QCheckBox("Keep pinned islands", this);
-    mFixPinned->setToolTip("Islands with pinned uvs stay put");
+    mFixPinned->setToolTip("Islands with pinned uvs don't move");
     islands->addRow("Pack", mKeep);
     islands->addRow("", mFixPinned);
     mSeparate = choice(this, {{"Together", "none"}, {"Per Material", "material"}, {"Per Object", "object"}, {"Per Attribute", "attribute"}},
@@ -155,8 +155,8 @@ UvPackPanel::UvPackPanel(QWidget* parent) : QWidget(parent)
     mGroupAttr->setMaximumWidth(90);
     islands->addRow("Separate", row({mSeparate, mGroupAttr}));
     mInto = choice(this, {{"Own 0-1", "groupLayouts"}, {"Own UDIM Tile", "groupTiles"}, {"Own Region", "groupRegions"}},
-                   "Each Into: Own 0-1 fills the whole tile per group, overlapping the others (a texture set per material). Own UDIM Tile: "
-                   "one tile each at one texel density. Own Region: tile 1001 split between the groups by area");
+                   "Each Into: Own 0-1 fills the whole tile per group, overlapping the others (a texture set per material). Own UDIM Tile "
+                   "gives each one tile at one texel density. Own Region splits tile 1001 between the groups by area");
     islands->addRow("Each Into", mInto);
 
     QFormLayout* fit = section("Fit");
@@ -403,7 +403,7 @@ void registerUvPackActions()
     add("uv.pack", "Pack UVs", json::object(),
         "Pack islands with the UV editor's Pack options (resolution, padding, rotation, stacking, tiles, effort).");
     add("uv.packAroundSelected", "Pack Around Selected", json{{"keep", "selected"}},
-        "The selected islands stay where they are; every other island packs around them.");
+        "The selected islands stay where they are. Every other island packs around them.");
     add("uv.packSelectionOnly", "Pack Selection Into Gaps", json{{"keep", "unselected"}},
         "Only the selected islands pack, into the space the other islands leave.");
     add("uv.packStacked", "Pack and Stack", json{{"stack", true}},

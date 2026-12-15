@@ -399,7 +399,7 @@ const char* kRefsDoc = "What it applies to: \"p0.3\" point 3 of spline 0 (\"p0.e
                        "spline 1 (a circle, arc or any curve), \"o1\" a circle's centre, \"hl0.3\"/\"hr0.3\" Bezier handles. Default: the "
                        "selected points.";
 
-FlagDef planeFlag() { return {"planeNormal", "", T::Vec3, nullptr, "The sketch plane's normal (object space) when the curve has no sketch yet; default its best-fit plane."}; }
+FlagDef planeFlag() { return {"planeNormal", "", T::Vec3, nullptr, "The sketch plane's normal (object space) when the curve has no sketch yet. Defaults to its best-fit plane."}; }
 FlagDef originFlag() { return {"planeOrigin", "", T::Vec3, nullptr, "A point on the sketch plane, with planeNormal."}; }
 FlagDef forceFlag() { return {"force", "", T::Bool, false, "Keep a constraint even when it conflicts or adds nothing."}; }
 
@@ -465,7 +465,7 @@ void registerSketchCommands()
     ops::registerCommand({
         .name = "sketchConstrain",
         .doc = "Add a geometric constraint between a curve's points, lines and circles, and solve the sketch. Several lines for "
-               "horizontal, vertical or fixed add one each; three or more refs for equal, parallel, coincident or concentric tie each "
+               "horizontal, vertical or fixed add one each. Three or more refs for equal, parallel, coincident or concentric tie each "
                "to the first. Refuses a constraint that conflicts (naming what it conflicts with) or adds nothing. Returns the ids.",
         .positionalDoc = "curve",
         .flags = {{"type", "t", T::String, "coincident", "The constraint.", typeChoices(false)},
@@ -493,14 +493,14 @@ void registerSketchCommands()
     ops::registerCommand({
         .name = "sketchDimension",
         .doc = "Add a dimension (distance, horizontal or vertical distance, length, radius, diameter or angle) and solve the sketch "
-               "to it. Without a value it keeps the current measurement. expr makes it parametric: other dimensions by name (d1), "
-               "units (mm, cm, m, in, deg), + - * / ^ and sin, cos, sqrt... Returns {id, name, value}.",
+               "to it. Without a value it keeps the current measurement. expr makes it parametric. It can use other dimensions by "
+               "name (d1), units (mm, cm, m, in, deg), + - * / ^ and functions (sin, cos, sqrt...). Returns {id, name, value}.",
         .positionalDoc = "curve",
         .flags = {{"type", "t", T::String, "distance", "The dimension.", typeChoices(true)},
                   {"refs", "r", T::List, nullptr, kRefsDoc},
-                  {"value", "v", T::Float, nullptr, "cm, or degrees for angle; default the current measurement."},
-                  {"expr", "e", T::String, nullptr, "An expression for the value, kept live (e.g. \"d1 * 2\", \"25mm\")."},
-                  {"name", "n", T::String, nullptr, "Name other expressions use; default d1, d2..."},
+                  {"value", "v", T::Float, nullptr, "cm, or degrees for angle. Defaults to the current measurement."},
+                  {"expr", "e", T::String, nullptr, "A live expression for the value (e.g. \"d1 * 2\", \"25mm\")."},
+                  {"name", "n", T::String, nullptr, "Name other expressions use. Defaults to d1, d2..."},
                   forceFlag(),
                   planeFlag(),
                   originFlag()},
@@ -565,7 +565,7 @@ void registerSketchCommands()
         .flags = {{"id", "", T::Int, nullptr, "The dimension's id.", {}, {}, 0.0},
                   {"dimension", "d", T::String, nullptr, "The dimension's name (instead of id)."},
                   {"value", "v", T::Float, nullptr, "cm, or degrees for angle. Clears an expression."},
-                  {"expr", "e", T::String, nullptr, "An expression for the value; empty clears it."},
+                  {"expr", "e", T::String, nullptr, "An expression for the value. Empty clears it."},
                   {"rename", "", T::String, nullptr, "A new name for it."}},
         .run = [](const Args& a) -> json {
             Node& n = sketchCurve(a, "sketchEditDimension");
@@ -619,8 +619,8 @@ void registerSketchCommands()
 
     ops::registerCommand({
         .name = "sketchDelete",
-        .doc = "Delete sketch constraints or dimensions by id; the geometry stays where it is. Dimensions others' expressions use "
-               "leave their value behind in those expressions.",
+        .doc = "Delete sketch constraints or dimensions by id. The geometry doesn't move. If other expressions use a deleted "
+               "dimension, its value is put in its place.",
         .positionalDoc = "curve",
         .flags = {{"ids", "", T::List, nullptr, "Constraint ids."}},
         .run = [](const Args& a) -> json {
@@ -806,8 +806,8 @@ void registerSketchCommands()
 
     ops::registerCommand({
         .name = "sketchCombine",
-        .doc = "Merge curves into the first one, so constraints can tie them together: their splines join it (kept where they are) "
-               "and their sketch constraints come along. The others are deleted unless keepOriginal. Returns the first curve.",
+        .doc = "Merge curves into the first one, so constraints can tie them together. Their splines join it (kept where they are) "
+               "and their sketch constraints are kept. The others are deleted unless keepOriginal. Returns the first curve.",
         .positionalDoc = "curves",
         .flags = {{"keepOriginal", "kp", T::Bool, false, "Keep the other curves."}},
         .run = [](const Args& a) -> json {
@@ -869,7 +869,7 @@ void registerSketchCommands()
 
     ops::registerCommand({
         .name = "sketchAdd",
-        .doc = "Add splines to a sketch curve (or a new one) with constraints on them, as the sketch tool does when drawing: new "
+        .doc = "Add splines to a sketch curve (or a new one) with constraints on them, as the sketch tool does when drawing. New "
                "splines take indices from the curve's spline count on, and constraints that would conflict are dropped with a "
                "warning. Returns {curve, splines (their indices), constraints (ids)}.",
         .positionalDoc = "curve",

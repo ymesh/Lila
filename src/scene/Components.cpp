@@ -35,6 +35,7 @@ struct State
     bool keepMode = false;    // the running command's new nodes stay in component mode
     std::vector<NodeId> selectedBefore; // objects selected when a UI select began
     uint64_t serial = 0;
+    uint64_t selectionAtChange = 0; // the object selection's serial at the last change
     std::map<NodeId, int> pickedWedge;
 };
 
@@ -57,6 +58,7 @@ int slot(ComponentMode kind)
 
 void notify()
 {
+    st().selectionAtChange = Graph::current().selectionSerial();
     ++st().serial;
     auto copy = st().listeners;
     for (auto& [id, fn] : copy)
@@ -251,6 +253,8 @@ ComponentMode modeFromName(const std::string& name)
 const std::map<NodeId, Ids>& selected(ComponentMode kind) { return st().sets[slot(kind)]; }
 
 uint64_t serial() { return st().serial; }
+
+bool objectsSelectedSince() { return Graph::current().selectionSerial() != st().selectionAtChange; }
 
 const Ids& selected(NodeId node, ComponentMode kind)
 {
@@ -707,14 +711,14 @@ void registerCommands()
         .name = "selectComponents",
         .doc = "Select vertices, edges, faces or uvs of a mesh by id. Ids may be [first, last] ranges. Without add/deselect/toggle "
                "it replaces the selection of that kind. uvs are face-vertex rows (Node.uvs_array's rows), each widened to its whole "
-               "uv vertex; they select in vertex mode, and uv tools then move just those uvs.",
+               "uv vertex. They select in vertex mode, and uv tools then move just those uvs.",
         .positionalDoc = "mesh",
         .flags = {
             {"vertices", "", T::List, nullptr, "Point ids."},
             {"edges", "", T::List, nullptr, "Edge ids."},
             {"faces", "", T::List, nullptr, "Face ids."},
             {"uvs", "", T::List, nullptr, "Face-vertex rows, as in Node.uvs_array."},
-            {"uvSet", "", T::String, "", "Set whose uv vertices the uvs widen to; empty for the current one."},
+            {"uvSet", "", T::String, "", "Set whose uv vertices the uvs widen to. Empty for the current one."},
             {"add", "", T::Bool, false, "Add to the selection."},
             {"deselect", "", T::Bool, false, "Remove from the selection."},
             {"toggle", "", T::Bool, false, "Toggle."},
@@ -783,11 +787,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "componentSelection",
-        .doc = "Selected components: {mesh: {\"vertices\": [...], \"edges\": [...], \"faces\": [...], \"uvs\": [...]}}, uvs (face-vertex rows, as in "
-               "Node.uvs_array) only when the vertices were picked as uvs in the UV Editor. ordered=True gives a flat list "
+        .doc = "Selected components: {mesh: {\"vertices\": [...], \"edges\": [...], \"faces\": [...], \"uvs\": [...]}}. The uvs (face-vertex rows, as in "
+               "Node.uvs_array) are there only when the vertices were picked as uvs in the UV Editor. ordered=True gives a flat list "
                "[[mesh, kind, id], ...] in pick order instead (kind is vertex, edge or face).",
-        .flags = {{"ordered", "", T::Bool, false, "True: a flat list [[mesh, kind, id], ...] in the order the components were picked. False: grouped per mesh and kind, ids sorted "
-                                                    "ascending, pick order lost."}},
+        .flags = {{"ordered", "", T::Bool, false, "True returns a flat list [[mesh, kind, id], ...] in the order the components were picked. False groups per mesh and kind, with "
+                                                    "ids sorted ascending and pick order lost."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

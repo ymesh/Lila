@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,13 +22,27 @@ namespace lila::tex
 {
 struct EvalOptions
 {
-    /** External maps by name (Plan BufferKind::External). Missing ones read as (u, v, 0, 1) at the plan's size. */
-    std::map<std::string, image::Image> externals;
+    /**
+     * External maps by name (Plan BufferKind::External), shared so several buffers can read one image without copies.
+     * Missing ones read as (u, v, 0, 1) at the plan's size.
+     */
+    std::map<std::string, std::shared_ptr<const image::Image>> externals;
     /** Relative image parameter paths resolve against this (the workspace, else the scene's folder, when empty). */
     std::filesystem::path imageRoot;
     /** Where the plan's texture sits in uv: a UDIM tile's origin, (1, 0) for 1002. */
     float uvOffset[2] = {0.0f, 0.0f};
 };
+
+/** An image for EvalOptions::externals. */
+inline std::shared_ptr<const image::Image> shareImage(image::Image img) { return std::make_shared<const image::Image>(std::move(img)); }
+/** Images by name for EvalOptions::externals. */
+inline std::map<std::string, std::shared_ptr<const image::Image>> shareImages(std::map<std::string, image::Image> images)
+{
+    std::map<std::string, std::shared_ptr<const image::Image>> out;
+    for (auto& [name, img] : images)
+        out.emplace(name, shareImage(std::move(img)));
+    return out;
+}
 
 struct EvalResult
 {

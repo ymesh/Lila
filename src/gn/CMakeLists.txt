@@ -5,6 +5,8 @@ lila_module(lila_gn Scene
     Field.cpp
     Geometry.cpp
     Group.cpp
+    NodeLayout.cpp
+    NodeLayout.h
     Modifier.cpp
     Routing.cpp
     NodeLib.cpp

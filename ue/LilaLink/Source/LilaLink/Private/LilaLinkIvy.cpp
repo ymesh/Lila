@@ -87,7 +87,7 @@ void BuildWindFunction(UMaterialFunction* Function)
 		auto* Rgba = G.New<UMaterialExpressionAppendVector>(-1200);
 		Rgba->A.Connect(0, Color);
 		Rgba->B.Connect(4, Color);
-		In.Add(TEXT("VColor"), G.Input(TEXT("WindColor"), FunctionInput_Vector4, Rgba, TEXT("Sway (R), phase (G), leaf (B); the vertex colour when unconnected.")));
+		In.Add(TEXT("VColor"), G.Input(TEXT("WindColor"), FunctionInput_Vector4, Rgba, TEXT("Sway (R), phase (G), leaf (B). The vertex colour when unconnected.")));
 	}
 	In.Add(TEXT("Time"), G.Make(UMaterialExpressionTime::StaticClass(), -1200));
 	{
@@ -193,7 +193,7 @@ UMaterial* IvyMaster(bool bRegenerate, bool& bOutBuilt, TArray<FString>& OutCrea
 	}
 	else if (const int32 Version = WindVersionOf(Pair.Function); Version < WindVersion)
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s is version %d, older than this plugin's %d; it is kept as edited (regenerate rebuilds it)"),
+		OutWarnings.Add(FString::Printf(TEXT("%s is version %d, older than this plugin's %d, so it is kept as edited (regenerate rebuilds it)"),
 			WindFunctionName, Version, WindVersion));
 	}
 	return Pair.Material;

@@ -783,7 +783,7 @@ void registerInterior(ext::Context& ctx)
                                         .placeholder = std::move(ph), .doc = std::move(doc)});
     };
     using A = lila::slots::Attach;
-    type("door.interior", "Interior door", {90, 210, 12}, A::Wall, "door", {"opening", "interior"}, "A door between two rooms; origin at the sill centre on the wall's middle, +Z toward the second room.");
+    type("door.interior", "Interior door", {90, 210, 12}, A::Wall, "door", {"opening", "interior"}, "A door between two rooms. The origin is at the sill centre on the wall's middle, with +Z toward the second room.");
     type("door.interior.double", "Interior double door", {160, 210, 12}, A::Wall, "door", {"opening", "interior"}, "A double door between public rooms.");
     type("lamp.ceiling", "Ceiling lamp", {40, 30, 40}, A::Ceiling, "lamp", {"lighting", "interior"}, "A light fitting at a room's ceiling; +Y points down.");
     type("lift", "Lift", {160, 230, 160}, A::Ground, "box", {"interior"}, "A lift car at the bottom of its shaft.");
@@ -798,16 +798,16 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingMakeEnterable",
-        .doc = "Give buildings real interiors from their own grammar: floor plates, a stair core (with a lift on taller buildings), "
-               "rooms split by program (shop, house, apartment, office, hotel, warehouse, police, mansion, bar, garage, church; generic "
-               "rooms when the program is none of them, and the result says so), partitions with door slots, the facade's windows "
-               "and doors cut through the rooms' walls, floors, ceilings, skirting, ceiling lamp slots and furnishing slots from "
-               "the room presets. Each room is a mesh of its own under Interior_<id> (model it freely; hand-edited rooms are kept "
-               "when the interior regenerates), the slots go in Interior_<id>_Slots. The exterior doors that open into rooms are "
-               "tagged 'entry' (a slot rule on that tag gives them your door Blueprint). The building is pinned against regeneration; "
-               "rules and overrides still swap its slots. When no door "
-               "opens into a room, entry=True paints one on the street. clutter= strews library items on every room's floor with Set "
-               "Dressing, settled by physics. Returns per building: rooms, doors, stairs, slots, entries (and clutter).",
+        .doc = "Give buildings interiors from their own grammar. They get floor plates, a stair core (with a lift on taller buildings) "
+               "and rooms split by program (shop, house, apartment, office, hotel, warehouse, police, mansion, bar, garage, church). "
+               "When the program is none of them the rooms are generic and the result says so. Rooms have partitions with door slots, "
+               "floors, ceilings and skirting. They get ceiling lamp slots and furnishing slots from the room presets. The facade's windows "
+               "and doors are cut through their walls. Each room is a separate mesh under Interior_<id> that you can model freely, and "
+               "hand-edited rooms are kept when the interior regenerates. The slots go in Interior_<id>_Slots. The exterior doors that "
+               "open into rooms are tagged 'entry' (a slot rule on that tag gives them your door Blueprint). The building is pinned "
+               "against regeneration, but rules and overrides still swap its slots. When no door "
+               "opens into a room, entry=True paints one on the street. clutter= strews library items on each room's floor with Set "
+               "Dressing and settles them with physics. Returns rooms, doors, stairs, slots and entries (and clutter) per building.",
         .positionalDoc = "building ids or building meshes (default the selection)",
         .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
                   {"program", "pr", T::String, nullptr, "Interior program instead of the one from the building's use.", interiorPrograms()},
@@ -849,10 +849,17 @@ void registerInterior(ext::Context& ctx)
             }, cmd);
             IG().evaluate();
             ensureBuildingMaterials({});
-            json results = json::array();
+            json results = json::array(), skipped = json::array();
             for (const std::string& id : ids)
             {
                 std::shared_ptr<const Interior> in = interiorOf(id);
+                // A building picked by program or style can be gone once the edits re-evaluate (now unbuilt on its lot): it
+                // is listed, and the others still get their interiors.
+                if (!in && picking)
+                {
+                    skipped.push_back(id);
+                    continue;
+                }
                 json added;
                 if (in && in->entries.empty() && a.get<bool>("entry", true))
                     if (auto loc = locateBuilding(id))
@@ -872,7 +879,13 @@ void registerInterior(ext::Context& ctx)
                     r["clutter"] = scatterClutter(id, a.flags["clutter"], a.get<double>("clutterDensity", 0.4), a.get<bool>("settle", true), cmd);
                 results.push_back(r);
             }
-            return {{"buildings", results}, {"count", results.size()}};
+            json out = {{"buildings", results}, {"count", results.size()}};
+            if (!skipped.empty())
+            {
+                lila::log::warn("buildingMakeEnterable: {} picked buildings no longer stand and were skipped", skipped.size());
+                out["skipped"] = skipped;
+            }
+            return out;
         },
         .examples = {"buildingMakeEnterable('building:1a2b')", "buildingMakeEnterable('building:1a2b', program='bar')",
                      "buildingMakeEnterable(['building:1a2b', 'building:3c4d'], furnish=False)",
@@ -932,11 +945,11 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingInterior",
-        .doc = "A building's interior: program and where it came from, rooms (id, kind, floor, area m2, reachable, entry, label point, "
-               "doors), doors (id, the two rooms, width, height, where), stairs (risers, riser, going, slope, width, headroom), "
-               "entries (the exterior doors into rooms), slot counts by type, room meshes and whether each is hand-edited, warnings, "
-               "notes and layout edits that no longer find their room. check=True adds buildingCheck's interior issues. programs=True "
-               "lists the programs, room kinds and room presets instead.",
+        .doc = "Lists a building's interior. It gives the program and where it came from, rooms (id, kind, floor, area m2, reachable, "
+               "entry, label point, doors), doors (id, the two rooms, width, height, where) and stairs (risers, riser, going, slope, "
+               "width, headroom). It also gives entries (the exterior doors into rooms), slot counts by type, room meshes and whether "
+               "each is hand-edited, warnings, notes and layout edits that no longer find their room. Pass check=True to add "
+               "buildingCheck's interior issues. Pass programs=True to list the programs, room kinds and room presets instead.",
         .positionalDoc = "building id",
         .flags = {{"building", "b", T::String, nullptr, "Building id."},
                   {"check", "ck", T::Bool, false, "Add the interior's issues."},
@@ -970,12 +983,12 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingRoom",
-        .doc = "Edit a building's room layout, kept by room id and replayed on every regeneration: kind= gives a room another kind "
-               "(its furnishing follows); split= cuts it in two (auto across its longer side, or u, v along the building's axes) at= "
-               "of the way, the new room <room>-split taking newKind=; merge= takes another room into it (the wall between goes); "
-               "grow= with by= moves the wall it shares with that room by cm (negative shrinks it); swap= trades kinds with another "
-               "room; program= changes the whole interior's program; reset=True drops the room's edits (or every layout edit without "
-               "room=). Doors are re-solved after a split, merge or move. Returns the rooms of the interior.",
+        .doc = "Edit a building's room layout. Edits are stored by room id and replayed when it regenerates. Use kind= to give a room "
+               "another kind and update its furnishing. Use split= to cut it in two (auto across its longer side, or u, v along the "
+               "building's axes) at= of the way, and the new room <room>-split takes newKind=. Use merge= to take another room into it "
+               "and remove the wall between. Use grow= with by= to move the wall it shares with that room by cm (negative shrinks it). "
+               "Use swap= to trade kinds with another room and program= to change the whole interior's program. Use reset=True to drop "
+               "the room's edits (or every layout edit without room=). Doors are re-solved after a split, merge or move. Returns the rooms of the interior.",
         .positionalDoc = "building id",
         .flags = {{"building", "b", T::String, nullptr, "Building id."},
                   {"room", "rm", T::String, nullptr, "Room id (buildingInterior lists them, e.g. l0/sales)."},
@@ -1095,9 +1108,9 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingDoor",
-        .doc = "Add or remove interior doors, kept by id with the building's edits: add=[room, room] puts a door in the wall the two "
-               "rooms share (at= a point to put it nearest, width= cm), remove= takes a door away by id (buildingInterior lists them; "
-               "a room left without a way in shows in buildingCheck). Cores are named core0@l2 (core 0 on floor 2). Returns the doors.",
+        .doc = "Add or remove interior doors. They are stored by id with the building's edits. Use add=[room, room] to put a door in "
+               "the wall the two rooms share (at= a point to put it nearest, width= cm). Use remove= to take a door away by id, as "
+               "listed by buildingInterior. A room left without a way in shows in buildingCheck. Cores are named core0@l2 (core 0 on floor 2). Returns the doors.",
         .positionalDoc = "building id",
         .flags = {{"building", "b", T::String, nullptr, "Building id."},
                   {"add", "ad", T::List, nullptr, "The two rooms the door joins."},
@@ -1207,8 +1220,8 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingRoomPick",
-        .doc = "The room whose floor a ray meets first (origin=, direction=), on floor= only when given: building, room id, kind, "
-               "floor and the point. Empty when it meets none.",
+        .doc = "The room whose floor a ray meets first (origin=, direction=), on floor= only when given. Returns the building, room "
+               "id, kind, floor and the point. Empty when it meets none.",
         .flags = {{"origin", "o", T::Vec3, nullptr, "Ray origin."},
                   {"direction", "d", T::Vec3, nullptr, "Ray direction."},
                   {"floor", "fl", T::Int, int64_t(-1), "Only this floor."},
@@ -1230,9 +1243,9 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "roomFurnish",
-        .doc = "Furnish a floor as a room kind from the room presets (the pieces Buildings puts in its rooms: beds, counters, "
-               "shelves, pews...): slots on the floor's upward faces, in <floor>_Furnishing, each a furnishing.* slot a rule or "
-               "the library swaps for a real piece. The Set Dressing presets 'Room: <Kind>' run this. Returns the slot set.",
+        .doc = "Furnish a floor as a room kind from the room presets (the pieces Buildings puts in its rooms, like beds, "
+               "counters, shelves and pews). It makes slots on the floor's upward faces, in <floor>_Furnishing. Each is a furnishing.* "
+               "slot that a rule or the library swaps for a real piece. The Set Dressing presets 'Room: <Kind>' run this. Returns the slot set.",
         .positionalDoc = "floor mesh",
         .flags = {{"kind", "k", T::String, "living", "Room kind.", roomKinds()}, {"seed", "s", T::Int, int64_t(1), "Another seed, another layout."}},
         .run = [](const Args& a) -> json {
@@ -1290,10 +1303,10 @@ void registerInterior(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingRoomPresets",
-        .doc = "Room presets: what furnishing each room kind gets (pieces of furnishing.* types placed against a wall, in a corner, "
-               "in the middle, in rows or a grid, a minimum room area each, the ceiling lamp and a Set Dressing arrangement for "
-               "clutter). save= merges your presets by kind into your user file and regenerates interiors; reload=True reads it "
-               "again. Returns the presets in use.",
+        .doc = "Room presets set what furnishing each room kind gets. They list pieces of furnishing.* types, where each goes (wall, "
+               "corner, middle, rows or grid) and the minimum room area it needs. They also set the ceiling lamp and a Set "
+               "Dressing arrangement for clutter. save= merges your presets by kind into your user file and regenerates interiors. "
+               "reload=True reads it again. Returns the presets in use.",
         .flags = {{"save", "sv", T::Any, nullptr, "{kind: {pieces: [{type, place, minArea}], light, arrangement}}."},
                   {"reload", "rl", T::Bool, false, "Read the user file again."}},
         .undoable = false,

@@ -172,6 +172,7 @@ TEST_CASE("material lint flags a bad material, fixes what it can, and passes a g
     CHECK(r["after"]["passed"] == true);
     Graph fixed = readGraph(*findSet(scene::Graph::current(), "Bad"));
     REQUIRE(fixed.node("LintFix_baseColor"));
+    checkNoOverlap(fixed);
     CHECK(fixed.node("LintFix_baseColor")->type == "levels");
     CHECK(fixed.node("Output")->values["metallic"] == 0.0);
     run("undo");
@@ -238,6 +239,7 @@ TEST_CASE("applyLibraryMaterial binds a set to the mesh's slot and tiles it to t
     CHECK(g.node(lib::kTilingNode)->values["tilesX"].get<double>() == doctest::Approx(4.0).epsilon(1e-3));
     REQUIRE(g.node("LibraryChannels"));
     CHECK(g.node("LibraryChannels")->values["roughness"] == 0.9);
+    checkNoOverlap(g);
     json slots = run("listMaterials", {{"args", {plane}}});
     INFO(slots.dump());
     CHECK(slots[0]["slots"][0]["slot"] == material);

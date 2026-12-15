@@ -440,7 +440,7 @@ json unrealPayload(Graph& g, Node& d, const std::string& mesh, const std::string
         throw CommandError("unrealBendBones: " + d.path() + " has no bind");
     const MeshPtr in = d.as<MeshPtr>(DeformerNode::kInMesh);
     if (!in || bound.binding.offsets.size() != in->positions().size() + 1)
-        throw CommandError("unrealBendBones: the mesh changed since it was bound; bind it again");
+        throw CommandError("unrealBendBones: the mesh changed since it was bound. Bind it again");
     const bb::Binding binding = node.binding(bound, curvesOf(bound, bound.rest, restCvs(bound)).first, in->positions());
     // The curve normals at rest go too, in world space: the twist depends on them, so Unreal can't choose its own.
     json chains = json::array(), restJoints = json::array(), restNormals = json::array();
@@ -514,10 +514,10 @@ json bake(Graph& g, Node& d, const Args& a)
     if (mesh == kNoNode)
         throw CommandError("bakeBendBones: " + d.path() + " deforms no mesh");
     if (skin::find(g, mesh) != kNoNode)
-        throw CommandError("bakeBendBones: " + g.node(mesh)->path() + " is already skinned; bake bend bones on a mesh they alone deform");
+        throw CommandError("bakeBendBones: " + g.node(mesh)->path() + " is already skinned. Bake bend bones on a mesh they alone deform");
     const MeshPtr in = d.as<MeshPtr>(DeformerNode::kInMesh);
     if (!in || bound.binding.offsets.size() != in->positions().size() + 1)
-        throw CommandError("bakeBendBones: the mesh changed since it was bound; bind it again");
+        throw CommandError("bakeBendBones: the mesh changed since it was bound. Bind it again");
     const bb::Options o = node.options();
     Bound b = bound;
     b.binding = node.binding(bound, curvesOf(bound, bound.rest, restCvs(bound)).first, in->positions());
@@ -922,25 +922,25 @@ void registerTypes()
     const uint32_t keyable = AttrInput | AttrStorable | AttrKeyable;
     deformers::registerDeformer(
         {kType, "vector-spline",
-         "Bends a mesh along the smooth curve through chains of joints (bend bones): each chain is one influence, the "
-         "inside of a bend compresses evenly instead of pinching, stretching thins the mesh to keep its volume, and bone "
+         "Bends a mesh along the smooth curve through chains of joints (bend bones). Each chain is one influence. The "
+         "inside of a bend compresses evenly instead of pinching, and stretching thins the mesh to keep its volume. Bone "
          "CVs reshape a bone without rebinding. Bake it to joints for Unreal.",
          {param("volume", PlugType::Float, 1.0, "0 keeps the mesh's thickness as chains stretch, 1 thins it to keep the volume.", keyable),
-          param("evenBend", PlugType::Float, 1.0, "0 rides the curve, 1 spreads the inside and outside of a bend evenly.", keyable),
+          param("evenBend", PlugType::Float, 1.0, "0 follows the curve, 1 spreads the inside and outside of a bend evenly.", keyable),
           param("matrix", PlugType::Matrix, glm::dmat4(1.0), "World matrices of the chains' joints, chains in order.", AttrInput | AttrHidden | AttrArray),
           param("cvMatrix", PlugType::Matrix, glm::dmat4(1.0), "World matrices of the bone CVs.", AttrInput | AttrHidden | AttrArray),
           param("binding", PlugType::String, std::string(), "The bind: chains, bone CVs and where each point sits.", AttrInput | AttrStorable | AttrHidden),
           param("restMatrix", PlugType::Matrix, glm::dmat4(1.0), "World matrices of the chains' joints at bind.", AttrInput | AttrStorable | AttrHidden | AttrArray),
           param("bindMeshMatrix", PlugType::Matrix, glm::dmat4(1.0), "The mesh's world matrix at bind.", AttrInput | AttrStorable | AttrHidden),
-          param("chainWeights", PlugType::Data, DataPtr(), "Painted weights over the chains, one influence per chain; empty uses the bind.",
+          param("chainWeights", PlugType::Data, DataPtr(), "Painted weights over the chains, one influence per chain. Empty uses the bind.",
                 AttrInput | AttrStorable | AttrHidden)},
          [] { return std::make_unique<BendBonesNode>(); }});
 
     NodeType cv{.name = kCvType,
                 .base = types::find("transform"),
                 .dag = true,
-                .doc = "A bone CV of a bend bones chain: an extra point the bone's curve passes through. Move or key it to "
-                       "reshape the bone; nothing is rebound.",
+                .doc = "A bone CV of a bend bones chain is an extra point the bone's curve passes through. Move or key it to "
+                       "reshape the bone without rebinding.",
                 .icon = "point",
                 .create = types::find("transform")->create};
     types::registerType(std::move(cv));
@@ -1036,8 +1036,9 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "bendBoneCV",
-        .doc = "Add a bone CV to a bend bones bone (or a spline chain bone, as a curve point with a control; a hose limb answers with its bend control), an extra point the curve passes through at a fraction "
-               "along the bone from joint to its child. Move or key it to reshape the bone without rebinding. Returns the CV.",
+        .doc = "Add a bone CV to a bend bones bone, an extra point the curve passes through at a fraction along the bone from joint "
+               "to its child. On a spline chain bone it is a curve point with a control. A hose limb returns its bend control. "
+               "Move or key it to reshape the bone without rebinding. Returns the CV.",
         .positionalDoc = "deformer, or a joint",
         .flags = {
             {"joint", "j", T::String, nullptr, "The bone's first joint (it runs to the next joint of its chain)."},
@@ -1108,11 +1109,11 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "bakeBendBones",
-        .doc = "Bake a bendBones deformer to plain joints for Unreal: each bone gets segment joints along its curve, keyed on "
-               "every sampled frame, and the mesh is skinned to them with weights fitted (SSDR) to the bend bones' result over "
+        .doc = "Bake a bendBones deformer to plain joints for Unreal. Each bone gets segment joints along its curve, keyed on "
+               "every sampled frame. The mesh is skinned to them with weights fitted (SSDR) to the bend bones' result over "
                "the animation and random poses. The deformer is turned off so the viewport shows what Unreal gets. Returns "
-               "{joints, skinCluster, rmse, maxError, frames, poses, unrealCheck}: the fit error in cm and the Unreal round-trip check. "
-               "A mesh skinned to spline chain or hose joints is already joints: it gets the Unreal check alone.",
+               "{joints, skinCluster, rmse, maxError, frames, poses, unrealCheck}, with the fit error in cm and the Unreal round-trip "
+               "check. A mesh skinned to spline chain or hose joints is already joints, so it gets the Unreal check alone.",
         .positionalDoc = "deformer or mesh",
         .flags = {
             {"segments", "sg", T::Int, 3, "Segment joints per bone.", {}, {}, 1.0, 16.0},
@@ -1148,7 +1149,7 @@ void registerCommands()
                     json mismatches = json::array();
                     for (const uecheck::Mismatch& m : c.report.mismatches)
                         mismatches.push_back({{"joint", g.node(m.joint)->path()}, {"error", m.error}, {"time", m.time}});
-                    log::write(LogLevel::Info, "bakeBendBones: " + d->name() + " is skinned to spline chain joints, which export as they are; checked them for Unreal");
+                    log::write(LogLevel::Info, "bakeBendBones: " + d->name() + " is skinned to spline chain joints, which export as they are. Checked them for Unreal");
                     return {{"joints", json::array()}, {"alreadyJoints", true}, {"unrealCheck", {{"worst", c.report.worst}, {"frames", c.report.frames}, {"mismatches", mismatches}, {"error", c.error}}}};
                 }
             }
@@ -1160,11 +1161,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "unrealBendBones",
-        .doc = "Bend the mesh in Unreal live as bend bones bend it here: LilaLink binds every LOD of the skeletal mesh to the "
-               "chains (each vertex takes the chain weights of the point at its place, painted ones included; LOD vertices "
-               "with no point there take the nearest point's) and makes "
+        .doc = "Bend the mesh in Unreal live as bend bones bend it here. LilaLink binds every LOD of the skeletal mesh to the "
+               "chains. Each vertex takes the chain weights of the point at its place, painted ones included, and LOD vertices "
+               "with no point there take the nearest point's. It makes "
                "the Lila Bend Bones Deformer Graph its default deformer. Run it on the mesh exported from Bake Bend Bones, "
-               "whose skin stays the fallback where the deformer doesn't run. Returns {skeletalMesh, deformer, unreal}: the "
+               "whose skin stays the fallback where the deformer doesn't run. Returns {skeletalMesh, deformer, unreal}. unreal has the "
                "vertices bound, how many matched a point, the rest pose error, warnings.",
         .positionalDoc = "deformer or mesh",
         .flags = {{"skeletalMesh", "sm", ArgType::String, nullptr, "The skeletal mesh asset. Default: the mesh's mapping."},

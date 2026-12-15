@@ -1,3 +1,4 @@
+#include "scene/Duplicate.h"
 #include "scene/Rig.h"
 
 #include "core/Profile.h"
@@ -157,7 +158,7 @@ NodeType Joint::makeType(const NodeType& base)
         vec3Attr("solvedRotate", "sr", glm::dvec3(0.0), AttrInput | AttrHidden | AttrResetOnDisconnect,
                  "IK solution in rotate's units and order, connected from an ikHandle."),
         {.name = "ikBlend", .shortName = "ikb", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrHidden | AttrResetOnDisconnect,
-         .doc = "0 uses rotate (FK), 1 uses solvedRotate (IK); connected from an ikHandle's ikBlend."},
+         .doc = "0 uses rotate (FK), 1 uses solvedRotate (IK). Connected from an ikHandle's ikBlend."},
         {.name = "selectAs", .shortName = "sla", .type = PlugType::Data, .defaultValue = rig::makeNodeRef(Graph::current(), kNoNode),
          .flags = stored, .doc = "Joint a viewport mesh click selects instead of this one (set with the selectAs command)."},
         {.name = "deform", .shortName = "dfm", .type = PlugType::Bool, .defaultValue = true, .flags = stored,
@@ -177,13 +178,13 @@ NodeType Joint::makeType(const NodeType& base)
          .doc = "How far the bone may swing from where it points at rotate zero, degrees.", .minValue = 0.0, .maxValue = 180.0,
          .category = "IK"},
         {.name = "stiffness", .shortName = "ikst", .type = PlugType::Float, .defaultValue = 0.0, .flags = stored,
-         .doc = "0 turns freely; toward 1 IK turns this joint less and its neighbours more.", .minValue = 0.0, .maxValue = 1.0,
+         .doc = "0 turns freely. Toward 1 IK turns this joint less and its neighbours more.", .minValue = 0.0, .maxValue = 1.0,
          .category = "IK"},
         inCategory(vec3Attr("preferredAngle", "pra", glm::dvec3(0.0), stored,
                             "Rotate IK starts from, degrees: picks which way a straight chain bends. Zero leaves the chain's own bend."),
                    "IK"),
         {.name = "ikStretch", .shortName = "iks", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrInput | AttrHidden | AttrResetOnDisconnect,
-         .doc = "Multiplies translate; connected from a stretching ikHandle."},
+         .doc = "Multiplies translate. Connected from a stretching ikHandle."},
         // Replaces the transform's attr in place (registerType matches by name), so joints default to smooth.
         rotationInterpolationAttr(int64_t(RotationInterpolation::Smooth)),
     };
@@ -313,10 +314,10 @@ void registerJointCommands()
                "(the new joint is selected). Returns its name.",
         .flags = {
             {"position", "p", T::Vec3, nullptr, "World position, cm."},
-            {"name", "n", T::String, nullptr, "Name; made unique (joints follow the snake_case convention)."},
+            {"name", "n", T::String, nullptr, "Name, made unique (joints follow the snake_case convention)."},
             nodeFlag({"parent", "", T::String, nullptr, "Parent; \"\" for a new root even when a joint is selected."}, "transform"),
             {"orientation", "o", T::Vec3, nullptr, "jointOrient, degrees."},
-            {"radius", "rad", T::Float, nullptr, "Display radius, cm; defaults to the parent joint's.", {}, {}, 0.0},
+            {"radius", "rad", T::Float, nullptr, "Display radius, cm. Defaults to the parent joint's.", {}, {}, 0.0},
             {"segmentScaleCompensate", "ssc", T::Bool, false, "Undo the parent's scale (connects parent.scale)."},
             {"skipSelect", "ss", T::Bool, false, "Don't select the new joint."},
         },
@@ -433,7 +434,7 @@ void registerJointCommands()
         .name = "mirrorJoints",
         .doc = "Mirror a joint hierarchy across a plane through the world origin. behavior=True mirrors the axes so "
                "equal rotations make mirrored poses; False keeps world orientation. Names swap "
-               "searchReplace; side labels swap left/right. Returns the new joints.",
+               "searchReplace, and side labels swap left/right. Returns the new joints.",
         .positionalDoc = "root",
         .flags = {
             {"axis", "ax", T::String, "x", "Mirror across this axis: x mirrors across the YZ plane."},
@@ -526,7 +527,7 @@ void registerJointCommands()
             glm::dvec3 t = child->as<glm::dvec3>(Transform::kTranslate);
             double want = a.get<double>("length");
             if (glm::length(t) < 1e-12)
-                throw CommandError("jointLength: the child sits on the joint, so the bone has no direction");
+                throw CommandError("jointLength: the child is at the joint, so the bone has no direction");
             // Scaling the local offset scales the world length by the same factor.
             g.setValue({kids[0], Transform::kTranslate}, t * (want / len));
             return want;
@@ -539,7 +540,7 @@ void registerJointCommands()
         .positionalDoc = "joint",
         .flags = {
             {"count", "c", T::Int, 1, "Joints to insert.", {}, {}, 1.0},
-            nodeFlag({"child", "ch", T::String, nullptr, "Which child bone to split; defaults to the first child joint."}, "joint"),
+            nodeFlag({"child", "ch", T::String, nullptr, "Which child bone to split. Defaults to the first child joint."}, "joint"),
         },
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -561,7 +562,7 @@ void registerJointCommands()
             NodeId parent = id;
             for (int k = 1; k <= count; ++k)
             {
-                Node* j = guarded([&] { return g.createNode(*types::find("joint"), g.node(id)->name(), parent); });
+                Node* j = guarded([&] { return g.createNode(*types::find("joint"), duplicate::copyName(*g.node(id)), parent); });
                 g.setValue({j->id(), Joint::kRadius}, g.node(id)->value(Joint::kRadius));
                 placeAt(g, j->id(), glm::mix(from, to, double(k) / double(count + 1)));
                 parent = j->id();

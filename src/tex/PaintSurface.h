@@ -123,6 +123,10 @@ public:
     /** Rasterises the pages not yet rasterised, in parallel, so the page() calls after it are lookups. Not thread safe. */
     void preparePages(std::span<const uint32_t> pages);
     size_t pagesRasterised() const { return mPages.size(); }
+    /** Rasterises up to most pages that hold triangles, those not yet rasterised first to last. Not thread safe. */
+    void prepareAll(size_t most);
+    /** Lets go of a page's texels, once they live elsewhere; page makes them again if asked. Not thread safe. */
+    void dropPage(uint32_t page) { mPages.erase(page); }
 
     /**
      * For every page the dabs reach, the indices of the dabs reaching it (offset by first), in order. A dab reaches a
@@ -152,10 +156,13 @@ private:
             hi = glm::max(hi, p);
         }
     };
-    /** Per triangle, its pages (CSR) and the 3D bounds of its texels in each. */
-    std::vector<uint32_t> mTriPageStart;
-    std::vector<uint32_t> mTriPages;
-    std::vector<Box> mTriPageBoxes;
+    /**
+     * The 3D bounds of each triangle's texels in each page, aligned with mPageTris and laid out page after page
+     * (mPieceStart), with the bounds of every kPieceGroup of them and of every page, so a dab only tests pieces near it.
+     */
+    static constexpr uint32_t kPieceGroup = 16;
+    std::vector<uint32_t> mPieceStart, mGroupStart;
+    std::vector<Box> mPieces, mGroups, mPageBoxes;
     std::map<uint32_t, std::vector<GeoTexel>> mPages;
 
     std::vector<GeoTexel> rasterise(uint32_t page) const;

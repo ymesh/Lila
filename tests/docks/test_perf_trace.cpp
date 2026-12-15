@@ -38,6 +38,10 @@ TEST_CASE("memory report: heaps, live types and who holds an object")
     const json plain = ops::execute("memoryReport", json::object());
     CHECK(plain["commitMB"].get<double>() > 0.0);
     CHECK(plain.contains("releasePending"));
+    // One entry per GPU memory heap, empty when no renderer runs.
+    REQUIRE(plain["gpu"].is_array());
+    for (const json& heap : plain["gpu"])
+        CHECK(heap.contains("allocatedMB"));
 
     // Held by a global the census and the trace can name.
     static std::vector<std::shared_ptr<const geo::Mesh>> held;

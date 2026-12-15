@@ -69,9 +69,9 @@ const json& specSchema()
 {
     static const json s = {
         {"type", {"object", "boolean"}},
-        {"description", "Contacts after the terrain is built (Seamwork): seamFind flags ({objects: meshes, default every visible one; gap, "
-                        "crease, ...}) plus skirt, decal and scatter (true, or seamSkirt / seamDecal / seamScatter flags) to cover them; "
-                        "or true to find every visible mesh's contacts. Needs the Seamwork extension."}};
+        {"description", "Contacts after the terrain is built (Seamwork). Give seamFind flags ({objects: meshes, default every visible one; gap, "
+                        "crease, ...}) plus skirt, decal and scatter (true, or seamSkirt / seamDecal / seamScatter flags) to cover them. "
+                        "Give true to find every visible mesh's contacts. Needs the Seamwork extension."}};
     return s;
 }
 } // namespace
@@ -82,8 +82,8 @@ void registerAgent(lila::ext::Context& ctx)
             lila::specs::Step{.spec = "terrain", .key = "seams", .schema = specSchema(), .run = runSpecSeams});
     lila::mcp::Server::get().addResource(ctx, {.uri = "lila://guide/contacts",
                                                .name = "Contacts guide",
-                                               .description = "Covering where walls, rocks and props meet the ground: find contacts, scatter debris, "
-                                                              "strips, skirts, materials, check and ship. Read before covering building bases.",
+                                               .description = "Covering where walls, rocks and props meet the ground. Find contacts, scatter debris, add "
+                                                              "strips, skirts and materials, then check and ship. Read before covering building bases.",
                                                .read = [] { return std::string(kGuide); }});
 }
 } // namespace seamwork

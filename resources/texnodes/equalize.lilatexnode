@@ -41,7 +41,7 @@
         "luminance",
         "perChannel"
       ],
-      "doc": "Luminance evens out the brightness and keeps the hues; per channel evens out red, green and blue separately. Alpha is untouched."
+      "doc": "Luminance evens out the brightness and keeps the hues. Per channel evens out red, green and blue separately. Alpha is untouched."
     }
   ],
   "cost": 12

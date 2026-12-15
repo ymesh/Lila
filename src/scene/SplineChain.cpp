@@ -262,9 +262,9 @@ public:
 void registerTypesImpl()
 {
     NodeType chain{.name = kChainType,
-                   .doc = "A spline chain: lays its joints along a curve by arc length, keeping their length (sliding), stretching "
-                          "or stretching with a volume-keeping squash, twisted from start to end and turned by the curve's frames, an "
-                          "up vector or an object at each end.",
+                   .doc = "A spline chain lays its joints along a curve by arc length. The joints keep their length (sliding), stretch, "
+                          "or stretch with a volume-keeping squash. The chain can twist from start to end and is turned by the curve's "
+                          "frames, an up vector or an object at each end.",
                    .icon = "vector-spline",
                    .create = [] { return std::make_unique<SplineChainNode>(); }};
     chain.ownAttrs = {
@@ -275,8 +275,8 @@ void registerTypesImpl()
         attr("parentMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The start joint's parent world matrix."),
         attr("weight", PlugType::Float, 1.0, kKeyable, "0 leaves the joints on their own rotate, 1 lays them on the curve.", 0.0, 1.0),
         choice("lengthMode", int64_t(LengthMode::Stretch), kLengthModes,
-               "keepLength: the joints keep their spacing and slide. stretch: they spread with the curve's length. squash: stretch, "
-               "thinning as they lengthen to keep their volume."),
+               "With keepLength, the joints keep their spacing and slide. With stretch, they spread with the curve's length. With "
+               "squash, they stretch and get thinner as they lengthen to keep their volume."),
         attr("minStretch", PlugType::Float, 0.25, kKeyable, "The shortest the chain gets, as a multiple of its length.", 0.0),
         attr("maxStretch", PlugType::Float, 4.0, kKeyable, "The longest the chain gets, as a multiple of its length.", 0.0),
         attr("volume", PlugType::Float, 1.0, kKeyable, "Squash: 1 keeps the volume, 0 keeps the thickness.", 0.0),
@@ -286,7 +286,7 @@ void registerTypesImpl()
         choice("twistRamp", 0, kRamps, "How the twist goes from start to end."),
         attr("roll", PlugType::Float, 0.0, kKeyable, "Turns the whole chain about the curve, degrees."),
         choice("upMode", int64_t(UpMode::CurveFrames), kUpModes,
-               "curveFrames: twist-free frames from the up vector. upVector: up leans toward the up vector everywhere. upObjects: "
+               "curveFrames gives twist-free frames from the up vector. With upVector, up leans toward the up vector everywhere. With upObjects, "
                "the frames twist to follow upStart and upEnd."),
         attr("upVector", PlugType::Vec3, D3(0, 1, 0), kKeyable, "Up, in the start joint's parent's space."),
         attr("upStartMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The start up object's world matrix."),
@@ -934,22 +934,22 @@ void registerCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "splineChain",
-        .doc = "Lay a run of joints along a curve: the joints from the first given to the last ride the curve by arc length, keeping "
-               "their length, stretching, or stretching with a volume-keeping squash. Without a curve one is made through the joints "
+        .doc = "Lay a run of joints along a curve. The joints from the first given to the last follow the curve by arc length. They keep "
+               "their length, stretch, or stretch with a volume-keeping squash. Without a curve one is made through the joints "
                "with controls on it. Returns the splineChain.",
         .positionalDoc = "start joint, end joint, and optionally the curve (default the selection)",
         .flags = {
-            nodeFlag({"curve", "c", T::String, nullptr, "The curve the joints ride; default a new one through them."}, "curve"),
+            nodeFlag({"curve", "c", T::String, nullptr, "The curve the joints follow. Defaults to a new one through them."}, "curve"),
             {"controls", "ct", T::Int, 4, "With no curve: points on the new curve, each with a control; 0 makes a curve of 2 points and no controls.",
              {}, {}, 0.0},
             {"lengthMode", "lm", T::String, "stretch", "keepLength | stretch | squash.", {"keepLength", "stretch", "squash"}},
             {"minStretch", "mns", T::Float, 0.25, "The shortest the chain gets, as a multiple of its length.", {}, {}, 0.0},
             {"maxStretch", "mxs", T::Float, 4.0, "The longest the chain gets, as a multiple of its length.", {}, {}, 0.0},
             {"upMode", "um", T::String, "curveFrames", "curveFrames | upVector | upObjects.", {"curveFrames", "upVector", "upObjects"}},
-            {"upVector", "upv", T::Vec3, nullptr, "Up in the start joint's parent's space; default the start joint's axis most across the curve."},
+            {"upVector", "upv", T::Vec3, nullptr, "Up in the start joint's parent's space. Defaults to the start joint's axis most across the curve."},
             nodeFlag({"upStart", "ups", T::String, nullptr, "upObjects: the object whose turn the start follows."}, "transform"),
             nodeFlag({"upEnd", "upe", T::String, nullptr, "upObjects: the object whose turn the end follows."}, "transform"),
-            {"name", "n", T::String, nullptr, "Name for the chain; default <start>_spline."},
+            {"name", "n", T::String, nullptr, "Name for the chain. Defaults to <start>_spline."},
         },
         .run = splineChainCmd,
         .examples = {"splineChain(\"spine_01\", \"neck_01\", lengthMode=\"squash\")", "splineChain(\"tail_01\", \"tail_12\", \"TailCurve\")"},
@@ -978,21 +978,21 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "splineDynamics",
-        .doc = "Dynamics on spline chains (tails, tentacles, antennae, hose limbs): overlap is stylised, cheap and loops; jolt is a "
-               "rigid body per segment that collides with the scene. Additive follows the animation with follow-through; full "
-               "simulates with only the root animated. Record it with recordSimulation: the motion keys the splineJoints' "
-               "offsets on an additive layer, which bakeToDeformSkeleton carries to plain keys. Returns the simulation nodes.",
+        .doc = "Dynamics on spline chains (tails, tentacles, antennae, hose limbs). overlap is stylised, cheap and loops. jolt is a "
+               "rigid body per segment that collides with the scene. Additive follows the animation with follow-through. Full "
+               "simulates with only the root animated. Record it with recordSimulation, which keys the motion on the splineJoints' "
+               "offsets on an additive layer. bakeToDeformSkeleton turns that layer into plain keys. Returns the simulation nodes.",
         .positionalDoc = "spline chains, joints in them, their splineJoints or hoseLimbs (default the selection)",
         .flags = {
             {"mode", "m", T::String, "overlap", "overlap | jolt.", {"overlap", "jolt"}},
             {"drive", "dr", T::String, "additive", "additive: follow-through on the animation. full: simulated from the root.", {"additive", "full"}},
             {"stiffness", "st", T::Float, nullptr, "Pull back to the animation: overlap rotation stiffness, jolt pose match Hz.", {}, {}, 0.0},
             {"damping", "d", T::Float, nullptr, "overlap: damping. jolt: damping ratio, 1 settles without bouncing.", {}, {}, 0.0},
-            {"gravity", "g", T::Float, nullptr, "Share of gravity the chain feels; default 0 additive, 1 full."},
-            {"radius", "r", T::Float, nullptr, "Collision radius of each segment, cm; default from the bone length.", {}, {}, 0.0},
-            nodeFlag({"colliders", "co", T::List, nullptr, "jolt: meshes the chain collides with. overlap: overlap colliders (createOverlapCollider)."}, "mesh"),
-            nodeFlag({"carrier", "ca", T::String, nullptr, "Carried motion: the transform (saddle, seat) the chain simulates relative to."}, "transform"),
-            {"carrierInertia", "ci", T::Float, 1.0, "Share of the carrier's acceleration the chain feels: 1 like the world, 0 carried rigidly.",
+            {"gravity", "g", T::Float, nullptr, "Share of gravity the chain feels. Defaults to 0 for additive, 1 for full."},
+            {"radius", "r", T::Float, nullptr, "Collision radius of each segment, cm. The default comes from the bone length.", {}, {}, 0.0},
+            nodeFlag({"colliders", "co", T::List, nullptr, "For jolt, meshes the chain collides with. For overlap, overlap colliders (createOverlapCollider)."}, "mesh"),
+            nodeFlag({"carrier", "ca", T::String, nullptr, "The transform (saddle, seat) the chain simulates relative to."}, "transform"),
+            {"carrierInertia", "ci", T::Float, 1.0, "Share of the carrier's acceleration the chain feels. At 1 it acts as in the world, at 0 it moves rigidly with the carrier.",
              {}, {}, 0.0},
             {"name", "n", T::String, nullptr, "Name of the simulation node."},
         },

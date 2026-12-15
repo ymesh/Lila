@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <mutex>
 #include <numeric>
@@ -35,6 +36,8 @@ using tex::Plan;
 constexpr VkDeviceSize kTexel = 16;
 /** Texels around a page region that its region externals also hold, for bilinear reads at its edges. */
 constexpr VkDeviceSize kPageMargin = 2;
+/** The most texels a chain of neighbour reads may ask for around a page before its source is evaluated whole instead. */
+constexpr int kMaxPageMargin = 24;
 /** Per slice: descriptor sets and pass headers. */
 constexpr uint32_t kMaxDispatches = 512;
 constexpr VkDeviceSize kHeaderStride = 256;
@@ -58,6 +61,16 @@ struct DecodePush
     uint32_t dstHalf, pad0;
 };
 static_assert(sizeof(DecodePush) == 72);
+
+/** tex_uvfill.slang. */
+struct UvPush
+{
+    VkDeviceAddress dst;
+    uint32_t width, height;
+    float u0, v0;
+    uint32_t half, levelWidth, levelHeight, pad;
+};
+static_assert(sizeof(UvPush) == 40);
 
 struct Kernel
 {
@@ -87,6 +100,18 @@ struct Shared
 };
 
 Shared& shared();
+
+/** Which of a plan's passes can run per page (Inputs::pages), and what their buffers need. */
+struct PageSplit
+{
+    /** Per pass: runs only per page. */
+    std::vector<uint8_t> pass;
+    /** Per buffer: an External that comes in per page. */
+    std::vector<uint8_t> external;
+    /** Per buffer in pages: the texels its region holds around the page. */
+    std::vector<int> margin;
+};
+PageSplit splitPages(const tex::Plan& plan, bool atPlanSize);
 VkPipeline kernel(VulkanContext& vk, const char* file, const char* entry, uint32_t push, VkPipelineLayout& layout);
 void ensurePassLayout(VulkanContext& vk);
 inline uint32_t formatCode(TextureFormat f) { return uint32_t(f); }
@@ -167,6 +192,9 @@ struct Prepared
     bool gpuForm = false;
     /** Pages plans: per pass, run only per page; per buffer, an External that comes in per page. */
     std::vector<uint8_t> pagePass, regionExternal;
+    /** Pages plans, per buffer: the texels its region holds around the page, and whether a page pass writes it as halves. */
+    std::vector<int> pageMargin;
+    std::vector<uint8_t> pageHalf;
     /** Per pass: how a native runs, and for kernel natives their schedule and each step's SPIR-V and hash. */
     std::vector<Route> routes;
     std::vector<tex::NativeSchedule> schedules;
@@ -248,8 +276,42 @@ struct Evaluator::State
     /** Pages plans: where the page area starts in the arena and what one page takes (16-byte texels), and the places in it. */
     VkDeviceSize pageBase = 0, pageTexels = 0;
     std::map<int, VkDeviceSize> pageExternalAt, pageOutputAt;
-    VkDescriptorPool pagePool = VK_NULL_HANDLE;
-    compute::Buffer pageHeaders, pageUniforms;
+    size_t pageBatch = Evaluator::kPagesPerBatch;
+    /** The current plan's whole part has run once, so its buffers hold something to show. */
+    bool wholeMade = false;
+    /** What changing recordPages calls keep per page, in an area at the end of the arena (texels). */
+    struct Kept
+    {
+        std::set<std::string> changing;
+        std::vector<std::string> outputs;
+        bool ready = false;
+        /** Per pass: reached by a change; made once per page for those that are. */
+        std::vector<uint8_t> reached, under;
+        /** The buffers kept (made by under passes or loaded, read by reached ones or composed), and their place in a slot. */
+        std::map<int, VkDeviceSize> place;
+        VkDeviceSize slotTexels = 0, base = 0, area = 0;
+        std::map<uint32_t, uint32_t> slotOf;
+        std::vector<uint32_t> free;
+        std::vector<uint64_t> used;
+        std::vector<uint32_t> pageOf;
+        uint64_t clock = 0;
+    } kept;
+    /** Zeros then ones (16 texels each), for regions known without loading. */
+    VkDeviceSize constBase = 0;
+    void planKept(const std::set<std::string>& changing, std::span<const PageLayer> layers);
+    bool growKept(VulkanContext& vk, VkCommandBuffer cmd, std::vector<compute::Buffer>& temps);
+    /** The longer arena growKept swaps in, made on a thread of its own: the driver takes long to find that much memory. */
+    std::future<compute::Buffer> keptArena;
+    VkDeviceSize keptArenaTexels = 0;
+    bool keptRefused = false;
+
+    /** What the host writes for one recordPages call. */
+    struct PageRing
+    {
+        VkDescriptorPool pool = VK_NULL_HANDLE;
+        compute::Buffer headers, uniforms;
+    };
+    std::array<PageRing, size_t(Evaluator::kPageRings)> pageRings;
     /** Texels this slice loaded, computed and stored, for Stats. */
     uint64_t sliceLoaded = 0, sliceComputed = 0, sliceStored = 0;
     /** The next pass is a CPU-route native, run between slices. */
@@ -260,6 +322,7 @@ struct Evaluator::State
     int passX0 = 0, passX1 = 0, passY1 = 0;
     bool passStarted = false, passBands = false;
     double rate = 4e6; // texel * cost units per ms
+    bool rateScaled = false; // the two rates' starting guesses have been fitted to the device
     VkDescriptorPool pool = VK_NULL_HANDLE;
     compute::Submitter sub;
     /** The slice in flight (sub.busy()): its temporaries, predicted cost and counts, settled once the GPU is done. */
@@ -284,16 +347,28 @@ struct Evaluator::State
     void freeDevice(VulkanContext& vk)
     {
         sub.waitLaunched(vk);
-        for (compute::Buffer* b : {&arena, &uniforms, &uniformStaging, &headers, &scratch, &words, &frames, &loadRaw})
-            compute::destroy(vk, *b);
-        if (pool)
-            vkDestroyDescriptorPool(vk.device, pool, nullptr);
-        pool = VK_NULL_HANDLE;
-        if (pagePool)
-            vkDestroyDescriptorPool(vk.device, pagePool, nullptr);
-        pagePool = VK_NULL_HANDLE;
-        compute::destroy(vk, pageHeaders);
-        compute::destroy(vk, pageUniforms);
+        if (keptArena.valid())
+        {
+            compute::Buffer b = keptArena.get();
+            compute::retire(vk, {&b});
+        }
+        // The pages kept in the arena go with it, and the next one starts without their area.
+        arenaTexels -= kept.area;
+        kept = {};
+        // A stroke's batch may still be reading the arena, which nothing here waits for.
+        compute::retire(vk, {&arena, &uniforms, &uniformStaging, &headers, &scratch, &words, &frames, &loadRaw});
+        std::vector<VkDescriptorPool> pools{std::exchange(pool, VK_NULL_HANDLE)};
+        for (PageRing& r : pageRings)
+        {
+            pools.push_back(std::exchange(r.pool, VK_NULL_HANDLE));
+            compute::retire(vk, {&r.headers, &r.uniforms});
+        }
+        std::erase(pools, VkDescriptorPool(VK_NULL_HANDLE));
+        if (!pools.empty())
+            compute::afterGpu(vk, [device = vk.device, pools = std::move(pools)] {
+                for (VkDescriptorPool p : pools)
+                    vkDestroyDescriptorPool(device, p, nullptr);
+            });
         sub.destroy(vk);
         for (compute::Buffer& b : sliceTemps)
             compute::destroy(vk, b);

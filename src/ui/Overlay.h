@@ -29,6 +29,8 @@ class LILA_UI_API OverlayPainter
 public:
     /** Text and icons use the atlas current at the first that needs it; icons registered later show from the next painter on. */
     OverlayPainter(std::vector<render::OverlayVertex>& out, double dpr);
+    /** Device pixels per logical pixel. */
+    double dpr() const { return mDpr; }
     ~OverlayPainter();
 
     /** The atlas this painter's text and icons refer to: what the frame's FrameState::atlas must be. */
@@ -67,10 +69,10 @@ public:
         Center,
         Right,
     };
-    /** Text with its baseline at `at`. Returns the advance width. */
-    float text(QPointF at, const QString& s, const glm::vec4& color, Align align = Left);
+    /** Text with its baseline at `at`, `scale` times the UI size. Returns the advance width. */
+    float text(QPointF at, const QString& s, const glm::vec4& color, Align align = Left, float scale = 1.0f);
     /** Text over a dark rounded plate, for readouts that must stay legible on any background. */
-    void label(QPointF at, const QString& s, const glm::vec4& color = {0.95f, 0.95f, 0.95f, 1.0f});
+    void label(QPointF at, const QString& s, const glm::vec4& color = {0.95f, 0.95f, 0.95f, 1.0f}, float scale = 1.0f);
     static float textWidth(const QString& s);
     /** An icon registered with overlayIcons, by id, filling r; false when there is none by that id. */
     bool icon(QRectF r, std::string_view name, const glm::vec4& color);

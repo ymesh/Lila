@@ -1,6 +1,7 @@
 {
     "name": "Singularity",
     "description": "Blender 5.1's splash scene by Blender Studio: glowing creatures in a deep, dark alien landscape.",
+    "category": "scenes",
     "files": [
         {
             "url": "https://download.blender.org/demo/splash/blender-5.1-splash.blend",

@@ -586,7 +586,7 @@ void importComponents(scene::Graph& g, scene::NodeId id, const UsdPrim& prim, Us
     list.defaultValue = std::string();
     list.flags |= scene::AttrArray;
     list.niceName = "USD API Schemas";
-    list.doc = "The API schemas applied to this object's prim that Lila keeps as attributes; export applies them again.";
+    list.doc = "The API schemas applied to this object's prim that Lila keeps as attributes. Export applies them again.";
     std::string why;
     const int attr = componentAttr(g, id, list, why);
     if (attr < 0)

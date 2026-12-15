@@ -1,6 +1,7 @@
 {
     "name": "Lumberyard Bistro Interior",
     "description": "Inside the Paris café: about 1.3 million triangles, glasses of wine and beer on every table, and 73 textured PBR materials. Shares the Bistro download.",
+    "category": "scenes",
     "archive": "Bistro",
     "url": "https://developer.nvidia.com/downloads/bistro",
     "size": 894377473,

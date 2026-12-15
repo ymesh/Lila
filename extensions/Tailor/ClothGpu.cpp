@@ -1,6 +1,7 @@
 #include "ClothGpu.h"
 
 #include <lila/GpuCompute.h>
+#include <lila/Nedo.h>
 
 #include <algorithm>
 #include <atomic>
@@ -24,9 +25,9 @@ using F4 = std::array<float, 4>;
 
 constexpr uint32_t kGroup = 64;
 constexpr uint32_t kMaxColliders = 4;
-constexpr uint32_t kMaxVt = 16; // must match cloth_vbd.slang
-constexpr uint32_t kMaxTv = 32;
-constexpr uint32_t kMaxEe = 32;
+constexpr uint32_t kMaxVt = 32; // must match cloth_vbd.slang
+constexpr uint32_t kMaxTv = 64;
+constexpr uint32_t kMaxEe = 64;
 constexpr uint32_t kMovable = 1;
 constexpr uint32_t kSeam = 0;
 constexpr uint32_t kStrain = 1;
@@ -97,6 +98,24 @@ enum Buf
     BEe,     // per vertex: the edge-edge contacts it is in
     BEeSide,
     BSpare, // keeps gravity 16-byte aligned
+    BGrad,  // NeDO from here: gradient, history, direction, network activations, reductions, weights, graph
+    BLastGrad,
+    BLastUpdate,
+    BDir,
+    BVLast,
+    BHidden,
+    BNormed,
+    BOutNorm,
+    BPartial,
+    BNedo,
+    BWeights,
+    BGraphOff,
+    BGraphAdj,
+    BSpare2,
+    BScratch,
+    BWide,
+    BWeightsT,
+    BSpare3,
     BufCount
 };
 
@@ -111,10 +130,22 @@ struct GpuScene
     float boundFraction, frictionSlip, drag, seamKeep;
     float closedGap, floorY, maxHalfEdge;
     uint32_t nEdges;
+    uint32_t nedoBlocks;
+    float nedoBodyK, nedoClothK, nedoFrictionEps;
+    float creaseYield, creaseHardening, spareF0, spareF1;
     float gravity[4];
 };
-static_assert(BufCount == 46);
-static_assert(offsetof(GpuScene, gravity) == 464 && sizeof(GpuScene) == 480);
+static_assert(BufCount == 64);
+static_assert(offsetof(GpuScene, gravity) == 640 && sizeof(GpuScene) == 656);
+
+// NeDO energies, as ClothSolver's (cubic contact k pen^3 / (3 r), friction ramping in below 0.01 m/s).
+constexpr float kNedoBodyStiffness = 1e4f;
+constexpr float kNedoClothStiffness = 1e3f;
+constexpr float kNedoFrictionVelocity = 0.01f;
+constexpr float kNedoSeamStiffness = 1.f;
+constexpr float kNedoStrainStiffness = 10.f;
+constexpr uint32_t kNedoWidth = 96;
+constexpr uint32_t kNedoReduce = 256;
 
 struct ClothPush
 {
@@ -144,12 +175,26 @@ enum Kernel
     KContactFinalize,
     KEdgeInsert,
     KEdgeQuery,
+    KNedoInit,
+    KNedoGradient,
+    KNedoGradStats,
+    KNedoGradFold,
+    KNedoEncode,
+    KNedoBlock,
+    KNedoPool,
+    KNedoScale,
+    KNedoApply,
+    KNedoEndStep,
+    KCreaseFlow,
     KernelCount
 };
 constexpr const char* kEntries[KernelCount] = {"advanceSeamsCS", "beginStepCS", "beginLinksCS",   "initGuessCS", "solveCS",
                                                "commitCS",       "dualLinksCS", "dualPinsCS",     "endStepCS",   "redetectArgsCS",
                                                "hashClearCS",    "hashInsertCS", "hashQueryCS",   "contactFinalizeCS",
-                                               "edgeInsertCS",   "edgeQueryCS"};
+                                               "edgeInsertCS",   "edgeQueryCS",
+                                               "nedoInitCS",     "nedoGradientCS", "nedoGradStatsCS", "nedoGradFoldCS",
+                                               "nedoEncodeCS",   "nedoBlockCS",    "nedoPoolCS",      "nedoScaleCS",
+                                               "nedoApplyCS",    "nedoEndStepCS",  "creaseFlowCS"};
 
 float bitsToFloat(uint32_t u)
 {
@@ -211,6 +256,7 @@ struct Topology
     std::vector<GpuLink> links;
     std::vector<uint32_t> triOff, triAdj, hingeOff, hingeAdj, linkOff, linkAdj, weld;
     std::vector<uint32_t> colour, colourOff;
+    std::vector<float> stretch; // per vertex: the fabric's mean warp and weft stiffness, for NeDO's link penalties
     std::vector<std::array<uint32_t, 2>> edges;
     float maxHalfEdge = 0.f;
     float queryRadius = 0.01f;
@@ -234,6 +280,7 @@ Topology buildTopology(const ClothMesh& mesh, const Garment& g, const SolverSett
     t.mass.assign(size_t(n), 0.f);
     t.movable.assign(size_t(n), 0);
     std::vector<float> thickness(size_t(n), 0.f), friction(size_t(n), 0.f), damping(size_t(n), 0.f);
+    t.stretch.assign(size_t(n), 0.f);
     for (int i = 0; i < n; ++i)
     {
         const Panel* p = panelOf(vertPanel(i));
@@ -242,6 +289,7 @@ Topology buildTopology(const ClothMesh& mesh, const Garment& g, const SolverSett
         damping[size_t(i)] = f.damping * tune.dampingScale;
         friction[size_t(i)] = f.friction;
         thickness[size_t(i)] = f.thickness;
+        t.stretch[size_t(i)] = 0.5f * (f.stretchWarp + f.stretchWeft);
         t.movable[size_t(i)] = state == PanelState::Active || state == PanelState::Strengthened;
     }
 
@@ -473,6 +521,9 @@ Topology buildTopology(const ClothMesh& mesh, const Garment& g, const SolverSett
     for (const SeamShrink& sk : seamShrinks(mesh, g))
         if (t.movable[size_t(sk.a)] || t.movable[size_t(sk.b)])
             addLink(sk.a, sk.b, kStrain, sk.limit, 0.f, false);
+    for (GpuLink& l : t.links)
+        l.p[3] = (l.v[2] == kSeam ? kNedoSeamStiffness : kNedoStrainStiffness) * 0.5f *
+                 (t.stretch[size_t(l.v[0])] + t.stretch[size_t(l.v[1])]);
     for (uint32_t k = 0; k < uint32_t(t.links.size()); ++k)
     {
         vLink[t.links[k].v[0]].push_back(k << 1);
@@ -566,6 +617,38 @@ uint32_t nextPow2(uint32_t v)
     return p;
 }
 
+/** Network::packed with every weight matrix transposed to [in][out]; biases and norms as they are. */
+std::vector<float> transposedWeights(const lila::nedo::Network& net)
+{
+    std::vector<float> out;
+    auto linear = [&](const lila::nedo::Linear& l) {
+        for (int k = 0; k < l.in; ++k)
+            for (int o = 0; o < l.out; ++o)
+                out.push_back(l.weight[size_t(o) * size_t(l.in) + size_t(k)]);
+        out.insert(out.end(), l.bias.begin(), l.bias.end());
+    };
+    auto norm = [&](const lila::nedo::Norm& n) {
+        out.insert(out.end(), n.gamma.begin(), n.gamma.end());
+        out.insert(out.end(), n.beta.begin(), n.beta.end());
+    };
+    linear(net.encoder1);
+    linear(net.encoder2);
+    for (const lila::nedo::Block& b : net.blocks)
+    {
+        norm(b.norm1);
+        linear(b.projection);
+        norm(b.norm2);
+        linear(b.mlp1);
+        linear(b.mlp2);
+    }
+    norm(net.outputNorm);
+    linear(net.direction1);
+    linear(net.direction2);
+    linear(net.scale1);
+    linear(net.scale2);
+    return out;
+}
+
 bool validGrid(const Sdf& s) { return s.nx >= 2 && s.ny >= 2 && s.nz >= 2 && s.cell > 0.f && s.values.size() >= size_t(s.nx) * s.ny * s.nz; }
 
 /** Session ids past the topology buffers. */
@@ -594,6 +677,12 @@ struct ClothGpu::Impl
 
     gpu::Session session;
     uint32_t hashSize = 0;
+    // NeDO: the network's weights and graph; on only when the network is the 96-wide, one-block layout the kernels hold.
+    const lila::nedo::Network* net = nullptr;
+    lila::nedo::Graph graph;
+    bool nedo = false;
+    uint32_t nedoBlocks = 0;
+    float fastest = 0.f; // m/s, from the last frame's motion: NeDO's query radius grows with it
     uint32_t liveColliders = 0;
 
     Impl()
@@ -693,7 +782,42 @@ struct ClothGpu::Impl
         upload(r, BEe, nullptr, size_t(n) * kMaxEe * 8);
         upload(r, BEeSide, nullptr, size_t(n) * kMaxEe * 16);
         upload(r, BSpare, nullptr, 16);
+        uploadNedo(r);
         r.buffer(kSceneBuffer, sizeof(GpuScene));
+    }
+
+    /** NeDO's buffers; 16-byte stand-ins when it is off, so every address stays valid. */
+    void uploadNedo(gpu::Recorder& r)
+    {
+        const uint32_t n = nedo ? topo.n : 1;
+        for (int b : {BGrad, BLastGrad, BLastUpdate, BDir, BVLast})
+            upload(r, b, nullptr, size_t(n) * sizeof(F4));
+        for (int b : {BHidden, BNormed, BOutNorm})
+            upload(r, b, nullptr, size_t(n) * kNedoWidth * 4);
+        upload(r, BPartial, nullptr, size_t(std::max(nedoBlocks, 1u)) * kNedoWidth * 4);
+        std::vector<float> state(8, 0.f);
+        if (nedo)
+            for (int k = 0; k < 3; ++k)
+                state[size_t(k)] = std::log(net->initialScale());
+        upload(r, BNedo, state);
+        if (nedo)
+        {
+            upload(r, BWeights, net->packed());
+            std::vector<uint32_t> off(graph.rowPtr.begin(), graph.rowPtr.end()), adj(graph.neighbors.begin(), graph.neighbors.end());
+            upload(r, BGraphOff, off);
+            upload(r, BGraphAdj, adj);
+        }
+        else
+            for (int b : {BWeights, BGraphOff, BGraphAdj})
+                upload(r, b, nullptr, 16);
+        upload(r, BSpare2, nullptr, 16);
+        upload(r, BScratch, nullptr, 16);
+        upload(r, BWide, nullptr, 16);
+        if (nedo)
+            upload(r, BWeightsT, transposedWeights(*net));
+        else
+            upload(r, BWeightsT, nullptr, 16);
+        upload(r, BSpare3, nullptr, 16);
     }
 
     void uploadColliders(gpu::Recorder& r)
@@ -733,6 +857,13 @@ struct ClothGpu::Impl
         g.thickness = settings.collisionThickness;
         g.queryRadius = topo.queryRadius;
         g.cellSize = topo.cellSize;
+        if (nedo)
+        {
+            const float grav = std::sqrt(settings.gravity[0] * settings.gravity[0] + settings.gravity[1] * settings.gravity[1] +
+                                         settings.gravity[2] * settings.gravity[2]);
+            g.queryRadius = std::clamp(2.5f * (fastest * h + h * h * grav), topo.queryRadius, 4.f * topo.queryRadius);
+            g.cellSize = std::max(topo.cellSize, g.queryRadius);
+        }
         g.boundFraction = tune.boundFraction;
         g.frictionSlip = tune.frictionSlip;
         g.drag = 1.f / (1.f + tune.airDrag * h);
@@ -741,6 +872,12 @@ struct ClothGpu::Impl
         g.maxHalfEdge = topo.maxHalfEdge;
         g.nEdges = uint32_t(topo.edges.size());
         g.floorY = settings.floorY;
+        g.nedoBlocks = nedoBlocks;
+        g.nedoBodyK = kNedoBodyStiffness;
+        g.nedoClothK = kNedoClothStiffness;
+        g.nedoFrictionEps = kNedoFrictionVelocity * h;
+        g.creaseYield = settings.creaseYield;
+        g.creaseHardening = settings.creaseHardening;
         for (int k = 0; k < 3; ++k)
             g.gravity[k] = settings.gravity[size_t(k)];
         return g;
@@ -785,6 +922,37 @@ struct ClothGpu::Impl
         r.barrier();
     }
 
+    /** count workgroups of kernel k (one per vertex, or 256-thread reductions), pass selecting its phase, then a barrier. */
+    void dispatchGroups(gpu::Recorder& r, uint64_t scene, Kernel k, uint32_t groups, uint32_t pass)
+    {
+        const uint32_t chunk = gpu::Recorder::maxGroups;
+        for (uint32_t done = 0; done < groups; done += chunk)
+        {
+            const uint32_t c = std::min(chunk, groups - done);
+            ClothPush push{scene, done, c, pass, 0};
+            r.dispatch(k, &push, c);
+        }
+        if (groups)
+            r.barrier();
+    }
+
+    /** One NeDO iteration: gradient, its peak and RMS, the network, and the truncated update. */
+    void nedoIteration(gpu::Recorder& r, uint64_t scene)
+    {
+        const uint32_t n = topo.n;
+        dispatch(r, scene, KNedoGradient, 0, n);
+        dispatchGroups(r, scene, KNedoGradStats, nedoBlocks, 0);
+        dispatchGroups(r, scene, KNedoGradFold, 1, 0);
+        dispatchGroups(r, scene, KNedoGradStats, nedoBlocks, 1);
+        dispatchGroups(r, scene, KNedoGradFold, 1, 1);
+        // One workgroup of kNedoWidth threads per vertex for the network's two passes.
+        dispatchGroups(r, scene, KNedoEncode, n, 0);
+        dispatchGroups(r, scene, KNedoBlock, n, 0);
+        dispatchGroups(r, scene, KNedoPool, nedoBlocks * kNedoWidth, 0);
+        dispatchGroups(r, scene, KNedoScale, 1, 0);
+        dispatch(r, scene, KNedoApply, 0, n);
+    }
+
     void detect(gpu::Recorder& r, uint64_t scene)
     {
         dispatch(r, scene, KHashClear, 0, hashSize);
@@ -793,6 +961,21 @@ struct ClothGpu::Impl
         dispatch(r, scene, KHashQuery, 0, uint32_t(topo.tris.size()));
         dispatch(r, scene, KEdgeQuery, 0, uint32_t(topo.edges.size()));
         dispatch(r, scene, KContactFinalize, 0, topo.n);
+    }
+
+    /** Every redetectEvery iterations, re-detection sized by redetectArgsCS (nothing unless a vertex hit its bound). */
+    void redetect(gpu::Recorder& r, uint64_t scene, int it, int iterations, bool enabled)
+    {
+        if (!enabled || it % tune.redetectEvery != tune.redetectEvery - 1 || it + 1 >= iterations)
+            return;
+        const uint32_t n = topo.n, nt = uint32_t(topo.tris.size()), ne = uint32_t(topo.edges.size());
+        dispatch(r, scene, KRedetectArgs, 0, 1);
+        dispatchIndirect(r, scene, KHashClear, hashSize, 0);
+        dispatchIndirect(r, scene, KHashInsert, n, 1);
+        dispatchIndirect(r, scene, KEdgeInsert, ne, 4);
+        dispatchIndirect(r, scene, KHashQuery, nt, 2);
+        dispatchIndirect(r, scene, KEdgeQuery, ne, 5);
+        dispatchIndirect(r, scene, KContactFinalize, n, 3);
     }
 
     void record(gpu::Recorder& r, uint64_t scene)
@@ -811,9 +994,15 @@ struct ClothGpu::Impl
             dispatch(r, scene, KBeginLinks, 0, nl);
             if (self)
                 detect(r, scene);
-            dispatch(r, scene, KInitGuess, 0, n);
+            dispatch(r, scene, nedo ? KNedoInit : KInitGuess, 0, n);
             for (int it = 0; it < iterations; ++it)
             {
+                if (nedo)
+                {
+                    nedoIteration(r, scene);
+                    redetect(r, scene, it, iterations, self && indirect);
+                    continue;
+                }
                 for (size_t c = 0; c + 1 < topo.colourOff.size(); ++c)
                 {
                     const uint32_t first = topo.colourOff[c], count = topo.colourOff[c + 1] - first;
@@ -822,19 +1011,12 @@ struct ClothGpu::Impl
                 }
                 dispatch(r, scene, KDualLinks, 0, nl);
                 dispatch(r, scene, KDualPins, 0, n);
-                if (self && indirect && it % tune.redetectEvery == tune.redetectEvery - 1 && it + 1 < iterations)
-                {
-                    dispatch(r, scene, KRedetectArgs, 0, 1);
-                    dispatchIndirect(r, scene, KHashClear, hashSize, 0);
-                    dispatchIndirect(r, scene, KHashInsert, n, 1);
-                    dispatchIndirect(r, scene, KEdgeInsert, ne, 4);
-                    dispatchIndirect(r, scene, KHashQuery, nt, 2);
-                    dispatchIndirect(r, scene, KEdgeQuery, ne, 5);
-                    dispatchIndirect(r, scene, KContactFinalize, n, 3);
-                }
+                redetect(r, scene, it, iterations, self && indirect);
             }
-            dispatch(r, scene, KEndStep, 0, n);
+            dispatch(r, scene, nedo ? KNedoEndStep : KEndStep, 0, n);
         }
+        if (settings.creaseYield > 0.f)
+            dispatch(r, scene, KCreaseFlow, 0, uint32_t(topo.hinges.size()));
         r.readback(BX, size_t(n) * sizeof(F4));
     }
 
@@ -844,7 +1026,7 @@ struct ClothGpu::Impl
         if (!uploadTopology && !session.valid())
         {
             if (err)
-                *err = "Tailor: the GPU solver lost its device state; reset it";
+                *err = "Tailor: the GPU solver lost its device state. Reset it";
             return false;
         }
         const bool ok = session.run(
@@ -892,9 +1074,16 @@ struct ClothGpu::Impl
                 *err = "Tailor: the GPU solver read back nothing";
             return false;
         }
+        float moved = 0.f;
+        const bool had = positions.size() == topo.n;
         positions.resize(topo.n);
         for (uint32_t i = 0; i < topo.n; ++i)
+        {
+            if (had)
+                moved = std::max(moved, std::hypot(x[i][0] - positions[i][0], x[i][1] - positions[i][1], x[i][2] - positions[i][2]));
             positions[i] = {x[i][0], x[i][1], x[i][2]};
+        }
+        fastest = moved / std::max(settings.dt, 1e-6f);
         return true;
     }
 };
@@ -910,12 +1099,25 @@ bool ClothGpu::reset(const ClothMesh& mesh, const Garment& g, const SolverSettin
     std::scoped_lock lock(impl_->mutex);
     Impl& m = *impl_;
     m.settings = s;
-    m.settings.substeps = std::max(1, s.substeps);
-    m.settings.iterations = std::max(1, s.iterations);
+    m.net = s.solver == SolverKind::Nedo ? (s.network ? s.network : lila::nedo::shipped()) : nullptr;
+    m.nedo = m.net && m.net->width() == int(kNedoWidth) && m.net->blocks.size() == 1;
+    m.settings.substeps = std::max(1, m.nedo ? s.nedoSubsteps : s.substeps);
+    m.settings.iterations = std::max(1, m.nedo ? s.nedoIterations : s.iterations);
     m.h = std::max(s.dt, 1e-6f) / float(m.settings.substeps);
     m.topo = buildTopology(mesh, g, m.settings, m.tune, m.h);
     m.positions = mesh.rest3d;
     m.hashSize = nextPow2(std::max<uint32_t>(2 * m.topo.n, 1));
+    m.nedoBlocks = (m.topo.n + kNedoReduce - 1) / kNedoReduce;
+    if (m.nedo)
+    {
+        std::vector<std::array<int, 2>> edges;
+        for (const auto& e : m.topo.edges)
+            edges.push_back({int(e[0]), int(e[1])});
+        for (const GpuLink& l : m.topo.links)
+            if (l.v[2] == kSeam)
+                edges.push_back({int(l.v[0]), int(l.v[1])});
+        m.graph = lila::nedo::Graph::fromEdges(int(m.topo.n), edges);
+    }
     m.pinVerts.clear();
     for (const Pin& p : m.pins)
         m.pinVerts.push_back(p.vertex);
@@ -978,7 +1180,7 @@ bool ClothGpu::step(std::string* err)
     if (!m.ready)
     {
         if (err)
-            *err = "Tailor: the GPU solver has no device state; reset it";
+            *err = "Tailor: the GPU solver has no device state. Reset it";
         return false;
     }
     if (!m.run(false, true, err))
@@ -1020,6 +1222,12 @@ std::vector<float> ClothGpu::strainMap() const
 }
 
 GpuTuning& ClothGpu::tuning() { return impl_->tune; }
+
+bool ClothGpu::nedoActive() const
+{
+    std::scoped_lock lock(impl_->mutex);
+    return impl_->nedo;
+}
 
 int ClothGpu::colourCount() const { return impl_->topo.colourOff.empty() ? 0 : int(impl_->topo.colourOff.size()) - 1; }
 } // namespace tailor

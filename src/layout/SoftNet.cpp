@@ -418,7 +418,7 @@ public:
                 mTable = mBind->points == points.size() ? influenceTable(in, text, reach, stiffness) : std::shared_future<InfluencePtr>();
             }
             if (mBind->points != points.size())
-                throw std::runtime_error("the mesh changed since the Soft Net was bound; run softNetRebind");
+                throw std::runtime_error("the mesh changed since the Soft Net was bound. Run softNetRebind");
             pending = mTable;
             bind = mBind;
         }
@@ -551,11 +551,11 @@ void registerSoftNetTypes()
     const uint32_t hiddenArray = AttrInput | AttrHidden | AttrArray;
     deformers::registerDeformer(
         {kSoftNetType, "topology-ring",
-         "Soft Net: a Panel Layout's lines as Bezier curves that shape the surface after the skin. Each line sample holds to "
-         "the mesh as it is (never cut); move, turn or scale a knot, or pull one of its tangent handles, and the lines through "
-         "it follow, the surface following the lines and fading over the reach.",
+         "Soft Net: a Panel Layout's lines as Bezier curves that shape the surface after the skin. Each line sample is bound to "
+         "the mesh as it is (never cut). Move, turn or scale a knot, or pull one of its tangent handles. The lines through "
+         "it follow, with the surface following the lines and fading over the reach.",
          {{.name = "reach", .type = PlugType::Float, .defaultValue = 0.0, .flags = keyable,
-           .doc = "How far from a line the surface follows it, cm; 0 is a sixth of the mesh's size.", .minValue = 0.0},
+           .doc = "How far from a line the surface follows it, cm. 0 is a sixth of the mesh's size.", .minValue = 0.0},
           {.name = "stiffness", .type = PlugType::Float, .defaultValue = 1.0, .flags = keyable,
            .doc = "How closely the surface meets the lines against keeping smooth.", .minValue = 0.0},
           {.name = "frames", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrHidden,
@@ -585,15 +585,15 @@ void registerSoftNetTypes()
         {.name = "binding", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Each knot's place on the surface, the lines through it and the junctions it turns with."},
         {.name = "meshWorld", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrStorable | AttrHidden,
-         .doc = "The body's world matrix when bound; the live one replaces it at the first evaluation."},
+         .doc = "The body's world matrix when bound. The live one replaces it at the first evaluation."},
         {.name = "layout", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "The Panel Layout the net was made from, which softNetRebind reads again."},
         {.name = "spacing", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable | AttrHidden,
-         .doc = "Distance between line samples, cm; 0 is twice the layout's."},
+         .doc = "Distance between line samples, cm. 0 is twice the layout's."},
         {.name = "maxDistance", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable | AttrHidden,
-         .doc = "How far a garment or prop may lie from a line and still be held by it, cm; 0 is half the reach."},
+         .doc = "How far a garment or prop may lie from a line and still be held by it, cm. 0 is half the reach."},
         {.name = "showAllKnots", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable | AttrChannelBox,
-         .doc = "Show every knot; off shows junctions (3 or more lines) and line ends only."},
+         .doc = "Show every knot. Off shows junctions (3 or more lines) and line ends only."},
         {.name = "frames", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrOutput | AttrHidden,
          .doc = "Each knot's frame on the surface, in the body's object space."},
         {.name = "spaces", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrOutput | AttrHidden,
@@ -614,7 +614,7 @@ void registerSoftNetTypes()
         {.name = "index", .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "This knot's place in the net."},
         {.name = "junction", .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = AttrInput | AttrStorable | AttrHidden,
-         .doc = "The Panel Layout junction this knot sits on; rebinding keeps the knot while the junction lasts."},
+         .doc = "The Panel Layout junction this knot is at. Rebinding keeps the knot while the junction exists."},
         {.name = "degree", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Lines through the knot."},
     };
@@ -626,8 +626,8 @@ void registerSoftNetTypes()
     tangent.icon = "vector-bezier";
     tangent.base = types::find("locator");
     tangent.dag = true;
-    tangent.doc = "A Soft Net tangent handle: shapes the line leaving its knot, as a Bezier handle does. At rest it sits a third "
-                  "of the way along the line; translate moves it from there.";
+    tangent.doc = "A Soft Net tangent handle. It shapes the line leaving its knot, as a Bezier handle does. At rest it is a third "
+                  "of the way along the line, and translate moves it from there.";
     tangent.ownAttrs = {
         {.name = "run", .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "The Panel Layout run whose end this handle shapes."},

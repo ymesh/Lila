@@ -4,14 +4,16 @@
 #include "Buildings.h"
 #include "Interior.h"
 
-#include "RooftopLayout.h"
 
 #include <lila/Curves.h>
+#include <lila/MeshOps.h>
 #include <lila/Profile.h>
 
 #include "curve/Roof.h"
 
 #include <algorithm>
+#include <set>
+#include <map>
 #include <tuple>
 #include <cmath>
 #include <numbers>
@@ -25,24 +27,6 @@ const Vec3 kUp{0.0, 1.0, 0.0};
 /** cm: the widest footprint a pitched roof spans. */
 constexpr double kWidestPitched = 4000.0;
 
-/** The ring's narrowest width: over each side's direction, the farthest any corner stands from that side. */
-double ringWidth(const Ring& r)
-{
-    double best = std::numeric_limits<double>::max();
-    for (size_t e = 0; e < r.size(); ++e)
-    {
-        const Vec2 a = r[e], d = r[(e + 1) % r.size()] - a;
-        const double len = glm::length(d);
-        if (len < 1.0)
-            continue;
-        const Vec2 n(-d.y / len, d.x / len);
-        double far = 0.0;
-        for (const Vec2& q : r)
-            far = std::max(far, std::abs(glm::dot(q - a, n)));
-        best = std::min(best, far);
-    }
-    return best == std::numeric_limits<double>::max() ? 0.0 : best;
-}
 
 struct TierPlan
 {
@@ -60,6 +44,7 @@ struct TierPlan
     bool roofed = true; // gets the building's roof (else a terrace or a tower cap)
     std::string cap;    // tower caps: dome, pyramid
     std::vector<double> clear; // per edge: cm to the nearest neighbour in front of it (huge when unknown)
+    std::vector<double> neighbourTop; // per edge: wall top of the lowest neighbour against it (1e9 when none or unknown)
 };
 
 struct Ctx
@@ -73,10 +58,14 @@ struct Ctx
     int floors = 1;
     bool business = false;
     bool slope = false;
+    const std::vector<TierPlan>* tiers = nullptr; // the building's tiers while its roofs are made
     std::string program; // the interior program, for the rooms fake interiors show
     int glazing = 0;     // placeholder variant offset: 10 glazes enterable buildings clear
     glm::vec4 cRender{1.0f}, cTrim{1.0f}, cBase{1.0f}, cRoof{1.0f};
     int bayCounter = 0;
+    bool stairsPlaced = false; // external stairs go on one facade per building
+    bool gasPlaced = false;    // so does the gas meter
+    bool atmPlaced = false;    // and the cash machine
 
     double rnd(uint64_t salt) const { return unitRandom(key, salt); }
     double rnd(std::string_view s) const { return unitRandom(key, fnv(s)); }
@@ -214,7 +203,54 @@ Module wallModule(const Frame& f, double s, double t, double d, const std::strin
     return m;
 }
 
-Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant = 0)
+Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant = 0);
+
+/** A point on the lot's ground: p with its height from the sampled ground under it. */
+Vec3 onGround(const Ctx& c, Vec3 p)
+{
+    p.y = c.spec.groundAt({p.x, p.z});
+    return p;
+}
+
+/** What gathers round a house door: a lamp, a mailbox and nameplate on the wall, a potted plant and sometimes where a bicycle stands (a vehicle slot the game fills). */
+void doorClutter(Ctx& c, const Frame& f, double oc, double ow, double t0, double t1, const std::string& bpath)
+{
+    const Style& st = c.st;
+    const Vec2 out(f.n.x, f.n.z), along(f.u.x, f.u.z);
+    if (c.rnd(bpath + "/canopy") < st.doorCanopies)
+        c.addModule(wallModule(f, oc, t1 + 8.0, -1.0, "door.canopy", "canopy", bpath + "/canopy", {ow + 60.0, 25.0, 90.0}));
+    if (c.rnd(bpath + "/lamp") < st.wallLamps)
+        c.addModule(wallModule(f, oc + ow * 0.5 + 30.0, t1 - 25.0, -1.0, "lamp.wall", "wallLamp", bpath + "/lamp", {30.0, 40.0, 30.0}));
+    if (c.rnd(bpath + "/post") < st.doorClutter)
+    {
+        c.addModule(wallModule(f, oc - ow * 0.5 - 35.0, t0 + 100.0, -1.0, "facade.mailbox", "mailbox", bpath + "/mailbox", {35.0, 40.0, 20.0}));
+        Module plate = wallModule(f, oc - ow * 0.5 - 35.0, t0 + 155.0, -1.0, "facade.nameplate", "nameplate", bpath + "/nameplate", {25.0, 30.0, 4.0});
+        if (!c.spec.household.empty())
+            plate.data = {{"text", c.spec.household}};
+        c.addModule(std::move(plate));
+    }
+    if (c.rnd(bpath + "/plant") < st.doorClutter)
+        c.addModule(groundModule(onGround(c, f.at(oc + ow * 0.5 + 55.0, 0.0, -45.0)), out, "plant.potted", "planter", bpath + "/planter", {60.0, 80.0, 60.0}));
+    if (c.rnd(bpath + "/bike") < st.doorClutter * 0.3)
+        c.addModule(groundModule(onGround(c, f.at(oc - ow * 0.5 - 130.0, 0.0, -45.0)), along, "vehicle.bicycle", "bicycle", bpath + "/bicycle", {180.0, 100.0, 60.0}));
+}
+
+/** A shop door's noren, the payphone on the pier beside it and, once per building, a cash machine. */
+void shopDoorDressing(Ctx& c, const Frame& f, double oc, double ow, double t0, double oh, const std::string& bpath)
+{
+    const Style& st = c.st;
+    if (c.rnd(bpath + "/noren") < st.noren)
+        c.addModule(wallModule(f, oc, t0 + std::min(oh, 250.0) - 85.0, -2.0, "noren", "noren", bpath + "/noren", {ow + 20.0, 85.0, 4.0}));
+    if (c.rnd(bpath + "/phone") < st.shopPhones)
+        c.addModule(wallModule(f, oc + ow * 0.5 + 30.0, t0 + 95.0, -1.0, "phone.shop", "payphone", bpath + "/phone", {35.0, 50.0, 30.0}));
+    if (!c.atmPlaced && c.rnd(bpath + "/atm") < st.atms)
+    {
+        c.addModule(wallModule(f, oc - ow * 0.5 - 50.0, t0, -1.0, "atm", "atm", bpath + "/atm", {70.0, 170.0, 45.0}));
+        c.atmPlaced = true;
+    }
+}
+
+Module groundModule(Vec3 at, Vec2 facing, const std::string& type, const std::string& kind, const std::string& path, Vec3 size, int variant)
 {
     Module m;
     m.type = type;
@@ -398,7 +434,7 @@ std::vector<TierPlan> planTiers(Ctx& c)
 
     const int podium = c.st.podium;
     if (podium > 0 && c.floors > podium + 2 && c.st.towerInset > 0.0 && !sp.holes.empty())
-        c.r.warnings.push_back("a courtyard lot takes no tower over a podium; built as one block round the courtyard");
+        c.r.warnings.push_back("a courtyard lot takes no tower over a podium, so it was built as one block round the courtyard");
     else if (podium > 0 && c.floors > podium + 2 && c.st.towerInset > 0.0)
     {
         TierPlan base;
@@ -442,7 +478,7 @@ std::vector<TierPlan> planTiers(Ctx& c)
             }
             return tiers;
         }
-        c.r.warnings.push_back("the tower inset leaves too little floor; built without a podium");
+        c.r.warnings.push_back("the tower inset leaves too little floor, so it was built without a podium");
     }
     TierPlan t;
     t.ring = ring;
@@ -461,8 +497,9 @@ void addTowers(Ctx& c, std::vector<TierPlan>& tiers)
 {
     if (tiers.empty())
         return;
-    const TierPlan& base = tiers.front();
-    const Ring& ring = base.ring;
+    // Copies: each tower is pushed onto tiers, which can move the base tier.
+    const Ring ring = tiers.front().ring;
+    const std::vector<int> sides = tiers.front().sides;
     const size_t n = ring.size();
     const double top = c.r.wallTop;
     auto tower = [&](Vec2 corner, Vec2 inward, Vec2 along, double side, double rise, const std::string& cap) {
@@ -507,7 +544,7 @@ void addTowers(Ctx& c, std::vector<TierPlan>& tiers)
             const double side = std::clamp(glm::length(b - a) * 0.22, 300.0, 700.0);
             const double rise = std::max(600.0, c.H * 2.5);
             // Held back from a party wall, so a neighbour's tower at the same corner never meets this one face to face.
-            const double back0 = base.sides[(size_t(front) + n - 1) % n] == 1 ? 3.0 : 0.0, back1 = base.sides[(size_t(front) + 1) % n] == 1 ? 3.0 : 0.0;
+            const double back0 = sides[(size_t(front) + n - 1) % n] == 1 ? 3.0 : 0.0, back1 = sides[(size_t(front) + 1) % n] == 1 ? 3.0 : 0.0;
             tower(a + along * back0, in, along, side, rise, "dome");
             if (c.st.bellTowers > 1)
                 tower(b - along * (side + back1), in, along, side, rise, "dome");
@@ -519,7 +556,7 @@ void addTowers(Ctx& c, std::vector<TierPlan>& tiers)
         for (size_t i = 0; i < n; ++i)
         {
             const size_t ip = (i + n - 1) % n;
-            if (base.sides[ip] != 0 || base.sides[i] != 0)
+            if (sides[ip] != 0 || sides[i] != 0)
                 continue;
             const Vec2 prev = ring[ip], p = ring[i], next = ring[(i + 1) % n];
             if ((p.x - prev.x) * (next.y - p.y) - (p.y - prev.y) * (next.x - p.x) <= 0.0)
@@ -603,6 +640,7 @@ void measureTier(const Ctx& c, TierPlan& tier)
     const Ring& fp = c.spec.footprint;
     const size_t n = tier.ring.size();
     tier.clear.assign(n, 1e9);
+    tier.neighbourTop.assign(n, 1e9);
     if (c.spec.clearance.size() != fp.size())
         return;
     for (size_t e = 0; e < n; ++e)
@@ -622,6 +660,8 @@ void measureTier(const Ctx& c, TierPlan& tier)
             if (off(a) < 5.0 && off(b) < 5.0)
             {
                 tier.clear[e] = c.spec.clearance[k];
+                if (c.spec.neighbourTop.size() == fp.size())
+                    tier.neighbourTop[e] = c.spec.neighbourTop[k];
                 break;
             }
         }
@@ -780,10 +820,20 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
     const size_t n = ring.size();
     const Vec2 a = ring[edge], b = ring[(edge + 1) % n];
     const double L = glm::length(b - a);
+    // Too short for openings or modules, but still walled: a gap here is a slot to see through.
     if (L < 20.0)
+    {
+        if (L > 0.1)
+            wallRect(r.shell, frameOf(a, b, 0.0), 0.0, L, tier.bottom, tier.top, side == 1 ? kPartyGap : 0.0, tier.bottom, MatRender, TrimRender, -1,
+                     PartWall, -1, c.cRender);
         return;
+    }
     const std::string fpath = "t" + std::to_string(tierIndex) + "/" + (courtyard ? "h" + std::to_string(holeIndex) : std::string()) + edgeId;
-    const Frame f = frameOf(a, b, double(fnv(fpath) % 8) * 100.0);
+    // U runs on round the ring, so the render's texture continues past each corner.
+    double around = 0.0;
+    for (size_t k = 0; k < edge; ++k)
+        around += glm::length(ring[(k + 1) % n] - ring[k]);
+    const Frame f = frameOf(a, b, around);
     Facade fac;
     fac.path = fpath;
     fac.tier = tierIndex;
@@ -893,7 +943,20 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                                   st.corner == "quoin" ? 1 : 0);
             m.shell = true;
             const int owner = c.addModule(std::move(m));
-            if (st.corner == "quoin")
+            if (st.corner == "board")
+            {
+                // A corner board wrapping both faces: this facade's start, run on past the corner by its own depth, and the
+                // previous facade's end.
+                const double depth = 3.0, w = std::min(cw, 14.0);
+                facadeBox(sh, f, -depth, w, stripBottom, stripTop, depth, MatTrim, TrimPilaster, owner, PartPilaster, c.cTrim);
+                const double lp = glm::length(a - prev);
+                if (lp > w * 2.0)
+                {
+                    const Frame fp = frameOf(prev, a, f.uOffset - lp);
+                    facadeBox(sh, fp, lp - w, lp, stripBottom, stripTop, depth, MatTrim, TrimPilaster, owner, PartPilaster, c.cTrim);
+                }
+            }
+            else if (st.corner == "quoin")
             {
                 // Alternating blocks up the corner.
                 for (double y = stripBottom; y < stripTop - 1.0; y += 60.0)
@@ -1111,10 +1174,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
             // Shell: the wall around the opening, the reveals, and the plinth under it.
             if (o.any())
             {
-                wallRect(sh, f, s0, o.s0, y0, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
-                wallRect(sh, f, o.s1, s1, y0, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
-                wallRect(sh, f, o.s0, o.s1, y0, o.t0, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
-                wallRect(sh, f, o.s0, o.s1, o.t1, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, s0, o.s0, y0, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, o.s1, s1, y0, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, o.s0, o.s1, y0, o.t0, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, o.s0, o.s1, o.t1, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
                 // Without rooms behind, the reveals run on past the module to a dark back, so an opening never shows the hollow shell.
                 const double depth = r.enterable ? st.reveal : st.reveal + kOpeningBack;
                 reveals(sh, f, o.s0, o.s1, o.t0, o.t1, d0, depth, MatRender, wallOwner, bayIndex, c.cRender, o.t0 > y0 + 1.0);
@@ -1126,7 +1189,7 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                 bay.openH = o.t1 - o.t0;
             }
             else
-                wallRect(sh, f, s0, s1, y0, y1, d0, fl.y0, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
+                wallRect(sh, f, s0, s1, y0, y1, d0, wallBottom, MatRender, TrimRender, wallOwner, PartWall, bayIndex, c.cRender);
             if (ground && plinthOwner >= 0)
                 wallRect(sh, f, s0, s1, tier.bottom, y0, 0.0, tier.bottom, MatBase, TrimPlinth, plinthOwner, PartPlinth, bayIndex, c.cBase);
 
@@ -1166,13 +1229,33 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
             auto stoop = [&](double oc, double ow) {
                 if (!ground)
                     return;
-                const Vec3 front = f.at(oc, 0.0, -60.0);
-                const double local = c.spec.groundAt({front.x, front.z});
-                if (o.t0 - local <= 35.0)
+                // The ground over the stoop's footprint: its treads clear the highest of it, its base runs into the lowest.
+                const double w = ow + 40.0;
+                double lo = 1e30, hi = -1e30;
+                for (const double out : {-5.0, -40.0, -80.0, -120.0})
+                    for (const double across : {-0.5, 0.0, 0.5})
+                    {
+                        const Vec3 q = f.at(oc + across * w, 0.0, out);
+                        const double h = c.spec.groundAt({q.x, q.z});
+                        lo = std::min(lo, h), hi = std::max(hi, h);
+                    }
+                const double rise = o.t0 - hi;
+                if (o.t0 - lo <= 8.0)
                     return;
-                Module s = wallModule(f, oc, local, -1.0, "steps", "steps", bpath + "/steps", {ow + 40.0, o.t0 - local, std::min(140.0, (o.t0 - local) * 1.6)});
-                s.data = {{"rise", o.t0 - local}};
-                c.addModule(std::move(s));
+                const int n = rise > 12.0 ? std::max(1, int(std::lround(rise / 18.0))) : 0;
+                const double riser = n > 0 ? rise / n : 0.0, tread = 28.0, depth = std::max(n, 1) * tread;
+                Module s = wallModule(f, oc, lo, -1.0, "steps", "steps", bpath + "/steps", {w, o.t0 - lo, depth});
+                s.shell = true;
+                s.data = {{"rise", rise}, {"risers", n}};
+                const int owner = c.addModule(std::move(s));
+                // Step j's block runs from the tread below it (the bottom one from under the lowest ground) up to its own tread,
+                // reaching out over the treads still to come, so no two faces lie in one plane.
+                for (int j = 1; j <= std::max(n, 1); ++j)
+                {
+                    const double b = j == 1 ? lo - 30.0 : hi + riser * (j - 1), top = n > 0 ? hi + riser * j : o.t0;
+                    facadeBox(c.r.shell, f, oc - w * 0.5, oc + w * 0.5, b, top, (std::max(n, 1) - j + 1) * tread, MatConcrete, TrimNone, owner, PartPlinth,
+                              c.cBase, true, false);
+                }
             };
             if (o.any())
             {
@@ -1200,7 +1283,19 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                         if (r.enterable && !courtyard)
                             d.data = {{"entry", true}, {"interior", c.spec.id}};
                         c.addModule(std::move(d));
-                        stoop(oc, ow);
+                        // A payphone on the pier beside the shopfront, and a cash machine in some fronts.
+                        if (c.rnd(bpath + "/phone") < st.shopPhones)
+                            c.addModule(wallModule(f, o.s1 + 25.0, o.t0 + 95.0, -1.0, "phone.shop", "payphone", bpath + "/phone", {35.0, 50.0, 30.0}));
+                        if (!c.atmPlaced && c.rnd(bpath + "/atm") < st.atms)
+                        {
+                            c.addModule(wallModule(f, o.s0 + 45.0, o.t0, -1.0, "atm", "atm", bpath + "/atm", {70.0, 170.0, 45.0}));
+                            c.atmPlaced = true;
+                        }
+                        if (c.rnd(bpath + "/noren") < st.noren)
+                            c.addModule(wallModule(f, o.s1 - dw * 0.5 - 20.0, o.t0 + std::min(oh - 10.0, 250.0) - 85.0, -2.0, "noren", "noren",
+                                                   bpath + "/noren", {dw + 20.0, 85.0, 4.0}));
+                        // In front of the door, which stands at one end of the shopfront.
+                        stoop(o.s1 - dw * 0.5 - 20.0, dw);
                     }
                     op.kind = kind == "shopdoor" ? "shopdoor" : "shopfront";
                     op.slot = "shopfront";
@@ -1232,6 +1327,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     op.kind = openKind == "rollup" ? "garage" : "door";
                     op.slot = openType;
                     stoop(oc, ow);
+                    if (ground && openKind == "door" && openType == "door.shop")
+                        shopDoorDressing(c, f, oc, ow, o.t0, oh, bpath);
+                    else if (ground && openKind == "door")
+                        doorClutter(c, f, oc, ow, o.t0, o.t1, bpath);
                 }
                 else
                 {
@@ -1242,6 +1341,10 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     c.addModule(std::move(m));
                     op.kind = "window";
                     op.slot = openType;
+                    // Run-down buildings have some windows boarded over, more the worse they are kept.
+                    if (st.boardedWindows > 0.0 && !tower &&
+                        c.rnd(bpath + "/boards") < st.boardedWindows * std::clamp((conditionOf(c.spec, c.ed, c.st) - 0.55) * 1.4, 0.0, 0.6))
+                        c.addModule(wallModule(f, oc, o.t0 - 6.0, d0 - 5.0, "window.boards", "boards", bpath + "/boards", {ow + 16.0, oh + 12.0, 5.0}));
                     if (toggle("grille", ground ? c.rnd(bpath + "/grille") < st.grilles : c.rnd(bpath + "/grille") < st.grilles * 0.35))
                         c.addModule(wallModule(f, oc, o.t0 - 5.0, d0 - 4.0, "grille.window", "grille", bpath + "/grille", {ow + 12.0, oh + 10.0, 6.0},
                                                ground ? 0 : 1));
@@ -1275,6 +1378,14 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
                     Module m = wallModule(f, oc, y0, -1.0, "balcony." + bk, "balcony", bpath + "/balcony",
                                           {std::min(bw - 10.0, ow + 80.0), 105.0, bk == "iron" ? 70.0 : 120.0}, v);
                     c.addModule(std::move(m));
+                    // Washing on a pole across the balcony, inside its railing.
+                    if (c.rnd(bpath + "/laundry") < st.laundry)
+                        c.addModule(wallModule(f, oc, y0 + 15.0, -(bk == "iron" ? 35.0 : 60.0), "balcony.laundry", "laundry", bpath + "/laundry",
+                                               {std::min(bw - 30.0, ow + 40.0), 170.0, 30.0}));
+                    // On the balcony's floor at one end, facing out.
+                    if (c.rnd(bpath + "/dish") < st.dishes)
+                        c.addModule(wallModule(f, oc + std::min(bw - 10.0, ow + 80.0) * 0.5 - 45.0, y0 + 15.0, -(bk == "iron" ? 40.0 : 70.0), "roof.clutter.dish",
+                                               "dish", bpath + "/dish", {60.0, 70.0, 40.0}));
                 }
                 r.openings.push_back(std::move(op));
             }
@@ -1317,6 +1428,18 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
         c.addModule(std::move(m));
     }
 
+    // A blade sign at the facade's near end, from the first upper floor up, for the same business as the sign board.
+    if (st.bladeSigns > 0.0 && street && baseTier && signFirst >= 0 && tier.floors.size() >= 2 && c.rnd(fpath + "/blade") < st.bladeSigns)
+    {
+        const double yb = tier.floors[1].y0 + 20.0, yt = tier.top - 40.0;
+        if (yt - yb > 150.0)
+        {
+            Module m = wallModule(f, std::max(cw, 40.0), yb, -1.0, "sign.blade", "bladeSign", fpath + "/blade", {14.0, std::min(yt - yb, 900.0), 70.0});
+            m.data = {{"text", c.spec.businesses.empty() ? c.spec.name : c.spec.businesses.front().name}, {"face", "sides"}};
+            c.addModule(std::move(m));
+        }
+    }
+
     // Cornice at the wall top (not under a pitched roof's eaves).
     if (hasCornice)
     {
@@ -1340,7 +1463,41 @@ void emitFacade(Ctx& c, const TierPlan& tier, int tierIndex, size_t edge, bool c
 
     // A drainpipe at one end of street facades.
     if (st.drainpipes && street && baseTier && L > 400.0 && !arcade)
-        c.addModule(wallModule(f, L - std::max(cw * 0.5, 8.0), c.groundLo, -7.5, "drainpipe", "drainpipe", fpath + "/drainpipe", {12.0, stripTop - 3.0 - c.groundLo, 12.0}));
+        c.addModule(wallModule(f, L - (st.corner == "board" ? std::min(cw, 14.0) + 10.0 : std::max(cw * 0.5, 8.0)), c.groundLo, -7.5, "drainpipe", "drainpipe", fpath + "/drainpipe", {12.0, stripTop - 3.0 - c.groundLo, 12.0}));
+
+    // A gas meter and cylinders at the near end of one side or back facade.
+    if (st.gasMeters > 0.0 && !c.gasPlaced && !street && !courtyard && baseTier && L >= 250.0 && c.rnd(std::string_view("gas")) < st.gasMeters)
+    {
+        c.addModule(wallModule(f, cw + 60.0, onGround(c, f.at(cw + 60.0, 0.0, -20.0)).y, -1.0, "utility.gas", "gasMeter", fpath + "/gas", {60.0, 130.0, 40.0}));
+        c.gasPlaced = true;
+    }
+
+    // Steel stairs up one side or back facade to the top floor, at its far end.
+    if (st.externalStairs > 0.0 && !c.stairsPlaced && !street && !courtyard && baseTier && tier.floors.size() >= 2 && L >= 450.0 &&
+        c.rnd(std::string_view("stairs")) < st.externalStairs)
+    {
+        const double s0 = L - 210.0 - cw;
+        // Never round a door or its stoop, and on the ground under the stairs: a slope across them would bury or lift them.
+        bool clear = true;
+        for (const Module& m : c.r.modules)
+            if ((m.type.starts_with("door") || m.type == "steps" || m.type == "shopfront") && m.path.rfind(fpath + "/", 0) == 0 &&
+                std::abs(glm::dot(m.origin - f.a, f.u) - s0) < 210.0 + 0.5 * m.size.x + 20.0)
+                clear = false;
+        double lo = 1e30, hi = -1e30;
+        for (const double ds : {-200.0, 0.0, 200.0})
+            for (const double out : {-10.0, -110.0})
+            {
+                const Vec3 q = f.at(s0 + ds, 0.0, out);
+                const double g = c.spec.groundAt({q.x, q.z});
+                lo = std::min(lo, g), hi = std::max(hi, g);
+            }
+        const double h = tier.floors.back().y0 - hi;
+        if (clear && hi - lo < 60.0 && h > 150.0)
+        {
+            c.addModule(wallModule(f, s0, hi, -1.0, "stairs.external", "stairs", fpath + "/stairs", {420.0, h, 120.0}, int(tier.floors.size()) - 1));
+            c.stairsPlaced = true;
+        }
+    }
 
     r.facades.push_back(fac);
 }
@@ -1363,18 +1520,40 @@ void flatCap(Ctx& c, const Ring& outer, const std::vector<Ring>& holes, double y
     }
 }
 
-/** A parapet round a roof, mitred at its corners: none along party walls, where it stops short with an end cap. */
-void parapet(Ctx& c, const Ring& ring, const std::vector<int>& sides, double y, double h, int owner)
+/** cm: a party wall whose neighbour's walls stop this far or more below the roof gets the parapet along its top. */
+constexpr double kRisesAbove = 60.0;
+
+/**
+ * A parapet round a roof, mitred at its corners. None along party walls, where it stops short with an end cap, unless the
+ * neighbour there is lower than the roof (neighbourTop per edge), so the wall stands clear above it.
+ */
+Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in);
+
+/** How far a parapet's coping stands proud of the wall on each face, cm. */
+constexpr double kCopingOverhang = 6.0;
+
+void parapet(Ctx& c, const Ring& wallRing, std::vector<int> sides, double y, double h, int owner, const std::vector<double>& neighbourTop = {})
 {
     const double t = 25.0;
+    // Held back from the party line by the coping's overhang and the party gap, so it never meets a neighbour's own.
+    std::vector<double> in(wallRing.size(), 0.0);
+    bool held = false;
+    for (size_t e = 0; e < sides.size() && e < neighbourTop.size() && e < in.size(); ++e)
+        if (sides[e] == 1 && neighbourTop[e] < y - kRisesAbove)
+        {
+            sides[e] = 2;
+            in[e] = kCopingOverhang + kPartyGap + 1.0;
+            held = true;
+        }
+    const Ring ring = held ? edgesMovedIn(wallRing, in) : wallRing;
     for (size_t e = 0; e < ring.size(); ++e)
     {
         if (e < sides.size() && sides[e] == 1)
             continue;
         const auto [start, end] = bandEnds(ring, sides, e);
-        // The wall carried up, then a coping a little wider than it on top.
-        ringBand(c.r.shell, ring, e, start, end, y, y + h - 5.0, -t, 0.0, MatRender, TrimRender, owner, PartParapet, c.cRender, false, false, true);
-        ringBand(c.r.shell, ring, e, start, end, y + h - 5.0, y + h, -t - 2.0, 3.0, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
+        // The wall carried up, then a coping wider than it on both faces, deep enough to read as a capping stone.
+        ringBand(c.r.shell, ring, e, start, end, y, y + h - 10.0, -t, 0.0, MatRender, TrimRender, owner, PartParapet, c.cRender, false, false, true);
+        ringBand(c.r.shell, ring, e, start, end, y + h - 10.0, y + h, -t - kCopingOverhang, kCopingOverhang, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
     }
 }
 
@@ -1464,6 +1643,42 @@ Ring edgesMovedIn(const Ring& ring, const std::vector<double>& in)
     return out;
 }
 
+/** The part of a polygon between heights lo and hi (Sutherland-Hodgman against each), uvs carried along. */
+void sliceY(const std::vector<Vec3>& p, const std::vector<glm::vec2>& uv, double lo, double hi, std::vector<Vec3>& op, std::vector<glm::vec2>& ouv)
+{
+    std::vector<Vec3> a = p, b;
+    std::vector<glm::vec2> au = uv, bu;
+    for (int side = 0; side < 2; ++side)
+    {
+        b.clear();
+        bu.clear();
+        auto inside = [&](const Vec3& q) { return side == 0 ? q.y >= lo : q.y <= hi; };
+        const double cut = side == 0 ? lo : hi;
+        for (size_t k = 0; k < a.size(); ++k)
+        {
+            const size_t n = (k + 1) % a.size();
+            const bool ik = inside(a[k]), in = inside(a[n]);
+            if (ik)
+            {
+                b.push_back(a[k]);
+                bu.push_back(au[k]);
+            }
+            if (ik != in)
+            {
+                const double t = (cut - a[k].y) / (a[n].y - a[k].y);
+                b.push_back(a[k] + (a[n] - a[k]) * t);
+                bu.push_back(au[k] + (au[n] - au[k]) * float(t));
+            }
+        }
+        a.swap(b);
+        au.swap(bu);
+        if (a.size() < 3)
+            break;
+    }
+    op = std::move(a);
+    ouv = std::move(au);
+}
+
 void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owner)
 {
     // Party edges end in a gable at the party wall: pulled in by the overhang the roof adds, so the eaves never reach over
@@ -1520,6 +1735,7 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
     if (kind == "mansard")
         pitch = 60.0;
     ro.pitch = pitch;
+    ro.thickness = kind == "sheet" || c.st.roofMaterial == "sheet" ? std::min(c.st.roofThickness, 8.0) : c.st.roofThickness;
     ro.uvScale = 200.0;
     if (kind == "gable" || kind == "sheet")
     {
@@ -1546,18 +1762,115 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         c.r.warnings.push_back(std::string("roof: ") + e.what());
     }
     c.r.warnings.insert(c.r.warnings.end(), rr.warnings.begin(), rr.warnings.end());
+    // The ridge lines, before any bevel moves them: the top edges of the slab, level and at its highest.
+    std::vector<std::pair<Vec3, Vec3>> ridgeLines;
+    {
+        double top = -1e300;
+        for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+            if (rr.mesh.pointValid(pi))
+                top = std::max(top, rr.mesh.position(pi).y);
+        std::set<std::pair<lila::geo::Index, lila::geo::Index>> seen;
+        for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
+        {
+            if (!rr.mesh.faceValid(fi))
+                continue;
+            const std::vector<lila::geo::Index> fp = rr.mesh.facePoints(fi);
+            for (size_t k = 0; k < fp.size(); ++k)
+            {
+                const lila::geo::Index i0 = fp[k], i1 = fp[(k + 1) % fp.size()];
+                const Vec3 a = rr.mesh.position(i0), b = rr.mesh.position(i1);
+                if (a.y > top - 1.0 && b.y > top - 1.0 && glm::length(b - a) > 40.0 && seen.insert(std::minmax(i0, i1)).second)
+                    ridgeLines.push_back({a, b});
+            }
+        }
+    }
+    // The hips: sloping folds where two upward faces of the slab meet in a crest (a valley folds the other way), top end first.
+    std::vector<std::pair<Vec3, Vec3>> hipLines;
+    {
+        auto normalOf = [&](const std::vector<lila::geo::Index>& fp) {
+            Vec3 n(0.0);
+            for (size_t k = 0; k < fp.size(); ++k)
+                n += glm::cross(rr.mesh.position(fp[k]), rr.mesh.position(fp[(k + 1) % fp.size()]));
+            return glm::length(n) > 1e-9 ? glm::normalize(n) : Vec3(0.0);
+        };
+        std::map<std::pair<lila::geo::Index, lila::geo::Index>, std::vector<lila::geo::Index>> byEdge;
+        for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
+            if (rr.mesh.faceValid(fi))
+            {
+                const std::vector<lila::geo::Index> fp = rr.mesh.facePoints(fi);
+                if (normalOf(fp).y < 0.2)
+                    continue;
+                for (size_t k = 0; k < fp.size(); ++k)
+                    byEdge[std::minmax(fp[k], fp[(k + 1) % fp.size()])].push_back(fi);
+            }
+        for (const auto& [edge, faces] : byEdge)
+        {
+            if (faces.size() != 2)
+                continue;
+            Vec3 a = rr.mesh.position(edge.first), b = rr.mesh.position(edge.second);
+            if (std::abs(a.y - b.y) < 5.0 || glm::length(b - a) < 60.0)
+                continue;
+            const std::vector<lila::geo::Index> f0 = rr.mesh.facePoints(faces[0]), f1 = rr.mesh.facePoints(faces[1]);
+            Vec3 c1(0.0);
+            for (lila::geo::Index q : f1)
+                c1 += rr.mesh.position(q) / double(f1.size());
+            // A crest: the other face's centre lies under this face's plane, and the faces fold by more than a crease does.
+            if (glm::dot(c1 - a, normalOf(f0)) > -1.0 || glm::dot(normalOf(f0), normalOf(f1)) > 0.966)
+                continue;
+            if (a.y < b.y)
+                std::swap(a, b);
+            hipLines.push_back({a, b});
+        }
+    }
+    // Every fold of the slab (eaves, verges, the fascia's bottom, hips and the ridge) gets a small two-step bevel, so they catch
+    // the light.
+    if (rr.mesh.numFaces() > 0 && ro.thickness >= 4.0)
+    {
+        lila::geo::FoldEdgeOptions fo;
+        fo.minAngle = 10.0;
+        const std::vector<lila::geo::Index> folds = lila::geo::foldEdges(rr.mesh, fo);
+        lila::geo::BevelOptions bo;
+        bo.offset = std::clamp(ro.thickness * 0.15, 1.0, 2.5);
+        bo.segments = 2;
+        if (!folds.empty())
+            lila::geo::bevelEdges(rr.mesh, folds, bo);
+    }
     if (rr.mesh.numFaces() == 0)
     {
-        c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint; a flat roof stands in");
+        c.r.warnings.push_back("the " + kind + " roof could not be built on this footprint, so a flat roof was used");
         flatCap(c, tier.ring, tier.holes, y, MatRooftop, PartRooftop, owner, c.cRoof);
-        parapet(c, tier.ring, tier.sides, y, std::max(40.0, c.st.parapet), owner);
+        parapet(c, tier.ring, tier.sides, y, std::max(40.0, c.st.parapet), owner, tier.neighbourTop);
         return;
     }
     const auto* partAttr = rr.mesh.faceAttrs().find("part");
     const auto parts = partAttr ? partAttr->values<int32_t>() : std::span<const int32_t>{};
     const auto* uvAttr = rr.mesh.cornerAttrs().find(lila::geo::attr::uvName(0));
     const auto uvs = uvAttr ? uvAttr->values<glm::vec2>() : std::span<const glm::vec2>{};
-    const int roofMat = (c.st.roofMaterial == "sheet" || kind == "sheet" || c.spec.roofMaterial == "metal") ? MatMetal : MatRoof;
+    const int roofMat = (c.st.roofMaterial == "sheet" || kind == "sheet" || c.spec.roofMaterial == "metal") ? MatMetal
+                        : c.st.roofMaterial == "kawara"                                                      ? MatKawara
+                                                                                                             : MatRoof;
+    // Upturned eaves: over the overhang, from the wall line (unmoved, so walls and gables still meet the roof) out to the eave.
+    double eaveY = y, ridgeY = y;
+    for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+        if (rr.mesh.pointValid(pi))
+        {
+            eaveY = std::min(eaveY, rr.mesh.position(pi).y);
+            ridgeY = std::max(ridgeY, rr.mesh.position(pi).y);
+        }
+    if (kind != "hip" || c.st.eaveCurve <= 0.0)
+        eaveY = y;
+    // eaveSpan carries the curve up the roof past the wall line; the walls then rise by the lift there (a frieze).
+    const double drop = y - eaveY, band = std::max(drop, std::clamp(c.st.eaveSpan, 0.0, 1.0) * (ridgeY - eaveY));
+    const bool curve = band > 1.0;
+    const double lift = std::min(c.st.eaveCurve, band * 0.9);
+    const double frieze = band > drop + 1.0 ? lift * std::pow(1.0 - drop / band, 2.0) : 0.0;
+    auto upturn = [&](Vec3 q) {
+        const double t = std::clamp(1.0 - (q.y - eaveY) / band, 0.0, 1.0);
+        q.y += lift * t * t;
+        return q;
+    };
+    std::vector<Vec3> sp;
+    std::vector<glm::vec2> suv;
     std::vector<Vec3> pts;
     std::vector<glm::vec2> uv;
     for (lila::geo::Index fi = 0; fi < rr.mesh.faceCapacity(); ++fi)
@@ -1567,14 +1880,43 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         pts.clear();
         uv.clear();
         const int part = fi < parts.size() ? parts[fi] : 0;
+        // Gables and fascias are laid in their own plane: u along the face, v up it (a fascia's v across its depth, from its
+        // lower edge), so a sloping verge gets the whole band rather than one stretched row of it.
+        Vec3 along{1.0, 0.0, 0.0}, upFace = kUp;
+        double base = y;
+        if (part == 1 || part == 3)
+        {
+            std::vector<Vec3> fp;
+            for (lila::geo::Index cr : rr.mesh.faceCorners(fi))
+                fp.push_back(rr.mesh.position(rr.mesh.cornerPoint(cr)));
+            Vec3 n{0.0};
+            for (size_t k = 0; k < fp.size(); ++k)
+                n += glm::cross(fp[k], fp[(k + 1) % fp.size()]);
+            n = glm::length(n) > 1e-9 ? glm::normalize(n) : Vec3(0.0, 0.0, 1.0);
+            if (part == 1)
+                along = glm::length(glm::cross(kUp, n)) > 1e-6 ? glm::normalize(glm::cross(kUp, n)) : along;
+            else
+            {
+                double best = -1.0;
+                for (size_t k = 0; k < fp.size(); ++k)
+                    if (const Vec3 d = fp[(k + 1) % fp.size()] - fp[k]; glm::length(d) > best)
+                        best = glm::length(d), along = glm::normalize(d);
+                upFace = glm::normalize(glm::cross(n, along));
+                if (upFace.y < 0.0)
+                    upFace = -upFace;
+                base = 1e300;
+                for (const Vec3& q : fp)
+                    base = std::min(base, glm::dot(q, upFace));
+            }
+        }
         for (lila::geo::Index cr : rr.mesh.faceCorners(fi))
         {
             const Vec3 p = rr.mesh.position(rr.mesh.cornerPoint(cr));
             pts.push_back(p);
             if (part == 1)
-                uv.push_back(uvOf((p.x + p.z), p.y, y, TrimRender));
+                uv.push_back(uvOf(glm::dot(p, along), p.y, y, TrimRender));
             else if (part == 3)
-                uv.push_back(uvOf(p.x + p.z, p.y, y - 25.0, TrimBand));
+                uv.push_back(uvOf(glm::dot(p, along), glm::dot(p, upFace), base, TrimBand));
             else
                 uv.push_back(cr < uvs.size() ? uvs[cr] : glm::vec2(float(p.x / 200.0), float(p.z / 200.0)));
         }
@@ -1582,53 +1924,223 @@ void pitchedRoof(Ctx& c, const TierPlan& tier, const std::string& kind, int owne
         const int trim = part == 1 ? TrimRender : part == 3 ? TrimBand : TrimNone;
         const int pt = part == 1 ? PartGable : part == 2 ? PartSoffit : part == 3 ? PartCornice : PartRoof;
         const glm::vec4 col = part == 1 ? c.cRender : part == 0 ? c.cRoof : c.cTrim;
-        c.r.shell.poly(pts.data(), uv.data(), pts.size(), mat, trim, owner, pt, -1, col);
+        if (!curve || (part == 1 && frieze <= 0.0))
+        {
+            c.r.shell.poly(pts.data(), uv.data(), pts.size(), mat, trim, owner, pt, -1, col);
+            continue;
+        }
+        // Cut into bands across the overhang so the turn-up bends rather than tilts.
+        constexpr int kBands = 4;
+        for (int k = -1; k <= kBands; ++k)
+        {
+            const double lo = k < 0 ? -1e30 : eaveY + band * k / kBands, hi = k < 0 ? eaveY : k == kBands ? 1e30 : eaveY + band * (k + 1) / kBands;
+            sliceY(pts, uv, lo, hi, sp, suv);
+            if (sp.size() < 3)
+                continue;
+            for (Vec3& q : sp)
+                q = upturn(q);
+            c.r.shell.poly(sp.data(), suv.data(), sp.size(), mat, trim, owner, pt, -1, col);
+        }
     }
+    // The frieze the walls rise by under a curve that climbs past the wall line, faced both ways.
+    if (frieze > 0.5)
+        for (size_t k = 0; k < ring.size(); ++k)
+        {
+            const Vec2 a = ring[k], b = ring[(k + 1) % ring.size()];
+            const Vec3 q[4] = {{a.x, y, a.y}, {b.x, y, b.y}, {b.x, y + frieze, b.y}, {a.x, y + frieze, a.y}};
+            const Vec3 r[4] = {q[1], q[0], q[3], q[2]};
+            const glm::vec2 fuv[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            c.r.shell.poly(q, fuv, 4, MatTrim, TrimNone, owner, PartCornice, -1, c.cTrim);
+            c.r.shell.poly(r, fuv, 4, MatTrim, TrimNone, owner, PartCornice, -1, c.cTrim);
+        }
+
+    // A tiled roof's ridge carries a rounded cap of ridge tiles along it, running a little past each end: what the end tiles
+    // stand on.
+    constexpr double kCapR = 13.0, kCapRun = 14.0, kHipCapShort = 35.0;
+    std::vector<std::tuple<Vec3, Vec3, bool>> capLines;
+    for (const auto& [ra, rb] : ridgeLines)
+        capLines.push_back({ra, rb, true});
+    // The hips carry the same cap down to the eaves, from under the ridge's.
+    for (const auto& [ha, hb] : hipLines)
+        capLines.push_back({ha, hb, false});
+    if (roofMat == MatKawara)
+        for (const auto& [ra, rb, level] : capLines)
+        {
+            const Vec3 u = glm::normalize(rb - ra), side = glm::normalize(glm::cross(kUp, u)), up = glm::normalize(glm::cross(u, side));
+            // A hip's cap stops short of the eaves, clear of the gutter along them.
+            const Vec3 p0 = level ? ra - u * kCapRun : ra, p1 = level ? rb + u * kCapRun : rb - u * std::min(kHipCapShort, 0.3 * glm::length(rb - ra));
+            constexpr int kSeg = 6;
+            std::vector<Vec3> ring0, ring1;
+            for (int k = 0; k <= kSeg; ++k)
+            {
+                const double t = kPi * k / kSeg;
+                const Vec3 off = side * (std::cos(t) * kCapR) + up * (std::sin(t) * kCapR * 0.8 - 2.0);
+                ring0.push_back(p0 + off), ring1.push_back(p1 + off);
+            }
+            const double len = glm::length(p1 - p0);
+            for (int k = 0; k < kSeg; ++k)
+            {
+                const Vec3 q[4] = {ring0[size_t(k)], ring1[size_t(k)], ring1[size_t(k + 1)], ring0[size_t(k + 1)]};
+                const glm::vec2 cuv4[4] = {{0.0f, float(k) / kSeg}, {float(len / 200.0), float(k) / kSeg}, {float(len / 200.0), float(k + 1) / kSeg},
+                                         {0.0f, float(k + 1) / kSeg}};
+                c.r.shell.poly(q, cuv4, 4, roofMat, TrimNone, owner, PartRoof, -1, c.cRoof);
+            }
+            for (const auto* capRing : {&ring0, &ring1})
+            {
+                std::vector<Vec3> cap(capRing->begin(), capRing->end());
+                if (capRing == &ring0)
+                    std::reverse(cap.begin(), cap.end());
+                std::vector<glm::vec2> cuv(cap.size(), glm::vec2(0.5f));
+                c.r.shell.poly(cap.data(), cuv.data(), cap.size(), roofMat, TrimNone, owner, PartRoof, -1, c.cRoof);
+            }
+        }
+
+    // The ridge: its end points, for end tiles and a TV antenna.
+    std::vector<Vec3> ridge;
+    for (lila::geo::Index pi = 0; pi < rr.mesh.pointCapacity(); ++pi)
+        if (rr.mesh.pointValid(pi) && rr.mesh.position(pi).y > ridgeY - 1.0)
+        {
+            const Vec3 p = rr.mesh.position(pi);
+            if (std::none_of(ridge.begin(), ridge.end(), [&](const Vec3& q) { return glm::length(q - p) < 50.0; }))
+                ridge.push_back(p);
+        }
+    Vec2 centre(0.0);
+    for (const Vec2& q : ring)
+        centre += q / double(ring.size());
+    const std::string rpath = owner >= 0 && size_t(owner) < c.r.modules.size() ? c.r.modules[size_t(owner)].path : std::string("roof");
+    // End tiles sit at a ridge's two ends, facing out along it. A pyramid's apex, or a ridge too short to hold two, has none.
+    // Their size follows the roof's span: a house's are a third the height of a temple's.
+    const double endTile = std::clamp(across * 0.05, 28.0, 60.0);
+    // Nor where the ridge runs into a wall: a higher tier of the building, a party wall or a taller neighbour.
+    auto againstWall = [&](const Vec3& q) {
+        const Vec2 p2(q.x, q.z);
+        auto near = [&](const Ring& r, double reach) {
+            for (size_t e = 0; e < r.size(); ++e)
+            {
+                const Vec2 a = r[e], b = r[(e + 1) % r.size()], d = b - a;
+                const double t = std::clamp(glm::dot(p2 - a, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+                if (glm::length(a + d * t - p2) < reach)
+                    return int(e);
+            }
+            return -1;
+        };
+        if (c.tiers)
+            for (const TierPlan& other : *c.tiers)
+                if (&other != &tier && other.top > q.y - 10.0 && (inside(other.ring, p2) || near(other.ring, 80.0) >= 0))
+                    return true;
+        const int e = near(tier.ring, c.st.overhang + 80.0);
+        return e >= 0 && ((size_t(e) < tier.sides.size() && tier.sides[size_t(e)] == 1) ||
+                          (size_t(e) < tier.neighbourTop.size() && tier.neighbourTop[size_t(e)] < 1e8 && tier.neighbourTop[size_t(e)] > q.y - 10.0));
+    };
+    if (c.st.ridgeEnds && roofMat == MatKawara && ridge.size() >= 2 && glm::length(ridge[0] - ridge[1]) >= 200.0)
+        for (size_t k = 0; k < ridge.size() && k < 4; ++k)
+        {
+            if (againstWall(ridge[k]))
+                continue;
+            const Vec3& other = ridge[k == 0 ? 1 : (k == 1 ? 0 : (k ^ 1))];
+            const Vec2 along = Vec2(ridge[k].x - other.x, ridge[k].z - other.z);
+            const Vec2 out = glm::length(along) > 1.0 ? along : Vec2(ridge[k].x, ridge[k].z) - centre;
+            // Stood on the ridge cap over the ridge's end, where the cap (and on a hip roof the hips' caps) carry it.
+            Vec3 at = ridge[k];
+            at.y += kCapR * 0.4;
+            c.addModule(groundModule(at, out, "roof.ridgeEnd", "ridgeEnd", rpath + "/ridgeEnd" + std::to_string(k),
+                                     {endTile, endTile, endTile * 0.5}));
+        }
+    // The antenna's tripod straddles a real ridge, 1.2 m in from an end that is open to the sky: never on a hip's point or
+    // against a wall. It sits down by its feet's drop down the slopes so they rest on the roof.
+    if (ridge.size() >= 2 && glm::length(ridge[1] - ridge[0]) >= 240.0 && c.rnd(rpath + "/antenna") < c.st.antennas)
+    {
+        const int end = !againstWall(ridge[0]) ? 0 : !againstWall(ridge[1]) ? 1 : -1;
+        if (end >= 0)
+        {
+            const Vec3 a = ridge[size_t(end)], b = ridge[size_t(1 - end)];
+            Vec3 at = a + glm::normalize(b - a) * 120.0;
+            at.y -= 12.0 * std::tan(pitch * kPi / 180.0);
+            const Vec2 along = glm::normalize(Vec2(b.x - a.x, b.z - a.z));
+            c.addModule(groundModule(at, Vec2(-along.y, along.x), "roof.clutter.antenna", "antenna", rpath + "/antenna", {30.0, 300.0, 30.0}));
+        }
+    }
+    // A gutter along each eave, at its lip: the eaves of a hip roof run past the walls by the overhang at both ends.
+    auto edgeLength = [&](size_t e) { return glm::length(ring[(e + 1) % ring.size()] - ring[e]); };
+    auto guttered = [&](size_t e) {
+        const size_t n = ring.size();
+        // gableEnds gables an edge shorter than both its neighbours.
+        const bool gableEnd = ro.gableEnds && edgeLength(e) < edgeLength((e + n - 1) % n) && edgeLength(e) < edgeLength((e + 1) % n);
+        return !gableEnd && std::find(ro.gables.begin(), ro.gables.end(), int(e)) == ro.gables.end() && !(e < tier.sides.size() && tier.sides[e] == 1) &&
+               edgeLength(e) >= 150.0;
+    };
+    if (c.rnd(rpath + "/gutters") < c.st.gutters)
+        for (size_t e = 0; e < ring.size(); ++e)
+        {
+            if (!guttered(e))
+                continue;
+            const Vec2 a = ring[e], b = ring[(e + 1) % ring.size()];
+            const double L = glm::length(b - a);
+            // Hung on the fascia's face, its top just under the roof's edge. Where two meet at a corner, the even edge's runs on
+            // past the corner and the odd edge's stops against it, so they never cut through each other.
+            // Each end reaches the roof's corner; past it only where it meets the next eave's gutter and is the one that runs on.
+            const size_t prev = (e + ring.size() - 1) % ring.size(), next = (e + 1) % ring.size();
+            const double e0 = ro.overhang + (e % 2 == 0 && guttered(prev) ? 13.0 : 0.0), e1 = ro.overhang + (e % 2 == 0 && guttered(next) ? 13.0 : 0.0);
+            const Vec2 u = (b - a) / L, n = outward(a, b), mid = 0.5 * (a + b) + u * (0.5 * (e1 - e0)) + n * (ro.overhang + 6.5);
+            const double lip = y - ro.overhang * std::tan(pitch * kPi / 180.0) + (curve ? lift : 0.0) - 2.0;
+            c.addModule(groundModule({mid.x, lip - 12.0, mid.y}, n, "roof.gutter", "gutter", rpath + "/gutter" + std::to_string(e), {L + e0 + e1, 12.0, 12.0}));
+        }
 }
 
-/** Water tanks, AC units, vents, antennas and rebar on a flat top, laid out with Weathering's rooftop rules. */
+/** Water tanks, solar water heaters, AC units, vents, antennas and rebar on a flat top, on free spots clear of its edges. */
 void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
 {
     const Style& st = c.st;
-    if (st.waterTanks <= 0.0 && st.clutter <= 0.0 && st.rebar <= 0.0)
+    // Railings along each edge of the top, on the parapet.
+    if (st.railings > 0.0 && c.rnd(tierPath + "/railings") < st.railings)
+        for (size_t k = 0; k < tier.ring.size(); ++k)
+        {
+            const Vec2 a = tier.ring[k], b = tier.ring[(k + 1) % tier.ring.size()];
+            const double len = glm::length(b - a);
+            if (len < 150.0 || (k < tier.sides.size() && tier.sides[k] == 1))
+                continue;
+            const Vec2 n = outward(a, b), mid = 0.5 * (a + b) - n * 30.0;
+            c.addModule(groundModule({mid.x, tier.top + std::max(0.0, st.parapet), mid.y}, n, "roof.railing", "railing",
+                                     tierPath + "/roof/railing" + std::to_string(k), {len - 60.0, 110.0, 5.0}));
+        }
+    if (st.waterTanks <= 0.0 && st.clutter <= 0.0 && st.rebar <= 0.0 && st.solarHeaters <= 0.0)
         return;
     LILA_ZONE();
-    // The top as a mesh for the rooftop layout.
-    std::vector<Vec2> pts;
-    std::vector<uint32_t> tris;
-    triangulateWithHoles(tier.ring, tier.holes, pts, tris);
-    if (tris.empty())
+    // Free spots on the top: a 50 cm grid inside the outline, clear of its holes and at least the margin from every edge.
+    const double margin = 100.0; // the parapet plus half the widest piece (an AC unit)
+    if (std::abs(signedArea(tier.ring)) < 4.0 * 10000.0)
         return;
-    lila::geo::Mesh host;
-    std::vector<lila::geo::Index> ids;
-    for (const Vec2& p : pts)
-        ids.push_back(host.addPoint({p.x, tier.top, p.y}));
-    for (size_t t = 0; t + 2 < tris.size(); t += 3)
-        host.addFace({ids[tris[t]], ids[tris[t + 2]], ids[tris[t + 1]]});
-    weathering::rooftop::Options o;
-    o.edgeMargin = std::max(60.0, st.parapet > 0.0 ? 60.0 : 80.0);
-    o.railings = 0.0;
-    o.towers = 0.0;
-    o.cell = 50.0;
-    o.minArea = 4.0;
-    o.seed = uint32_t(c.key & 0xffffffffu);
-    weathering::rooftop::Result res;
-    try
+    Vec2 lo(1e300), hi(-1e300);
+    for (const Vec2& p : tier.ring)
     {
-        res = weathering::rooftop::layout(host, {}, {}, {}, {}, o);
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
     }
-    catch (const std::exception&)
-    {
-        return;
-    }
-    const auto* freeAttr = res.surface.pointAttrs().find(weathering::rooftop::kFreeAttr);
-    if (!freeAttr)
-        return;
-    const auto freeV = freeAttr->values<float>();
+    auto edgeDistance = [](const Ring& r, Vec2 p) {
+        double d = 1e300;
+        for (size_t k = 0; k < r.size(); ++k)
+        {
+            const Vec2 a = r[k], b = r[(k + 1) % r.size()], ab = b - a;
+            const double l2 = glm::dot(ab, ab);
+            const double t = l2 > 1e-12 ? std::clamp(glm::dot(p - a, ab) / l2, 0.0, 1.0) : 0.0;
+            d = std::min(d, glm::length(p - (a + ab * t)));
+        }
+        return d;
+    };
     std::vector<Vec3> spots;
-    for (lila::geo::Index p = 0; p < res.surface.pointCapacity(); ++p)
-        if (res.surface.pointValid(p) && p < freeV.size() && freeV[p] > 0.99f)
-            spots.push_back(res.surface.position(p));
+    const double cell = 50.0;
+    for (double z = lo.y + margin; z <= hi.y - margin; z += cell)
+        for (double x = lo.x + margin; x <= hi.x - margin; x += cell)
+        {
+            const Vec2 p(x, z);
+            if (!inside(tier.ring, p) || edgeDistance(tier.ring, p) < margin)
+                continue;
+            bool clear = true;
+            for (const Ring& h : tier.holes)
+                clear = clear && !inside(h, p) && edgeDistance(h, p) >= margin;
+            if (clear)
+                spots.push_back({x, tier.top, z});
+        }
     if (spots.empty())
         return;
     // Deterministic picks, kept apart.
@@ -1656,6 +2168,9 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
             if (auto p = pick(100 + uint64_t(k), 160.0))
                 c.addModule(groundModule(*p, face, "tank.water", "tank", tierPath + "/roof/tank" + std::to_string(k), {110.0, 130.0, 110.0}));
     }
+    if (c.rnd(tierPath + "/solar") < st.solarHeaters)
+        if (auto p = pick(150, 220.0))
+            c.addModule(groundModule(*p, face, "roof.clutter.solar", "tank", tierPath + "/roof/solar", {200.0, 120.0, 150.0}, 2));
     const double area = std::abs(signedArea(tier.ring)) / 10000.0;
     const int clutter = int(std::min(8.0, area * st.clutter * 0.04 + c.rnd(tierPath + "/clutterN") * st.clutter * 2.0));
     for (int k = 0; k < clutter; ++k)
@@ -1670,17 +2185,34 @@ void roofClutter(Ctx& c, const TierPlan& tier, const std::string& tierPath)
                 c.addModule(groundModule(*p, face, "roof.clutter.antenna", "antenna", tierPath + "/roof/antenna" + std::to_string(k), {30.0, 300.0, 30.0}));
         }
     if (c.rnd(tierPath + "/rebar") < st.rebar)
-        for (int k = 0; k < 4; ++k)
+    {
+        // Rebar stands at the outer corners of the top, where the next floor's columns would rise: 55 cm in from both
+        // sides (clear of a parapet), and only where that lands on the roof (an L-shaped top's inner corner is left out).
+        const Ring& ring = tier.ring;
+        const size_t n = ring.size();
+        int placed = 0;
+        const double sign = signedArea(ring) >= 0.0 ? 1.0 : -1.0;
+        for (size_t k = 0; k < n && placed < 4; ++k)
         {
-            // Rebar stands at the corners of the top, where the next floor's columns would rise.
-            const Vec2 q = tier.ring[size_t(k) % tier.ring.size()];
-            const Vec2 in = glm::normalize(centroid(tier.ring) - q) * 30.0;
-            c.addModule(groundModule({q.x + in.x, tier.top, q.y + in.y}, face, "rebar", "rebar", tierPath + "/roof/rebar" + std::to_string(k), {20.0, 90.0, 20.0}));
+            const Vec2 p = ring[(k + n - 1) % n], q = ring[k], r = ring[(k + 1) % n];
+            const Vec2 u = q - p, v = r - q;
+            if ((u.x * v.y - u.y * v.x) * sign <= 1e-6 || glm::length(u) < 1.0 || glm::length(v) < 1.0)
+                continue;
+            const Vec2 a = glm::normalize(p - q), b = glm::normalize(r - q);
+            const Vec2 bis = glm::normalize(a + b);
+            const double half = 0.5 * std::acos(std::clamp(glm::dot(a, b), -1.0, 1.0));
+            const Vec2 at = q + bis * std::min(300.0, 55.0 / std::max(std::sin(half), 0.15));
+            if (!inside(ring, at))
+                continue;
+            c.addModule(groundModule({at.x, tier.top, at.y}, face, "rebar", "rebar", tierPath + "/roof/rebar" + std::to_string(placed), {20.0, 90.0, 20.0}));
+            ++placed;
         }
+    }
 }
 
 void roofs(Ctx& c, std::vector<TierPlan>& tiers)
 {
+    c.tiers = &tiers;
     for (size_t t = 0; t < tiers.size(); ++t)
     {
         TierPlan& tier = tiers[t];
@@ -1714,6 +2246,20 @@ void roofs(Ctx& c, std::vector<TierPlan>& tiers)
                 kind = c.spec.roof.empty() ? "flat" : c.spec.roof;
             else
                 kind = c.st.roof;
+            // A style of several roof kinds picks one per building, the same for all its tiers.
+            if (!c.ed.roof && !c.st.roofKinds.empty())
+            {
+                double total = 0.0;
+                for (const auto& [k, w] : c.st.roofKinds)
+                    total += std::max(0.0, w);
+                double roll = c.rnd(uint64_t(0x500F)) * total;
+                for (const auto& [k, w] : c.st.roofKinds)
+                    if ((roll -= std::max(0.0, w)) < 0.0)
+                    {
+                        kind = k;
+                        break;
+                    }
+            }
         }
         if (kind == "skillion" || kind == "shed")
             kind = "flat";
@@ -1721,6 +2267,11 @@ void roofs(Ctx& c, std::vector<TierPlan>& tiers)
         if (!c.ed.roof && kind != "flat" && kind != "dome" && ringWidth(tier.ring) > kWidestPitched)
             kind = "flat";
         const bool flat = kind == "flat" || kind == "dome";
+        // Under eaves a drainpipe stops below the roof's underside instead of running up through it.
+        if (!flat)
+            for (Module& d : c.r.modules)
+                if (d.type == "drainpipe" && d.path.starts_with(tp + "/"))
+                    d.size.y = std::min(d.size.y, tier.top - c.st.roofThickness - 6.0 - d.origin.y);
         Module m;
         m.type = flat ? "roof.flat" : kind == "sheet" ? "roof.sheet" : (c.st.roofMaterial == "tile" ? "roof.tiled" : "roof." + kind);
         if (kind == "hip" || kind == "gable")
@@ -1748,7 +2299,7 @@ void roofs(Ctx& c, std::vector<TierPlan>& tiers)
             const double ph = tier.roofed ? c.st.parapet : std::max(c.st.parapet, 100.0);
             if (ph > 1.0)
             {
-                parapet(c, tier.ring, tier.sides, tier.top, ph, owner);
+                parapet(c, tier.ring, tier.sides, tier.top, ph, owner, tier.neighbourTop);
                 for (const Ring& h : tier.holes)
                     parapet(c, cleanRing(h, false), {}, tier.top, ph, owner);
             }
@@ -1844,9 +2395,23 @@ void extras(Ctx& c, const TierPlan& base)
                                  {span + 160.0, c.floor0 - porchGround, depth + 80.0}));
     }
 
-    // Perimeter wall round the lot, with a gate on the front, and a pool behind the house.
-    if (st.perimeterWall > 0.0)
+    // Perimeter wall round the lot, with a gate on the front, and a pool behind the house. Some lots stay open, and the
+    // wall's kind (a hedge, breeze blocks) is picked per lot.
+    if (st.perimeterWall > 0.0 && c.rnd("site/walled") < st.walledShare)
     {
+        std::string wallType = "wall.perimeter";
+        {
+            double total = 0.0;
+            for (const auto& [kind, w] : st.perimeterKinds)
+                total += std::max(0.0, w);
+            double roll = c.rnd("site/wallKind") * total;
+            for (const auto& [kind, w] : st.perimeterKinds)
+                if ((roll -= std::max(0.0, w)) < 0.0)
+                {
+                    wallType = kind.empty() ? "wall.perimeter" : "wall.perimeter." + kind;
+                    break;
+                }
+        }
         // Clear of a portico's columns; never past half the gap to a neighbour, and short of a party line.
         const double off = std::max(std::clamp(std::max(c.spec.setbackFront, c.spec.setbackSide), 250.0, 900.0), st.columns > 0 ? 560.0 : 0.0);
         std::vector<double> in(ring.size(), -off);
@@ -1857,21 +2422,81 @@ void extras(Ctx& c, const TierPlan& base)
                 in[e] = kPartyGap;
             else if (clear < 1e8)
                 in[e] = -std::max(0.0, std::min(off, clear * 0.5 - 20.0));
+            // On the street side the lot ends at the building's front setback: the wall stands inside it, never in the street.
+            if (base.sides[e] == 0 && c.spec.setbackFront > 0.0)
+                in[e] = std::max(in[e], -std::max(0.0, c.spec.setbackFront - 25.0));
+        }
+        // A side whose wall would stand within 2 m of the neighbour's shares one wall with it, on the line halfway between: only
+        // the lot facing the positive way builds it, so two walls never run side by side.
+        std::vector<char> shared(ring.size(), 0);
+        for (size_t e = 0; e < ring.size(); ++e)
+        {
+            const double clear = e < base.clear.size() ? base.clear[e] : 1e9;
+            if (base.sides[e] != 1 && clear < 1e8 && clear - 2.0 * std::min(off, clear * 0.5 - 20.0) < 200.0)
+            {
+                in[e] = -clear * 0.5;
+                const Vec2 nn = outward(ring[e], ring[(e + 1) % ring.size()]);
+                shared[e] = nn.x > 1e-6 || (std::abs(nn.x) <= 1e-6 && nn.y > 0.0) ? 1 : 2;
+            }
         }
         const Ring wall = edgesMovedIn(ring, in);
         const size_t n = wall.size();
         std::vector<char> drawn(n, 0);
         for (size_t e = 0; e < n; ++e)
-            drawn[e] = base.sides[e] != 1 && in[e] <= -30.0 && glm::length(wall[(e + 1) % n] - wall[e]) >= 50.0;
+            drawn[e] = base.sides[e] != 1 && in[e] <= -30.0 && shared[e] != 2 && glm::length(wall[(e + 1) % n] - wall[e]) >= 50.0;
         // One mitred band round the lot, cut for the gate; each side a shell module rules can swap.
         auto band = [&](size_t e, BandEnd s0, BandEnd s1, const std::string& id) {
             const Vec2 p = wall[e], q = wall[(e + 1) % n];
-            const Vec2 m2 = 0.5 * (p + q);
+            // The module covers only this band's stretch of the side, short of a gate cut at either end.
+            const double L = glm::length(q - p);
+            const Vec2 u = L > 1e-9 ? (q - p) / L : Vec2(1.0, 0.0);
+            const Vec2 m2 = p + u * (0.5 * (s0.gap + L - s1.gap));
             const double g = c.spec.groundAt(m2);
             const double low = std::min({g, c.spec.groundAt(p), c.spec.groundAt(q)}) - 20.0, top = g + st.perimeterWall;
-            Module m = groundModule({m2.x, g, m2.y}, outward(p, q), "wall.perimeter", "perimeter", id, {glm::length(q - p), st.perimeterWall, 30.0});
-            m.shell = true;
-            const int owner = c.addModule(std::move(m));
+            // Pieces each from just under their own lowest ground to the wall's height over their highest: a wall steps down a
+            // slope, as block walls are built, instead of one straight piece floating off it. A run is halved while its ground
+            // varies more than 20 cm and it is longer than 2.5 m, so flat runs stay whole.
+            std::vector<std::pair<double, double>> runs;
+            std::function<void(double, double)> split = [&](double b0, double b1) {
+                const Vec2 e0 = p + u * b0, e1 = p + u * b1, mid = p + u * (0.5 * (b0 + b1));
+                const double h0 = c.spec.groundAt(e0), h1 = c.spec.groundAt(e1), hm = c.spec.groundAt(mid);
+                if (b1 - b0 > 250.0 && std::max({h0, h1, hm}) - std::min({h0, h1, hm}) > 20.0)
+                {
+                    split(b0, 0.5 * (b0 + b1));
+                    split(0.5 * (b0 + b1), b1);
+                }
+                else
+                    runs.push_back({b0, b1});
+            };
+            split(s0.gap, L - s1.gap);
+            // A hedge is laid as pieces of about 150 cm, so none is stretched or squashed far from its model's length.
+            if (wallType.ends_with(".hedge"))
+            {
+                std::vector<std::pair<double, double>> pieces;
+                for (const auto [b0, b1] : runs)
+                {
+                    const int k = std::max(1, int(std::lround((b1 - b0) / 150.0)));
+                    for (int i = 0; i < k; ++i)
+                        pieces.push_back({b0 + (b1 - b0) * i / k, b0 + (b1 - b0) * (i + 1) / k});
+                }
+                runs = std::move(pieces);
+            }
+            int owner = -1;
+            for (size_t k = 0; k < runs.size(); ++k)
+            {
+                const auto [b0, b1] = runs[k];
+                const Vec2 e0 = p + u * b0, e1 = p + u * b1, mid = 0.5 * (e0 + e1);
+                const double h0 = c.spec.groundAt(e0), h1 = c.spec.groundAt(e1), hm = c.spec.groundAt(mid);
+                const double base = std::min({h0, h1, hm}) - 10.0, crown = std::max({h0, h1, hm}) + st.perimeterWall;
+                Module m = groundModule({mid.x, base, mid.y}, outward(p, q), wallType, "perimeter", k == 0 ? id : id + "/p" + std::to_string(k),
+                                        {b1 - b0, crown - base, 30.0});
+                m.shell = true;
+                // Items are made at the style's wall height: they stretch from it to the piece's.
+                m.data = {{"nominalHeight", st.perimeterWall + 10.0}};
+                const int added = c.addModule(std::move(m));
+                if (k == 0)
+                    owner = added;
+            }
             ringBand(c.r.shell, wall, e, s0, s1, low, top - 8.0, -15.0, 15.0, MatRender, TrimRender, owner, PartWall, c.cRender, false, false, true);
             ringBand(c.r.shell, wall, e, s0, s1, top - 8.0, top, -18.0, 18.0, MatTrim, TrimCoping, owner, PartParapet, c.cTrim, true, true, true);
         };
@@ -1886,17 +2511,77 @@ void extras(Ctx& c, const TierPlan& base)
             if (st.gate && int(e) == fe && L > 600.0)
             {
                 const double gw = 420.0;
-                // The walls run into the gate's posts.
-                const double cut = L * 0.5 + gw * 0.5 + 15.0;
-                band(e, start, {false, cut}, id + "a");
-                band(e, {false, cut}, end, id + "b");
-                const Vec2 gq = p + (q - p) * 0.5;
-                Module g = groundModule({gq.x, c.spec.groundAt(gq), gq.y}, outward(p, q), "gate", "gate", "site/gate", {gw, st.perimeterWall + 40.0, 20.0});
-                c.addModule(std::move(g));
+                // A drive: the opening stays open and a car stands inside it, nose to the street where the yard is deep enough,
+                // else along the wall.
+                const double yard = -in[e];
+                const Vec2 face = outward(p, q), u = (q - p) / L;
+                const bool noseOut = yard >= 420.0;
+                auto carAt = [&](double centre) { return p + u * centre - face * (noseOut ? std::min(yard * 0.5, 240.0) : yard * 0.5); };
+                // The car stands at least 3 m from every ground-floor door and step, at whichever end of the wall allows it.
+                auto clear = [&](Vec2 at) {
+                    for (const Module& m : c.r.modules)
+                        if ((m.type.starts_with("door") || m.type == "steps") && m.origin.y < c.floor0 + 100.0 &&
+                            glm::length(Vec2(m.origin.x, m.origin.z) - at) < 300.0)
+                            return false;
+                    return true;
+                };
+                double gc = L * 0.5;
+                bool drive = false;
+                if (c.rnd("site/parking") < st.parking && yard >= 220.0)
+                    for (const double centre : {gw * 0.5 + 80.0, L - gw * 0.5 - 80.0})
+                        if (clear(carAt(centre)))
+                        {
+                            gc = centre;
+                            drive = true;
+                            break;
+                        }
+                // The walls run up to the gate's posts, a centimetre short so their ends never lie in the posts' faces.
+                band(e, start, {false, L - gc + gw * 0.5 + 1.0}, id + "a");
+                band(e, {false, gc + gw * 0.5 + 1.0}, end, id + "b");
+                const Vec2 gq = p + (q - p) * (gc / L);
+                if (drive)
+                {
+                    const Vec2 at = carAt(gc);
+                    c.addModule(groundModule({at.x, c.spec.groundAt(at), at.y}, noseOut ? face : glm::normalize(q - p), "vehicle.car", "car",
+                                             "site/car", {150.0, 150.0, 340.0}));
+                }
+                else
+                {
+                    Module g = groundModule({gq.x, c.spec.groundAt(gq), gq.y}, face, "gate", "gate", "site/gate", {gw, st.perimeterWall + 40.0, 20.0});
+                    c.addModule(std::move(g));
+                }
             }
             else
                 band(e, start, end, id);
         }
+        // A post where the wall turns or ends: straight pieces leave a notch at a bend, and block walls are built with a pier there.
+        if (!wallType.ends_with(".hedge"))
+            for (size_t v = 0; v < n; ++v)
+            {
+                const bool before = drawn[(v + n - 1) % n] != 0, after = drawn[v] != 0;
+                if (!before && !after)
+                    continue;
+                // Where this wall meets a side the neighbour walls, the neighbour's wall and post stand there already.
+                if (shared[(v + n - 1) % n] == 2 || shared[v] == 2)
+                    continue;
+                const Vec2 at = wall[v], prev = wall[(v + n - 1) % n], next = wall[(v + 1) % n];
+                const Vec2 d0 = glm::normalize(at - prev), d1 = glm::normalize(next - at);
+                if (before && after && glm::dot(d0, d1) > std::cos(12.0 * kPi / 180.0))
+                    continue;
+                Vec2 face = (before ? outward(prev, at) : Vec2(0.0)) + (after ? outward(at, next) : Vec2(0.0));
+                face = glm::length(face) > 1e-9 ? glm::normalize(face) : outward(at, next);
+                double lo = 1e9, hi = -1e9;
+                for (const Vec2 q : {at, at - d0 * 20.0, at + d1 * 20.0})
+                {
+                    const double h = c.spec.groundAt(q);
+                    lo = std::min(lo, h), hi = std::max(hi, h);
+                }
+                Module m = groundModule({at.x, lo - 10.0, at.y}, face, "wall.post", "perimeter", "site/post" + std::to_string(v),
+                                        {30.0, hi + st.perimeterWall - (lo - 10.0), 30.0});
+                m.shell = true;
+                m.data = {{"nominalHeight", st.perimeterWall + 10.0}};
+                c.addModule(std::move(m));
+            }
         if (st.pool && off >= 400.0)
         {
             const Vec2 ctr = centroid(ring);
@@ -1905,6 +2590,198 @@ void extras(Ctx& c, const TierPlan& base)
                 depth = std::max(depth, glm::dot(q - ctr, -c.spec.front));
             const Vec2 at = ctr - glm::normalize(c.spec.front) * (depth + std::min(off * 0.5, 350.0));
             c.addModule(groundModule({at.x, c.spec.groundAt(at), at.y}, c.spec.front, "pool", "pool", "site/pool", {700.0, 0.0, std::min(off * 0.8, 400.0)}));
+        }
+    }
+}
+
+// Foot clutter ----------------------------------------------------------------------------------------------------------
+
+/** Whether a slot of this type keeps the ground in front of it clear (doors, steps, gates) or already stands there. */
+/**
+ * Props on the ground (clutter, yard junk, potted plants) whose footprint runs into a lot wall, post, gate or hedge are
+ * dropped: whatever placed them, nothing stands inside a wall. Hedges count as deep as their leaves reach.
+ */
+void dropPropsInWalls(Ctx& c)
+{
+    struct Rect
+    {
+        Vec2 c, ax[2];
+        double e[2];
+    };
+    auto rectOf = [](const Module& m, double depth) {
+        const Vec2 x = glm::normalize(Vec2(m.x.x, m.x.z) + Vec2(1e-12, 0.0)), z = glm::normalize(Vec2(m.z.x, m.z.z) + Vec2(0.0, 1e-12));
+        return Rect{{m.origin.x, m.origin.z}, {x, z}, {m.size.x * 0.5, depth * 0.5}};
+    };
+    auto meet = [](const Rect& a, const Rect& b) {
+        for (const Rect* r : {&a, &b})
+            for (const Vec2& L : r->ax)
+            {
+                const double ra = a.e[0] * std::abs(glm::dot(a.ax[0], L)) + a.e[1] * std::abs(glm::dot(a.ax[1], L));
+                const double rb = b.e[0] * std::abs(glm::dot(b.ax[0], L)) + b.e[1] * std::abs(glm::dot(b.ax[1], L));
+                if (std::abs(glm::dot(b.c - a.c, L)) >= ra + rb)
+                    return false;
+            }
+        return true;
+    };
+    std::vector<Rect> walls;
+    for (const Module& m : c.r.modules)
+        if (m.type.starts_with("wall.perimeter") || m.type == "wall.post" || m.type == "gate")
+            walls.push_back(rectOf(m, m.type == "wall.perimeter.hedge" ? std::max(m.size.z, 75.0) : m.size.z));
+    if (walls.empty())
+        return;
+    std::erase_if(c.r.modules, [&](const Module& m) {
+        if (!m.type.starts_with("prop.") && m.type != "plant.potted")
+            return false;
+        const Rect r = rectOf(m, m.size.z);
+        return std::ranges::any_of(walls, [&](const Rect& w) { return meet(r, w); });
+    });
+}
+
+bool keepsGroundClear(const std::string& type)
+{
+    for (const char* p : {"door", "shopfront", "steps", "gate", "stairs", "shutter.rollup", "atm", "phone", "plant.", "prop.", "utility.", "portico", "column", "pool"})
+        if (type.starts_with(p))
+            return true;
+    return false;
+}
+
+/**
+ * Clutter by the building's condition: small things at the foot of its open walls (prop.clutter.<band>) and, on worse kept
+ * lots with room, bigger things further out in the yard (prop.yard.<band>). Clear of doors, steps and each other.
+ */
+void footClutter(Ctx& c, const TierPlan& base)
+{
+    if (c.st.footClutter <= 0.0)
+        return;
+    const double cond = conditionOf(c.spec, c.ed, c.st);
+    const std::string band = conditionBand(cond);
+    const Ring& ring = base.ring;
+    std::vector<Vec2> taken;
+    std::vector<std::pair<Vec2, Vec2>> walls; // perimeter walls and gates, as segments
+    for (const Module& m : c.r.modules)
+    {
+        if (keepsGroundClear(m.type) && m.origin.y < c.floor0 + 50.0)
+            taken.push_back({m.origin.x, m.origin.z});
+        if (m.type.starts_with("wall.perimeter") || m.type == "wall.post" || m.type == "gate")
+        {
+            const Vec2 o(m.origin.x, m.origin.z), x = glm::normalize(Vec2(m.x.x, m.x.z) + Vec2(1e-12, 0.0));
+            walls.push_back({o - x * (m.size.x * 0.5), o + x * (m.size.x * 0.5)});
+        }
+    }
+    auto clearOf = [&](Vec2 p, double r) {
+        for (const Vec2& q : taken)
+            if (glm::length(p - q) < r)
+                return false;
+        for (const auto& [w0, w1] : walls)
+        {
+            const Vec2 d = w1 - w0;
+            const double t = std::clamp(glm::dot(p - w0, d) / std::max(glm::dot(d, d), 1e-9), 0.0, 1.0);
+            if (glm::length(p - (w0 + d * t)) < r * 0.5 + 30.0)
+                return false;
+        }
+        for (const Vec2& q : c.spec.entrances)
+            if (glm::length(p - q) < 180.0)
+                return false;
+        return true;
+    };
+    // Items per metre of open wall: one every 20 m or so on a new house, every 3 to 4 m on a derelict one.
+    const double perM = c.st.footClutter * (0.05 + 0.3 * std::pow(cond, 1.5));
+    const double yardPerM = band == "new" ? 0.0 : c.st.footClutter * 0.04 * (cond - 0.2);
+    for (size_t e = 0; e < ring.size(); ++e)
+    {
+        if (base.sides[e] == 1)
+            continue;
+        const double clear = e < base.clear.size() ? base.clear[e] : 1e9;
+        if (clear < 120.0)
+            continue;
+        const Vec2 a = ring[e], b = ring[(e + 1) % ring.size()];
+        const double L = glm::length(b - a);
+        if (L < 200.0)
+            continue;
+        const Vec2 u = (b - a) / L, out = outward(a, b);
+        const std::string ep = "site/clutter" + std::to_string(e);
+        auto place = [&](int i, double reach, const char* kind, Vec3 size, const std::string& type, double near) {
+            const std::string_view k(kind);
+            const std::string id = ep + (k == "yard" ? "/y" : k == "garden" ? "/g" : "/c") + std::to_string(i);
+            const double s = 60.0 + c.rnd(id + "/s") * (L - 120.0);
+            const Vec2 p = a + u * s + out * reach;
+            if (!clearOf(p, near))
+                return;
+            // Standing things face out or along the wall, by turns.
+            const Vec2 facing = c.rnd(id + "/f") < 0.5 ? out : (c.rnd(id + "/g") < 0.5 ? u : -u);
+            Module m = groundModule({p.x, c.spec.groundAt(p), p.y}, facing, type, kind, id, size, int(c.rnd(id + "/v") * 8.0));
+            // Small things settle on the slope under them (up to 25 degrees); plants and yard pieces stand upright.
+            if (k == "clutter")
+            {
+                constexpr double kStep = 30.0;
+                Vec3 n(c.spec.groundAt(p - Vec2(kStep, 0.0)) - c.spec.groundAt(p + Vec2(kStep, 0.0)), 2.0 * kStep,
+                       c.spec.groundAt(p - Vec2(0.0, kStep)) - c.spec.groundAt(p + Vec2(0.0, kStep)));
+                n = glm::normalize(n);
+                if (n.y < std::cos(25.0 * kPi / 180.0))
+                    n = glm::normalize(Vec3(n.x, 0.0, n.z) * std::sin(25.0 * kPi / 180.0) / std::max(1e-9, glm::length(Vec3(n.x, 0.0, n.z))) +
+                                       Vec3(0.0, std::cos(25.0 * kPi / 180.0), 0.0));
+                m.y = n;
+                m.x = glm::normalize(glm::cross(m.y, m.z));
+                m.z = glm::cross(m.x, m.y);
+            }
+            c.addModule(std::move(m));
+            taken.push_back(p);
+        };
+        const int n = int(L / 100.0 * perM + c.rnd(ep + "/n"));
+        for (int i = 0; i < n; ++i)
+            place(i, 65.0 + c.rnd(ep + "/d" + std::to_string(i)) * 15.0, "clutter", {80.0, 80.0, 60.0}, "prop.clutter." + band, 110.0);
+        if (clear >= 350.0 && yardPerM > 0.0)
+        {
+            const int ny = int(L / 100.0 * yardPerM + c.rnd(ep + "/ny"));
+            const double far = std::min(clear * 0.4, 260.0);
+            for (int i = 0; i < ny; ++i)
+                place(i, 120.0 + c.rnd(ep + "/yd" + std::to_string(i)) * std::max(0.0, far - 120.0), "yard", {200.0, 150.0, 150.0},
+                      "prop.yard." + band, 220.0);
+        }
+        // Ivy up the walls of a neglected building, from the ground.
+        if (c.st.ivy > 0.0 && cond > 0.45 && L >= 350.0)
+        {
+            const double chance = c.st.ivy * std::min(1.0, (cond - 0.45) * 2.5);
+            for (int i = 0; i < 2; ++i)
+                if (c.rnd(ep + "/ivy" + std::to_string(i)) < chance * (i == 0 ? 1.0 : 0.4))
+                {
+                    const double s = 160.0 + c.rnd(ep + "/ivys" + std::to_string(i)) * (L - 320.0);
+                    const Vec2 p = a + u * s;
+                    // Never over a door, and never past the eaves.
+                    bool byDoor = false;
+                    for (const Module& m : c.r.modules)
+                        byDoor = byDoor || (m.type.starts_with("door") && glm::length(Vec2(m.origin.x, m.origin.z) - p) < 250.0);
+                    const double ground = c.spec.groundAt(p);
+                    double h = std::min(380.0, base.top - ground - 30.0);
+                    // Below any window, boarded or not, on this stretch of wall; none at all when it sits too low.
+                    for (const Module& m : c.r.modules)
+                    {
+                        const bool opening = m.kind == "window" || m.kind == "boards" || m.type.starts_with("window") ||
+                                             m.type.starts_with("shutter") || m.type.starts_with("grille") || m.type == "shopfront";
+                        const Vec2 q(m.origin.x, m.origin.z);
+                        if (opening && std::abs(glm::dot(q - p, u)) < 170.0 + m.size.x * 0.5 && std::abs(glm::dot(q - a, Vec2(-u.y, u.x))) < 60.0 &&
+                            m.origin.y < ground + h)
+                            h = std::min(h, m.origin.y - ground - 25.0);
+                    }
+                    if (byDoor || h < 150.0)
+                        continue;
+                    const Frame f = frameOf(a, b, 0.0);
+                    c.addModule(wallModule(f, s, ground, -1.0, "facade.ivy", "ivy", ep + "/ivy" + std::to_string(i), {300.0, h, 20.0},
+                                           int(c.rnd(ep + "/ivyv" + std::to_string(i)) * 4.0)));
+                }
+        }
+        // A garden on a well kept lot with room: a clipped tree here and there among shrubs, more the richer the owner.
+        if (clear >= 300.0 && c.st.gardens > 0.0 && cond < 0.55)
+        {
+            const double gardenPerM = c.st.gardens * 0.03 * (1.0 - cond / 0.55) * (0.6 + 0.4 * double(c.spec.wealth));
+            const int ng = int(L / 100.0 * gardenPerM + c.rnd(ep + "/ng"));
+            const double far = std::min(clear * 0.45, 300.0);
+            for (int i = 0; i < ng; ++i)
+            {
+                const bool tree = c.rnd(ep + "/gt" + std::to_string(i)) < 0.35;
+                place(i, 80.0 + c.rnd(ep + "/gd" + std::to_string(i)) * std::max(0.0, far - 80.0), "garden",
+                      tree ? Vec3(250.0, 350.0, 250.0) : Vec3(100.0, 90.0, 100.0), tree ? "plant.garden.tree" : "plant.garden.shrub", tree ? 260.0 : 120.0);
+            }
         }
     }
 }
@@ -1968,7 +2845,8 @@ Palette paletteFor(const Ctx& c)
     p.trim = st.trims[size_t(p.trimIndex)];
     p.roof = st.roofs[size_t(p.roofIndex)];
     p.base = st.bases[size_t(pickIndex(st.bases.size(), 15))];
-    p.dirt = float(st.dirt.x + (st.dirt.y - st.dirt.x) * c.rnd(16));
+    // Better kept buildings sit at the clean end of the style's dirt range.
+    p.dirt = float(st.dirt.x + (st.dirt.y - st.dirt.x) * (0.75 * conditionOf(c.spec, c.ed, c.st) + 0.25 * c.rnd(16)));
     if (!c.spec.colour.empty())
     {
         p.render = hexColour(c.spec.colour, p.render);
@@ -2123,6 +3001,8 @@ std::shared_ptr<const Result> generate(const Spec& spec, const Style& style, con
     {
         LILA_ZONE_N("buildings.extras");
         extras(c, tiers.front());
+        footClutter(c, tiers.front());
+        dropPropsInWalls(c);
     }
 
     // Floor plates and the core (W4).

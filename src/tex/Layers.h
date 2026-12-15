@@ -6,6 +6,7 @@
 #include "tex/TextureSet.h"
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -143,6 +144,11 @@ struct LILA_SCENE_API Layer
     /** Filter: the node type and its values. Its first input takes the composite below, its first output replaces it. */
     std::string filter;
     json filterValues = json::object();
+    /**
+     * Makes the layer a texture state of this name: its mask is scaled by the set's state_<name> weight, which a morph or
+     * any attribute can drive. Exports keep it out of the base maps and pack it into the states atlas. Empty for none.
+     */
+    std::string state;
     /** Names the composite right after this layer, for masks above. */
     std::string anchor;
     /** Mixes the layer in by height as well as mask (needs its height channel on). */
@@ -225,8 +231,9 @@ struct StackCompile
 };
 
 /**
- * The graph a stack compiles to, for a set with these settings. previous keeps its Material Output's name and the positions
- * of nodes that still exist. Throws std::invalid_argument for a stack that can't compile (an instance of a missing layer).
+ * The graph a stack compiles to, for a set with these settings. Takes the Material Output's name from previous, and lays
+ * the nodes out; in a graph whose nodes were moved by hand they stay put and only new ones are placed. Throws
+ * std::invalid_argument for a stack that can't compile (an instance of a missing layer).
  */
 LILA_SCENE_API StackCompile compileStack(const LayerStack& stack, const SetSettings& settings, const Graph& previous);
 
@@ -252,6 +259,11 @@ LILA_SCENE_API bool followLiveFrame(Graph& g, const SetSettings& settings);
 
 /** The set's stack as its graph stands, with value edits made in the graph folded in. */
 LILA_SCENE_API StackState readStack(const Graph& g, const SetSettings& settings);
+/**
+ * The same for a texture set, remembered until its graph or settings change: panels and tools ask many times per edit, and
+ * a big stack takes tens of milliseconds to read. Throws what readGraph and readSettings throw.
+ */
+LILA_SCENE_API std::shared_ptr<const StackState> readStack(const scene::Node& set);
 
 /**
  * A graph made by hand, as a procedural layer: the Material Output becomes the Group Output and its linked channels the

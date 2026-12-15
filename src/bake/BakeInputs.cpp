@@ -505,7 +505,7 @@ BakeInputs buildInputs(scene::Graph& g, scene::NodeId project, const std::vector
             cage = exportedMesh(g, c.id());
             cageWorld = worldOf(g, c.id());
             if (gi.settings.lows.size() != 1)
-                in.warnings.push_back("group " + gi.name + ": an explicit cage needs exactly one low; using the auto cage");
+                in.warnings.push_back("group " + gi.name + ": an explicit cage needs exactly one low. Using the auto cage");
         }
         std::vector<std::pair<scene::MeshPtr, glm::dmat4>> lowMeshes;
         for (const std::string& name : gi.settings.lows)
@@ -520,7 +520,7 @@ BakeInputs buildInputs(scene::Graph& g, scene::NodeId project, const std::vector
                     j.cageWorld = cageWorld;
                 }
                 else
-                    in.warnings.push_back("group " + gi.name + ": cage " + gi.settings.cage + " doesn't match the low's points; using the auto cage");
+                    in.warnings.push_back("group " + gi.name + ": cage " + gi.settings.cage + " doesn't match the low's points. Using the auto cage");
             }
             lowMeshes.emplace_back(j.mesh, j.world);
             uint64_t cageKey = 0;
@@ -685,7 +685,7 @@ BakeInputs buildInputs(scene::Graph& g, scene::NodeId project, const std::vector
         in.timings["snapshotCacheDropped"] = double(tally.dropped);
         in.timings["snapshotCacheBudget"] = double(tally.budget);
         in.warnings.push_back(std::format("snapshot cache full: {:.1f} GB of these meshes did not fit in its {:.1f} GB and are prepared again on "
-                                          "every bake; raise the baker/snapshotCacheGb pref",
+                                          "every bake. Raise the baker/snapshotCacheGb pref",
                                           double(tally.dropped) / gb, double(tally.budget) / gb));
     }
 

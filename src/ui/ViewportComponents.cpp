@@ -764,6 +764,18 @@ selectionHandlers::Hit ViewportWidget::selectionHit(QPointF px)
     return hit;
 }
 
+void ViewportWidget::drawCapturedComponents(render::FrameState& s, bool selection)
+{
+    const size_t tris = s.tris3d.size(), onTop = s.linesOnTop.size(), edges = s.selectedEdges.size(), points = s.points.size();
+    drawComponents(s);
+    if (selection)
+        return;
+    s.tris3d.resize(tris);
+    s.linesOnTop.resize(onTop);
+    s.selectedEdges.resize(edges);
+    s.points.resize(points);
+}
+
 void ViewportWidget::drawHandlerHover(render::FrameState& s)
 {
     if (!mHandlerHover || scene::components::mode() != scene::ComponentMode::Object)

@@ -45,6 +45,7 @@ enum class StampMode : uint8_t
     Plinth,
     Terraced,
     Stilts,
+    Mask, // writes its masks only: the ground stays as it is
 };
 
 enum class StampEdge : uint8_t

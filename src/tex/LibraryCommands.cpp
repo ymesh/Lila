@@ -308,7 +308,7 @@ json lintOne(LintTarget& t, const Args& a)
     else
     {
         if (t.entry && t.entry->tier != "user" && t.entry->tier != "workspace")
-            throw CommandError("materialLint: " + t.entry->id + " is a " + t.entry->tier + " material; save a copy (saveLibraryMaterial) to fix it");
+            throw CommandError("materialLint: " + t.entry->id + " is a " + t.entry->tier + " material. Save a copy (saveLibraryMaterial) to fix it");
         t.doc["graph"] = g.toJson();
         std::ofstream f(t.file, std::ios::binary);
         if (!f)
@@ -333,8 +333,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "materialLibrary",
         .doc = "List or search the material library (built-in, extension packs, your materials, the workspace's and the scene's "
-               "texture sets). Returns [{id, name, category, tags, physical, scaleCm, tileable, tier, file, favourite, ...}]; "
-               "with id=, that material's full document and presets; with categories=True, {categories, tags}.",
+               "texture sets). Returns [{id, name, category, tags, physical, scaleCm, tileable, tier, file, favourite, ...}]. "
+               "With id=, returns that material's full document and presets. With categories=True, returns {categories, tags}.",
         .flags = {{"search", "s", T::String, nullptr, "Words that must all appear in the name, category, tags or description."},
                   {"category", "", T::String, nullptr, "A category or a parent of it (Metal matches Metal/Steel)."},
                   {"tag", "", T::String, nullptr, "Only materials with this tag."},
@@ -385,7 +385,7 @@ void registerCommands()
                "workspace's. The tiling applyLibraryMaterial added is left out. Returns {id, file, tier}.",
         .positionalDoc = "set",
         .flags = {{"tier", "", T::String, "user", "user or workspace.", {"user", "workspace"}},
-                  {"id", "", T::String, nullptr, "Path under the tier folder without extension (Metal/myRust); default category/name."},
+                  {"id", "", T::String, nullptr, "Path under the tier folder without extension (Metal/myRust). Default category/name."},
                   {"path", "", T::String, nullptr, "Write here instead of a tier folder."},
                   {"name", "", T::String, nullptr, "Display name (default the set's)."},
                   {"category", "", T::String, nullptr, "Category path, Metal/Steel."},
@@ -448,8 +448,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "applyLibraryMaterial",
-        .doc = "Put a library material on meshes: faces= of one object, the face selection, else whole objects (default the "
-               "selection). Faces get a new material slot; whole objects keep their one bound slot or get a new one. The slot's "
+        .doc = "Put a library material on meshes. It goes on faces= of one object, the face selection, else whole objects (default the "
+               "selection). Faces get a new material slot. Whole objects keep their one bound slot or get a new one. The slot's "
                "texture set takes the material's graph, tiled so one tile spans the material's scaleCm on the surface (from the "
                "meshes' uv texel density). With set= and no objects, replaces that set's graph. Returns {set, material, tiles, uvPerCm}.",
         .positionalDoc = "material [objects...]",
@@ -633,7 +633,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "materialPresets",
         .doc = "A library material's parameter presets: {name: {\"Node.param\": value}}. save= stores one from values= or from "
-               "set='s current values of the material's seed and variation parameters; delete= removes one of yours.",
+               "set='s current values of the material's seed and variation parameters. delete= removes one of yours.",
         .positionalDoc = "material",
         .flags = {{"save", "", T::String, nullptr, "Preset name to save."},
                   {"values", "", T::Any, nullptr, "{\"Node.param\": value} for save."},
@@ -669,11 +669,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "materialLint",
-        .doc = "Check a material's values against physical ranges: a texture set, a library id or a .lilamat path, evaluated small. "
-               "Checks albedo (dielectrics 30 to 240 sRGB), pure black/white, metal reflectance (per metal), binary metallic, "
-               "roughness, normal validity and convention, height range and tile seams; stylised materials relax the albedo "
-               "checks. fix=True clamps what it can with Levels nodes (sets undoably, user/workspace files in place). "
-               "all=True checks every library material (tier= to narrow). Returns {passed, failures, warnings, checks}.",
+        .doc = "Check a material's values against physical ranges. Give a texture set, a library id or a .lilamat path, evaluated "
+               "small. Checks albedo (dielectrics 30 to 240 sRGB), pure black/white, metal reflectance (per metal) and binary "
+               "metallic. Also checks roughness, normal validity and convention, height range and tile seams. Stylised materials "
+               "relax the albedo checks. fix=True clamps what it can with Levels nodes (sets undoably, user/workspace files in "
+               "place). all=True checks every library material (tier= to narrow). Returns {passed, failures, warnings, checks}.",
         .positionalDoc = "material",
         .flags = {{"fix", "", T::Bool, false, "Clamp what failed with Levels nodes."},
                   {"size", "", T::Int, 256, "Evaluation size, px.", {}, {}, 1.0},

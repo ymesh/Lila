@@ -597,7 +597,7 @@ struct Finder
         if (glm::length(fwd) < 1e-6)
         {
             fwd = o.forward - glm::dot(o.forward, o.up) * o.up;
-            rig.notes.push_back("could not tell which way the body faces; assumed the scene's forward");
+            rig.notes.push_back("could not tell which way the body faces, so the scene's forward was assumed");
         }
         rig.forward = glm::normalize(fwd);
 
@@ -663,7 +663,7 @@ struct Finder
             if (has(c, {"tail"}) || glm::dot(d, rig.forward) < 0.0)
                 named(c, Role::Tail);
             else
-                rig.notes.push_back(s.names[size_t(c)] + " branches off the pelvis but is neither a leg nor a tail; left out");
+                rig.notes.push_back(s.names[size_t(c)] + " branches off the pelvis but is neither a leg nor a tail, so it was left out");
         }
         // Named parts anywhere else.
         for (size_t i = 0; i < s.size(); ++i)

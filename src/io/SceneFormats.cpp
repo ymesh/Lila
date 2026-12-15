@@ -1,5 +1,11 @@
 #include "io/SceneFormats.h"
+#include "core/Log.h"
+#include "core/Paths.h"
 #include "core/Release.h"
+#include "core/SystemMemory.h"
+#include "geo/Proxy.h"
+#include "scene/MeshData.h"
+#include "scene/MeshPaging.h"
 
 #include "core/Decimal.h"
 #include "core/PackedArray.h"
@@ -12,6 +18,14 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <filesystem>
+#include <format>
+#include <limits>
+#include <optional>
+#include <fstream>
+#include <functional>
+#include <unordered_map>
+#include <unordered_set>
 #include <cctype>
 #include <charconv>
 #include <cstring>
@@ -24,6 +38,7 @@
 namespace lila::io
 {
 using json = nlohmann::json;
+namespace fs = std::filesystem;
 
 namespace
 {
@@ -285,7 +300,7 @@ void restoreBlobs(json& j, const std::vector<BlobBytes>& blobs, std::vector<std:
             (shape.empty() || blobs[index].size() == expected * packed::dtypeSize(u.dtype)))
             u.bytes = &blobs[index];
         else if (warnings)
-            warnings->push_back("data block " + std::to_string(index) + " is missing or damaged; that array is empty");
+            warnings->push_back("data block " + std::to_string(index) + " is missing or damaged, so that array is empty");
     }
     tbb::parallel_for(size_t(0), uses.size(), [&](size_t i) {
         const Use& u = uses[i];
@@ -300,12 +315,26 @@ void restoreBlobs(json& j, const std::vector<BlobBytes>& blobs, std::vector<std:
     });
 }
 
+struct Source;
+
+/** A chunk as it lies in a binary scene: its header's fields and where its payload starts. */
+struct ChunkRef
+{
+    char fourcc[4] = {};
+    uint32_t flags = 0, crc = 0;
+    uint64_t rawSize = 0, storedSize = 0;
+    uint64_t at = 0; // payload offset in the file
+};
+
 struct Chunk
 {
     char fourcc[4];
     std::string_view raw;
     std::string stored;
     uint32_t crc = 0;
+    /** Set for a paged mesh's chunk, copied from its file as it is stored instead of compressed. */
+    std::shared_ptr<Source> source;
+    ChunkRef ref;
 };
 
 // One zstd context per thread: making a fresh one for every chunk costs more than compressing a small chunk.
@@ -1087,12 +1116,330 @@ SceneFormat detectFormat(std::string_view bytes)
     return SceneFormat::Ascii;
 }
 
+namespace
+{
+// ------------------------------------------------------------------- paged meshes
+
+/**
+ * A binary scene that paged meshes read from. Opened per read, so nothing holds the file: before a save replaces it,
+ * releaseSourceFile moves it aside (or copies it) and points here, and the moved copy goes when the last mesh does.
+ */
+struct Source
+{
+    explicit Source(fs::path p) : path(std::move(p)) {}
+    ~Source()
+    {
+        if (owns)
+        {
+            std::error_code ec;
+            fs::remove(path, ec);
+        }
+    }
+
+    bool read(uint64_t at, size_t size, std::string& out)
+    {
+        std::scoped_lock lock(mutex);
+        std::ifstream in(path, std::ios::binary);
+        if (!in)
+            return false;
+        in.seekg(std::streamoff(at));
+        out.resize(size);
+        in.read(out.data(), std::streamsize(size));
+        return size_t(in.gcount()) == size;
+    }
+
+    std::mutex mutex;
+    fs::path path;
+    bool owns = false;
+};
+
+struct Sources
+{
+    std::mutex mutex;
+    std::vector<std::weak_ptr<Source>> all;
+};
+
+Sources& sources()
+{
+    static Sources* s = new Sources;
+    return *s;
+}
+
+std::shared_ptr<Source> openSource(const fs::path& path)
+{
+    std::scoped_lock lock(sources().mutex);
+    std::error_code ec;
+    for (auto it = sources().all.begin(); it != sources().all.end();)
+    {
+        auto src = it->lock();
+        if (!src)
+        {
+            it = sources().all.erase(it);
+            continue;
+        }
+        if (!src->owns && fs::equivalent(src->path, path, ec))
+            return src;
+        ++it;
+    }
+    auto src = std::make_shared<Source>(path);
+    sources().all.push_back(src);
+    return src;
+}
+
+/** A paged mesh's stored form: its document with local blob numbers, and each blob's chunks in the file. */
+struct BinaryOrigin final : scene::paging::Origin
+{
+    std::shared_ptr<Source> source;
+    json skeleton;
+    std::vector<std::vector<ChunkRef>> blobs;
+};
+
+/** Reads and decompresses one blob's chunks; empty when any is missing or damaged. */
+BlobBytes readBlob(Source& src, const std::vector<ChunkRef>& chunks)
+{
+    size_t total = 0;
+    for (const ChunkRef& c : chunks)
+        total += size_t(c.rawSize);
+    BlobBytes out(total);
+    size_t at = 0;
+    std::string stored;
+    for (const ChunkRef& c : chunks)
+    {
+        if (!src.read(c.at, size_t(c.storedSize), stored))
+            return {};
+        char* dst = out.data() + at;
+        if (c.flags & kFlagZstd)
+        {
+            const size_t n = ZSTD_decompressDCtx(decompressContext(), dst, size_t(c.rawSize), stored.data(), stored.size());
+            if (ZSTD_isError(n) || n != c.rawSize)
+                return {};
+        }
+        else if (stored.size() == c.rawSize)
+            std::memcpy(dst, stored.data(), stored.size());
+        else
+            return {};
+        if (crc32(dst, size_t(c.rawSize)) != c.crc)
+            return {};
+        at += size_t(c.rawSize);
+    }
+    return out;
+}
+
+scene::MeshPtr loadOrigin(const BinaryOrigin& o)
+{
+    std::vector<BlobBytes> blobs(o.blobs.size());
+    for (size_t b = 0; b < o.blobs.size(); ++b)
+        blobs[b] = readBlob(*o.source, o.blobs[b]);
+    json mesh = o.skeleton;
+    std::vector<std::string> warnings;
+    restoreBlobs(mesh, blobs, &warnings);
+    if (!warnings.empty())
+    {
+        log::error("paging: {}: {}", o.source->path.string(), warnings.front());
+        return nullptr;
+    }
+    return scene::meshFromJson(mesh);
+}
+
+/** A paged mesh's bounds from its points array alone, for a file from before bounds were stored. */
+std::optional<std::pair<glm::dvec3, glm::dvec3>> pointBounds(const BinaryOrigin& o)
+{
+    const json& p = o.skeleton.value("points", json());
+    if (!p.is_object() || !p.contains("$blob"))
+        return std::nullopt;
+    const size_t b = p["$blob"].get<size_t>();
+    packed::DType dtype = packed::DType::F64;
+    if (auto it = p.find("dtype"); it != p.end() && !(it->is_string() && packed::dtypeFromName(it->get_ref<const std::string&>(), dtype)))
+        return std::nullopt;
+    if (b >= o.blobs.size() || (dtype != packed::DType::F64 && dtype != packed::DType::F32))
+        return std::nullopt;
+    const BlobBytes bytes = readBlob(*o.source, o.blobs[b]);
+    const size_t n = bytes.size() / packed::dtypeSize(dtype) / 3;
+    if (n == 0)
+        return std::nullopt;
+    glm::dvec3 lo(std::numeric_limits<double>::max()), hi(-std::numeric_limits<double>::max());
+    for (size_t i = 0; i < n; ++i)
+        for (int c = 0; c < 3; ++c)
+        {
+            double v;
+            if (dtype == packed::DType::F64)
+                std::memcpy(&v, bytes.data() + (i * 3 + size_t(c)) * 8, 8);
+            else
+            {
+                float f;
+                std::memcpy(&f, bytes.data() + (i * 3 + size_t(c)) * 4, 4);
+                v = f;
+            }
+            lo[c] = std::min(lo[c], v);
+            hi[c] = std::max(hi[c], v);
+        }
+    return std::pair{lo, hi};
+}
+
+/** The blob numbers a document part refers to, in order of first use. */
+void blobsIn(const json& j, std::vector<size_t>& out)
+{
+    if (j.is_object() && j.contains("$blob"))
+    {
+        out.push_back(j["$blob"].get<size_t>());
+        return;
+    }
+    if (j.is_array() || j.is_object())
+        for (const json& c : j)
+            blobsIn(c, out);
+}
+
+/** The same with each blob number replaced by map's. */
+void renumberBlobs(json& j, const std::unordered_map<size_t, size_t>& map)
+{
+    if (j.is_object() && j.contains("$blob"))
+    {
+        j["$blob"] = map.at(j["$blob"].get<size_t>());
+        return;
+    }
+    if (j.is_array() || j.is_object())
+        for (json& c : j)
+            renumberBlobs(c, map);
+}
+
+/** Every mesh object in a document (one with faceSizes and points), outermost only. */
+void meshObjects(json& j, std::vector<json*>& out)
+{
+    if (j.is_object() && j.contains("faceSizes") && j.contains("points"))
+    {
+        out.push_back(&j);
+        return;
+    }
+    if (j.is_array() || j.is_object())
+        for (json& c : j)
+            meshObjects(c, out);
+}
+
+/** A paged mesh being saved: copied from its file as stored, or, from another origin, decoded and written anew. */
+struct PassedMesh
+{
+    json* at = nullptr;
+    std::shared_ptr<const BinaryOrigin> origin;
+    scene::paging::PagedPtr record;
+};
+
+/** Every {"$paged": id} in a document being written: binary origins kept to copy, others decoded in place. */
+std::vector<PassedMesh> passPagedMeshes(json& doc)
+{
+    std::vector<json*> found;
+    std::function<void(json&)> walk = [&](json& j) {
+        if (j.is_object() && j.size() == 1 && j.contains("$paged"))
+        {
+            found.push_back(&j);
+            return;
+        }
+        if (j.is_array() || j.is_object())
+            for (json& c : j)
+                walk(c);
+    };
+    walk(doc);
+    std::vector<PassedMesh> out;
+    for (json* j : found)
+    {
+        scene::paging::PagedPtr rec = scene::paging::take((*j)["$paged"].get<uint64_t>());
+        auto origin = rec ? std::dynamic_pointer_cast<const BinaryOrigin>(rec->origin()) : nullptr;
+        if (origin)
+        {
+            // A mesh saved before it had a stand-in gets one while its decoded copy is in memory anyway.
+            if (!rec->proxy && rec->alive())
+                if (scene::MeshPtr m = rec->get(); m && m->memoryBytes() >= scene::paging::minBytes())
+                    if (const geo::Mesh proxy = geo::makeProxy(*m); proxy.numFaces() > 0)
+                        (*j)["$proxy"] = scene::meshToJsonPacked(proxy);
+            out.push_back({j, origin, rec});
+            continue;
+        }
+        scene::MeshPtr m = rec ? rec->get() : nullptr;
+        if (!m)
+            throw std::runtime_error("a paged mesh can't be read back to be saved");
+        *j = scene::meshToJsonPacked(*m);
+    }
+    return out;
+}
+
+/** Points each passed mesh's placeholders at blob numbers after `first`, and its chunks to copy, in that order. */
+std::vector<Chunk> placePassedMeshes(std::vector<PassedMesh>& passed, size_t first)
+{
+    std::vector<Chunk> chunks;
+    size_t next = first;
+    for (PassedMesh& p : passed)
+    {
+        std::unordered_map<size_t, size_t> map;
+        for (size_t b = 0; b < p.origin->blobs.size(); ++b)
+        {
+            map[b] = next++;
+            for (const ChunkRef& ref : p.origin->blobs[b])
+            {
+                Chunk& c = chunks.emplace_back();
+                std::memcpy(c.fourcc, ref.fourcc, 4);
+                c.source = p.origin->source;
+                c.ref = ref;
+            }
+        }
+        json mesh = p.origin->skeleton;
+        renumberBlobs(mesh, map);
+        // A stand-in made for this save: its arrays went into blobs with the rest of the document.
+        if (auto it = p.at->find("$proxy"); it != p.at->end())
+            mesh["proxy"] = std::move(*it);
+        if (auto proxyOrigin = p.record->proxy ? std::dynamic_pointer_cast<const BinaryOrigin>(p.record->proxy->origin()) : nullptr)
+        {
+            std::unordered_map<size_t, size_t> proxyMap;
+            for (size_t b = 0; b < proxyOrigin->blobs.size(); ++b)
+            {
+                proxyMap[b] = next++;
+                for (const ChunkRef& ref : proxyOrigin->blobs[b])
+                {
+                    Chunk& c = chunks.emplace_back();
+                    std::memcpy(c.fourcc, ref.fourcc, 4);
+                    c.source = proxyOrigin->source;
+                    c.ref = ref;
+                }
+            }
+            json proxy = proxyOrigin->skeleton;
+            renumberBlobs(proxy, proxyMap);
+            mesh["proxy"] = std::move(proxy);
+        }
+        // Bounds and counts learnt since the file was read, for one written before they were stored.
+        if (const auto b = p.record->bounds(); b && !mesh.contains("bounds"))
+            mesh["bounds"] = {b->first.x, b->first.y, b->first.z, b->second.x, b->second.y, b->second.z};
+        if (p.record->faces && !mesh.contains("counts"))
+            mesh["counts"] = {p.record->faces, p.record->vertices, p.record->edges, p.record->triangles};
+        if (!p.record->uvCounts.empty() && !mesh.contains("uvCounts"))
+            mesh["uvCounts"] = p.record->uvCounts;
+        *p.at = std::move(mesh);
+    }
+    return chunks;
+}
+
+/** A passed chunk written as it lies in its file; a read that fails stops the save rather than lose the mesh. */
+void writeStoredChunk(const Chunk& c, std::string& head, const std::function<void(std::string_view)>& write)
+{
+    std::string stored;
+    if (!c.source->read(c.ref.at, size_t(c.ref.storedSize), stored))
+        throw std::runtime_error("can't read " + c.source->path.string() + " to copy a mesh still on disk");
+    head.clear();
+    head.append(c.ref.fourcc, 4);
+    put<uint32_t>(head, c.ref.flags);
+    put<uint32_t>(head, c.ref.crc);
+    put<uint64_t>(head, c.ref.rawSize);
+    put<uint64_t>(head, c.ref.storedSize);
+    write(head);
+    write(stored);
+}
+} // namespace
+
 void encodeBinary(json header, const std::function<void(std::string_view)>& write)
 {
     LILA_ZONE();
 
+    std::vector<PassedMesh> passed = passPagedMeshes(header);
     std::vector<Blob> blobs;
     extractBlobs(header, blobs);
+    const std::vector<Chunk> passedChunks = placePassedMeshes(passed, blobs.size());
 
     std::string text = header.dump();
     header = json();
@@ -1109,6 +1456,7 @@ void encodeBinary(json header, const std::function<void(std::string_view)>& writ
             c.raw = bytes.substr(at, kPartBytes);
         }
     }
+    chunks.insert(chunks.end(), passedChunks.begin(), passedChunks.end());
 
     // Chunks compress in parallel, roughly in file order, while this thread writes each one as soon as it is ready.
     std::vector<std::atomic<bool>> done(chunks.size());
@@ -1121,7 +1469,7 @@ void encodeBinary(json header, const std::function<void(std::string_view)>& writ
             const size_t i = next.fetch_add(1);
             try
             {
-                if (!failed)
+                if (!failed && !chunks[i].source)
                     compress(chunks[i]);
             }
             catch (...)
@@ -1147,6 +1495,11 @@ void encodeBinary(json header, const std::function<void(std::string_view)>& writ
             if (failed)
                 break;
             Chunk& c = chunks[i];
+            if (c.source)
+            {
+                writeStoredChunk(c, head, write);
+                continue;
+            }
             head.clear();
             head.append(c.fourcc, 4);
             put<uint32_t>(head, kFlagZstd);
@@ -1205,7 +1558,7 @@ json decodeBinaryImpl(std::string_view in, std::vector<std::string>* warnings, b
         if (at + 4 > in.size())
         {
             if (warnings)
-                warnings->push_back("file ends early; later data blocks are lost");
+                warnings->push_back("file ends early, so later data blocks are lost");
             break;
         }
         r.fourcc.assign(in.data() + at, 4);
@@ -1217,7 +1570,7 @@ json decodeBinaryImpl(std::string_view in, std::vector<std::string>* warnings, b
         if (at + storedSize > in.size())
         {
             if (warnings)
-                warnings->push_back("file ends early; later data blocks are lost");
+                warnings->push_back("file ends early, so later data blocks are lost");
             break;
         }
         r.stored = in.substr(at, size_t(storedSize));
@@ -1267,7 +1620,7 @@ json decodeBinaryImpl(std::string_view in, std::vector<std::string>* warnings, b
     });
 
     if (raws.empty() || raws[0].fourcc != "JSON" || !ok[0])
-        throw std::runtime_error("the scene header is damaged; try the .lilaa copy or an autosave");
+        throw std::runtime_error("the scene header is damaged. Try the .lilaa copy or an autosave");
     json doc = json::parse(header);
     if (headerOnly)
         return doc;
@@ -1294,6 +1647,323 @@ json decodeBinaryHeader(std::string_view in)
     LILA_ZONE();
 
     return decodeBinaryImpl(in, nullptr, true);
+}
+
+namespace
+{
+/** A paged record reading origin, with the bounds and counts its document stored (or a bounds reader for old files). */
+scene::paging::PagedPtr recordFor(const std::shared_ptr<const BinaryOrigin>& origin)
+{
+    const json& skeleton = origin->skeleton;
+    auto rec = std::make_shared<scene::paging::PagedMesh>([o = std::weak_ptr<const BinaryOrigin>(origin)]() -> scene::MeshPtr {
+        auto origin = o.lock();
+        return origin ? loadOrigin(*origin) : nullptr;
+    }, origin);
+    if (const json& b = skeleton.value("bounds", json()); b.is_array() && b.size() == 6)
+        rec->setBounds({b[0].get<double>(), b[1].get<double>(), b[2].get<double>()}, {b[3].get<double>(), b[4].get<double>(), b[5].get<double>()});
+    else
+        rec->setBoundsReader([o = std::weak_ptr<const BinaryOrigin>(origin)] {
+            auto origin = o.lock();
+            return origin ? pointBounds(*origin) : std::nullopt;
+        });
+    if (const json& c = skeleton.value("counts", json()); c.is_array() && c.size() >= 2)
+    {
+        rec->faces = c[0].get<size_t>();
+        rec->vertices = c[1].get<size_t>();
+        rec->edges = c.size() >= 4 ? c[2].get<size_t>() : 0;
+        rec->triangles = c.size() >= 4 ? c[3].get<size_t>() : 0;
+    }
+    if (const json& u = skeleton.value("uvCounts", json()); u.is_object())
+        for (auto& [name, n] : u.items())
+            if (n.is_number_unsigned())
+                rec->uvCounts[name] = n.get<size_t>();
+    return rec;
+}
+
+/** The session's page file: meshes that lived only in memory, written by pageOutMesh. Removed with the last record reading it. */
+struct PageFile
+{
+    std::mutex mutex;
+    std::weak_ptr<Source> source;
+    int serial = 0;
+};
+
+PageFile& pageFile()
+{
+    static PageFile* p = new PageFile;
+    return *p;
+}
+
+fs::path pageDir()
+{
+    static const fs::path dir = [] {
+        fs::path d = paths::userCacheDir() / "paging";
+        std::error_code ec;
+        fs::create_directories(d, ec);
+        // Page files a Lila no longer running left behind.
+        for (const auto& e : fs::directory_iterator(d, ec))
+        {
+            const std::string name = e.path().filename().string();
+            if (name.rfind("session-", 0) != 0)
+                continue;
+            const unsigned long pid = std::strtoul(name.c_str() + 8, nullptr, 10);
+            if (pid != currentProcessId() && !processRunning(pid))
+                fs::remove(e.path(), ec);
+        }
+        return d;
+    }();
+    return dir;
+}
+} // namespace
+
+scene::paging::PagedPtr pageOutMesh(const scene::MeshPtr& mesh)
+{
+    LILA_ZONE();
+    if (!mesh)
+        return nullptr;
+    const std::string bytes = encodeBinary(json{{"mesh", scene::meshToJsonPacked(*mesh)}});
+    PageFile& pf = pageFile();
+    std::scoped_lock lock(pf.mutex);
+    std::shared_ptr<Source> src = pf.source.lock();
+    if (!src)
+    {
+        src = std::make_shared<Source>(pageDir() / std::format("session-{}-{}.bin", currentProcessId(), pf.serial++));
+        src->owns = true;
+        pf.source = src;
+    }
+    uint64_t base = 0;
+    {
+        std::scoped_lock srcLock(src->mutex);
+        std::error_code ec;
+        base = fs::exists(src->path, ec) ? uint64_t(fs::file_size(src->path, ec)) : 0;
+        std::ofstream out(src->path, std::ios::binary | std::ios::app);
+        if (!out.write(bytes.data(), std::streamsize(bytes.size())) || !out.flush())
+            throw std::runtime_error("can't write " + src->path.string());
+    }
+    // The chunks as encodeBinary laid them out, at their place in the page file.
+    size_t at = 12;
+    const uint32_t count = get<uint32_t>(bytes, at);
+    std::vector<ChunkRef> refs;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        ChunkRef r;
+        std::memcpy(r.fourcc, bytes.data() + at, 4);
+        at += 4;
+        r.flags = get<uint32_t>(bytes, at);
+        r.crc = get<uint32_t>(bytes, at);
+        r.rawSize = get<uint64_t>(bytes, at);
+        r.storedSize = get<uint64_t>(bytes, at);
+        r.at = base + at;
+        at += size_t(r.storedSize);
+        refs.push_back(r);
+    }
+    auto origin = std::make_shared<BinaryOrigin>();
+    origin->source = src;
+    for (size_t i = 1; i < refs.size(); ++i)
+    {
+        if (std::memcmp(refs[i].fourcc, "BLOB", 4) == 0)
+            origin->blobs.emplace_back();
+        if (!origin->blobs.empty())
+            origin->blobs.back().push_back(refs[i]);
+    }
+    BlobBytes header = readBlob(*src, {refs.at(0)});
+    origin->skeleton = json::parse(std::string_view(header.data(), header.size())).at("mesh");
+    return recordFor(origin);
+}
+
+namespace
+{
+} // namespace
+
+json decodeBinaryFile(const fs::path& path, std::vector<std::string>* warnings, bool page)
+{
+    LILA_ZONE();
+
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        throw std::runtime_error("can't open " + path.string());
+    std::string head(16, '\0');
+    in.read(head.data(), 16);
+    if (in.gcount() != 16 || std::memcmp(head.data(), kMagic, 8) != 0)
+        throw std::runtime_error("not a binary Lila scene");
+    size_t at = 8;
+    const uint32_t version = get<uint32_t>(head, at);
+    if (version > kBinaryVersion)
+        throw std::runtime_error("scene was saved by a newer Lila (binary format " + std::to_string(version) + ")");
+    const uint32_t count = get<uint32_t>(head, at);
+    in.seekg(0, std::ios::end);
+    const uint64_t fileSize = uint64_t(in.tellg());
+    uint64_t pos = 16;
+    std::vector<ChunkRef> refs;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        if (pos + 28 > fileSize)
+        {
+            if (warnings)
+                warnings->push_back("file ends early, so later data blocks are lost");
+            break;
+        }
+        std::string h(28, '\0');
+        in.seekg(std::streamoff(pos));
+        in.read(h.data(), 28);
+        ChunkRef r;
+        std::memcpy(r.fourcc, h.data(), 4);
+        size_t k = 4;
+        r.flags = get<uint32_t>(h, k);
+        r.crc = get<uint32_t>(h, k);
+        r.rawSize = get<uint64_t>(h, k);
+        r.storedSize = get<uint64_t>(h, k);
+        r.at = pos + 28;
+        if (r.at + r.storedSize > fileSize)
+        {
+            if (warnings)
+                warnings->push_back("file ends early, so later data blocks are lost");
+            break;
+        }
+        refs.push_back(r);
+        pos = r.at + r.storedSize;
+    }
+    if (refs.empty() || std::memcmp(refs[0].fourcc, "JSON", 4) != 0)
+        throw std::runtime_error("the scene header is damaged. Try the .lilaa copy or an autosave");
+
+    auto source = openSource(path);
+    // Blob n is the n-th BLOB chunk with the BLB+ chunks right after it.
+    std::vector<std::vector<ChunkRef>> blobChunks;
+    for (size_t i = 1; i < refs.size(); ++i)
+    {
+        if (std::memcmp(refs[i].fourcc, "BLOB", 4) == 0)
+            blobChunks.emplace_back();
+        else if (std::memcmp(refs[i].fourcc, "BLB+", 4) != 0 || blobChunks.empty())
+            continue;
+        blobChunks.back().push_back(refs[i]);
+    }
+    BlobBytes headerBytes = readBlob(*source, {refs[0]});
+    if (headerBytes.empty() && refs[0].rawSize)
+        throw std::runtime_error("the scene header is damaged. Try the .lilaa copy or an autosave");
+    json doc = json::parse(std::string_view(headerBytes.data(), headerBytes.size()));
+
+    // Heavier meshes stay in the file, each a record its node reads when something needs it.
+    std::vector<bool> paged(blobChunks.size(), false);
+    if (page && scene::paging::enabled())
+    {
+        const size_t minBytes = scene::paging::minBytes();
+        std::vector<json*> meshes;
+        meshObjects(doc, meshes);
+        for (json* m : meshes)
+        {
+            // A stored stand-in for far views reads on its own.
+            json proxy;
+            if (auto it = m->find("proxy"); it != m->end())
+            {
+                proxy = std::move(*it);
+                m->erase(it);
+            }
+            std::vector<size_t> used;
+            blobsIn(*m, used);
+            size_t raw = 0;
+            bool ok = !used.empty();
+            for (size_t b : used)
+            {
+                if (b >= blobChunks.size())
+                {
+                    ok = false;
+                    break;
+                }
+                for (const ChunkRef& c : blobChunks[b])
+                    raw += size_t(c.rawSize);
+            }
+            if (!ok || raw < minBytes)
+            {
+                if (!proxy.is_null())
+                    (*m)["proxy"] = std::move(proxy);
+                continue;
+            }
+            auto origin = std::make_shared<BinaryOrigin>();
+            origin->source = source;
+            std::unordered_map<size_t, size_t> local;
+            for (size_t b : used)
+                if (local.emplace(b, origin->blobs.size()).second)
+                {
+                    origin->blobs.push_back(blobChunks[b]);
+                    paged[b] = true;
+                }
+            origin->skeleton = std::move(*m);
+            renumberBlobs(origin->skeleton, local);
+            auto rec = recordFor(origin);
+            if (std::vector<size_t> proxyUsed; proxy.is_object() && (blobsIn(proxy, proxyUsed), true) &&
+                std::ranges::all_of(proxyUsed, [&](size_t b) { return b < blobChunks.size(); }))
+            {
+                auto proxyOrigin = std::make_shared<BinaryOrigin>();
+                proxyOrigin->source = source;
+                std::unordered_map<size_t, size_t> proxyLocal;
+                for (size_t b : proxyUsed)
+                    if (proxyLocal.emplace(b, proxyOrigin->blobs.size()).second)
+                    {
+                        proxyOrigin->blobs.push_back(blobChunks[b]);
+                        paged[b] = true;
+                    }
+                proxyOrigin->skeleton = std::move(proxy);
+                renumberBlobs(proxyOrigin->skeleton, proxyLocal);
+                rec->proxy = recordFor(proxyOrigin);
+            }
+            // The half-edge mesh in memory takes a few times its packed arrays.
+            rec->bytes = raw * 3;
+            *m = json{{"$paged", scene::paging::stash(rec)}};
+        }
+    }
+
+    // The rest decode now, in parallel.
+    std::vector<BlobBytes> blobs(blobChunks.size());
+    tbb::parallel_for(size_t(0), blobChunks.size(), [&](size_t b) {
+        if (!paged[b])
+            blobs[b] = readBlob(*source, blobChunks[b]);
+    });
+    restoreBlobs(doc, blobs, warnings);
+    release::laterEach(std::move(blobs));
+    return doc;
+}
+
+void releaseSourceFile(const fs::path& path)
+{
+    std::scoped_lock lock(sources().mutex);
+    std::error_code ec;
+    std::shared_ptr<Source> src;
+    for (const auto& w : sources().all)
+        if (auto s = w.lock(); s && !s->owns && fs::equivalent(s->path, path, ec))
+            src = s;
+    if (!src)
+        return;
+    std::scoped_lock srcLock(src->mutex);
+    static std::atomic<int> serial{0};
+    fs::path aside = path;
+    aside += std::format(".~paged{}-{}", currentProcessId(), serial++);
+    fs::rename(path, aside, ec);
+    if (ec)
+    {
+        // Held open elsewhere: a copy serves the meshes still on disk instead.
+        ec.clear();
+        fs::copy_file(path, aside, fs::copy_options::overwrite_existing, ec);
+        if (ec)
+            throw std::runtime_error("can't keep " + path.string() + " for the meshes still on disk: " + ec.message());
+    }
+    hideFile(aside);
+    src->path = aside;
+    src->owns = true;
+}
+
+void removeStaleSourceFiles(const fs::path& sceneDir)
+{
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(sceneDir, ec))
+    {
+        const std::string name = e.path().filename().string();
+        const size_t mark = name.find(".~paged");
+        if (mark == std::string::npos)
+            continue;
+        const unsigned long pid = std::strtoul(name.c_str() + mark + 7, nullptr, 10);
+        if (pid != currentProcessId() && !processRunning(pid))
+            fs::remove(e.path(), ec);
+    }
 }
 
 // ------------------------------------------------------------------- ASCII

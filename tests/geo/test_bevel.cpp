@@ -381,6 +381,47 @@ TEST_CASE("bevel: two edges meeting at a corner miter cleanly")
     }
 }
 
+TEST_CASE("bevel: flat faces between two bevelled edges meet at one miter point")
+{
+    // A pentagonal prism whose top is a fan from point 5, so point 5 has two cap edges between its rim edges.
+    std::vector<glm::dvec3> pts;
+    for (double y : {0.0, 20.0})
+        for (int k = 0; k < 5; ++k)
+        {
+            const double a = glm::two_pi<double>() * k / 5.0;
+            pts.push_back({50.0 * std::cos(a), y, 50.0 * std::sin(a)});
+        }
+    std::vector<Index> sizes = {5}, idx = {0, 1, 2, 3, 4};
+    for (Index k = 0; k < 5; ++k)
+    {
+        sizes.push_back(4);
+        idx.insert(idx.end(), {k, 5 + k, 5 + (k + 1) % 5, (k + 1) % 5});
+    }
+    for (Index k : {4, 3, 2})
+    {
+        sizes.push_back(3);
+        idx.insert(idx.end(), {5, 5 + k, 5 + k - 1});
+    }
+    for (int seg = 1; seg <= 3; ++seg)
+    {
+        CAPTURE(seg);
+        Mesh m = Mesh::fromPolygons(pts, sizes, idx);
+        std::vector<Index> rim;
+        for (Index k = 0; k < 5; ++k)
+            rim.push_back(edgeBetween(m, pts[5 + k], pts[5 + (k + 1) % 5]));
+        BevelOptions bo;
+        bo.offset = 4.0;
+        bo.segments = seg;
+        bevelEdges(m, rim, bo);
+        checkClosedSound(m, bo.offset);
+        // Strips only: no corner patch at point 5.
+        CHECK(m.numFaces() == 9 + 5 * Index(seg));
+        for (Index f = 0; f < m.faceCapacity(); ++f)
+            if (m.faceValid(f))
+                CHECK(m.faceSize(f) <= 5);
+    }
+}
+
 TEST_CASE("bevel: single edge ending at cube corners")
 {
     for (int seg = 1; seg <= 4; ++seg)

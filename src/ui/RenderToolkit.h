@@ -41,6 +41,7 @@ enum class Shot
     Frame,
     Range,
     Turntable,
+    Timelapse,
 };
 
 struct Result
@@ -65,7 +66,7 @@ LILA_UI_API void removeListener(int id);
 } // namespace renderRun
 
 /**
- * The Rendering layout's toolkit: what to render (frame, range, turntable) and where it goes, the picture settings, the
+ * The Rendering layout's toolkit: what to render (frame, range, turntable, timelapse) and where it goes, the picture settings, the
  * look, lights and camera framing. Its settings are the scene's Render Output (RenderSettings::output).
  */
 class LILA_UI_API RenderToolkit : public QWidget
@@ -89,6 +90,8 @@ private:
     void addGroup(QWidget* box, QVBoxLayout* v, const QString& heading, std::vector<std::pair<const char*, const char*>> items,
                   std::vector<std::string> more);
     void store(const char* key, const nlohmann::json& value);
+    /** The output setting holding the current shot's "path" or "video". */
+    std::string pathKey(const char* key) const;
     QToolButton* row(const std::string& id, const QString& label, QWidget* parent);
 
     int mSettingsListener = 0;
@@ -112,6 +115,10 @@ private:
     QDoubleSpinBox* mScale = nullptr;
     QLabel* mSize = nullptr;
     QSpinBox* mSamples = nullptr;
+    QFormLayout* mPicture = nullptr;
+    controls::Segmented* mShow = nullptr;
+    QToolButton* mWireColor = nullptr;
+    QCheckBox* mFinaleWire = nullptr;
     QCheckBox* mMotionBlur = nullptr;
     QCheckBox* mTransparent = nullptr;
 
@@ -126,6 +133,23 @@ private:
     QComboBox* mSpin = nullptr;
     QDoubleSpinBox* mPitch = nullptr;
     QDoubleSpinBox* mYaw = nullptr;
+    /** Shown in place of mLapseBox while the scene isn't recording. */
+    QWidget* mLapseOff = nullptr;
+    QWidget* mLapseBox = nullptr;
+    QFormLayout* mLapseForm = nullptr;
+    controls::Segmented* mPace = nullptr;
+    QDoubleSpinBox* mDuration = nullptr;
+    QSpinBox* mPerStep = nullptr;
+    QComboBox* mLapseSpin = nullptr;
+    QDoubleSpinBox* mLapseTurns = nullptr;
+    QDoubleSpinBox* mLapsePitch = nullptr;
+    QDoubleSpinBox* mLapseYaw = nullptr;
+    QDoubleSpinBox* mHold = nullptr;
+    QDoubleSpinBox* mFinale = nullptr;
+    controls::Segmented* mLapseLook = nullptr;
+    QCheckBox* mUndone = nullptr;
+    uint64_t mHistoryEvents = 0;
+    bool mRecording = false;
 
     QFormLayout* mOutForm = nullptr;
     controls::Segmented* mWrite = nullptr;

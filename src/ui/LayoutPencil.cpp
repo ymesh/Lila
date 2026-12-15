@@ -17,6 +17,7 @@
 #include "ui/CurveToolsCommon.h"
 #include "ui/FileDialog.h"
 #include "ui/Icons.h"
+#include "ui/ModelingToolkit.h"
 #include "ui/Panels.h"
 #include "ui/SpinScrub.h"
 #include "ui/Theme.h"
@@ -36,6 +37,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QSignalBlocker>
+#include <QMainWindow>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -297,7 +299,7 @@ public:
 
         mMode = new controls::Segmented(this);
         mMode->add("Lines", {}, "Lines: draw, redraw and shape panel lines.", 0);
-        mMode->add("Plates", {}, "Plates: turn the panels into plates; click a panel to give it its own height.", 1);
+        mMode->add("Plates", {}, "Plates: turn the panels into plates. Click a panel to give it its own height.", 1);
         mMode->add("Fasteners", {}, "Fasteners: rivets, bolts and screws along the lines or in panel corners.", 2);
         mMode->add("Patterns", {}, "Patterns: hex, squares, diamond plate and more pressed into the panels.", 3);
         connect(mMode, &controls::Segmented::picked, this, [this](int id) {
@@ -481,7 +483,7 @@ public:
         sf->addRow("Length", mSpokeLength);
         mSpokeBias = controls::valueField(0.0, 10.0, 2, QString(), mSpokeBox);
         mSpokeBias->setObjectName("spokeBias");
-        mSpokeBias->setToolTip("Corner Bias: how strongly spokes crowd toward the loop's corners; 0 spaces them evenly.");
+        mSpokeBias->setToolTip("Corner Bias: how strongly spokes crowd toward the loop's corners. 0 spaces them evenly.");
         setSpinDefault(mSpokeBias, 1.0);
         connect(mSpokeBias, &QDoubleSpinBox::valueChanged, this, [this](double v) {
             if (mSyncing)
@@ -497,7 +499,7 @@ public:
         buildPatterns(v, kSections);
         mPencilSection = controls::section("Pencil", pencilBox, this, kSections);
         v->addWidget(mPencilSection);
-        mOverflow = controls::overflow({"layout.loosen", "layout.deleteLines", "layout.bakeMaps", "layout.unrealMaterials", "layout.clear"}, this);
+        mOverflow = controls::overflow({"layout.random", "layout.loosen", "layout.deleteLines", "layout.bakeMaps", "layout.unrealMaterials", "layout.clear"}, this);
         v->addWidget(mOverflow);
         v->addStretch();
 
@@ -550,11 +552,12 @@ public:
         };
         field("gap", "Gap", 0.0, "Gap: space between plates along every line.");
         field("thickness", "Thickness", 0.0, "Thickness: how far each plate stands up from the surface.");
-        field("elevation", "Elevation", -1e4, "Elevation: moves every plate's base out from the surface first; negative sinks it.");
+        field("elevation", "Elevation", -1e4, "Elevation: moves every plate's base out from the surface first. Negative sinks it.");
+        field("heightVariation", "Variation", 0.0, "Variation: each plate is up to this much thicker, picked at random per panel.");
         field("bevel", "Bevel", 0.0, "Bevel: width of the rounded top edge.");
-        field("lipWidth", "Lip", 0.0, "Lip: width of a raised rim inside each plate's edge; 0 for none.");
+        field("lipWidth", "Lip", 0.0, "Lip: width of a raised rim inside each plate's edge. 0 for none.");
         mKeepBase = new QCheckBox("Keep Mesh Under", mPlatesForm);
-        mKeepBase->setToolTip("Keep Mesh Under: plates sit on the mesh (armour over a body) instead of replacing it.");
+        mKeepBase->setToolTip("Keep Mesh Under: plates go on the mesh (armour over a body) instead of replacing it.");
         connect(mKeepBase, &QCheckBox::toggled, this, [this](bool on) { setPlatesAttr("keepBase", on); });
         form->addRow(mKeepBase);
         bv->addWidget(mPlatesForm);
@@ -575,7 +578,7 @@ public:
         pf->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         pf->setVerticalSpacing(4);
         mPanelHidden = new QCheckBox("Hide", mPanelForm);
-        mPanelHidden->setToolTip("Hide: leave this panel out, a hole in the plating.");
+        mPanelHidden->setToolTip("Hide: leave this panel out, a hole in the plates.");
         connect(mPanelHidden, &QCheckBox::toggled, this, [this](bool on) { setPanelValue("hidden", on); });
         pf->addRow(mPanelHidden);
         mPanelElevation = controls::valueField(-1e4, 1e4, 3, "cm", mPanelForm);
@@ -649,7 +652,7 @@ public:
         field("height", "Height", 0.0, "Height: how far the head stands up.");
         field("spacing", "Spacing", 0.05, "Spacing: distance between fasteners along a line.");
         field("inset", "Inset", 0.0, "Inset: distance from the line, or from the corner.");
-        field("recess", "Recess", 0.0, "Recess: depth of a round dip pressed under each head; 0 for none. Needs a dense mesh.");
+        field("recess", "Recess", 0.0, "Recess: depth of a round dip pressed under each head. 0 for none. Needs a dense mesh.");
         mFastenerSet = new QComboBox(mFastenersForm);
         mFastenerSet->setToolTip("Lines: which line set the fasteners follow.");
         connect(mFastenerSet, &QComboBox::activated, this, [this](int i) {
@@ -687,7 +690,7 @@ public:
         nv->addWidget(hint);
         auto* add = new QToolButton(mNoPattern);
         add->setText("Add Pattern");
-        add->setToolTip("Add Pattern: a hex pattern pressed into every panel; pick another pattern or only some panels after.");
+        add->setToolTip("Add Pattern: a hex pattern pressed into every panel. Pick another pattern or only some panels after.");
         add->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         connect(add, &QToolButton::clicked, this, [] {
             const Target t = currentTarget();
@@ -717,7 +720,7 @@ public:
             mPatternFields.push_back({attr, f});
         };
         field("scale", "Scale", 0.01, 1e4, "cm", "Scale: size of one cell.");
-        field("depth", "Depth", -1e4, 1e4, "cm", "Depth: how far the pattern presses in; negative raises it.");
+        field("depth", "Depth", -1e4, 1e4, "cm", "Depth: how far the pattern presses in. Negative raises it.");
         field("width", "Width", 0.01, 0.9, "", "Width: line width or feature size, as a fraction of a cell.");
         field("rotation", "Rotation", -360.0, 360.0, QString::fromUtf8("\u00b0"), "Rotation: turn of the pattern.");
         field("margin", "Margin", 0.0, 1e4, "cm", "Margin: the pattern fades out this far from the lines.");
@@ -795,19 +798,19 @@ public:
         const bool plates = settings().mode == Mode::Plates;
         const bool fastening = settings().mode == Mode::Fasteners;
         const bool patterning = settings().mode == Mode::Patterns;
-        const bool platingLoaded = ops::find("plates") != nullptr;
+        const bool panelsLoaded = ops::find("plates") != nullptr;
         mMode->setCurrent(int(settings().mode));
         const bool lines = !plates && !fastening && !patterning;
-        mEmpty->setText(!lines && l && !platingLoaded ? "Plates and fasteners need the Plating extension. Turn it on in Extensions."
+        mEmpty->setText(!lines && l && !panelsLoaded ? "Plates and fasteners need the Panels extension. Turn it on in Extensions."
                         : !lines                      ? "No panel lines on the selection. Switch to Lines and draw on the mesh first."
                                                       : "No panel layout on the selection. Draw on a mesh to start one.");
-        mEmpty->setVisible(!l || (!lines && !platingLoaded));
+        mEmpty->setVisible(!l || (!lines && !panelsLoaded));
         mSetsSection->setVisible(l && lines);
         mLineSection->setVisible(l && lines);
         mPencilSection->setVisible(lines);
         mOverflow->setVisible(lines);
         scene::Node* patn = patternNode(t);
-        mPatternSection->setVisible(l && patterning && platingLoaded);
+        mPatternSection->setVisible(l && patterning && panelsLoaded);
         mNoPattern->setVisible(!patn);
         mPatternForm->setVisible(patn != nullptr);
         if (patn)
@@ -825,7 +828,7 @@ public:
             mPatternHere->setText(values.is_null() ? "This Panel (click a panel)" : "This Panel");
         }
         scene::Node* fn = fastenersNode(t);
-        mFastenersSection->setVisible(l && fastening && platingLoaded);
+        mFastenersSection->setVisible(l && fastening && panelsLoaded);
         mNoFasteners->setVisible(!fn);
         mFastenersForm->setVisible(fn != nullptr);
         if (fn)
@@ -843,7 +846,7 @@ public:
             mFastenerSet->setCurrentText(only.empty() ? QString("All") : QString::fromStdString(only));
         }
         scene::Node* pn = platesNode(t);
-        mPlatesSection->setVisible(l && plates && platingLoaded);
+        mPlatesSection->setVisible(l && plates && panelsLoaded);
         mPanelSection->setVisible(l && plates && pn);
         mNoPlates->setVisible(!pn);
         mPlatesForm->setVisible(pn != nullptr);
@@ -1036,6 +1039,15 @@ QDockWidget* paletteDock()
     return nullptr;
 }
 
+/** The Panels toolkit joins the Modeling toolkit's tab group, beside Topology and Curves, rather than floating. */
+void placeWithModeling(QDockWidget* d)
+{
+    auto* window = d ? qobject_cast<QMainWindow*>(d->parentWidget()) : nullptr;
+    QDockWidget* tools = window ? window->findChild<QDockWidget*>(kModelingToolkitDock) : nullptr;
+    if (tools && tools != d && !tools->isFloating() && !d->isFloating() && window->dockWidgetArea(tools) == Qt::LeftDockWidgetArea)
+        window->tabifyDockWidget(tools, d);
+}
+
 /** Opens the pencil in a mode, or switches the running one. */
 void startPencil(Mode m)
 {
@@ -1081,6 +1093,13 @@ public:
     {
         settings().load();
         panels::show(kPaletteId);
+        // Once a session: a layout applied since startup may have moved it; after that it stays where the user puts it.
+        static bool placed = false;
+        if (!placed)
+        {
+            placed = true;
+            placeWithModeling(paletteDock());
+        }
         panels::placeToolPalette(paletteDock());
         mHold = std::make_unique<QTimer>();
         mHold->setSingleShot(true);
@@ -1823,18 +1842,22 @@ void runOnSelection(const char* op)
 void registerLayoutPencil()
 {
     panels::add({.id = layoutPencil::kPaletteId,
-                 .title = "Layout Pencil",
+                 .title = "Panels",
                  .create = [](QWidget* parent) -> QWidget* { return layoutPencil::gPalette = new layoutPencil::LayoutPalette(parent); },
                  .area = Qt::LeftDockWidgetArea,
                  .icon = "pencil",
                  .open = false,
-                 .place = [](QDockWidget* d) { d->setProperty(panels::kOwnSizeProperty, true); },
-                 .floatFirst = true,
+                 .place =
+                     [](QDockWidget* d) {
+                         d->setProperty(panels::kOwnSizeProperty, true);
+                         layoutPencil::placeWithModeling(d);
+                     },
                  .toolPalette = true});
     if (!viewportTools::registry().find(layoutPencil::kToolId))
         viewportTools::add({.id = layoutPencil::kToolId, .label = "Layout Pencil", .icon = "pencil", .create = [] { return std::make_unique<layoutPencil::LayoutPencilTool>(); }});
-    const std::vector<std::string> words = {"plate", "plates", "plating", "panel", "panels", "panel lines", "panel loops", "hard surface",
-                                            "armour", "armor", "sci-fi", "groove", "layout", "pencil", "seam"};
+    const std::vector<std::string> words = {"plate", "plates", "plating", "panel", "panels", "panel lines", "panel loops", "paneling",
+                                            "panelling", "hull", "hard surface", "armour", "armor", "sci-fi", "scifi", "groove",
+                                            "layout", "pencil", "seam"};
     std::vector<std::string> fastenerWords = words;
     for (const char* w : {"fastener", "fasteners", "rivet", "rivets", "bolt", "bolts", "screw", "screws", "washer", "imm", "insert mesh",
                           "greeble", "nanomesh"})
@@ -1852,7 +1875,7 @@ void registerLayoutPencil()
                   .label = "Plates",
                   .category = "Mesh",
                   .run = [] { layoutPencil::startPencil(layoutPencil::Mode::Plates); },
-                  .doc = "Turn the panels drawn with the Layout Pencil into thick, bevelled plates split by gaps (Panel Loops); click a panel "
+                  .doc = "Turn the panels drawn with the Layout Pencil into thick, bevelled plates split by gaps (Panel Loops). Click a panel "
                          "to raise, sink, thicken or hide it.",
                   .python = "lila.ui.run_action(\"layout.plates\")",
                   .icon = "layers-subtract",
@@ -1875,7 +1898,7 @@ void registerLayoutPencil()
                   .category = "Mesh",
                   .run = [] { layoutPencil::startPencil(layoutPencil::Mode::Patterns); },
                   .doc = "Press hex, squares, diamond plate, slots, dots or grille patterns into the panels drawn with the Layout Pencil, "
-                         "following each panel; every panel or only the ones you click.",
+                         "following each panel. Press them into every panel or only the ones you click.",
                   .python = "lila.ui.run_action(\"layout.patterns\")",
                   .icon = "grid-pattern",
                   .keywords = patternWords});
@@ -1887,6 +1910,31 @@ void registerLayoutPencil()
                   .python = "lila.ui.run_action(\"layout.add\")",
                   .icon = "layout-grid",
                   .keywords = words});
+    std::vector<std::string> randomWords = words;
+    for (const char* w : {"random", "random panels", "generate", "auto", "greeble", "greebles", "kitbash", "random extrude", "split"})
+        randomWords.push_back(w);
+    actions::add({.id = "layout.random",
+                  .label = "Random Panels",
+                  .category = "Mesh",
+                  .run = [] {
+                      const layoutPencil::Target t = layoutPencil::currentTarget();
+                      if (!t.mesh)
+                      {
+                          log::warn("Select a mesh to fill with random panels");
+                          return;
+                      }
+                      if (!t.layout)
+                          layoutPencil::run("panelLayout", {{"args", {t.mesh->path()}}});
+                      // The lines only divide panels and draw nothing of their own; the pencil shows them, and its Plates mode is next.
+                      if (viewportTools::activeId() != layoutPencil::kToolId)
+                          layoutPencil::startPencil(layoutPencil::Mode::Lines);
+                      layoutPencil::run("randomPanels", {{"args", {t.mesh->path()}}});
+                      layoutPencil::paletteChanged();
+                  },
+                  .doc = "Fill the selected mesh's panel layout with random rectangular panels: lines on its sharp edges, then cuts "
+                         "across each side. Replaces the lines drawn so far. Change the seed in the popup for another arrangement.",
+                  .icon = "layout-grid",
+                  .keywords = randomWords});
     actions::add({.id = "layout.loosen",
                   .label = "Loosen Lines",
                   .category = "Mesh",

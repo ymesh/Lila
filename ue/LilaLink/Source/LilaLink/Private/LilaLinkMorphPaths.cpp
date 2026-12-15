@@ -256,7 +256,7 @@ TSharedPtr<FJsonValue> MorphPaths(const TSharedPtr<FJsonObject>& Params, FString
 		const FString ExistingPath = FPackageName::ObjectPathToPackageName(Existing->GetPathName());
 		Warnings.Add(MakeShared<FJsonValueString>(
 			ExistingPath.EndsWith(TEXT("_Expressions"))
-				? FString::Printf(TEXT("%s runs Lila's expression rig, which drives the morph shapes already; use one or the other"), *ExistingPath)
+				? FString::Printf(TEXT("%s runs Lila's expression rig, which drives the morph shapes already. Use one or the other"), *ExistingPath)
 				: FString::Printf(TEXT("%s already has the post-process Anim Blueprint %s: add a Lila Morph Paths node to it"), *MeshPath, *ExistingPath)));
 	}
 	Mesh->PostEditChange();

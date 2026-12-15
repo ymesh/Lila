@@ -276,7 +276,7 @@ public:
             strokeTo(e, view);
             return true;
         }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
         return false;
     }
 

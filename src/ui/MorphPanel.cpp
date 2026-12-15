@@ -1,8 +1,10 @@
 #include "ui/MorphPanel.h"
 
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
+#include "core/PrefStore.h"
 #include "scene/Drivers.h"
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
@@ -21,6 +23,7 @@
 #include "ui/UiCommon.h"
 #include "ui/ValueReset.h"
 #include "ui/ViewportHooks.h"
+#include "ui/ViewportTool.h"
 #include "ui/Overlay.h"
 
 #include <QApplication>
@@ -59,9 +62,20 @@ constexpr int kTargetRole = Qt::UserRole;
 constexpr int kWeightSliderSteps = 1000;
 
 std::string gCurrentTarget;
-/** The current target's paths are drawn in the viewport while the panel shows. */
-bool gShowPaths = true;
+constexpr const char* kShowPathsKey = "/morphs/showPaths";
+constexpr const char* kShowPathsAction = "deform.showMorphPaths";
 QPointer<QWidget> gMorphPanel;
+/** The weight slider last pressed. */
+QPointer<QSlider> gWeightSlider;
+
+bool pathsShown() { return PrefStore::get().value<bool>("general", kShowPathsKey, false); }
+
+/** The panel's toggle follows the pref, which the menus, hotkeys and the prefs file also change. */
+void syncPathsButton()
+{
+    if (auto* b = gMorphPanel ? gMorphPanel->findChild<QToolButton*>("morphShowPaths") : nullptr)
+        b->setChecked(pathsShown());
+}
 
 /** The morph of the lead selection: a mesh's, a target's, or the morph itself. */
 std::string selectedMorph()
@@ -115,10 +129,13 @@ void pivotFromSelected(const std::string& target)
 
 uint64_t gPathsVersion = 0;
 
-/** The current target's point paths (only the farthest moving points), and its pivot in Pivot mode, while the panel shows. */
+/**
+ * The current target's point paths (only the farthest moving points), and its pivot in Pivot mode, while the panel shows.
+ * Hidden during a weight slider drag, which is for judging the shape.
+ */
 void drawPaths(render::FrameState& f, OverlayPainter&, const ViewInfo&)
 {
-    if (!gShowPaths || !gMorphPanel || !gMorphPanel->isVisible())
+    if (!pathsShown() || !gMorphPanel || !gMorphPanel->isVisible() || (gWeightSlider && gWeightSlider->isSliderDown()))
         return;
     const std::string t = currentMorphTarget();
     static std::string cachedFor;
@@ -403,9 +420,22 @@ MorphTargetsPanel::MorphTargetsPanel(QWidget* parent) : QWidget(parent)
     });
     bar->addWidget(controls::push("deform.editMorphTarget", this, "Edit"));
     bar->addWidget(controls::overflow({"deform.addInBetween", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "deform.extractMorphTarget",
-                                       "deform.setMorphTarget", "deform.sculptCorrective", "deform.addCorrective"},
+                                       "deform.setMorphTarget", "deform.transferMorphTargets", "deform.sculptCorrective", "deform.addCorrective"},
                                       this));
     bar->addStretch(1);
+    QToolButton* paths = toolButton(this, "route", QString::fromStdString(actions::tooltip(kShowPathsAction)));
+    paths->setObjectName("morphShowPaths");
+    paths->setCheckable(true);
+    paths->setChecked(pathsShown());
+    connect(paths, &QToolButton::clicked, this, [] {
+        actions::run(json(kShowPathsAction));
+        syncPathsButton();
+    });
+    mPrefListener = PrefStore::get().onChanged([](const std::string& file) {
+        if (file == "general")
+            syncPathsButton();
+    });
+    bar->addWidget(paths);
     QToolButton* trash = toolButton(this, "trash", QString::fromStdString(actions::tooltip("deform.removeMorphTarget")));
     connect(trash, &QToolButton::clicked, this, [] { actions::run(json("deform.removeMorphTarget")); });
     bar->addWidget(trash);
@@ -477,7 +507,11 @@ MorphTargetsPanel::MorphTargetsPanel(QWidget* parent) : QWidget(parent)
     refresh();
 }
 
-MorphTargetsPanel::~MorphTargetsPanel() { Graph::current().removeListener(mGraphListener); }
+MorphTargetsPanel::~MorphTargetsPanel()
+{
+    Graph::current().removeListener(mGraphListener);
+    PrefStore::get().removeOnChanged(mPrefListener);
+}
 
 void MorphTargetsPanel::showEvent(QShowEvent* e)
 {
@@ -574,7 +608,11 @@ void MorphTargetsPanel::refresh()
         if (driven)
             item->setForeground(kName, dim);
         auto start = std::make_shared<double>(weight);
-        connect(slider, &QSlider::sliderPressed, this, [start, value] { *start = value->value(); });
+        connect(slider, &QSlider::sliderPressed, this, [slider, start, value] {
+            *start = value->value();
+            gWeightSlider = slider;
+            viewportTools::requestRedraw();
+        });
         connect(slider, &QSlider::valueChanged, this, [slider, value, node](int v) {
             const double w = double(v) / kWeightSliderSteps;
             value->blockSignals(true);
@@ -587,12 +625,13 @@ void MorphTargetsPanel::refresh()
             const double w = double(slider->value()) / kWeightSliderSteps;
             previewWeight(node, *start);
             runUi("setAttr", {{"args", {node + ".weight", w}}});
+            viewportTools::requestRedraw();
         });
         connect(value, &QDoubleSpinBox::valueChanged, this, [node](double w) { runUi("setAttr", {{"args", {node + ".weight", w}}}); });
         mTree->setItemWidget(item, kSlider, slider);
         mTree->setItemWidget(item, kValue, value);
 
-        auto* edit = toolButton(mTree, "pencil", "Edit Target\nSculpt this target on an edit mesh; click again to bake it back");
+        auto* edit = toolButton(mTree, "pencil", "Edit Target\nSculpt this target on an edit mesh. Click again to bake it back.");
         edit->setCheckable(true);
         edit->setChecked(t["editing"].is_string());
         connect(edit, &QToolButton::clicked, this, [node](bool on) { runUi("editMorphTarget", {{"args", {node}}, {"on", on}}); });
@@ -647,9 +686,6 @@ void MorphTargetsPanel::fillTargetMenu(QMenu* menu, QTreeWidgetItem* item)
     path->addSeparator();
     path->addAction("Pivot From Selected", this, [node] { pivotFromSelected(node); })
         ->setEnabled(mode == scene::morphs::Interpolation::Pivot);
-    QAction* show = path->addAction("Show Paths", this, [](bool on) { gShowPaths = on; });
-    show->setCheckable(true);
-    show->setChecked(gShowPaths);
 
     // Control Rig's easing names come in families (quadraticEaseIn, quadraticEaseOut ...): one submenu per family.
     QMenu* response = menu->addMenu("Response");
@@ -716,7 +752,7 @@ DrivenChannelsPanel::DrivenChannelsPanel(QWidget* parent) : QWidget(parent)
             runUi("editDrivenChannel", {{"args", {c}}, {"curveName", name.toStdString()}});
     });
     bar->addStretch(1);
-    QToolButton* trash = toolButton(this, "trash", "Delete Channel\nDelete the current channel; the driven plug keeps its value");
+    QToolButton* trash = toolButton(this, "trash", "Delete Channel\nDelete the current channel. The driven plug keeps its value.");
     connect(trash, &QToolButton::clicked, this, [this] {
         if (std::string c = current(); !c.empty())
             runUi("removeDrivenChannel", {{"args", {c}}});
@@ -924,7 +960,7 @@ void registerMorphUi()
     cmd("deform.morph", "Morph", "morph", json::object(), "morph()",
         "Select the target meshes, then the base last: the base gets a morph target per target, exported to Unreal as morph targets.");
     cmd("deform.addMorphTarget", "Add Morph Target", "addMorphTarget", json::object(), "addMorphTarget()",
-        "Select the base mesh (or its morph) first, then the new targets; with just the base, adds an empty target to sculpt.");
+        "Select the base mesh (or its morph) first, then the new targets. With just the base, it adds an empty target to sculpt.");
     onCurrent("deform.editMorphTarget", "Edit Morph Target", "editMorphTarget", json::object(),
               "Toggle edit mode on the current morph target: sculpt its shape on an edit mesh, run again to bake it back.");
     onCurrent("deform.extractMorphTarget", "Extract Morph Target", "extractMorphTarget", json::object(),
@@ -954,11 +990,36 @@ void registerMorphUi()
                   .enabled = [] { return !currentMorphTarget().empty(); },
                   .doc = "Puts the current morph target's pivot at the selected node, for the Pivot path: a locator at the eye's centre "
                          "swings a lid over the eye."});
+    actions::add({.id = kShowPathsAction,
+                  .label = "Show Morph Paths",
+                  .category = "Deform",
+                  .run =
+                      [] {
+                          PrefStore::get().set("general", kShowPathsKey, !pathsShown());
+                          syncPathsButton();
+                          viewportTools::requestRedraw();
+                      },
+                  .doc = "Draws the paths points take to the current morph target, while the Morph Targets panel is visible.",
+                  .checked = [] { return pathsShown(); },
+                  .icon = "route",
+                  .keywords = {"hide morph paths", "morph guides", "blendshape paths", "blend shape paths"}});
     viewportHooks::addDrawer("lila.morphPaths", drawPaths);
     onCurrent("deform.flipMorphTarget", "Flip Morph Target", "mirrorMorphTarget", {{"mode", "flip"}},
               "Mirrors the current morph target to the other side as a new target, left and right swapped in its name.");
     onCurrent("deform.symmetrizeMorphTarget", "Symmetrize Morph Target", "mirrorMorphTarget", {{"mode", "symmetrize"}},
               "Copies one side of the current morph target onto the other.");
+    cmd("deform.transferMorphTargets", "Transfer Morph Targets", "transferMorphTargets", json::object(), "transferMorphTargets()",
+        "Select the mesh with the morph targets, then the retopologized meshes: each gets the same targets, with in-betweens and drivers.");
+    {
+        ops::options::Override o;
+        o.order = {"space", "normalAngle", "matchShells", "uvSet", "smooth", "drivers"};
+        o.labels = {{"normalAngle", "Facing Limit"}, {"matchShells", "Match Shells"}, {"smooth", "Smooth Passes"}, {"drivers", "Copy Drivers"}};
+        o.choices["space"] = {{"surface", "Surface"}, {"uv", "UV Layout"}};
+        o.ranges["normalAngle"] = {0.0, 180.0, 5.0, " deg"};
+        o.enabledWhen["normalAngle"] = {"space", {"surface"}};
+        o.enabledWhen["uvSet"] = {"space", {"uv"}};
+        ops::options::setOverride("transferMorphTargets", std::move(o));
+    }
     actions::add({.id = "deform.removeMorphTarget",
                   .label = "Remove Morph Target",
                   .category = "Deform",
@@ -972,7 +1033,7 @@ void registerMorphUi()
     cmd("deform.sculptCorrective", "Sculpt Corrective", "sculptCorrective", json::object(), "sculptCorrective()",
         "Pose the rig and select the skinned mesh: makes a copy of the posed mesh to sculpt the fix on.");
     cmd("deform.addCorrective", "Add Corrective", "addCorrective", json::object(), "addCorrective()",
-        "Select the corrective sculpt: it becomes a morph target applied before skinning, driven by the posed joint so it shows at this pose.");
+        "Select the corrective sculpt. It becomes a morph target applied before skinning, and the posed joint drives it so it shows at this pose.");
     cmd("deform.poseDriver", "Pose Driver", "poseDriver", json::object(), "poseDriver()",
         "Makes a pose driver for the selected joint: 1 at its pose now, 0 at rest. Connect its output to drive anything.");
     cmd("deform.setPoseDriverTarget", "Set Pose Driver Target", "setPoseDriverTarget", json::object(), "setPoseDriverTarget()",
@@ -1013,5 +1074,7 @@ void registerMorphUi()
     for (const char* id : {"deform.morph", "deform.addMorphTarget", "deform.editMorphTarget", "deform.extractMorphTarget", "deform.removeMorphTarget", "window.morphTargets"})
         if (Action* a = actions::registry().find(id))
             a->keywords = {"blendshape", "blend shape"};
+    if (Action* a = actions::registry().find("deform.transferMorphTargets"))
+        a->keywords = {"blendshape", "blend shape", "copy blendshapes", "transfer blendshapes", "shape transfer", "retopology morphs", "wrap"};
 }
 } // namespace lila::ui

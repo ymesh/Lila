@@ -755,8 +755,8 @@ void registerBakeCageView()
                   .label = "Live Bake Preview",
                   .category = "Bake",
                   .run = [] { setLivePreview(!livePreview()); },
-                  .doc = "Toggles live preview bakes: shown and painted groups rebake a low resolution normal map in memory as their "
-                         "cage changes, drawn on the lows with missed rays glowing red. Nothing is written.",
+                  .doc = "Toggles live preview bakes. Shown and painted groups rebake a low resolution normal map in memory as their "
+                         "cage changes. It is shown on the lows with missed rays glowing red. Nothing is written.",
                   .python = "lila.ui.run_action(\"bake.livePreview\")"});
     actions::add({.id = "bake.autoPaintCage",
                   .label = "Auto Paint Cage",

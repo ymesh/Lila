@@ -151,6 +151,38 @@ TEST_CASE("overlap solver: chain distribution, tip scales and global multipliers
     CHECK(applied.style.weight == Approx(0.25));
 }
 
+TEST_CASE("overlap solver: external force and torque scale independently")
+{
+    overlap::BoneSettings b;
+    b.response.inertia = 0.0;
+    b.response.forceScale = 0.5;
+    b.response.torqueScale = 0.0;
+    overlap::Context ctx;
+    ctx.force = glm::dvec3(100, 0, 0);
+    ctx.torque = glm::dvec3(0, 0, 2);
+    overlap::BoneState s;
+    overlap::reset(s, glm::dvec3(0), glm::dquat(1, 0, 0, 0));
+    overlap::integrate(b, s, glm::dvec3(0), glm::dquat(1, 0, 0, 0), 0.1, ctx);
+    const double denom = 1.0 + 0.1 * 12.0 + 0.01 * 250.0;
+    CHECK(s.velocity.x == Approx(50.0 * 0.1 / denom).epsilon(1e-15));
+    CHECK(s.angularVelocity == glm::dvec3(0.0));
+
+    b.response.forceScale = 0.0;
+    b.response.torqueScale = 0.25;
+    overlap::reset(s, glm::dvec3(0), glm::dquat(1, 0, 0, 0));
+    overlap::integrate(b, s, glm::dvec3(0), glm::dquat(1, 0, 0, 0), 0.1, ctx);
+    CHECK(s.velocity == glm::dvec3(0.0));
+    CHECK(s.angularVelocity.z == Approx(0.5 * 0.1 / denom).epsilon(1e-15));
+
+    // The node-wide multipliers scale each share on its own.
+    overlap::Global g;
+    g.force = 2.0;
+    g.torque = 3.0;
+    const overlap::BoneSettings applied = g.apply(b);
+    CHECK(applied.response.forceScale == 0.0);
+    CHECK(applied.response.torqueScale == Approx(0.75));
+}
+
 TEST_CASE("overlap solver: stretch, rotation vectors and colliders")
 {
     CHECK(overlap::saturateStretch(0.0, 0.6, 1.8) == 1.0);
@@ -318,6 +350,176 @@ TEST_CASE("overlap extension: a looping take gives a seamless loop")
             if (auto s = g.source({anim::blendFor(g, m, l), anim::BlendNode::kInputB, k}))
                 anyLoop = anyLoop || anim::curveLoops(*g.node(s->node));
     CHECK(anyLoop);
+}
+
+namespace
+{
+/** Every simulated frame 0..30 of the scene's Overlap. */
+std::vector<std::vector<glm::dmat4>> simulateAll(Graph& g, NodeId on)
+{
+    sim::clearCache(g);
+    std::vector<std::vector<glm::dmat4>> out;
+    for (int64_t f = 0; f <= 30; ++f)
+        out.push_back(sim::simulate(g, on, f)->world);
+    return out;
+}
+
+bool sameFrames(const std::vector<std::vector<glm::dmat4>>& a, const std::vector<std::vector<glm::dmat4>>& b)
+{
+    for (size_t f = 0; f < a.size(); ++f)
+        if (std::memcmp(a[f].data(), b[f].data(), a[f].size() * sizeof(glm::dmat4)) != 0)
+            return false;
+    return true;
+}
+
+size_t outputIndex(Graph& g, NodeId on, const char* joint)
+{
+    const sim::Info info = sim::info(g, on);
+    for (size_t i = 0; i < info.outputs.size(); ++i)
+        if (g.node(info.outputs[i])->name() == joint)
+            return i;
+    FAIL("no output named " << joint);
+    return 0;
+}
+
+/** Where a joint's animation puts it at each frame 0..30. */
+std::vector<glm::dvec3> animatedPositions(Graph& g, const char* joint)
+{
+    std::vector<glm::dvec3> out;
+    for (int f = 0; f <= 30; ++f)
+    {
+        run("currentTime", {{"args", {f / 30.0}}});
+        g.evaluate();
+        out.push_back(glm::dvec3(g.find(joint)->as<glm::dmat4>(Transform::kWorldMatrix)[3]));
+    }
+    return out;
+}
+} // namespace
+
+TEST_CASE("overlap extension: force and torque shares load from older scenes' wind scale")
+{
+    loadOverlap();
+    Graph& g = Graph::current();
+    tailScene(false);
+    run("createOverlap", {{"args", {"tail_01"}}});
+    run("setAttr", {{"args", {"root_overlap.windStrength", 300.0}}});
+    const NodeId on = g.find("root_overlap")->id();
+    run("setAttr", {{"args", {"tail_01_chain.windScale", 0.5}}});
+    const auto old = simulateAll(g, on);
+    run("setAttr", {{"args", {"tail_01_chain.windScale", 1.0}}});
+    run("setAttr", {{"args", {"tail_01_chain.forceScale", 0.5}}});
+    run("setAttr", {{"args", {"tail_01_chain.torqueScale", 0.5}}});
+    CHECK(sameFrames(simulateAll(g, on), old));
+    // The node-wide force multiplier stands in for the chain's.
+    run("setAttr", {{"args", {"tail_01_chain.forceScale", 1.0}}});
+    run("setAttr", {{"args", {"root_overlap.forceScale", 0.5}}});
+    CHECK(sameFrames(simulateAll(g, on), old));
+}
+
+TEST_CASE("overlap extension: an alpha channel scales a joint's blend")
+{
+    loadOverlap();
+    Graph& g = Graph::current();
+    tailScene(false);
+    run("createOverlap", {{"args", {"tail_01"}}});
+    const NodeId on = g.find("root_overlap")->id();
+    const auto reference = simulateAll(g, on);
+    const size_t first = outputIndex(g, on, "tail_01");
+    const std::vector<glm::dvec3> animated = animatedPositions(g, "tail_01");
+
+    // A channel that isn't there reads as 1.
+    run("setAttr", {{"args", {"tail_01_chain.alphaChannel", "nothing.here"}}});
+    CHECK(sameFrames(simulateAll(g, on), reference));
+
+    // A bare name is an attribute of the Overlap node.
+    run("addAttr", {{"args", {"root_overlap"}}, {"longName", "tailFade"}, {"attributeType", "double"}, {"defaultValue", 1.0}});
+    run("setAttr", {{"args", {"tail_01_chain.alphaChannel", "tailFade"}}});
+    CHECK(sameFrames(simulateAll(g, on), reference));
+
+    run("setAttr", {{"args", {"root_overlap.tailFade", 0.0}}});
+    const auto off = simulateAll(g, on);
+    for (size_t f = 0; f < off.size(); ++f)
+        for (size_t i = 0; i < off[f].size(); ++i)
+            if (i == first)
+                CHECK(glm::length(glm::dvec3(off[f][i][3]) - animated[f]) < 1e-9);
+
+    // Half: the chain's first joint lands halfway between its animation and the full overlap.
+    run("setAttr", {{"args", {"root_overlap.tailFade", 0.5}}});
+    const auto half = simulateAll(g, on);
+    double moved = 0.0;
+    for (size_t f = 0; f < half.size(); ++f)
+    {
+        const glm::dvec3 full(reference[f][first][3]);
+        CHECK(glm::length(glm::dvec3(half[f][first][3]) - (animated[f] + full) * 0.5) < 1e-9);
+        moved = std::max(moved, glm::length(full - animated[f]));
+    }
+    CHECK(moved > 0.1);
+
+    // Values clamp to 0..1, and a joint's own channel multiplies the chain's.
+    run("setAttr", {{"args", {"root_overlap.tailFade", 3.0}}});
+    CHECK(sameFrames(simulateAll(g, on), reference));
+    run("addOverlapJoint", {{"args", {"tail_01"}}});
+    run("setAttr", {{"args", {"tail_01_overlapJoint.alphaChannel", "root_overlap.tailFade"}}});
+    run("setAttr", {{"args", {"root_overlap.tailFade", 0.0}}});
+    const auto both = simulateAll(g, on);
+    for (size_t f = 0; f < both.size(); ++f)
+        CHECK(glm::dvec3(both[f][first][3]) == glm::dvec3(off[f][first][3]));
+}
+
+TEST_CASE("overlap extension: a state switch blends its multipliers over the blend time")
+{
+    loadOverlap();
+    Graph& g = Graph::current();
+    tailScene(false);
+    run("createOverlap", {{"args", {"tail_01"}}});
+    run("setAttr", {{"args", {"tail_01_chain.maxOffset", 1000.0}}});
+    const NodeId on = g.find("root_overlap")->id();
+    const auto plain = simulateAll(g, on);
+
+    // Exaggeration scales the output only, so the state's share shows as the ratio of the deviations.
+    const std::string big = run("addOverlapState", {{"args", {"big"}}, {"overlap", "root_overlap"}});
+    run("setAttr", {{"args", {big + ".exaggerationScale", 3.0}}});
+    CHECK(run("setOverlapState", {{"args", {"none"}}, {"key", true}}) == 0);
+    CHECK(sameFrames(simulateAll(g, on), plain));
+    run("currentTime", {{"args", {10.0 / 30.0}}});
+    CHECK(run("setOverlapState", {{"args", {"big"}}, {"key", true}}) == 1);
+    const double blend = 0.2;
+    run("setAttr", {{"args", {"root_overlap.stateBlend", blend}}});
+
+    const auto states = simulateAll(g, on);
+    const size_t first = outputIndex(g, on, "tail_01");
+    const std::vector<glm::dvec3> animated = animatedPositions(g, "tail_01");
+    std::vector<double> ratio;
+    for (size_t f = 0; f < states.size(); ++f)
+    {
+        const double base = glm::length(glm::dvec3(plain[f][first][3]) - animated[f]);
+        ratio.push_back(base > 1e-3 ? glm::length(glm::dvec3(states[f][first][3]) - animated[f]) / base : -1.0);
+    }
+    int between = 0;
+    double last = 1.0;
+    for (size_t f = 0; f < ratio.size(); ++f)
+    {
+        if (ratio[f] < 0.0)
+            continue;
+        if (f < 10)
+            CHECK(ratio[f] == Approx(1.0).epsilon(1e-9));
+        if (double(f) / 30.0 >= 10.0 / 30.0 + blend + 1e-9)
+            CHECK(ratio[f] == Approx(3.0).epsilon(1e-9));
+        // A frame moves the share at most 2 * frame / blend: no step at the switch.
+        CHECK(ratio[f] - last <= 2.0 * (1.0 / 30.0) / blend * (1.0 + 1e-6));
+        CHECK(ratio[f] >= last - 1e-9);
+        between += ratio[f] > 1.0 + 1e-6 && ratio[f] < 3.0 - 1e-6;
+        last = ratio[f];
+    }
+    CHECK(between >= 2);
+
+    // A simulation starting in a state starts settled in it.
+    run("cutKey", {{"args", {"root_overlap.state"}}});
+    run("setAttr", {{"args", {"root_overlap.state", 1}}});
+    const auto held = simulateAll(g, on);
+    const double base = glm::length(glm::dvec3(plain[5][first][3]) - animated[5]);
+    REQUIRE(base > 1e-3);
+    CHECK(glm::length(glm::dvec3(held[5][first][3]) - animated[5]) / base == Approx(3.0).epsilon(1e-9));
 }
 
 TEST_CASE("overlap extension: unloading takes everything it registered")

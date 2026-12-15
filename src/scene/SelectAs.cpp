@@ -413,7 +413,7 @@ void registerSelectAsCommands()
     ops::registerCommand({
         .name = "autoSelectAs",
         .doc = "Point helper joints (twist, corrective, muscle bones by name) at their nearest non-helper ancestor, "
-               "preferring one weighted on the same skin. Works on the joints and everything under them, every joint "
+               "preferring one weighted on the same skin. Works on the joints and their descendants, or every joint "
                "with none given or selected. Returns {joint: target} for what was (or with query, would be) set.",
         .positionalDoc = "roots",
         .flags = {
@@ -466,13 +466,13 @@ void registerSelectAsCommands()
 
     ops::registerCommand({
         .name = "selectionCandidates",
-        .doc = "The joints a click on a skinned mesh's face could mean: [{joint, role, weight}] with role redirect, "
-               "weighted, parent, child or influence, in that order.",
+        .doc = "The joints a click on a skinned mesh's face could mean. Returns [{joint, role, weight}] in order "
+               "of role, which is redirect, weighted, parent, child or influence.",
         .positionalDoc = "mesh",
         .flags = {
             {"face", "f", T::Int, nullptr, "Face id.", {}, {}, 0.0},
             {"position", "p", T::Vec3, nullptr, "World hit point, to pick the child nearest it."},
-            {"redirect", "r", T::Bool, true, "Follow selectAs; off treats the dominant joint as the click."},
+            {"redirect", "r", T::Bool, true, "Follow selectAs. Off treats the dominant joint as the click."},
         },
         .undoable = false,
         .run = [](const Args& a) -> json {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/CowVector.h"
 #include "core/Export.h"
 #include "core/UninitVector.h"
 
@@ -120,12 +121,18 @@ public:
     /** Keeps element newToOld[i] at position i. */
     void reorder(std::span<const Index> newToOld);
 
+    /** A copy holding other's values until one of the two writes them. */
+    static Attribute sharing(const Attribute& other);
+    /** The values' storage, the same for copies that share it. */
+    const void* storage() const { return mData.storage(); }
+    size_t bytes() const { return mData.bytes(); }
+
 private:
     std::string mName;
     AttrType mType;
     size_t mStride;
     alignas(16) std::byte mDefault[16] = {};
-    UninitVector<std::byte> mData;
+    CowVector<std::byte> mData;
 };
 
 /** All attributes of one domain. Element count is kept in sync by the Mesh. */
@@ -183,6 +190,9 @@ public:
 
     /** Adds any layer of other that this set lacks. */
     void mergeLayout(const AttributeSet& other);
+
+    /** Becomes a copy of other whose layers share their values until written. */
+    void shareFrom(const AttributeSet& other);
 
 private:
     std::vector<Attribute> mLayers;

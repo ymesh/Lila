@@ -565,6 +565,7 @@ Layout buildPlanned(const Site& site, const Ground& ground, const Options& o, co
         else
             l.plan = "stale";
     }
+    keepOffStreets(l);
     return l;
 }
 

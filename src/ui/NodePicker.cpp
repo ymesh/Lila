@@ -1,5 +1,6 @@
 #include "ui/NodePicker.h"
 
+#include "core/Log.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
 #include "scene/Node.h"
@@ -131,7 +132,7 @@ public:
         if (mPicker)
         {
             status.subject = mPicker->subject();
-            status.prompt = mPicker->multiple() ? "click meshes to add or remove them" : "click a mesh";
+            status.prompt = mPicker->multiple() ? "click meshes here or in the Outliner to add or remove them" : "click a mesh here or in the Outliner";
         }
         status.keys = {{"Esc", "done"}, {"RMB", "done"}};
         drawToolStatus(p, view, status);
@@ -141,6 +142,28 @@ public:
     }
 
     std::optional<QCursor> cursor() const override { return QCursor(Qt::CrossCursor); }
+
+    bool picksNodes() const override { return mPicker != nullptr; }
+    void cancelPick() override { finish(); }
+    // Esc is bound, and the hotkeys take it before the Outliner would.
+    bool hotkey(const QKeyEvent& e, std::string_view) override
+    {
+        if (e.key() != Qt::Key_Escape)
+            return false;
+        cancelPick();
+        return true;
+    }
+    void pickNode(scene::NodeId id) override
+    {
+        if (!mPicker->accepts(id))
+        {
+            log::warn("Pick: that isn't a {}", mPicker->typeText().toStdString());
+            return;
+        }
+        mPicker->pick(id);
+        if (!mPicker->multiple())
+            finish();
+    }
 
     /** Ends the tool after the event that asked, since replacing the active tool destroys it. */
     void finish()

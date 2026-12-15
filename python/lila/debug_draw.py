@@ -23,7 +23,7 @@ Open, and Show > Clear Debug Drawing (in the hotbox) clears everything.
 
 Calls are safe from any thread. Bad input never draws: NaN, infinite or absurdly far positions are dropped with a
 warning, segment counts and thickness are clamped. Past the debugDraw/maxPrimitives pref (1M lines and triangles) the
-oldest draws go first, with one warning. In batch mode draws are kept and expire the same way, with nothing shown.
+oldest draws go first, with one warning. In batch mode draws are kept and expire the same way, but they aren't shown.
 """
 
 try:
@@ -34,7 +34,7 @@ except ImportError:  # an older lila binary running against newer python files
 
 
 def channel(name, owner=None):
-    """The channel called name, made on first use and owned by the extension calling (or "python" outside one).
+    """The channel called name. It is made on first use and owned by the extension calling (or "python" outside one).
 
     Draws with persistent=True need one. Calling again with the same name returns the same channel.
     """

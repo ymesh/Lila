@@ -17,6 +17,7 @@
 #include "math/Matrix.h"
 #include "math/Transform.h"
 #include "math/Unreal.h"
+#include "scene/ComponentPick.h"
 #include "scene/ArrayGroup.h"
 #include "scene/Georef.h"
 #include "scene/SkyAtmosphere.h"
@@ -55,13 +56,7 @@ std::string assetSafe(const std::string& name)
     return out.empty() ? "Unnamed" : out;
 }
 
-/** UCX_ and the other collision proxies Unreal reads by name: part of their parent's asset, never placed themselves. */
-bool collisionProxy(const std::string& name)
-{
-    return name.starts_with("UCX_") || name.starts_with("UBX_") || name.starts_with("USP_") || name.starts_with("UCP_");
-}
-
-bool placeable(const scene::Node* n) { return n && n->type().isA("mesh") && !n->type().isA("lattice") && !collisionProxy(n->name()); }
+bool placeable(const scene::Node* n) { return n && n->type().isA("mesh") && !n->type().isA("lattice") && !scene::selectionMask::isCollisionName(n->name()); }
 
 json vec(const math::Vector& v) { return json::array({v.x, v.y, v.z}); }
 
@@ -247,7 +242,7 @@ json extrasOf(scene::Graph& g, scene::NodeId id)
 bool hasUcxChildren(scene::Graph& g, scene::NodeId src)
 {
     for (scene::NodeId c : g.children(src))
-        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && collisionProxy(n->name()))
+        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && scene::selectionMask::isCollisionName(n->name()))
             return true;
     return false;
 }
@@ -515,13 +510,13 @@ void sendInstanceColorMaterials(RpcClient& client, json& plan)
         out["secondToneGroups"] = toned;
         if (!hasFeature("instanceColor2"))
         {
-            out["secondToneNote"] = "this LilaLink has no instanceColor2: second tones went as custom data 4-7 but its materials read only the colour; update LilaLink";
+            out["secondToneNote"] = "this LilaLink has no instanceColor2. Second tones went as custom data 4-7 but its materials read only the colour. Update LilaLink";
             log::warn("unrealPlaceInstances: {}", out["secondToneNote"].get<std::string>());
         }
     }
     if (!hasFeature("instanceColor"))
     {
-        out["note"] = "this LilaLink has no instanceColor: colours went as custom data, no M_LilaInstanceColor assigned; update LilaLink";
+        out["note"] = "this LilaLink has no instanceColor. Colours went as custom data and M_LilaInstanceColor was not assigned. Update LilaLink";
         log::warn("unrealPlaceInstances: {}", out["note"].get<std::string>());
         return;
     }
@@ -608,7 +603,7 @@ std::string sourceHash(scene::Graph& g, scene::NodeId src)
         return {};
     std::string all = contentHash(*own);
     for (scene::NodeId c : g.children(src))
-        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && collisionProxy(n->name()))
+        if (const scene::Node* n = g.node(c); n && n->type().isA("mesh") && scene::selectionMask::isCollisionName(n->name()))
             if (const scene::MeshPtr hull = meshOf(c))
                 all += n->name() + meshHash(*hull);
     return slots::hex(slots::idHash(all));
@@ -772,6 +767,31 @@ std::vector<Spot> spotsOf(scene::Graph& g, scene::NodeId id, const std::string& 
 }
 
 /** What a slot placement carries besides its frame: id, type, owner and data, and actor tags game code can search by. */
+/** Trees, plants and crops: every placement's slot type is one. They go to Unreal as foliage, paintable with its Foliage tool. */
+bool vegetation(const json& list)
+{
+    if (!list.is_array() || list.empty())
+        return false;
+    for (const json& p : list)
+    {
+        const std::string t = p.value("slotType", std::string());
+        const std::string_view kind = std::string_view(t).substr(0, t.find('.'));
+        if (kind != "tree" && kind != "plant" && kind != "crop")
+            return false;
+    }
+    return true;
+}
+
+/** The placement mode for a group under mode=auto: foliage for vegetation, else HISM past the threshold, else actors. */
+std::string autoMode(const PlacementOptions& o, const json& list, bool canInstance = true)
+{
+    if (o.mode != "auto")
+        return o.mode;
+    if (vegetation(list))
+        return "foliage";
+    return int(list.size()) > o.threshold && canInstance ? "hism" : "actors";
+}
+
 json slotFields(const slots::Slot& s, const slots::Resolved& r)
 {
     json tags = json::array({"LilaSlot:" + s.id, "LilaSlotType:" + s.type});
@@ -839,7 +859,7 @@ void addUnrealSlotGroups(const scene::Node& source, const std::string& prefix, s
     for (auto& [mesh, list] : unrealMeshes)
     {
         const std::string key = prefix + "mesh:" + slots::hex(slots::idHash(mesh));
-        const std::string mode = o.mode != "auto" ? o.mode : int(list.size()) > o.threshold ? "hism" : "actors";
+        const std::string mode = autoMode(o, list);
         groups.push_back({{"key", key},
                           {"source", source.fullPath()},
                           {"sourceId", source.id()},
@@ -921,7 +941,7 @@ void addSlotSetGroups(scene::Graph& g, scene::NodeId set, const std::string& set
         const std::string hash = slots::hex(slots::idHash(vkey));
         const std::string key = prefix + "visual:" + hash;
         const std::string asset = "SM_Slot_" + assetSafe(hash);
-        const std::string mode = o.mode != "auto" ? o.mode : int(list.size()) > o.threshold ? "hism" : "actors";
+        const std::string mode = autoMode(o, list);
         groups.push_back({{"key", key},
                           {"source", n->fullPath()},
                           {"sourceId", n->id()},
@@ -956,8 +976,8 @@ json buildPlan(scene::Graph& g, const std::vector<scene::NodeId>& roots, const P
 {
     LILA_ZONE();
 
-    if (o.mode != "auto" && o.mode != "actors" && o.mode != "ism" && o.mode != "hism" && o.mode != "customHlod")
-        throw CommandError("unrealPlaceInstances: mode is auto, actors, ism, hism or customHlod, not '" + o.mode + "'");
+    if (o.mode != "auto" && o.mode != "actors" && o.mode != "ism" && o.mode != "hism" && o.mode != "customHlod" && o.mode != "foliage")
+        throw CommandError("unrealPlaceInstances: mode is auto, actors, ism, hism, customHlod or foliage, not '" + o.mode + "'");
     if (o.collision != "auto" && o.collision != "none" && o.collision != "box" && o.collision != "convex" && o.collision != "complexAsSimple" && o.collision != "ucx")
         throw CommandError("unrealPlaceInstances: collision is auto, none, box, convex, complexAsSimple or ucx, not '" + o.collision + "'");
     g.evaluate();
@@ -1011,13 +1031,13 @@ json buildPlan(scene::Graph& g, const std::vector<scene::NodeId>& roots, const P
     {
         for (const std::string& d : unreal.dropped)
             note += (note.empty() ? "" : ", ") + d;
-        note = "Unreal has three lighting channels: " + note + " dropped; lights and objects left in none of the three go on channel 0";
+        note = "Unreal has three lighting channels: " + note + " dropped. Lights and objects left in none of the three go on channel 0";
     }
     json groups = json::array();
     json gnSources = json::array();
     json slotTable = json::array();
     auto group = [&](const std::string& key, const scene::Node& n, const std::string& asset, json list) {
-        const std::string mode = o.mode != "auto" ? o.mode : int(list.size()) > o.threshold && !simulates(list) ? "hism" : "actors";
+        const std::string mode = autoMode(o, list, !simulates(list));
         json shared = mode != "actors" ? sharedComponents(list) : json();
         json out{{"key", key},
                  {"source", n.fullPath()},
@@ -1325,44 +1345,45 @@ void registerPlacementCommands()
 
     ops::registerCommand({
         .name = "unrealPlaceInstances",
-        .doc = "Send meshes to Unreal as one static mesh asset per instance source, placed in the open level: an actor per "
-               "member referencing that asset, or one instanced static mesh component (ISM or HISM) for a large group. "
-               "Lights among them go as light actors (point, spot, directional, rect; discs as square rect lights, domes skipped). "
-               "Lighting channels map onto Unreal's three: default is channel 0, the next two channels the sent nodes use (in "
-               "scene order) 1 and 2; any more are dropped, with a warning naming them, and what is left in none goes on 0. "
-               "Placements are keyed by each node's linkId, given on the first send and saved with the scene, so sending "
+        .doc = "Send meshes to Unreal as one static mesh asset per instance source and place it in the open level. Each member "
+               "gets an actor referencing that asset, or a large group gets one instanced static mesh component (ISM or HISM). "
+               "Lights among them go as light actors (point, spot, directional, rect). Discs go as square rect lights and domes are "
+               "skipped. Lighting channels map onto Unreal's three. The default is channel 0, and the next two channels the sent "
+               "nodes use (in scene order) are 1 and 2. Any more are dropped with a warning naming them, and what is left in none "
+               "goes on 0. Placements are keyed by each node's linkId, given on the first send and saved with the scene. Sending "
                "a group again moves, adds and removes its actors to match, also after a rename or reopening the scene. "
-               "Validators run first: a blocking issue stops the send, others come back in issues. "
-               "Slots (slotSet nodes, Slots geometry nodes) go keyed by slot id: as actors of their payload's Unreal class, instances "
-               "of its Unreal mesh, or their Lila visual; actors carry the tags LilaSlot:<id>, LilaSlotType:<type> and "
+               "Validators run first. A blocking issue stops the send and others come back in issues. "
+               "Slots (slotSet nodes, Slots geometry nodes) are keyed by slot id. They go as actors of their payload's Unreal class, "
+               "instances of its Unreal mesh, or their Lila visual. Actors have the tags LilaSlot:<id>, LilaSlotType:<type> and "
                "LilaSlotData:<key>=<value>, and every slot is listed in the slotTable data asset. A slot rule or override change "
                "sends the last slot roots again while auto-sync is on. "
                "Returns the plan, with each group's import and placement results when wait=True.",
         .positionalDoc = "objects",
-        .flags = {{"folder", "f", T::String, "/Game/Lila/Instances", "Content folder the assets go in; each is SM_<source name>, with part of the source's link id appended when another mesh in the scene has the same name. The name is saved on the source, so it never changes."},
+        .flags = {{"folder", "f", T::String, "/Game/Lila/Instances", "Content folder the assets go in. Each is SM_<source name>, with part of the source's link id appended when another mesh in the scene has the same name. The name is saved on the source, so it never changes."},
                   {"mode", "m", T::String, "auto",
-                   "How members are placed: actors, ism, hism, auto (actors up to threshold members, then hism), or customHlod "
-                   "(World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies).",
-                   {"auto", "actors", "ism", "hism", "customHlod"}},
+                   "How members are placed: actors, ism, hism, foliage (instances of the level's foliage, one foliage type per mesh, "
+                   "paintable with the Foliage tool), auto (foliage for trees and plants, otherwise actors up to threshold members, then "
+                   "hism), or customHlod (World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies).",
+                   {"auto", "actors", "ism", "hism", "foliage", "customHlod"}},
                   {"threshold", "t", T::Int, nullptr, "auto switches to hism above this many members (default the unreal pref /instanceThreshold, 50).", {}, {}, 0.0},
                   {"lightingChannels", "lc", T::Bool, true,
                    "Set the actors' and lights' Lighting Channels from Lila's channels. The plan's lightingChannels lists the "
                    "channels, lights and objects, the Unreal slot of each channel and any dropped."},
                   {"collision", "col", T::String, "auto",
-                   "Collision the assets get: auto (ucx for a source with UCX_ children or a Stagehand body's hulls, else "
-                   "complexAsSimple), none (the placed actors and instances don't collide either), box, convex (Unreal's auto "
-                   "convex decomposition), complexAsSimple (the render mesh) or ucx (the hulls only; a source's UCX_ child "
-                   "meshes go with it, and its other children into the asset too).",
+                   "Collision the assets get. With auto it is ucx for a source with UCX_ children or a Stagehand body's hulls, else "
+                   "complexAsSimple. With none, the placed actors and instances don't collide either. The others are box, convex "
+                   "(Unreal's auto convex decomposition), complexAsSimple (the render mesh) and ucx (the hulls only). With ucx, "
+                   "a source's UCX_ child meshes go with it, and its other children into the asset too.",
                    {"auto", "none", "box", "convex", "complexAsSimple", "ucx"}},
                   {"nanite", "na", T::Bool, false, "Build Nanite data for the assets."},
                   {"naniteOffMaterials", "nom", T::List, json::array(),
                    "With nanite: assets using any of these materials go without Nanite (translucent ones, which Nanite can't draw)."},
-                  {"hlodLayer", "hl", T::String, "", "HLOD layer asset path for the placed actors, or none to leave them out of HLOD generation; with mode=customHlod the Custom HLOD Actor layer, made when missing (default /Game/Lila/HLOD/HL_LilaCustom)."},
+                  {"hlodLayer", "hl", T::String, "", "HLOD layer asset path for the placed actors, or none to leave them out of HLOD generation. With mode=customHlod it is the Custom HLOD Actor layer, made when missing (default /Game/Lila/HLOD/HL_LilaCustom)."},
                   {"linkedHlodLayer", "lhl", T::String, "", "mode=customHlod: the HLOD layer whose unloading shows these, or default for the level's default HLOD layer (far proxies)."},
                   {"resend", "rs", T::Bool, false, "Send every group, also the ones the level already holds unchanged."},
                   {"validate", "va", T::Bool, true,
-                   "Run the validators first: an issue blocking unrealPlaceInstances, \"unreal\" or \"*\" on what is sent stops "
-                   "the send; other issues come back in the result's issues."},
+                   "Run the validators first. An issue blocking unrealPlaceInstances, \"unreal\" or \"*\" on what is sent stops "
+                   "the send. Other issues come back in the result's issues."},
                   {"slotTable", "stb", T::String, "/Game/Lila/Slots/DA_LilaSlotTable",
                    "Data asset the sent slots are listed in (id, type, owner, class, mesh, data, transform), for game code to look slots up by id."},
                   {"dryRun", "", T::Bool, false, "Return the plan without exporting or contacting Unreal."},
@@ -1432,7 +1453,7 @@ void registerPlacementCommands()
             if (withoutNanite)
                 plan["naniteOff"] = withoutNanite;
             if (!plan["slotTable"].empty() && !hasFeature("slots"))
-                log::warn("unrealPlaceInstances: the LilaLink plugin predates slots; rebuild it from Lila's ue/LilaLink for slot classes, tags and the slot table");
+                log::warn("unrealPlaceInstances: the LilaLink plugin predates slots. Update it with File > Install LilaLink in Project... for slot classes, tags and the slot table");
             try
             {
                 Link::get().ensureConnected();
@@ -1443,7 +1464,7 @@ void registerPlacementCommands()
             }
             if (!plan["lights"].empty() && !hasFeature("lights"))
             {
-                log::warn("unrealPlaceInstances: the LilaLink plugin predates lights; rebuild it from Lila's ue/LilaLink to send them");
+                log::warn("unrealPlaceInstances: the LilaLink plugin predates lights. Update it with File > Install LilaLink in Project... to send them");
                 plan["lights"] = json::array();
             }
 
@@ -1453,13 +1474,13 @@ void registerPlacementCommands()
                 if (hasFeature("georeference"))
                     plan["georeference"] = std::move(geo);
                 else
-                    log::warn("unrealPlaceInstances: the LilaLink plugin predates georeferencing; rebuild it from Lila's ue/LilaLink so the level lands on the scene's location");
+                    log::warn("unrealPlaceInstances: the LilaLink plugin predates georeferencing. Update it with File > Install LilaLink in Project... so the level is placed at the scene's location");
             }
 
             const std::string hlod = a.get<std::string>("hlodLayer", "");
             const std::string linkedHlod = a.get<std::string>("linkedHlodLayer", "");
             if (o.mode == "customHlod" && !hasFeature("customHlod"))
-                throw CommandError("unrealPlaceInstances: the LilaLink plugin predates Custom HLOD actors; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealPlaceInstances: the LilaLink plugin predates Custom HLOD actors. Update it with File > Install LilaLink in Project...");
             const std::string slotTablePath = a.get<std::string>("slotTable", "/Game/Lila/Slots/DA_LilaSlotTable");
             if (!plan["slotTable"].empty())
             {
@@ -1491,7 +1512,7 @@ void registerPlacementCommands()
                     if (geo.ok && geo.result.value("cesium", false))
                     {
                         moveOntoGlobe(plan);
-                        log::info("Unreal: Cesium lays the level out on the globe; placements moved from the scene's grid onto it");
+                        log::info("Unreal: Cesium lays the level out on the globe, so placements moved from the scene's grid onto it");
                     }
                 }
                 std::error_code ec;
@@ -1693,8 +1714,8 @@ void registerPlacementCommands()
     ops::registerCommand({
         .name = "unrealCustomData",
         .doc = "Name what unrealPlaceInstances sends as each placement's custom primitive data, in slot order, on the instance "
-               "sources of the given meshes: random (a stable 0 to 1 per placement), or a number, bool or vector attribute on "
-               "the members (a vector takes 3 slots), or for geometry nodes instances their instance attribute of that name. "
+               "sources of the given meshes. A name is random (a stable 0 to 1 per placement) or a number, bool or vector attribute "
+               "on the members (a vector takes 3 slots). For geometry nodes instances it can be their instance attribute of that name. "
                "A material reads slot n with PerInstanceCustomData (ISM/HISM) or CustomPrimitiveData (actors). "
                "With query=True, returns the names. Default [\"random\"].",
         .positionalDoc = "objects",
@@ -1735,9 +1756,9 @@ void registerPlacementCommands()
 
     ops::registerCommand({
         .name = "unrealSetGeoreference",
-        .doc = "Put Unreal's open level on the scene's place on the Earth: sets the GeoReferencing plugin's GeoReferencingSystem and "
+        .doc = "Put Unreal's open level on the scene's place on the Earth. It sets the GeoReferencing plugin's GeoReferencingSystem and "
                "Cesium for Unreal's CesiumGeoreference (whichever the project has) to the scene's georeference, so what Lila places "
-               "lands at the right spot. unrealPlaceInstances does this itself. Returns what was set.",
+               "goes to the right spot. unrealPlaceInstances does this itself. Returns what was set.",
         .undoable = false,
         .run = [](const Args&) -> json {
             json geo = scene::georef::exportJson();
@@ -1752,7 +1773,7 @@ void registerPlacementCommands()
                 throw CommandError(std::string("not connected to Unreal: ") + e.what());
             }
             if (!hasFeature("georeference"))
-                throw CommandError("unrealSetGeoreference: the LilaLink plugin predates georeferencing; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSetGeoreference: the LilaLink plugin predates georeferencing. Update it with File > Install LilaLink in Project...");
             std::shared_ptr<RpcClient> client = Link::get().client();
             if (!client)
                 throw CommandError("not connected to Unreal");

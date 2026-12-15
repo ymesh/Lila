@@ -1405,13 +1405,13 @@ void install(QWidget* main)
     });
 
     Action toggle{"view.presenter", "Presenter Mode", "View", [] { setEnabled(!enabled()); }, nullptr,
-                  "Shows the keys you press, the actions you run with their menu path and hotkey, the tool and mode, captions and "
-                  "a cursor highlight over Lila's window, for streams and tutorials. It ignores the mouse."};
+                  "Shows the keys you press and the actions you run with their menu path and hotkey. Also shows the tool and mode, "
+                  "captions and a cursor highlight over Lila's window, for streams and tutorials. It ignores the mouse."};
     toggle.checked = [] { return enabled(); };
     actions::add(std::move(toggle));
     Action layout{"view.presenterLayout", "Edit Presenter Layout", "View", [] { setEditing(!editing()); }, [] { return enabled(); },
-                  "While on, the presenter's blocks take the mouse: drag to move them, scroll to scale them, right-click for "
-                  "more, and pick which elements show."};
+                  "While on, the presenter's blocks take the mouse. Drag to move them and scroll to scale them. Right-click for "
+                  "more and to pick which elements show."};
     layout.checked = [] { return editing(); };
     actions::add(std::move(layout));
     actions::add({"view.presenterCaption", "Presenter Caption...", "View", [] { askCaption(); }, [] { return enabled(); },

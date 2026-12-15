@@ -92,7 +92,7 @@ MeshSequenceExporter::MeshSequenceExporter(QWidget* parent) : QDialog(parent)
     ff->addRow("Format", mFormat);
     auto* folderRow = new QHBoxLayout;
     mFolder = new QLineEdit(files);
-    mFolder->setToolTip("Output folder; a relative one is under the workspace.");
+    mFolder->setToolTip("Output folder. A relative one is under the workspace.");
     folderRow->addWidget(mFolder, 1);
     auto* browse = new QToolButton(files);
     browse->setIcon(icon("folder-open"));
@@ -162,7 +162,7 @@ MeshSequenceExporter::MeshSequenceExporter(QWidget* parent) : QDialog(parent)
     mNiagara->setToolTip("A Niagara system whose mesh renderer gets the frames, in order, as its meshes (for a mesh index flipbook).");
     uf->addRow("Niagara system", mNiagara);
     auto* send = new QPushButton(icon("send"), "Send to Unreal", unreal);
-    send->setToolTip("Map the meshes with these settings and send them; saving the scene then sends them again.");
+    send->setToolTip("Map the meshes with these settings and send them. Saving the scene then sends them again.");
     uf->addRow("", send);
     v->addWidget(unreal);
 

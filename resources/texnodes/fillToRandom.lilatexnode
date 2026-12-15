@@ -4,7 +4,7 @@
   "type": "fillToRandom",
   "label": "Fill to Random",
   "category": "Fill",
-  "doc": "A random gray value and colour per Flood Fill region; black outside the regions.",
+  "doc": "A random gray value and colour per Flood Fill region. Black outside the regions.",
   "inputs": [
     {
       "id": "input",

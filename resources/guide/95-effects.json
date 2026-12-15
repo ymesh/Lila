@@ -1,0 +1,34 @@
+{
+  "goals": [
+    {"id": "effects.destruction", "area": "effects", "title": "Destruction", "summary": "Fracture walls, glass and wood, then break them apart.", "keywords": ["destruction", "fracture", "break", "shatter", "explosion", "chaos", "debris"], "layout": "Effects", "docs": "destruction",
+     "steps": [
+       {"action": "destruction.fracture.concrete", "label": "Fracture", "why": "Fracture the mesh into pieces. Glass and wood have their own."},
+       {"action": "destruction.addExplosion", "why": "Add an explosion that blows it apart."},
+       {"action": "destruction.break.concrete", "label": "Break Apart", "why": "Simulate it breaking apart."},
+       {"action": "destruction.showLinks", "why": "Show which pieces hold together."}
+     ]},
+    {"id": "effects.smoke", "area": "effects", "title": "Smoke, fire and explosions", "summary": "Simulate smoke and fire and send them to Unreal as flipbooks or volumes.", "keywords": ["smoke", "fire", "explosion", "vfx", "flipbook", "niagara", "embergen", "vdb", "plume"], "layout": "Effects", "panel": "plumeToolkit", "docs": "plume", "extension": "Plume",
+     "steps": [
+       {"action": "plume.create.smoke", "label": "Smoke Preset", "why": "Start from a preset such as smoke, a campfire or an explosion."},
+       {"action": "plume.addCollider", "why": "Make the smoke flow around a mesh."},
+       {"action": "plume.sendFlipbook", "why": "Send it to Unreal as a flipbook."},
+       {"action": "plume.send", "why": "Or send it as a volume."}
+     ]},
+    {"id": "effects.tears", "area": "effects", "title": "Tears and drips", "summary": "Tears that run down a moving face, drip and splash, played back in Unreal.", "keywords": ["tears", "crying", "drops", "drip", "particles", "niagara"], "layout": "Effects", "panel": "flurryToolkit", "docs": "particles",
+     "steps": [
+       {"action": "particles.create.tears", "label": "Tears Preset", "why": "Select the face and make tears. Paint a tearMask attribute on the eye corners."},
+       {"action": "particles.sendUnreal", "why": "Send them to Unreal as a baked Niagara system."}
+     ]},
+    {"id": "effects.sparks", "area": "effects", "title": "Sparks on impact", "summary": "Sparks that burst, bounce off what they hit and streak.", "keywords": ["sparks", "impact", "hit", "particles", "embers"], "layout": "Effects", "panel": "flurryToolkit", "docs": "particles",
+     "steps": [
+       {"action": "particles.create.sparks", "label": "Sparks Preset", "why": "Select where the sparks come from, and what they hit, and make sparks."},
+       {"action": "particles.exportUsd", "why": "Export them to USD for another renderer."},
+       {"action": "particles.sendUnreal", "why": "Or send them to Unreal as a baked Niagara system."}
+     ]},
+    {"id": "effects.fog", "area": "effects", "title": "Fog and volumes", "summary": "Add fog volumes for atmosphere and send them to Unreal.", "keywords": ["fog", "volume", "volumetric", "mist", "atmosphere"], "layout": "Effects", "docs": "volumes",
+     "steps": [
+       {"action": "create.fogVolume", "why": "Add a fog volume."},
+       {"action": "unreal.sendVolumes", "why": "Send the volumes to Unreal."}
+     ]}
+  ]
+}

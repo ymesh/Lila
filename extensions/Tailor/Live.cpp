@@ -204,7 +204,7 @@ void LiveDrape::run(lila::scene::NodeId garment, const Garment& g, const Sdf& co
                 lila::scene::Graph& graph = lila::scene::Graph::current();
                 if (!graph.node(garment))
                     return;
-                graph.touch(garment);
+                touchResult(graph, garment);
                 graph.evaluate();
                 lila::ui::viewportTools::requestRedraw();
             });

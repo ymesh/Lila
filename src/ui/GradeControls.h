@@ -70,6 +70,8 @@ public:
     const std::vector<glm::vec2>& points() const { return mPoints; }
     /** How the curve between points is drawn: the same evaluation the grade uses. */
     void setEvaluator(std::function<float(const std::vector<glm::vec2>&, float)> fn) { mEval = std::move(fn); }
+    /** Bin counts over 0..1 drawn behind the curve in `color`; empty hides it. */
+    void setHistogram(std::vector<float> bins, const QColor& color);
     QSize sizeHint() const override { return {240, 180}; }
     QSize minimumSizeHint() const override { return {160, 120}; }
 
@@ -97,6 +99,8 @@ private:
     float mNeutral = -1.0f; // the neutral value for flat curves; negative for the diagonal
     QColor mStroke;
     bool mHueBackground = false;
+    std::vector<float> mBins;
+    QColor mBinColor;
     int mDrag = -1;
 };
 } // namespace lila::ui::controls

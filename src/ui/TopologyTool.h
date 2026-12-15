@@ -3,6 +3,7 @@
 #include "core/Export.h"
 
 #include "geo/Bvh.h"
+#include "geo/CrossSection.h"
 #include "geo/Symmetry.h"
 #include "retopo/Handles.h"
 #include "retopo/LiveRelax.h"
@@ -37,6 +38,7 @@ enum class TopoMode : uint8_t
     Handles,
     Relax,
     Cap,
+    Loops,
     Count
 };
 
@@ -50,7 +52,8 @@ LILA_UI_API const char* topoModeAction(TopoMode m);
  *
  *   Shift drag           live relax brush (Shift wheel resizes the brush)
  *   Shift click gap      fill it with a face between the retopo vertices around the cursor
- *   Ctrl Shift click     delete (Ctrl Alt click too) the face, vertex, guide, knot or stroke under the cursor
+ *   Ctrl Shift click     delete (Ctrl Alt click too) the live construct, face, vertex, guide, knot or stroke under the cursor
+ *   Delete               delete the active construct, or the picked pencil guide
  *   Ctrl / Ctrl Alt wheel  over a live construct: its main / second count (sides, divisions, rows, points around);
  *                        the plain wheel always zooms
  *   Enter                freeze the active construct (and finish a cylinder); Esc cancels, then leaves
@@ -100,8 +103,11 @@ public:
     /** Edge length new constructs aim for, cm; 0 takes the retopo mesh's mean edge length (or the brush). */
     static double edgeLength();
     static void setEdgeLength(double cm);
-    /** Pencil: how far, in pixels, the line trails the cursor; 0 draws at the cursor. */
+    /** How far, in pixels, a sketched line trails the cursor in every drawing mode; 0 draws at the cursor. */
     static double pencilLazyRadius();
+    /** Pencil: how wide new guides are drawn, pixels at the stroke's start; 0 draws a line. */
+    static double pencilWidth();
+    static void setPencilWidth(double px);
     /** Pencil: 0 keeps the stroke as drawn, 1 smooths it most once it is finished. */
     static double pencilSmoothing();
     static bool qualityOverlay();
@@ -136,6 +142,8 @@ private:
 
     // Scene cache.
     void refresh();
+    /** Recuts mSymLine when the reference or the symmetry plane changed. */
+    void updateSymmetryLine();
     scene::Node* retopoNode() const;
     bool surfaceHit(QPointF px, const ViewInfo& view, glm::dvec3& out) const;
     glm::dvec3 onSurface(const glm::dvec3& p) const;
@@ -182,6 +190,27 @@ private:
     /** The way a cap over this border loop bulges: out of the faces behind it. Null when it can't tell. */
     std::optional<glm::dvec3> capDirection(const std::vector<geo::Index>& loop) const;
     void commitStrip(const retopo::SurfaceStroke& s, const ViewInfo& view);
+    void commitLoops(const retopo::SurfaceStroke& s, const ViewInfo& view);
+    /** With symmetry, a stroke from the middle back to the middle with its mirror image added; empty when it isn't one. */
+    retopo::SurfaceStroke mirrorHalfLoop(const retopo::SurfaceStroke& s, const ViewInfo& view) const;
+    /** Where a stroke drawn as these screen points closes: the first and last indices kept; empty when it stays open. */
+    std::optional<std::pair<size_t, size_t>> loopClosure(const std::vector<std::optional<QPointF>>& sp) const;
+    /** With symmetry: both ends on the middle and the rest on one side, half of a loop the mirror completes. */
+    bool isHalfLoop(const std::vector<glm::dvec3>& pts, const ViewInfo& view) const;
+    /** Loops, while drawing: shows whether releasing now closes the loop (or mirrors a half loop) or makes nothing. */
+    void drawLoopPreview(OverlayPainter& p, const ViewInfo& view) const;
+    /** A stroke whose end comes back near its start, closed there with any overshoot trimmed; else s as it is. */
+    retopo::SurfaceStroke closeLoopStroke(const retopo::SurfaceStroke& s, const ViewInfo& view) const;
+    /** Knots along a sketched path every spacing apart, with its corners kept as corner knots. */
+    void pathKnots(const retopo::SurfaceStroke& s, double spacing, std::vector<glm::dvec3>& knots, std::vector<int>& corners) const;
+    /** Runs a steadied stroke on from where it trails to where the button came up, so it ends where it was let go. */
+    void catchUpStroke(QPointF to, const ViewInfo& view);
+    /**
+     * The patch between a stroke that starts at border point a and the border running alongside it: the border goes down
+     * from a, turns a corner and follows the stroke. One quad per border edge, the far end closing on b when the border
+     * comes back up to it. Null when the border doesn't run that way.
+     */
+    nlohmann::json strokeBandSides(std::vector<glm::dvec3> path, geo::Index a, geo::Index b) const;
     void commitStroke(const retopo::SurfaceStroke& s, geo::Index a, geo::Index b, const ViewInfo& view);
     void commitCylinderLine(QPointF from, QPointF to, const ViewInfo& view);
     void paintRegion(QPointF px, const ViewInfo& view, bool on);
@@ -194,7 +223,12 @@ private:
     int wheelTarget(QPointF px, const ViewInfo& view) const;
     int mWheelId = 0;
     double mWheelAt = -1e9;
-    int pickKnot(QPointF px, const ViewInfo& view, int* construct) const;
+    /** What the last wheel step set ("36 points"), shown beside the cursor for a moment. */
+    std::string mReadout;
+    double mReadoutUntil = -1e9;
+    /** The count a wheel step just set on a construct, as the readout shows it. */
+    std::string wheelReadout(int id, bool second) const;
+    int pickKnot(QPointF px, const ViewInfo& view, int* construct, double reachPx = 9.0) const;
     int pickHandle(QPointF px, const ViewInfo& view) const;
     int pickGuide(QPointF px, const ViewInfo& view) const;
     int pickPendingStroke(QPointF px, const ViewInfo& view) const;
@@ -235,6 +269,10 @@ private:
     glm::dmat4 mRetopoWorld{1.0};
     double mDrawOffset = 0.0; // the retopo mesh's drawOffset, cm
     std::optional<geo::SymmetryPlane> mSymmetry; // world space
+    std::vector<geo::SectionChain> mSymLine;    // the symmetry plane's cut through the reference
+    scene::MeshPtr mSymLineRef;
+    glm::dmat4 mSymLineWorld{1.0};
+    glm::dvec4 mSymLineKey{0.0};
     std::vector<retopo::Guide> mGuides;
     std::string mGuidesText, mConstructsText;
     scene::MeshPtr mConstructsMesh;
@@ -253,6 +291,7 @@ private:
     QPointF mLazyPx; // pencil: the point the line follows
     std::vector<glm::dvec3> mStroke; // surface hits while sketching
     std::vector<QPointF> mStrokePx;
+    std::vector<size_t> mStrokeHitPx; // per mStroke point, its index in mStrokePx
     std::map<geo::Index, glm::dvec3> mMoved; // world preview positions of retopo points
 
     // Construct preview while dragging a knot or a pull: the generated faces in world space.
@@ -286,8 +325,23 @@ private:
     mutable std::string mRingKey; // single-ring cylinder previews, by spec
     mutable std::vector<glm::dvec3> mRing;
 
+    /** Where a pencil stroke end lands on a guide: the guide, the position along it (segment + fraction) and whether on its mirror image. */
+    struct GuideTouch
+    {
+        int guide = -1;
+        double at = 0.0;
+        bool mirrored = false;
+    };
+    std::optional<GuideTouch> touchGuide(QPointF px, const ViewInfo& view, int only) const;
+    /** Replaces the part of the picked guide the stroke was drawn over; false when the stroke isn't a redraw of it. */
+    bool redrawGuide(std::vector<retopo::Guide>& guides, std::vector<glm::dvec3>& stroke, const ViewInfo& view) const;
+    void bendGuide(const glm::dvec3& to);
+
     int mDragGuide = -1;
+    int mPickedGuide = -1; // pencil: the guide strokes redraw
     glm::dvec3 mGuideFrom{0.0};
+    std::vector<glm::dvec3> mGuideStart; // the dragged guide before the drag
+    std::vector<double> mGuideReach;     // per point of it: 0 at the grab, 1 at the brush edge and beyond
 
     std::unique_ptr<QObject> mFilter;
 };
@@ -314,6 +368,9 @@ private:
 /** Whether the retopo tools draw their reference see-through (X-Ray Reference). */
 LILA_UI_API bool xrayReference();
 LILA_UI_API void setXrayReference(bool on);
+/** Whether the retopo tools draw the Pencil guides (on by default). The Pencil always shows them. */
+LILA_UI_API bool showGuides();
+LILA_UI_API void setShowGuides(bool on);
 /** Whether the retopo tools draw the reference's wireframe and selection highlight (Reference Wireframe, off by default). */
 LILA_UI_API bool referenceWire();
 LILA_UI_API void setReferenceWire(bool on);
@@ -334,6 +391,9 @@ LILA_UI_API void drawVisiblePolyline(OverlayPainter& p, const ViewInfo& view, co
 LILA_UI_API void drawRetopoGuides(OverlayPainter& p, const ViewInfo& view, const std::vector<retopo::Guide>& guides,
                                   const std::function<std::vector<glm::dvec3>(const glm::dvec3&)>& images,
                                   const std::function<bool(const glm::dvec3&)>& visible, int hot = -1);
+
+/** Guides as retopoSetGuides takes them. */
+LILA_UI_API nlohmann::json guidesJson(const std::vector<retopo::Guide>& guides);
 
 /** "Strip", "Patch"... for messages and readouts. */
 LILA_UI_API const char* topoConstructLabel(retopo::ConstructKind k);

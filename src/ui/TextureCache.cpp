@@ -5,9 +5,12 @@
 #include "core/ImageIO.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
+#include "core/Paths.h"
+#include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "render/HdrImage.h"
 #include "render/Ocio.h"
+#include "render/TextureStreaming.h"
 #include "render/VirtualTexture.h"
 #include "ui/ViewportTool.h"
 
@@ -616,11 +619,313 @@ void convertToSrgb(Pixels& px)
     }
 }
 
+// ---------------------------------------------------------------- streamed textures
+
+/** DDS files keep their own blocks and mips. */
+bool isDds(const std::string& path)
+{
+    std::string ext = toPath(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return ext == ".dds";
+}
+
+/** Raised whenever what a cached mip chain holds for the same inputs changes. */
+constexpr int kStreamCacheVersion = 1;
+
+bool streamingOn()
+{
+    return PrefStore::get().value<bool>("general", "/texture/streaming", true);
+}
+
+fs::path streamCacheDir()
+{
+    static const fs::path dir = [] {
+        fs::path d = paths::userCacheDir() / "textures";
+        std::error_code ec;
+        fs::create_directories(d, ec);
+        return d;
+    }();
+    return dir;
+}
+
+/** What a streamed texture is made from: how it is read, and each input file's size and time, so an edit makes a new one. */
+std::string recipe(std::string_view how, Usage usage, const std::vector<std::string>& files)
+{
+    std::string out = std::format("v{}|{}|{}", kStreamCacheVersion, int(usage), how);
+    for (const std::string& f : files)
+    {
+        std::error_code ec;
+        const fs::path p = toPath(f);
+        const auto size = fs::file_size(p, ec);
+        const auto time = fs::last_write_time(p, ec);
+        out += std::format("|{}|{}|{}", f, ec ? 0 : size, ec ? 0 : paths::timeKey(time));
+    }
+    return out;
+}
+
+fs::path cacheFileFor(const std::string& recipeText)
+{
+    return streamCacheDir() / std::format("{:016x}.dds", std::hash<std::string>{}(recipeText));
+}
+
+render::TextureFormat decodesTo(dds::Format f)
+{
+    return f == dds::Format::BC4 ? render::TextureFormat::R8
+           : f == dds::Format::BC5 ? render::TextureFormat::RG8
+           : f == dds::Format::RGBA16F ? render::TextureFormat::RGBA16F
+                                       : render::TextureFormat::RGBA8;
+}
+
+/** A texture streamed from a DDS chain on disk, or null when the file is missing or unreadable. */
+render::TexturePtr openStream(const fs::path& file)
+{
+    dds::File info;
+    if (!dds::readLevels(file, info, 1 << 20))
+        return nullptr;
+    auto streamed = std::make_shared<render::StreamedTexels>();
+    streamed->file = file;
+    streamed->format = info.format;
+    // readLevels keeps the levels from the one asked for; the chain's length is that level's index plus one.
+    int levels = 1;
+    for (int w = info.width, h = info.height; w > 1 || h > 1; w = std::max(1, w / 2), h = std::max(1, h / 2))
+        ++levels;
+    streamed->mipLevels = levels;
+    auto t = std::make_shared<render::TextureImage>();
+    t->width = info.width;
+    t->height = info.height;
+    t->format = decodesTo(info.format);
+    t->srgb = info.srgb;
+    t->stream = std::move(streamed);
+    return t;
+}
+
+/**
+ * A DDS file streamed from itself: block-compressed (not BC6H) with a mip chain, within kMaxSize. Null for any other,
+ * which loads whole.
+ */
+render::TexturePtr streamDds(const std::string& path, bool srgb)
+{
+    if (!streamingOn())
+        return nullptr;
+    dds::File info;
+    if (!dds::readLevels(toPath(path), info, 1 << 20))
+        return nullptr;
+    // readLevels kept only the smallest level: the halvings down to it give the chain's length.
+    int levels = 1;
+    for (int w = info.width, h = info.height; w != info.levels.front().width || h != info.levels.front().height; w = std::max(1, w / 2), h = std::max(1, h / 2))
+        ++levels;
+    if (!dds::isBlockCompressed(info.format) || info.format == dds::Format::BC6H || std::max(info.width, info.height) > kMaxSize || levels < 2)
+        return nullptr;
+    render::TexturePtr t = openStream(toPath(path));
+    if (!t)
+        return nullptr;
+    auto out = std::make_shared<render::TextureImage>(*t);
+    auto streamed = std::make_shared<render::StreamedTexels>(*t->stream);
+    streamed->mipLevels = levels;
+    out->stream = std::move(streamed);
+    // BC4 and BC5 hold data, never colour.
+    out->srgb = srgb && out->format == render::TextureFormat::RGBA8;
+    return out;
+}
+
+/** The cached chain for recipeText, marked as just used so pruning keeps it. */
+render::TexturePtr cachedStream(const std::string& recipeText)
+{
+    if (!streamingOn())
+        return nullptr;
+    const fs::path file = cacheFileFor(recipeText);
+    std::error_code ec;
+    if (!fs::exists(file, ec))
+        return nullptr;
+    fs::last_write_time(file, fs::file_time_type::clock::now(), ec);
+    return openStream(file);
+}
+
+/** True when every texel is gray and opaque, so one channel holds it. */
+bool isGray(const std::vector<uint8_t>& rgba)
+{
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        if (rgba[i] != rgba[i + 1] || rgba[i] != rgba[i + 2] || rgba[i + 3] != 255)
+            return false;
+    return true;
+}
+
+/** Drops the least recently used chains while the cache is over /texture/cacheGB. Once per session, off the main thread. */
+void pruneStreamCache()
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        QThreadPool::globalInstance()->start([] {
+            const double gb = PrefStore::get().value<double>("general", "/texture/cacheGB", 20.0);
+            std::vector<std::tuple<fs::file_time_type, uintmax_t, fs::path>> files;
+            uintmax_t total = 0;
+            std::error_code ec;
+            for (const auto& e : fs::directory_iterator(streamCacheDir(), ec))
+            {
+                const uintmax_t size = e.file_size(ec);
+                files.emplace_back(e.last_write_time(ec), size, e.path());
+                total += size;
+            }
+            std::sort(files.begin(), files.end());
+            const auto cap = uintmax_t(std::max(gb, 0.5) * 1024.0 * 1024.0 * 1024.0);
+            for (const auto& [time, size, path] : files)
+            {
+                if (total <= cap)
+                    break;
+                if (fs::remove(path, ec))
+                    total -= size;
+            }
+        });
+    });
+}
+
+/** The slot the worker thread is loading, for previews. */
+thread_local const std::string* tLoadingKey = nullptr;
+
+/** plain at most 256 texels across, box-filtered: what shows while the full texture compresses. Null for float data. */
+render::TexturePtr previewOf(const render::TextureImage& plain)
+{
+    if (plain.format != render::TextureFormat::RGBA8 || plain.rgba.size() < size_t(plain.width) * size_t(plain.height) * 4)
+        return nullptr;
+    int w = plain.width, h = plain.height;
+    std::vector<uint8_t> level = plain.rgba;
+    while (std::max(w, h) > 256)
+    {
+        const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+        std::vector<uint8_t> next(size_t(nw) * size_t(nh) * 4);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x)
+                for (int c = 0; c < 4; ++c)
+                {
+                    int sum = 0;
+                    for (int k = 0; k < 4; ++k)
+                        sum += level[(size_t(std::min(h - 1, y * 2 + (k >> 1))) * size_t(w) + size_t(std::min(w - 1, x * 2 + (k & 1)))) * 4 + size_t(c)];
+                    next[(size_t(y) * size_t(nw) + size_t(x)) * 4 + size_t(c)] = uint8_t((sum + 2) / 4);
+                }
+        level = std::move(next);
+        w = nw;
+        h = nh;
+    }
+    auto t = std::make_shared<render::TextureImage>();
+    t->width = w;
+    t->height = h;
+    t->srgb = plain.srgb;
+    t->rgba = std::move(level);
+    return t;
+}
+
+/** Shows a preview in the loading slot until its full texture arrives (not over an older image being reloaded). */
+void postPreview(render::TexturePtr preview)
+{
+    if (!tLoadingKey || !preview)
+        return;
+    mainq::post([key = *tLoadingKey, preview = std::move(preview)] {
+        auto it = cache().entries.find(key);
+        if (it == cache().entries.end() || !it->second.loading || it->second.image)
+            return;
+        it->second.image = preview;
+        viewportTools::requestRedraw();
+    });
+}
+
+/**
+ * plain (texels in memory) written to the cache as a streamed mip chain: colour BC7, normal maps BC5, data BC4 when gray
+ * else BC7, floats RGBA16F. plain itself when streaming is off, for formats it doesn't take, or when the write fails.
+ */
+render::TexturePtr toStreamed(const render::TexturePtr& plain, Usage usage, const std::string& recipeText)
+{
+    if (!plain || usage == Usage::Image || !streamingOn() || plain->isUdimSet() || plain->vt || plain->gpu || plain->blocks || plain->stream ||
+        plain->width <= 0 || plain->height <= 0)
+        return plain;
+    LILA_ZONE_N("textures::toStreamed");
+    pruneStreamCache();
+    postPreview(previewOf(*plain));
+    render::streaming::installGpuEncoder();
+    dds::File chain;
+    if (plain->format == render::TextureFormat::RGBA16F)
+    {
+        std::vector<float> rgba;
+        render::decodeTexels(plain->format, false, plain->rgba, rgba);
+        chain = dds::halfChain(plain->width, plain->height, std::move(rgba));
+    }
+    else if (plain->format == render::TextureFormat::RGBA8)
+    {
+        const bool compress = PrefStore::get().value<bool>("general", "/texture/compress", true);
+        dds::Format f = dds::Format::BC7;
+        if (usage == Usage::Normal)
+            f = dds::Format::BC5;
+        else if (usage == Usage::Data && isGray(plain->rgba))
+            f = dds::Format::BC4;
+        if (!compress)
+        {
+            // Uncompressed RGBA8 still streams its levels.
+            chain.width = plain->width;
+            chain.height = plain->height;
+            chain.format = dds::Format::RGBA8;
+            chain.srgb = plain->srgb;
+            std::vector<uint8_t> level = plain->rgba;
+            for (int w = plain->width, h = plain->height;; )
+            {
+                chain.levels.push_back({w, h, chain.data.size(), level.size()});
+                chain.data.insert(chain.data.end(), level.begin(), level.end());
+                if (w == 1 && h == 1)
+                    break;
+                const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+                std::vector<uint8_t> next(size_t(nw) * size_t(nh) * 4);
+                for (int y = 0; y < nh; ++y)
+                    for (int x = 0; x < nw; ++x)
+                        for (int c = 0; c < 4; ++c)
+                        {
+                            int sum = 0;
+                            for (int k = 0; k < 4; ++k)
+                                sum += level[(size_t(std::min(h - 1, y * 2 + (k >> 1))) * size_t(w) + size_t(std::min(w - 1, x * 2 + (k & 1)))) * 4 + size_t(c)];
+                            next[(size_t(y) * size_t(nw) + size_t(x)) * 4 + size_t(c)] = uint8_t((sum + 2) / 4);
+                        }
+                level = std::move(next);
+                w = nw;
+                h = nh;
+            }
+        }
+        else
+            chain = dds::compress(f, plain->width, plain->height, plain->rgba, plain->srgb, usage == Usage::Normal);
+    }
+    else
+        return plain;
+    const fs::path file = cacheFileFor(recipeText);
+    fs::path tmp = file;
+    tmp += std::format(".{}.tmp", std::hash<std::thread::id>{}(std::this_thread::get_id()));
+    std::string err;
+    std::error_code ec;
+    if (!dds::write(tmp, chain, &err) || (fs::rename(tmp, file, ec), ec))
+    {
+        fs::remove(tmp, ec);
+        static std::once_flag warned;
+        std::call_once(warned, [&] { log::warn("textures: can't write the streaming cache in {} ({}), so textures stay in memory", streamCacheDir().string(), err.empty() ? ec.message() : err); });
+        return plain;
+    }
+    render::TexturePtr t = openStream(file);
+    return t ? t : plain;
+}
+
 /** One file as a texture: past kMaxSize, a virtual texture at full size when the renderer has it, else shrunk to fit. */
-Result loadSingle(const std::string& path, bool srgb)
+Result loadSingle(const std::string& path, bool srgb, Usage usage = Usage::Image)
 {
     Result r;
     r.times = stamps({path});
+    if (usage != Usage::Image && isDds(path))
+        if (render::TexturePtr t = streamDds(path, srgb))
+        {
+            r.image = std::move(t);
+            return r;
+        }
+    const bool streams = usage != Usage::Image && !isDds(path);
+    const std::string made = streams ? recipe(srgb ? "single srgb" : "single", usage, {path}) : std::string();
+    if (streams)
+        if (render::TexturePtr t = cachedStream(made))
+        {
+            r.image = std::move(t);
+            return r;
+        }
     Pixels px = readPixels(path, r.error, true, true);
     if (px.empty())
         return r;
@@ -649,13 +954,22 @@ Result loadSingle(const std::string& path, bool srgb)
             px.rgba8 = px.rgba8.scaled(kMaxSize, kMaxSize, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
     }
     r.image = toTexture(px, srgb);
+    if (streams)
+        r.image = toStreamed(r.image, usage, made);
     return r;
 }
 
 /** A UDIM set: every tile found on disk, each its own texture. */
-Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srgb)
+Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srgb, Usage usage = Usage::Image)
 {
     LILA_ZONE();
+    // One tile's preview would show on the whole set.
+    const std::string* const loading = std::exchange(tLoadingKey, nullptr);
+    struct Restore
+    {
+        const std::string* key;
+        ~Restore() { tLoadingKey = key; }
+    } restore{loading};
 
     Result r;
     for (const auto& [udim, file] : found)
@@ -665,10 +979,18 @@ Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srg
     for (const auto& [udim, file] : found)
     {
         std::string err;
-        Pixels px = readPixels(file, err, true);
-        if (srgb)
-            convertToSrgb(px);
-        render::TexturePtr tile = px.empty() ? nullptr : toTexture(px, srgb);
+        const bool streams = usage != Usage::Image && !isDds(file);
+        const std::string made = streams ? recipe(srgb ? "tile srgb" : "tile", usage, {file}) : std::string();
+        render::TexturePtr tile = streams ? cachedStream(made) : usage != Usage::Image ? streamDds(file, srgb) : nullptr;
+        if (!tile)
+        {
+            Pixels px = readPixels(file, err, true);
+            if (srgb)
+                convertToSrgb(px);
+            tile = px.empty() ? nullptr : toTexture(px, srgb);
+            if (streams)
+                tile = toStreamed(tile, usage, made);
+        }
         if (!tile)
         {
             r.error += (r.error.empty() ? "" : "; ") + file + ": " + err;
@@ -717,6 +1039,12 @@ Result loadPacked(const std::vector<std::string>& files, std::array<int, 3> chan
         // A compressed packed map in the usual order goes to the GPU as it is.
         if (channels == std::array<int, 3>{0, 1, 2} && !(srgbMask & 1u))
         {
+            if (isDds(files[0]))
+                if (render::TexturePtr t = streamDds(files[0], false))
+                {
+                    r.image = std::move(t);
+                    return r;
+                }
             std::string err;
             if (Pixels px = readPixels(files[0], err, true); px.blocks)
             {
@@ -778,6 +1106,27 @@ Result loadPacked(const std::vector<std::string>& files, std::array<int, 3> chan
     return r;
 }
 
+/** loadPacked through the streaming cache. */
+Result loadPackedStreamed(const std::vector<std::string>& files, std::array<int, 3> channels, uint32_t srgbMask)
+{
+    std::vector<std::string> used;
+    for (const std::string& f : files)
+        if (!f.empty())
+            used.push_back(f);
+    const std::string made = recipe(std::format("packed{}{}{}{}", channels[0], channels[1], channels[2], srgbMask), Usage::Data, files);
+    if (!(used.size() == 1 && isDds(used[0])))
+        if (render::TexturePtr t = cachedStream(made))
+        {
+            Result r;
+            r.times = stamps(files);
+            r.image = std::move(t);
+            return r;
+        }
+    Result r = loadPacked(files, channels, srgbMask);
+    r.image = toStreamed(r.image, Usage::Data, made);
+    return r;
+}
+
 void finish(const std::string& key, Result r)
 {
     auto& c = cache();
@@ -807,7 +1156,9 @@ void start(const std::string& key, Slot& s, std::function<Result()> work)
     s.checked = Clock::now();
     s.work = work;
     QThreadPool::globalInstance()->start([key, work = std::move(work)] {
+        tLoadingKey = &key;
         Result r = work();
+        tLoadingKey = nullptr;
         mainq::post([key, r = std::move(r)]() mutable { finish(key, std::move(r)); });
     });
 }
@@ -864,33 +1215,40 @@ Slot& entry(const std::string& key, std::vector<std::string> files, const std::f
 }
 } // namespace
 
-render::TexturePtr get(const std::string& path, bool srgb, bool udimTiles)
+render::TexturePtr get(const std::string& path, bool srgb, bool udimTiles, Usage usage)
 {
     if (path.empty())
         return nullptr;
-    std::string key = (srgb ? "c" : "d") + std::string(udimTiles ? "u|" : "|") + path;
-    return entry(key, {path}, [path, srgb, udimTiles] {
+    std::string key = (srgb ? "c" : "d") + std::string(udimTiles ? "u" : "") + std::to_string(int(usage)) + "|" + path;
+    return entry(key, {path}, [path, srgb, udimTiles, usage] {
                if (auto pattern = image::udimPattern(path, udimTiles))
                {
                    std::vector<std::pair<int, std::string>> found = image::findUdimTiles(*pattern);
                    // A lone name.1001.png stays a plain texture, so UVs outside 0..1 keep repeating it.
                    if (image::udimPattern(path, false) || found.size() > 1)
-                       return loadTiles(found, srgb);
+                       return loadTiles(found, srgb, usage);
                }
-               return loadSingle(path, srgb);
+               return loadSingle(path, srgb, usage);
            }).image;
 }
 
-render::TexturePtr getOcio(const std::string& path, const std::string& config, const std::string& ocioSpace, bool srgb)
+render::TexturePtr getOcio(const std::string& path, const std::string& config, const std::string& ocioSpace, bool srgb, Usage usage)
 {
     if (path.empty())
         return nullptr;
     if (ocioSpace.empty())
-        return get(path, srgb, true);
-    const std::string key = "o" + config + "|" + ocioSpace + "|" + path;
-    return entry(key, {path}, [path, config, ocioSpace, srgb] {
+        return get(path, srgb, true, usage);
+    const std::string key = "o" + std::to_string(int(usage)) + config + "|" + ocioSpace + "|" + path;
+    return entry(key, {path}, [path, config, ocioSpace, srgb, usage] {
                Result r;
                r.times = stamps({path});
+               const std::string made = recipe("ocio|" + config + "|" + ocioSpace + (srgb ? "|srgb" : ""), usage, {path});
+               if (usage != Usage::Image)
+                   if (render::TexturePtr t = cachedStream(made))
+                   {
+                       r.image = std::move(t);
+                       return r;
+                   }
                Pixels px = readPixels(path, r.error, true, true);
                if (px.empty())
                    return r;
@@ -918,7 +1276,7 @@ render::TexturePtr getOcio(const std::string& path, const std::string& config, c
                else
                {
                    r.error = "OCIO colour spaces need a decoded image, not compressed blocks";
-                   Result plain = loadSingle(path, srgb);
+                   Result plain = loadSingle(path, srgb, usage);
                    plain.error = r.error;
                    return plain;
                }
@@ -926,7 +1284,7 @@ render::TexturePtr getOcio(const std::string& path, const std::string& config, c
                if (!render::ocio::toWorking(config, ocioSpace, rgba, &err))
                {
                    log::warn("textures: {} in OCIO space {}: {}; read as {}", path, ocioSpace, err, srgb ? "sRGB" : "linear");
-                   Result plain = loadSingle(path, srgb);
+                   Result plain = loadSingle(path, srgb, usage);
                    plain.error = "OCIO " + ocioSpace + ": " + err;
                    return plain;
                }
@@ -937,7 +1295,7 @@ render::TexturePtr getOcio(const std::string& path, const std::string& config, c
                lin.linear = true;
                if (w > kMaxSize || h > kMaxSize)
                    shrinkToFit(lin.floats);
-               r.image = toTexture(lin, false);
+               r.image = toStreamed(toTexture(lin, false), usage, made);
                return r;
            }).image;
 }
@@ -961,10 +1319,12 @@ render::TexturePtr packed(const std::string& orm, const std::string& occlusion, 
                    {
                        Result r;
                        auto set = std::make_shared<render::TextureImage>();
+                       // One tile's preview would show on the whole set.
+                       tLoadingKey = nullptr;
                        for (const auto& [udim, file] : found)
                        {
                            r.files.push_back(file);
-                           Result tile = loadPacked({file, "", "", ""}, channels, srgbMask);
+                           Result tile = loadPackedStreamed({file, "", "", ""}, channels, srgbMask);
                            if (tile.image)
                                set->tiles.push_back({udim, tile.image});
                            else
@@ -983,7 +1343,7 @@ render::TexturePtr packed(const std::string& orm, const std::string& occlusion, 
                        return r;
                    }
                }
-               return loadPacked(files, channels, srgbMask);
+               return loadPackedStreamed(files, channels, srgbMask);
            }).image;
 }
 
@@ -997,6 +1357,12 @@ render::TexturePtr heightNormal(const std::string& normal, const std::string& he
                LILA_ZONE_N("textures::heightNormal");
                Result r;
                r.times = stamps({normal, height});
+               const std::string made = recipe(std::format("heightNormal{}|{}|{}", slopeU, slopeV, greenUp ? 1 : 0), Usage::Normal, {normal, height});
+               if (render::TexturePtr t = cachedStream(made))
+               {
+                   r.image = std::move(t);
+                   return r;
+               }
                try
                {
                    const image::Image h = image::read(toPath(height));
@@ -1018,7 +1384,7 @@ render::TexturePtr heightNormal(const std::string& normal, const std::string& he
                        for (int x = 0; x < n.width * 4; ++x)
                            d[x] = uchar(std::clamp(std::lround(src[x] * 255.0f), 0L, 255L));
                    }
-                   r.image = toTexture(img, false);
+                   r.image = toStreamed(toTexture(img, false), Usage::Normal, made);
                }
                catch (const std::exception& e)
                {
@@ -1101,7 +1467,16 @@ bool waitForLoads(double timeoutSeconds)
         if (!loading())
             return true;
         if (Clock::now() > deadline)
+        {
+            std::string still;
+            int n = 0;
+            for (const auto& [key, slot] : cache().entries)
+                if (slot.loading && n++ < 4)
+                    still += (still.empty() ? "" : ", ") + key.substr(key.find('|') + 1);
+            log::warn("textures: {} map(s) still loading after {:.0f} s ({} of {} loader threads busy): {}", n, timeoutSeconds,
+                      QThreadPool::globalInstance()->activeThreadCount(), QThreadPool::globalInstance()->maxThreadCount(), still);
             return false;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }

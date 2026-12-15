@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -120,6 +121,19 @@ LILA_UI_API void adopt(scene::NodeId set, const std::string& buffer, const tex::
 
 /** A channel tile as RGBA floats (rows top first), zero where nothing is painted; empty when the buffer has none. */
 LILA_UI_API image::Image readChannel(scene::NodeId set, const std::string& buffer, const std::string& channel, int udim = 1001);
+/** What readChannel would give: nothing (no buffer at that tile), zeros everywhere (the channel isn't painted), or paint. */
+enum class ChannelState
+{
+    Missing,
+    Blank,
+    Painted,
+};
+LILA_UI_API ChannelState channelState(scene::NodeId set, const std::string& buffer, const std::string& channel, int udim = 1001);
+/**
+ * A buffer channel ("paint/<buffer>/<channel>") for texture exports, synced first. Buffers with the same strokes and
+ * baseline (duplicated layers) share one image while it is held; a channel never painted is one texel. Null for other names.
+ */
+LILA_UI_API std::shared_ptr<const image::Image> exportImage(scene::Node& set, const std::string& name, int udim = 1001);
 /** Every allocated page's texels by "channel/udim/page", for bitwise comparisons. */
 LILA_UI_API std::map<std::string, std::vector<uint8_t>> pageBytes(scene::NodeId set, const std::string& buffer);
 /** {width, height, pages, channels: {channel: {udim: pages}}, strokes applied, live}. */
@@ -171,6 +185,11 @@ struct PageView
     VkDeviceAddress table = 0;
     int width = 0;
     int height = 0;
+    /** Per page (row major), whether anything is painted there. Valid until the render thread next changes the paint. */
+    const std::vector<uint8_t>* painted = nullptr;
+
+    /** Whether texels {x0, y0, x1, y1} (clamped at the edges) of the tile taken at levelWidth x levelHeight have any paint. */
+    bool paintedIn(const std::array<int, 4>& rect, int levelWidth, int levelHeight) const;
 };
 
 /**
@@ -180,13 +199,62 @@ struct PageView
 LILA_UI_API PageView pageView(scene::NodeId set, const std::string& buffer, const std::string& channel, int udim);
 /**
  * Render thread: records texels rect {x0, y0, x1, y1} of the view's tile at levelWidth x levelHeight (a box of samples per
- * texel when that is smaller, clamped at the edges) as float4 texels at dst, dstStride texels per row. Nothing for a
- * view with no table.
+ * texel when that is smaller, clamped at the edges) as float4 texels (half4 with half) at dst, dstStride texels per row.
+ * Nothing for a view with no table.
  */
 LILA_UI_API void recordGather(VulkanContext& vk, VkCommandBuffer cmd, const PageView& view, int levelWidth, int levelHeight,
-                              const std::array<int, 4>& rect, VkDeviceAddress dst, uint32_t dstStride);
-/** Main thread: per UDIM tile, the texels {x0, y0, x1, y1} the set's paint changed since the last call (any buffer, any channel). */
-LILA_UI_API std::map<int, std::array<int, 4>> takeChanges(scene::NodeId set);
+                              const std::array<int, 4>& rect, VkDeviceAddress dst, uint32_t dstStride, bool half = false);
+/** Texels {x0, y0, x1, y1} of a paint buffer's tile that changed, and the buffer's size there. */
+struct PaintChange
+{
+    int udim = 1001;
+    std::array<int, 4> texels{};
+    int width = 0, height = 0;
+};
+/** Main thread: what the set's paint changed since the last call (any buffer, any channel), as separate regions. */
+LILA_UI_API std::vector<PaintChange> takeChanges(scene::NodeId set);
+
+/** The pages (row-major ids of the tile's page grid) a live stroke's batch painted in one tile, those its newest dabs reach first. */
+struct LivePages
+{
+    int udim = 1001;
+    int width = 0, height = 0;
+    std::vector<uint32_t> pages;
+};
+/**
+ * Shows live strokes as they are painted: called on the render thread inside each batch's recording, after its paint is
+ * in the page views, to evaluate what shows those pages in the same submission. What it leaves (No) is reported through
+ * takeChanges and the listeners instead. channels: the External names (tex::paint::externalName) of
+ * what the stroke paints, the only paint it changes.
+ */
+enum class LiveShown : uint8_t
+{
+    No,
+    Now,  // in this submission
+    Soon, // by render work already asked for, which calls livePagesLanded
+};
+using LiveCompositor = std::function<LiveShown(VulkanContext& vk, VkCommandBuffer cmd, scene::NodeId set, std::span<const LivePages> tiles,
+                                          const std::set<std::string>& channels, std::vector<compute::Buffer>& temps)>;
+/** took hears each shown batch's GPU time, ms, on the paint worker. */
+LILA_UI_API void setLiveCompositor(LiveCompositor fn, std::function<void(scene::NodeId set, double gpuMs)> took = {});
+
+/** How far the screen runs behind a live stroke: per batch, from its oldest dab being queued to the frame showing it being handed to the display. */
+struct StrokeLatency
+{
+    size_t batches = 0;
+    double medianMs = 0.0, p95Ms = 0.0, maxMs = 0.0;
+};
+/** Whether a stroke has painted in the last moments. Any thread. */
+LILA_UI_API bool strokeRecent();
+/** Blocks while strokes are being painted, and briefly after: for background GPU work that can wait. Not the main, render or paint threads. */
+LILA_UI_API void waitOutStrokes();
+
+/** Over the last stroke (or the one being painted). Any thread. */
+LILA_UI_API StrokeLatency strokeLatency();
+/** Render thread: what a Soon batch asked for is in the images. */
+LILA_UI_API void livePagesLanded();
+/** Render thread: a viewport frame was just presented. */
+LILA_UI_API void framePresented();
 
 /** Hears that a set's paint images changed (main thread). Returns an id. */
 LILA_UI_API int addChangeListener(std::function<void(scene::NodeId set)> fn);

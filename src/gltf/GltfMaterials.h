@@ -21,7 +21,7 @@ using json = nlohmann::json;
 class ImageStore
 {
 public:
-    ImageStore(const cgltf_data& data, const fs::path& gltfPath, const fs::path& textureDir, ImportResult& result);
+    ImageStore(const cgltf_data& data, const fs::path& gltfPath, const fs::path& textureDir, bool keepNewer, ImportResult& result);
 
     /** Path of the image on disk, UTF-8 with forward slashes; empty when it has no data. */
     std::string path(const cgltf_image* image);
@@ -34,10 +34,13 @@ public:
 
 private:
     bool bytes(const cgltf_image* image, std::string& out);
+    bool kept(const fs::path& file) const;
 
     const cgltf_data& mData;
     fs::path mDir;
     fs::path mTextureDir;
+    fs::path mGltf;
+    bool mKeepNewer = false;
     std::string mFileStem;
     ImportResult& mResult;
     std::map<const cgltf_image*, std::string> mPaths;

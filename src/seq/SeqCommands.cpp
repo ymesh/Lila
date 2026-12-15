@@ -36,8 +36,8 @@ std::vector<FlagDef> sampleFlags()
         {"fps", "", T::Float, 0.0, "Frames per second; 0 uses the scene's.", {}, {}, 0.0},
         {"scale", "sc", T::Float, 1.0, "Global scale applied to every length (0.1 shrinks to a tenth).", {}, {}, 0.001},
         {"profile", "ax", T::String, "ue5", "Axis profile: ue5, ue6 or generic (the scene's axes).", {"ue5", "ue6", "generic"}},
-        {"applyModifiers", "am", T::Bool, true, "Export the evaluated mesh; off exports the base mesh without its modifiers."},
-        {"worldSpace", "ws", T::Bool, true, "Bake each object's world transform; off writes object space."},
+        {"applyModifiers", "am", T::Bool, true, "Export the evaluated mesh. When off, exports the base mesh without its modifiers."},
+        {"worldSpace", "ws", T::Bool, true, "Bake each object's world transform. When off, writes object space."},
         {"recenter", "rc", T::String, "none",
          "none, first (move the first frame's centre to the origin, the same offset for every frame) or each (centre every frame).",
          {"none", "first", "each"}},
@@ -131,7 +131,7 @@ void registerCommands()
     registerImposterNode();
     std::vector<FlagDef> seqFlags = sampleFlags();
     seqFlags.push_back({"format", "f", T::String, "fbx", "fbx or obj (a file per frame) or abc (one Alembic file).", {"fbx", "obj", "abc"}});
-    seqFlags.push_back({"folder", "fo", T::String, "sequences", "Output folder; relative paths are under the workspace."});
+    seqFlags.push_back({"folder", "fo", T::String, "sequences", "Output folder. Relative paths are under the workspace."});
     seqFlags.push_back({"pattern", "pt", T::String, "{name}_{index}",
                         "File name without extension: {name} is the first mesh, {index} counts from 0, {frame} is the frame number."});
     seqFlags.push_back({"padding", "pad", T::Int, 3, "Zero padding of {index} and {frame}.", {}, {}, 0.0, 10.0});
@@ -165,7 +165,7 @@ void registerCommands()
     });
 
     std::vector<FlagDef> abcFlags = sampleFlags();
-    abcFlags.push_back({"path", "p", T::String, nullptr, "The .abc file; relative paths are under the workspace."});
+    abcFlags.push_back({"path", "p", T::String, nullptr, "The .abc file. Relative paths are under the workspace."});
     abcFlags.push_back({"rigidPieces", "rp", T::Bool, false,
                         "Write each rigid piece (the piece point attribute, or each connected part) as its own object: its shape once "
                         "and a transform per frame. Far smaller for a broken-apart mesh."});
@@ -204,16 +204,16 @@ void registerCommands()
             f.doc = "Bake a normal texture (<name>_nrm.png).";
         vatFlags.push_back(std::move(f));
     }
-    vatFlags.push_back({"folder", "fo", T::String, "vat", "Output folder; relative paths are under the workspace."});
+    vatFlags.push_back({"folder", "fo", T::String, "vat", "Output folder. Relative paths are under the workspace."});
     vatFlags.push_back({"name", "nm", T::String, "{name}", "File base name; {name} is the first mesh."});
     vatFlags.push_back({"format", "f", T::String, "exr",
                         "Position texture: exr (half float offsets, HDR=1), png16 or png8 (normalised by BoundsMin/BoundsMax, HDR=0).",
                         {"exr", "png16", "png8"}});
     vatFlags.push_back({"mode", "md", T::String, "auto",
-                        "constant (every frame keeps the rest frame's vertices), soup (unwelded triangles, for changing topology), "
-                        "rigid (loose pieces that only move and rotate: one position and one rotation texel per piece per frame, pieces "
-                        "from the int point attribute 'piece' or connected components) or auto (soup when the topology changes, rigid "
-                        "when every mesh has 'piece' and every piece fits a rigid motion within 0.01 units, constant otherwise).",
+                        "With constant every frame keeps the rest frame's vertices. With soup the triangles are unwelded, for changing topology. "
+                        "With rigid, loose pieces only move and rotate, with one position and one rotation texel per piece per frame. Pieces "
+                        "come from the int point attribute 'piece' or connected components. auto is soup when the topology changes, rigid "
+                        "when every mesh has 'piece' and every piece fits a rigid motion within 0.01 units, constant otherwise.",
                         {"auto", "constant", "soup", "rigid"}});
     vatFlags.push_back({"positions", "po", T::String, "offset", "offset (from the rest mesh, for World Position Offset) or absolute.",
                         {"offset", "absolute"}});
@@ -224,12 +224,12 @@ void registerCommands()
     ops::registerCommand({
         .name = "exportVertexAnimation",
         .doc = "Bake animated meshes (geometry nodes, deformers, skins, anything that changes over time) into Vertex Animation "
-               "Textures: a rest mesh FBX with an extra UV channel addressing each vertex's texels, a position texture (offsets "
-               "or positions per vertex per frame, Unreal space), a normal texture and a JSON sidecar describing the layout. "
-               "Changing topology is baked as a padded triangle soup; rigid pieces as a position and a rotation texture with one "
-               "column per piece. Returns {files, meta, materialParams} (the material inputs: HDR, BoundsMin, BoundsMax, FrameCount, "
-               "RowsPerFrame, TextureHeight, FrameRate, PositionTexture, NormalTexture; rigid adds RotationTexture, PieceCount, "
-               "PivotChannelXY, PivotChannelZ).",
+               "Textures. Makes a rest mesh FBX with an extra UV channel addressing each vertex's texels, and a position texture "
+               "(offsets or positions per vertex per frame, Unreal space). It also makes a normal texture and a JSON sidecar that "
+               "describes the layout. Changing topology is baked as a padded triangle soup. Rigid pieces are baked as a position "
+               "and a rotation texture with one column per piece. Returns {files, meta, materialParams}. The material inputs are "
+               "HDR, BoundsMin, BoundsMax, FrameCount, RowsPerFrame, TextureHeight, FrameRate, PositionTexture and NormalTexture. "
+               "Rigid adds RotationTexture, PieceCount, PivotChannelXY and PivotChannelZ.",
         .positionalDoc = "meshes",
         .flags = vatFlags,
         .undoable = false,
@@ -279,13 +279,13 @@ void registerCommands()
     for (const FlagDef& f : sampleFlags())
         if (f.name == "start" || f.name == "end" || f.name == "step" || f.name == "playbackRange" || f.name == "fps")
             jointFlags.push_back(f);
-    jointFlags.push_back({"name", "n", T::String, nullptr, "Name of the new mesh (its joints take it as a prefix); default <mesh>_Rigid."});
+    jointFlags.push_back({"name", "n", T::String, nullptr, "Name of the new mesh (its joints take it as a prefix). Default: <mesh>_Rigid."});
     jointFlags.push_back({"hideSource", "hs", T::Bool, true, "Hide the animated mesh baked from."});
     ops::registerCommand({
         .name = "bakePiecesToJoints",
         .doc = "Bake a mesh of moving rigid pieces (a destruction simulation) onto joints.\n\n"
                "Makes a new mesh at the first frame's shape, skinned one piece per joint under a root at the origin, and keys the "
-               "joints on every frame, so the motion can be edited with the animation tools or exported as an FBX skeletal "
+               "joints on every frame. You can edit the motion with the animation tools or export it as an FBX skeletal "
                "mesh with animation. Pieces are the int piece point attribute, or the connected parts. Returns {mesh, root, "
                "joints, residual} (residual: worst point error of the fit, cm).",
         .positionalDoc = "mesh (default the selection)",

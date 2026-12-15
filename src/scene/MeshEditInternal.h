@@ -37,8 +37,9 @@ struct EditResult
 
 using EditFn = std::function<EditResult(geo::Mesh&, const Ids& selection, const geo::SymmetryMap* symmetry)>;
 
+/** given: these meshes and components (of kind) instead of the selection. */
 json editSelected(const char* label, ComponentMode kind, const EditFn& fn, bool allowWhole = false,
-                  const std::function<bool(const Node&)>& handledWhole = nullptr);
+                  const std::function<bool(const Node&)>& handledWhole = nullptr, const std::map<NodeId, Ids>* given = nullptr);
 /** Inside an editSelected fn: the linear part of the edited mesh's world matrix, for ops that take world distances. */
 glm::dmat3 editSpace();
 
@@ -48,6 +49,8 @@ inline EditResult points(Ids ids) { return {ComponentMode::Vertex, std::move(ids
 
 Ids withMirror(const geo::Mesh& m, const geo::SymmetryMap* s, const Ids& ids, ComponentMode kind);
 Node& meshArg(const std::string& name, const char* cmd);
+/** polyMirror's plane position along the object-space axis: the pivot (object), the base mesh's bounds centre (boundingBox), else 0. */
+double mirrorPlaneOffset(const Node& n, const geo::Mesh& base, const std::string& space, int axis);
 Node& meshFlag(const Args& a, const char* cmd);
 
 inline glm::dvec3 vec(const json& j) { return glm::dvec3(j[0].get<double>(), j[1].get<double>(), j[2].get<double>()); }

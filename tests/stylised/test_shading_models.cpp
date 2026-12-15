@@ -224,6 +224,24 @@ TEST_CASE("Toon shading tints its shadow and differs from default lit")
     CHECK(bluish > 50);
 }
 
+TEST_CASE("Toon hair band brightens a ring across the strands, which run along V")
+{
+    if (!gpu("stylised shading"))
+        return;
+    Material m = base();
+    m.style.model = ShadingModel::Toon;
+    m.style.rimStrength = 0.0f;
+    const auto plain = renderShaded(frame(m));
+    m.style.toonHairBand = 1.0f;
+    m.style.toonBandWidth = 0.3f;
+    const auto band = renderShaded(frame(m));
+    int brighter = 0;
+    for (int y = 0; y < kShadeSize; ++y)
+        for (int x = 0; x < kShadeSize; ++x)
+            brighter += at(band, x, y).x > at(plain, x, y).x + 20;
+    CHECK(brighter > 30);
+}
+
 TEST_CASE("Foliage grades the base colour from bottom to top")
 {
     if (!gpu("stylised shading"))
@@ -245,10 +263,16 @@ TEST_CASE("Foliage grades the base colour from bottom to top")
     CHECK(green > 50);
 }
 
-TEST_CASE("Viewport post: Kuwahara and outlines change the shaded view, with and without MSAA")
+TEST_CASE("Viewport post: Kuwahara changes the shaded view; ink draws anti-aliased lines, with and without MSAA")
 {
     if (!gpu("stylised shading"))
         return;
+    const auto darkCount = [](const std::vector<uint8_t>& img) {
+        int dark = 0;
+        for (size_t i = 0; i < img.size(); i += 4)
+            dark += img[i] + img[i + 1] + img[i + 2] < 120;
+        return dark;
+    };
     for (int msaa : {1, 4})
     {
         CAPTURE(msaa);
@@ -260,21 +284,41 @@ TEST_CASE("Viewport post: Kuwahara and outlines change the shaded view, with and
         CHECK(litPixels(filtered) > kShadeSize * kShadeSize / 4);
 
         s.kuwahara = false;
-        s.outline = true;
-        s.outlineWidth = 2.0f;
         s.background = glm::vec3(0.5f);
         FrameState grey = s;
-        grey.outline = false;
+        InkSet set;
+        set.width = 2.0f;
+        s.ink.on = true;
+        s.ink.sets = {set};
+        s.ink.defaultSets = 1;
         const auto noLines = renderShaded(grey);
         const auto lines = renderShaded(s);
         // The silhouette against the grey background turns near-black.
-        int dark = 0, darkBefore = 0;
+        CHECK(darkCount(lines) > darkCount(noLines) + 40);
+        // The line's edge pixels are part covered: between the line and what is under it, not one or the other.
+        int between = 0;
         for (size_t i = 0; i < lines.size(); i += 4)
         {
-            dark += lines[i] + lines[i + 1] + lines[i + 2] < 120;
-            darkBefore += noLines[i] + noLines[i + 1] + noLines[i + 2] < 120;
+            const int l = lines[i] + lines[i + 1] + lines[i + 2], before = noLines[i] + noLines[i + 1] + noLines[i + 2];
+            between += l > 60 && l < before - 60;
         }
-        CHECK(dark > darkBefore + 40);
+        CHECK(between > 20);
+
+        // A material with ink off draws none.
+        FrameState off = s;
+        std::vector<MeshDraw> draws = off.meshes.list();
+        for (MeshDraw& d : draws)
+        {
+            std::vector<Material> mats(d.materials.begin(), d.materials.end());
+            for (Material& m : mats)
+            {
+                m.inkKey = 7;
+                m.inkOff = true;
+            }
+            d.materials = mats;
+        }
+        off.meshes = DrawList(draws);
+        CHECK(darkCount(renderShaded(off)) < darkCount(lines) - 40);
     }
 }
 

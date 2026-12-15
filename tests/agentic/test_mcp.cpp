@@ -4,12 +4,19 @@
 #include "core/ExtensionContext.h"
 #include "core/MainQueue.h"
 #include "mcp/McpServer.h"
+#include "python/Python.h"
 #include "render/Renderer.h"
+
+#include "core/Paths.h"
 
 #include <httplib.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
 #include <future>
 #include <set>
 #include <thread>
@@ -206,6 +213,96 @@ TEST_CASE("mcp: scene_summary and mesh_info describe meshes")
     CHECK(bad["result"]["isError"] == true);
 }
 
+TEST_CASE("mcp: execute_python reports scene changes and rolls back a failed script")
+{
+    REQUIRE(python::init({"lila_agentic_tests"}));
+    ops::execute("newScene", json::object());
+    auto py = [](const std::string& code, json extra) {
+        extra["code"] = code;
+        return call("tools/call", {{"name", "execute_python"}, {"arguments", extra}})["result"];
+    };
+    json made = py("ops.polyCube(name='Box')", {});
+    CHECK(made["isError"] == false);
+    std::string text = made["content"][0]["text"];
+    CHECK(text.find("added Box: 6 faces, 12 tris, 1 shell | box") != std::string::npos);
+
+    text = py("ops.selectComponentsWhere('Box', kind='face', extreme='+y')\nops.deleteComponents()", {})["content"][0]["text"];
+    CHECK(text.find("edited Box: 5 faces (was 6)") != std::string::npos);
+    CHECK(text.find("OPEN 4 border edges (was 0)") != std::string::npos);
+    CHECK(py("ops.selectMode('object')\nops.move('Box', by=(0, 5, 0))", {})["content"][0]["text"].get<std::string>().find("moved Box | box") != std::string::npos);
+    CHECK(py("x = 1", {})["content"][0]["text"] == "(ok, no output, scene unchanged)");
+
+    json failed = py("ops.polyCube(name='Half')\nops.polySphere(name='Ball')\nraise RuntimeError('boom')", {});
+    CHECK(failed["isError"] == true);
+    CHECK(failed["content"][0]["text"].get<std::string>().find("rolled back") != std::string::npos);
+    CHECK(ops::execute("objExists", {{"args", {"Half"}}}) == false);
+    CHECK(ops::execute("objExists", {{"args", {"Ball"}}}) == false);
+    CHECK(ops::execute("objExists", {{"args", {"Box"}}}) == true);
+
+    json kept = py("ops.polyCube(name='Kept')\nraise RuntimeError('boom')", {{"rollback", false}});
+    CHECK(kept["isError"] == true);
+    CHECK(kept["content"][0]["text"].get<std::string>().find("added Kept") != std::string::npos);
+    CHECK(ops::execute("objExists", {{"args", {"Kept"}}}) == true);
+
+    json cmd = call("tools/call", {{"name", "run_command"}, {"arguments", {{"name", "polyCube"}, {"args", {{"name", "Third"}}}}}})["result"];
+    CHECK(cmd["content"][0]["text"].get<std::string>().find("added Third") != std::string::npos);
+    CHECK(cmd["structuredContent"]["changes"][0]["name"] == "Third");
+
+    // scope: anything changed outside it undoes the whole call.
+    json scoped = py("ops.polyCube(name='Inside')\nops.polyCube(name='Stray')", {{"scope", {"Inside*"}}});
+    CHECK(scoped["isError"] == true);
+    CHECK(scoped["content"][0]["text"].get<std::string>().find("Changed outside scope: Stray") != std::string::npos);
+    CHECK(scoped["structuredContent"]["rolledBack"] == true);
+    CHECK_FALSE(ops::execute("objExists", {{"args", {"Inside"}}}).get<bool>());
+    CHECK(py("ops.polyCube(name='Inside')", {{"scope", {"Inside*"}}})["isError"] == false);
+
+    // Targets ride along on every call until they are met.
+    py("ops.expect('Inside', bottom=100)", {});
+    json t = py("x = 2", {});
+    CHECK(t["content"][0]["text"].get<std::string>().find("targets: 0 of 1 met") != std::string::npos);
+    CHECK(t["structuredContent"]["targets"][0]["ok"] == false);
+    py("ops.clearTargets()", {});
+
+    auto tool = [](const char* name, json a) { return call("tools/call", {{"name", name}, {"arguments", a}})["result"]; };
+    std::string found = tool("search_docs", {{"query", "bevel the edges"}})["content"][0]["text"];
+    CHECK(found.find("command polyBevel") != std::string::npos);
+
+    json saved = tool("save_helper", {{"name", "addone"}, {"doc", "add_one(x) returns x + 1"}, {"code", "def add_one(x):\n    return x + 1"}});
+    CHECK(saved["isError"] == false);
+    CHECK(py("import agent_helpers.addone as h\nprint(h.add_one(41))", {})["content"][0]["text"].get<std::string>().starts_with("42"));
+    CHECK(tool("read_guide", {{"topic", "helpers"}})["content"][0]["text"].get<std::string>().find("agent_helpers.addone: add_one(x) returns x + 1") !=
+          std::string::npos);
+    json broken = tool("save_helper", {{"name", "broken"}, {"doc", "x"}, {"code", "def f(:\n"}});
+    CHECK(broken["isError"] == true);
+    CHECK_FALSE(std::filesystem::exists(paths::userConfigDir() / "agent_helpers" / "broken.py"));
+
+    std::string many = tool("list_commands", {{"filter", "poly"}})["content"][0]["text"];
+    CHECK(many.find("A narrower filter or detail='full' shows flags.") != std::string::npos);
+    std::string one = tool("list_commands", {{"filter", "polyBevel"}})["content"][0]["text"];
+    CHECK(one.find("    ") != std::string::npos);
+    std::string filtered = tool("scene_summary", {{"filter", "Insi"}})["content"][0]["text"];
+    CHECK(filtered.starts_with("Inside (mesh)"));
+    json fields = json::parse(tool("mesh_info", {{"mesh", "Inside"}, {"fields", {"faces", "closed"}}})["content"][0]["text"].get<std::string>());
+    CHECK(fields.size() == 2);
+    CHECK(fields["faces"] == 6);
+
+    // Variants run in windowless copies; the scene here stays as it was until one is applied.
+    json tried = tool("try_variants", {{"code", "ops.setAttr('Inside.scale', params['s'], 1, 1)"},
+                                       {"params", {{{"s", 2}}, {{"s", 3}}}},
+                                       {"measure", "ops.getAttr('Inside.scale')[0]"},
+                                       {"size", 64}});
+    REQUIRE(tried["isError"] == false);
+    CHECK(tried["content"][0]["type"] == "image");
+    const std::string lines = tried["content"][1]["text"];
+    CHECK(lines.find("0: params {\"s\":2}: ran, measure 2.0") != std::string::npos);
+    CHECK(lines.find("1: params {\"s\":3}: ran, measure 3.0") != std::string::npos);
+    CHECK(tried["structuredContent"]["variants"].size() == 2);
+    CHECK(ops::execute("getAttr", {{"args", {"Inside.scaleX"}}}).get<double>() == doctest::Approx(1.0));
+    py("apply_variant(1)", {});
+    CHECK(ops::execute("getAttr", {{"args", {"Inside.scaleX"}}}).get<double>() == doctest::Approx(3.0));
+    python::shutdown();
+}
+
 TEST_CASE("mcp: viewport_capture returns a PNG image block from the offscreen renderer")
 {
     if (!render::Renderer::get().running() && !render::Renderer::get().start())
@@ -237,4 +334,158 @@ TEST_CASE("mcp: viewport_capture returns a PNG image block from the offscreen re
     CHECK(be32s(20) == 32);
     std::string caption = sheet["result"]["content"][1]["text"];
     CHECK(caption.find("yaw 90") != std::string::npos);
+
+    json corners = call("tools/call", {{"name", "capture_turntable"}, {"arguments", {{"corners", true}, {"width", 32}, {"height", 32}}}});
+    REQUIRE(corners["result"]["isError"] == false);
+    CHECK(corners["result"]["content"][1]["text"].get<std::string>().find("yaw 45") != std::string::npos);
+    json only = call("tools/call", {{"name", "viewport_capture"}, {"arguments", {{"objects", {"Nope"}}, {"width", 32}, {"height", 32}}}});
+    CHECK(only["result"]["isError"] == true);
+}
+
+TEST_CASE("mcp: the lila-mcp stdio bridge forwards requests with the token from mcp.json")
+{
+    namespace fs = std::filesystem;
+    server();
+    fs::path dir = fs::temp_directory_path() / "lila_agentic_bridge";
+    fs::create_directories(dir);
+    {
+        std::ofstream in(dir / "in.jsonl", std::ios::binary);
+        in << json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "initialize"}, {"params", {{"protocolVersion", "2025-06-18"}}}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"id", 3}, {"method", "tools/call"}, {"params", {{"name", "scene_summary"}, {"arguments", json::object()}}}}.dump() << "\n";
+    }
+#ifdef _WIN32
+    fs::path exe = paths::executableDir() / "lila-mcp.exe";
+    std::string cmd = "\"\"" + exe.string() + "\" < \"" + (dir / "in.jsonl").string() + "\" > \"" + (dir / "out.jsonl").string() + "\"\"";
+#else
+    fs::path exe = paths::executableDir() / "lila-mcp";
+    std::string cmd = "'" + exe.string() + "' < '" + (dir / "in.jsonl").string() + "' > '" + (dir / "out.jsonl").string() + "'";
+#endif
+    REQUIRE(fs::exists(exe));
+    auto run = std::async(std::launch::async, [cmd] { return std::system(cmd.c_str()); });
+    while (run.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
+        mainq::drain();
+    CHECK(run.get() == 0);
+
+    std::map<int, json> replies;
+    {
+        std::ifstream out(dir / "out.jsonl", std::ios::binary);
+        for (std::string line; std::getline(out, line);)
+        {
+            json msg = json::parse(line, nullptr, false);
+            REQUIRE_FALSE(msg.is_discarded());
+            replies[msg["id"].get<int>()] = msg;
+        }
+    }
+    CHECK(replies.size() == 3);
+    CHECK(replies[1]["result"]["serverInfo"].is_object());
+    CHECK(replies[2]["result"]["tools"].size() > 5);
+    CHECK(replies[3]["result"].contains("content"));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("mcp: lila-mcp --headless runs its own windowless Lila and stops it on exit")
+{
+    namespace fs = std::filesystem;
+    server();
+    const std::string before = [] {
+        std::ifstream in(paths::userConfigDir() / "mcp.json", std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }();
+    fs::path dir = fs::temp_directory_path() / "lila_agentic_headless";
+    fs::create_directories(dir);
+    {
+        std::ofstream in(dir / "in.jsonl", std::ios::binary);
+        in << json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                   {"params", {{"name", "execute_python"}, {"arguments", {{"code", "print(ops.polyCube(name='Headless')[0], len(ops.ls()))"}}}}}}.dump() << "\n";
+        in << json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}}.dump() << "\n";
+    }
+#ifdef _WIN32
+    fs::path exe = paths::executableDir() / "lila-mcp.exe";
+    std::string cmd = "\"\"" + exe.string() + "\" --headless --extensions none < \"" + (dir / "in.jsonl").string() + "\" > \"" + (dir / "out.jsonl").string() + "\"\"";
+#else
+    fs::path exe = paths::executableDir() / "lila-mcp";
+    std::string cmd = "'" + exe.string() + "' --headless --extensions none < '" + (dir / "in.jsonl").string() + "' > '" + (dir / "out.jsonl").string() + "'";
+#endif
+    auto run = std::async(std::launch::async, [cmd] { return std::system(cmd.c_str()); });
+    while (run.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
+        mainq::drain();
+    CHECK(run.get() == 0);
+    std::map<int, json> replies;
+    std::ifstream out(dir / "out.jsonl", std::ios::binary);
+    for (std::string line; std::getline(out, line);)
+        if (json msg = json::parse(line, nullptr, false); msg.is_object() && msg.contains("id"))
+            replies[msg["id"].get<int>()] = msg;
+    REQUIRE(replies.contains(1));
+    json reply = replies[1];
+    REQUIRE(reply.contains("result"));
+    // The image tools come with it, so a headless agent can look at its work.
+    REQUIRE(replies.contains(2));
+    std::set<std::string> tools;
+    for (const json& t : replies[2]["result"]["tools"])
+        tools.insert(t["name"].get<std::string>());
+    CHECK(tools.contains("viewport_capture"));
+    CHECK(tools.contains("capture_turntable"));
+    // A scene of its own: this process's scene has no Headless.
+    CHECK(reply["result"]["content"][0]["text"].get<std::string>().starts_with("Headless"));
+    CHECK_FALSE(ops::execute("objExists", {{"args", {"Headless"}}}).get<bool>());
+    std::ifstream after(paths::userConfigDir() / "mcp.json", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(after), {}) == before);
+    out.close();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("mcp: LILA_MCP_LOG records each tool call")
+{
+    namespace fs = std::filesystem;
+    const fs::path log = fs::temp_directory_path() / "lila_agentic_calls.jsonl";
+    std::error_code ec;
+    fs::remove(log, ec);
+#ifdef _WIN32
+    _putenv_s("LILA_MCP_LOG", log.string().c_str());
+#else
+    setenv("LILA_MCP_LOG", log.string().c_str(), 1);
+#endif
+    call("tools/call", {{"name", "scene_summary"}, {"arguments", json::object()}});
+    call("tools/call", {{"name", "mesh_info"}, {"arguments", {{"mesh", "Nope"}}}});
+#ifdef _WIN32
+    _putenv_s("LILA_MCP_LOG", "");
+#else
+    unsetenv("LILA_MCP_LOG");
+#endif
+    std::ifstream in(log);
+    std::vector<json> rows;
+    for (std::string line; std::getline(in, line);)
+        rows.push_back(json::parse(line));
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0]["tool"] == "scene_summary");
+    CHECK(rows[0]["replyChars"].get<int>() > 0);
+    CHECK(rows[1]["isError"] == true);
+    in.close();
+    fs::remove(log, ec);
+}
+
+TEST_CASE("mcp: reference_image puts a picture on an image plane at real scale")
+{
+    namespace fs = std::filesystem;
+    ops::execute("newScene", json::object());
+    fs::path png;
+    for (const auto& e : fs::directory_iterator(paths::resourcesDir() / "matcaps"))
+        if (e.path().extension() == ".png")
+        {
+            png = e.path();
+            break;
+        }
+    REQUIRE_FALSE(png.empty());
+    json r = call("tools/call", {{"name", "reference_image"}, {"arguments", {{"path", png.generic_string()}, {"camera", "side"}, {"width", 421}}}})["result"];
+    REQUIRE(r["isError"] == false);
+    CHECK(r["content"][0]["text"].get<std::string>().find("behind the side view, 421 cm wide") != std::string::npos);
+    CHECK(ops::execute("getAttr", {{"args", {"imagePlane.width"}}}).get<double>() == doctest::Approx(421.0));
+    json bad = call("tools/call", {{"name", "reference_image"}, {"arguments", {{"url", "ftp://example.com/x.png"}}}})["result"];
+    CHECK(bad["isError"] == true);
+    json missing = call("tools/call", {{"name", "reference_image"}, {"arguments", {{"path", "C:/nope/none.png"}}}})["result"];
+    CHECK(missing["isError"] == true);
 }

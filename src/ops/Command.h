@@ -136,6 +136,13 @@ struct CommandDef
     std::vector<std::string> examples;
     /** Registered from Python at runtime (a user script or a Python extension), whatever its owner. */
     bool scripted = false;
+    /**
+     * The call format's version. Raise it when a flag is renamed, a default changes or an enum value splits, and add an
+     * upgrader: upgraders[i] turns a version i+1 call into a version i+2 one. Saved calls (recordings, lessons) carry
+     * the version they were made with and go through ops::upgradeCall before they run.
+     */
+    int version = 1;
+    std::vector<std::function<json(json)>> upgraders;
 };
 
 /** One top-level execute, reported before the command runs and again after it finished or failed. */
@@ -202,6 +209,12 @@ struct AgentScope
     AgentScope& operator=(const AgentScope&) = delete;
     bool outer;
 };
+
+/**
+ * A call saved at fromVersion of the command brought to its current version through its upgraders, with the name
+ * resolved through aliases into *name. Throws CommandError naming the command and the version step that failed.
+ */
+LILA_FOUNDATION_API json upgradeCall(std::string& name, json call, int fromVersion);
 
 /** Python source equivalent of a call, for echo. */
 LILA_FOUNDATION_API std::string toPython(std::string_view name, const json& call);

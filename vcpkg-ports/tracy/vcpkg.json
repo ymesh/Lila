@@ -1,7 +1,7 @@
 {
   "name": "tracy",
   "version": "0.14.1",
-  "port-version": 101,
+  "port-version": 102,
   "description": "Tracy, built for Lila: localhost only, no broadcast, system tracing started on request",
   "homepage": "https://github.com/wolfpld/tracy",
   "license": "BSD-3-Clause",

@@ -124,6 +124,23 @@ TEST_CASE("ops: delete")
     CHECK(c3.numPoints() == 7);
 }
 
+TEST_CASE("ops: dissolving an edge between faces that share two edges joins them")
+{
+    // A quad and a pentagon sharing the edges 1-2 and 2-3: joining across one would repeat point 2.
+    Mesh m;
+    for (glm::dvec3 p : {glm::dvec3(0, 0, 0), glm::dvec3(1, 0, 0), glm::dvec3(1, 1, 0), glm::dvec3(0, 1, 0), glm::dvec3(1, 2, 0), glm::dvec3(2, 1, 0)})
+        m.addPoint(p);
+    REQUIRE(m.addFace({0, 1, 2, 3}) != kInvalid);
+    REQUIRE(m.addFace({1, 5, 4, 3, 2}) != kInvalid);
+    const Index e = m.findEdge(1, 2);
+    REQUIRE(e != kInvalid);
+    std::vector<Index> faces = dissolveEdges(m, std::vector<Index>{e}, false);
+    CHECK(m.numFaces() == 1);
+    CHECK(faces.size() == 1);
+    CHECK(m.faceSize(faces.front()) == 5);
+    CHECK_FALSE(m.pointValid(2));
+}
+
 TEST_CASE("ops: extrude")
 {
     Mesh cube = makeCube();
@@ -593,6 +610,59 @@ TEST_CASE("ops: poke, spin, fill, flip, conform, triangulate, quadrangulate")
     checkClosed(tri);
     tri.compact();
     CHECK(uvsDontOverlap(tri));
+}
+
+TEST_CASE("ops: quadrangulate recovers a skewed grid and keeps uv borders")
+{
+    Mesh m = makePlane({100, 100, 20, 20});
+    const Index quads = m.numFaces();
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+    {
+        glm::dvec3 q = m.position(p);
+        q.x += 0.25 * q.z + 2.0 * std::sin(q.z * 0.15);
+        q.z += 1.5 * std::sin(q.x * 0.2);
+        m.setPosition(p, q);
+    }
+    std::vector<Index> all;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+        all.push_back(f);
+    const std::vector<Index> tris = triangulateFaces(m, all);
+    Mesh split = m;
+    quadrangulateFaces(m, tris);
+    CHECK(m.numFaces() <= quads + 4);
+    std::vector<int> valence(m.pointCapacity(), 0);
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+        if (m.edgeValid(e))
+            for (int k = 0; k < 2; ++k)
+                ++valence[m.edgePoint(e, k)];
+    CHECK(std::abs(int(std::count(valence.begin(), valence.end(), 4)) - 19 * 19) <= 6);
+
+    std::span<glm::vec2> uv = split.cornerAttrs().getOrAdd<glm::vec2>(attr::uvName(0));
+    for (Index f : tris)
+    {
+        Index c = split.faceCorner(f);
+        for (int k = 0; k < 3; ++k, c = split.cornerNext(c))
+            uv[c] = glm::vec2(float(f), float(k));
+    }
+    const Index before = split.numFaces();
+    quadrangulateFaces(split, tris);
+    CHECK(split.numFaces() == before);
+}
+
+TEST_CASE("ops: quadrangulate a large jittered mesh")
+{
+    Mesh m = makePlane({1000.0, 1000.0, 300, 300});
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        m.setPosition(p, m.position(p) + glm::dvec3(std::sin(p * 12.9898), 0.0, std::sin(p * 78.233)) * 1.0);
+    std::vector<Index> all;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+        all.push_back(f);
+    const std::vector<Index> tris = triangulateFaces(m, all);
+    const auto t0 = std::chrono::steady_clock::now();
+    quadrangulateFaces(m, tris);
+    MESSAGE("quadrangulate 180k triangles ms: ", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+            " extra faces: ", m.numFaces() - 90000);
+    CHECK(m.numFaces() < 90900);
 }
 
 TEST_CASE("ops: grid fill")

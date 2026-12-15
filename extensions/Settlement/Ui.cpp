@@ -201,8 +201,8 @@ void registerUi(ext::Context& ctx)
                                    }
                                actions::runWithOptions("settlementFromOsm", call);
                            },
-                       .doc = "Lay out a town from an OpenStreetMap file on the selected terrain: its streets, every building as a lot "
-                              "and envelope, shops as businesses, areas as uses and landmarks, all with fictional names.",
+                       .doc = "Lay out a town from an OpenStreetMap file on the selected terrain, with fictional names. Buildings become "
+                              "lots and envelopes, shops become businesses and areas become uses and landmarks. Streets come in too.",
                        .python = "settlementFromOsm('town.osm', ground='Terrain')",
                        .keywords = {"openstreetmap", "osm", "import", "buildings", "real place", "city", "map", "gta", "cityengine",
                                     "blosm", "streets", "footprints"}});
@@ -217,7 +217,7 @@ void registerUi(ext::Context& ctx)
         o.shown = {"origin"};
         o.labels["origin"] = "Origin Lat, Lon";
         o.choices["profile"] = {{"hamlet", "Hamlet"}, {"streetVillage", "Street Village"}, {"medievalTown", "Medieval Town"}, {"usTown", "US Town"},
-                                {"mexicanCity", "Mexican City"}, {"manhattan", "Manhattan"}, {"europeanCity", "European City"}, {"modernCity", "Modern City"},
+                                {"mexicanCity", "Mexican City"}, {"japaneseTown", "Japanese Town"}, {"manhattan", "Manhattan"}, {"europeanCity", "European City"}, {"modernCity", "Modern City"},
                                 {"scifiMegacity", "Sci-fi Megacity"}};
         std::vector<std::pair<std::string, std::string>> cultures = {{"", "From Location"}};
         for (const std::string& c : names::cultures())

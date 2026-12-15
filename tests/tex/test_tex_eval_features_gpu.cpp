@@ -114,3 +114,48 @@ TEST_CASE("tex eval features gpu: tiled and premultiplied image reads match the 
             matches(p);
         }
 }
+
+TEST_CASE("tex eval features gpu: Image Sequence motion warps match the CPU")
+{
+    if (!haveGpu())
+        return;
+    const fs::path dir = tempDir("eval_features_gpu_motion");
+    // Smooth frames and a smooth flow, so the comparison measures the warp rather than the noise.
+    auto smooth = [](int w, int h, double shift) {
+        image::Image img{w, h, std::vector<float>(size_t(w) * size_t(h) * 4)};
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                float* c = &img.rgba[(size_t(y) * size_t(w) + size_t(x)) * 4];
+                c[0] = float(0.5 + 0.4 * std::sin((x - shift) * 0.2) * std::cos(y * 0.15));
+                c[1] = float(0.5 + 0.3 * std::cos((x - shift) * 0.1 + y * 0.07));
+                c[2] = 0.25f;
+                c[3] = 1.0f;
+            }
+        return img;
+    };
+    image::Image flow{32, 32, std::vector<float>(32 * 32 * 4)};
+    for (size_t i = 0; i < 32 * 32; ++i)
+    {
+        flow.rgba[i * 4 + 0] = 0.06f + 0.01f * float(i % 32) / 32.0f;
+        flow.rgba[i * 4 + 1] = -0.02f;
+        flow.rgba[i * 4 + 2] = -0.06f;
+        flow.rgba[i * 4 + 3] = 0.02f;
+    }
+    image::write(dir / "a.exr", smooth(48, 40, 0.0), 32);
+    image::write(dir / "b.exr", smooth(48, 40, 3.0), 32);
+    image::write(dir / "flow.exr", flow, 32);
+    for (const bool show : {false, true})
+    {
+        CAPTURE(show);
+        Graph g;
+        add(g, "S", "imageSequence",
+            {{"file", paths::toUtf8(dir / "a.exr")}, {"next", paths::toUtf8(dir / "b.exr")}, {"flow", paths::toUtf8(dir / "flow.exr")}, {"mix", 0.4},
+             {"interpolation", "motion"}, {"wrap", "extend"}, {"showMotion", show}});
+        PlanRequest r;
+        r.width = 48;
+        r.height = 40;
+        r.outputs = {{"out", "S", "out", PortType::Color, {}}, {"alpha", "S", "alpha", PortType::Gray, {}}};
+        matches(buildPlan(g, r));
+    }
+}

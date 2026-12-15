@@ -358,7 +358,7 @@ GaitLibrary buildGaits(Graph& g, const json& spec, std::vector<std::string>& not
         }
         if (length <= 0.0)
         {
-            notes.push_back(gait.name + ": skipped, no foot strikes found to measure its cycle from");
+            notes.push_back(gait.name + ": skipped, because no foot strikes were found to measure its cycle from");
             continue;
         }
         // Phase 0 is a left strike: the one nearest the middle of the steady part with a whole cycle after it in the clip.
@@ -474,8 +474,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "motionDevice",
-        .doc = "Choose where motion generates: auto (the GPU where it works, else the CPU), gpu or cpu. Saved as a preference; "
-               "the model reloads on next use.",
+        .doc = "Choose where motion generates: auto (the GPU where it works, else the CPU), gpu or cpu. Saved as a preference. "
+               "The model reloads on next use.",
         .flags = {{"device", "d", T::String, "auto", "auto, gpu or cpu.", {"auto", "gpu", "cpu"}}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -504,8 +504,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "motionFollowPath",
-        .doc = "Generate a character walking, running, strafing or crouching along a path, performing any spots on it, and key "
-               "the motion into a new take. The path is points, curves and spots in order; the character starts as posed at "
+        .doc = "Generate a character walking, running, strafing or crouching along a path and perform any spots on it. Keys "
+               "the motion into a new take. The path is points, curves and spots in order. The character starts as posed at "
                "the start time.",
         .positionalDoc = "the character (a joint of its skeleton, or the node above it)",
         .flags = {
@@ -513,11 +513,11 @@ void registerCommands()
             {"style", "st", T::String, "walk", "walk, run, crouch, strafeLeft, strafeRight or backward (motionGaits lists them)."},
             {"speed", "sp", T::Float, 0.0, "m/s; 0 uses the gait's own.", {}, {}, 0.0, 8.0},
             {"stop", "s", T::Bool, true, "Come to rest at the end."},
-            {"facing", "f", T::Vec3, nullptr, "Strafe styles face this direction; default: the way the path starts."},
+            {"facing", "f", T::Vec3, nullptr, "Strafe styles face this direction. Default is the way the path starts."},
             {"variant", "v", T::Int, int64_t(0), "Other values give other, equally valid motion.", {}, {}, 0.0},
             {"lookahead", "la", T::Float, 0.9, "Seconds of travel each target sits ahead: lower follows tighter.", {}, {}, 0.3, 2.0},
-            {"take", "t", T::String, "Path", "Take to key into; one of that name is replaced. Empty keys the current animation."},
-            {"start", "sa", T::Float, nullptr, "Seconds; default the playback start."},
+            {"take", "t", T::String, "Path", "Take to key into. One of that name is replaced. Empty keys the current animation."},
+            {"start", "sa", T::Float, nullptr, "Seconds. Default is the playback start."},
             {"rootMotion", "rm", T::Bool, true, "The root joint follows the pelvis on the ground (for engine root motion)."},
             {"plantFeet", "pf", T::Bool, true, "Hold feet still where the model predicts contact."},
             {"lockFeet", "lf", T::Bool, true, "Key the foot lock of the character's IK chains where feet are planted."},
@@ -645,9 +645,9 @@ void registerCommands()
         .positionalDoc = "the motionSpot node",
         .flags = {
             nodeFlag({"capture", "c", T::String, nullptr, "Character to capture a target from."}, "node"),
-            {"time", "t", T::Float, nullptr, "Seconds; default the current time."},
+            {"time", "t", T::Float, nullptr, "Seconds. Default is the current time."},
             {"poses", "ps", T::Int, int64_t(1), "Poses to capture, 1 to 4: more gives the arrival its velocity.", {}, {}, 1.0, 4.0},
-            {"index", "i", T::Int, nullptr, "Target to change or remove; capture inserts before it (default: at the end)."},
+            {"index", "i", T::Int, nullptr, "Target to change or remove. capture inserts before it (default at the end)."},
             {"remove", "rm", T::Bool, false, "Remove the target at index."},
             {"name", "n", T::String, nullptr, "Target name."},
             {"transitionEarly", "te", T::Int, nullptr, "Frames before arriving the next target takes over: higher passes through.", {}, {}, 0.0, 20.0},
@@ -728,7 +728,7 @@ void registerCommands()
         .name = "motionSpotSave",
         .doc = "Save a spot's targets as a .lilaspot asset to reuse in other scenes (motionSpot file=...).",
         .positionalDoc = "the motionSpot node",
-        .flags = {{"file", "f", T::String, nullptr, "Where to write; default the spot's file."},
+        .flags = {{"file", "f", T::String, nullptr, "Where to write. Default is the spot's file."},
                   {"provenance", "pv", T::String, nullptr, "Where the poses came from, stored with the asset."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -758,9 +758,9 @@ void registerCommands()
                "the heading and the ground point. For checking generated motion and building spots from clips.",
         .positionalDoc = "the character",
         .flags = {
-            {"start", "s", T::Float, nullptr, "Seconds; default the playback start."},
-            {"end", "e", T::Float, nullptr, "Seconds; default the playback end."},
-            {"joints", "j", T::List, nullptr, "SOMA joint names (Hips, LeftHand, RightFoot ...); default Hips, hands and feet."},
+            {"start", "s", T::Float, nullptr, "Seconds. Default is the playback start."},
+            {"end", "e", T::Float, nullptr, "Seconds. Default is the playback end."},
+            {"joints", "j", T::List, nullptr, "SOMA joint names (Hips, LeftHand, RightFoot ...). Default Hips, hands and feet."},
         },
         .undoable = false,
         .run = [](const Args& a) -> json {

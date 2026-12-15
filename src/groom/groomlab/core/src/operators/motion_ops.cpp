@@ -60,15 +60,15 @@ public:
             ParamSpec{"frequency", 0.1, "Gust size: noise features per scene unit (smaller: broader gusts)", "perLength"}
                 .atLeast(0)
                 .soft(0, 1),
-            ParamSpec{"speed", 20.0, "How fast the gusts travel with the wind, scene units per second", "length"}
+            ParamSpec{"speed", 20.0, "How fast the gusts move with the wind, scene units per second", "length"}
                 .soft(0, 100),
             ParamSpec{"turbulence", 0.2, "A fast small flutter growing toward the tips, 0-1"}.atLeast(0).soft(0, 1),
             {"profile", Ramp{{0.0f, 0.0f}, {0.4f, 0.25f}, {1.0f, 1.0f}}, "How much each part bends, root to tip"},
             notAnimatable({"loop", false, "Repeat the wind every loopEnd - loopStart frames, seamlessly: a looping "
                                           "animation (the gusts repeat speed x the loop's length apart along the wind)"}),
             notAnimatable({"loopStart", std::int64_t{1}, "The frame the loop starts at"}).when("loop", {"true"}),
-            notAnimatable({"loopEnd", std::int64_t{49}, "The frame the loop ends at: the wind there is the wind at loopStart "
-                                                        "(after loopStart; else no loop)"})
+            notAnimatable({"loopEnd", std::int64_t{49}, "The frame the loop ends at. The wind there is the wind at loopStart. "
+                                                        "It must be after loopStart or there is no loop"})
                 .when("loop", {"true"}),
             notAnimatable({"seed", std::int64_t{0}, "Another wind with the same settings"}).adv(),
         };
@@ -353,8 +353,8 @@ public:
                                           "animation that loops from loopStart to loopEnd jiggles seamlessly: a looping "
                                           "animation"}),
             notAnimatable({"loopStart", std::int64_t{1}, "The frame the scalp's loop starts at"}).when("loop", {"true"}),
-            notAnimatable({"loopEnd", std::int64_t{49}, "The frame the scalp's loop ends at (its pose there loopStart's; "
-                                                        "after loopStart, else no loop)"})
+            notAnimatable({"loopEnd", std::int64_t{49}, "The frame the scalp's loop ends at. Its pose there is loopStart's. "
+                                                        "It must be after loopStart or there is no loop"})
                 .when("loop", {"true"}),
         };
     }
@@ -362,7 +362,7 @@ public:
 
     std::string note(const EvalContext& ctx) const override {
         if (valueAs<ScalpHistoryPtr>(ctx.external("scalpHistory"))) return {};
-        return "no scalp motion history here: the strands pass through (Maya samples the scalp's earlier frames; "
+        return "no scalp motion history here, so the strands pass through (Maya samples the scalp's earlier frames, but "
                "a groom file needs an animated scalp cache)";
     }
 

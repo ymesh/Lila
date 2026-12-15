@@ -135,7 +135,6 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     json nodes = json::array({
         {{"name", "Solver"},
          {"type", "RigidBodySolver"},
-         {"position", json::array({900, 0})},
          {"values",
           {{"gravity", v3({0, -981, 0})}, {"ground", true}, {"groundHeight", floor}, {"density", p.density}, {"friction", p.friction},
            {"bounce", p.bounce}, {"blastSpeed", 0.0}}}},
@@ -147,12 +146,11 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     {
         const std::string id = identifier(meshes[k]->name());
         const std::string info = "Info_" + id, fracture = "Fracture_" + id, anchorNode = "Anchor_" + id;
-        const double y = double(k) * 260.0;
         inputs.push_back({{"name", id + "_pieces"}, {"type", "int"}, {"default", a.get<int64_t>("pieces", p.pieces)}, {"min", 1}, {"softMax", 500},
                           {"label", meshes[k]->name() + " Pieces"}, {"panel", "Pieces"}, {"description", "Roughly how many pieces " + meshes[k]->name() + " breaks into."}});
-        nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({0, y})},
+        nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                          {"props", {{"object", meshes[k]->name()}, {"transformSpace", "world"}}}});
-        nodes.push_back({{"name", fracture}, {"type", "Fracture"}, {"position", json::array({250, y})}, {"props", {{"material", p.material}}},
+        nodes.push_back({{"name", fracture}, {"type", "Fracture"}, {"props", {{"material", p.material}}},
                          {"values", {{"impactFocus", 0.0}}}});
         links.push_back(info + ".geometry -> " + fracture + ".mesh");
         links.push_back("GroupInput." + id + "_pieces -> " + fracture + ".pieces");
@@ -162,7 +160,7 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
         std::string linkEnd = fracture + ".links";
         if (anchor && bounds[k].min.y <= floor + 1.0)
         {
-            nodes.push_back({{"name", anchorNode}, {"type", "AnchorPieces"}, {"position", json::array({450, y + 80})},
+            nodes.push_back({{"name", anchorNode}, {"type", "AnchorPieces"},
                              {"values", {{"height", floor}, {"tolerance", 1.0}}}});
             links.push_back(fracture + ".pieces -> " + anchorNode + ".pieces");
             links.push_back(fracture + ".links -> " + anchorNode + ".links");
@@ -175,7 +173,7 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     for (size_t k = 1; k < ends.size(); ++k)
     {
         const std::string join = "Join" + std::to_string(k);
-        nodes.push_back({{"name", join}, {"type", "JoinPieces"}, {"position", json::array({650, double(k) * 120.0})}});
+        nodes.push_back({{"name", join}, {"type", "JoinPieces"}});
         links.push_back(joined.first + " -> " + join + ".pieces");
         links.push_back(joined.second + " -> " + join + ".links");
         links.push_back(ends[k].first + " -> " + join + ".pieces2");
@@ -186,12 +184,12 @@ json buildTogether(const std::vector<Node*>& meshes, const std::vector<Node*>& c
     links.push_back(joined.second + " -> Solver.links");
     if (!colliders.empty())
     {
-        nodes.push_back({{"name", "Colliders"}, {"type", "JoinGeometry"}, {"position", json::array({650, -260})}});
+        nodes.push_back({{"name", "Colliders"}, {"type", "JoinGeometry"}});
         links.push_back("Colliders.geometry -> Solver.colliders");
         for (size_t k = 0; k < colliders.size(); ++k)
         {
             const std::string info = "Collider_" + identifier(colliders[k]->name());
-            nodes.push_back({{"name", info}, {"type", "ObjectInfo"}, {"position", json::array({400, -260 - double(k) * 120.0})},
+            nodes.push_back({{"name", info}, {"type", "ObjectInfo"},
                              {"props", {{"object", colliders[k]->name()}, {"transformSpace", "world"}}}});
             links.push_back(info + ".geometry -> Colliders.geometry");
         }
@@ -540,9 +538,9 @@ void registerCommands(ext::Context& ctx)
                "and edited in the Node Editor. The settings that matter (pieces, seed, impact, roughness, strength, blast, "
                "start frame) show on the modifier and can be keyed. The pieces touching the ground are anchored, so a wall "
                "stands until the impact. Several meshes break together in one simulation (their pieces hit each other) on a new "
-               "Destruction mesh, with the originals hidden; add explosions with addExplosion. Colliders are meshes the pieces hit that "
+               "Destruction mesh, with the originals hidden. Add explosions with addExplosion. Colliders are meshes the pieces hit that "
                "never move or break. damage makes a damaged prop with no simulation (cracked, missing, chipped or collapsed), for "
-               "level dressing; freezeDestruction then turns any of these into static meshes with collision. Returns the modifiers.",
+               "level dressing. freezeDestruction then turns any of these into static meshes with collision. Returns the modifiers.",
         .positionalDoc = "meshes (default the selection)",
         .flags = {{"material", "m", AT::String, "concrete", "How it cracks.", {"concrete", "glass", "wood"}},
                   {"impact", "i", AT::Vec3, nullptr, "Where it's hit, world space cm. Default: the centre of the mesh."},
@@ -553,7 +551,7 @@ void registerCommands(ext::Context& ctx)
                   {"simulate", "", AT::Bool, true, "Simulate the pieces; False only fractures."},
                   {"damage", "d", AT::String, "none",
                    "Damage it without simulating: cracked (standing, cracks showing, some pieces slipped), missing (chunks gone "
-                   "around the impact), chipped (edges and corners knocked off) or collapsed (the part around the impact gives way "
+                   "around the impact), chipped (edges and corners knocked off) or collapsed (the part around the impact collapses "
                    "and what it held falls and settles).",
                    {"none", "cracked", "missing", "chipped", "collapsed"}},
                   {"amount", "", AT::Float, 0.3, "With damage: how much is damaged, 0 to 1.", {}, {}, 0.0, 1.0},
@@ -599,9 +597,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "addExplosion",
-        .doc = "Set off an explosion in a destruction: on its frame, pieces within the radius are thrown outward, hardest at the "
+        .doc = "Set off an explosion in a destruction. On its frame, pieces within the radius are thrown outward, hardest at the "
                "centre. Add as many as you like, at different places and frames. A mesh not yet cracked finer near an explosion "
-               "gets smaller pieces around the first one that reaches it. Invisible: add your own flash or smoke. Returns the "
+               "gets smaller pieces around the first one that reaches it. It is invisible, so add your own flash or smoke. Returns the "
                "explosion's node in the destruction's group.",
         .positionalDoc = "destruction (default the selection)",
         .flags = {{"position", "p", AT::Vec3, nullptr, "Its centre, world space cm."},
@@ -662,12 +660,12 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "collapse",
-        .doc = "Make part of a destruction give way from one side to the other, like ground failing under structural damage. "
-               "Its pieces hold still until the failure reaches them, rumble harder as it nears, then come loose and fall; "
-               "anything standing on them falls too. The floor under it is lowered by depth so there's somewhere to fall. "
+        .doc = "Make part of a destruction collapse from one side to the other, like ground failing under structural damage. "
+               "Its pieces don't move until the failure gets near, then rumble harder as it nears and come loose and fall. "
+               "Anything standing on them falls too. The floor under it is lowered by depth so there's somewhere to fall. "
                "Running it again on the same part changes the settings. Returns the Collapse node.",
         .positionalDoc = "destruction (default the selection)",
-        .flags = {{"part", "", AT::String, nullptr, "Which of the destruction's meshes gives way. Default: the one breakApart was run on."},
+        .flags = {{"part", "", AT::String, nullptr, "Which of the destruction's meshes collapses. Default: the one breakApart was run on."},
                   {"start", "s", AT::Float, nullptr, "Frame the first pieces fall. Default: the current frame."},
                   {"duration", "d", AT::Float, 60.0, "Frames for the failure to cross to the far side.", {}, {}, 0.0},
                   {"direction", "dir", AT::Vec3, nullptr, "Which way the failure travels (world space). Default: +X."},
@@ -724,9 +722,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "addDebris",
-        .doc = "Throw off small chunks and dust where a destruction breaks: chunks (more for harder breaks) settle on the ground "
-               "and the pieces and join the result as instances of a few shared rock shapes; dust points are on the Debris node's "
-               "dust output for Niagara. A rigid vertex animation bake leaves the chunks out; freezeDestruction(debris='only') turns them "
+        .doc = "Throw off small chunks and dust where a destruction breaks. Harder breaks make more chunks, which settle on the "
+               "ground and the pieces as instances of a few shared rock shapes. Dust points are on the Debris node's "
+               "dust output for Niagara. A rigid vertex animation bake leaves the chunks out. freezeDestruction(debris='only') turns them "
                "into their own group of instanced meshes to send alongside. Running it again changes the settings. Returns the Debris node.",
         .positionalDoc = "destruction (default the selection)",
         .flags = {{"amount", "a", AT::Float, 4.0, "Chunks per break, on average.", {}, {}, 0.0, 1000.0},
@@ -778,9 +776,9 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "exportBreaks",
         .doc = "Write where and when each piece of a destruction broke off, to time sounds and effects in Unreal.\n\n"
-               "One row per broken link, by frame: Frame, Time (seconds), X, Y, Z (cm, in the axis profile's space), Impulse "
+               "There is one row per broken link, by frame: Frame, Time (seconds), X, Y, Z (cm, in the axis profile's space), Impulse "
                "(N s) and the two pieces (PieceB -1 for the ground). A .csv imports into Unreal as a Data Table (the first "
-               "column is the row name); a .json is a list of objects. Returns {path, breaks}.",
+               "column is the row name). A .json is a list of objects. Returns {path, breaks}.",
         .positionalDoc = "mesh or its destruction modifier (default the selection)",
         .flags = {{"path", "p", AT::String, nullptr, "The .csv or .json file."},
                   {"end", "e", AT::Int, nullptr, "Last frame. Default: the end of the playback range."},
@@ -834,7 +832,7 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "mesh (default the selection)",
         .flags = {{"count", "c", AT::Int, 4, "How many variations.", {}, {}, 1.0, 1000.0},
                   {"seed", "s", AT::Int, nullptr, "First seed. Default: the one after the modifier's own."},
-                  {"folder", "fo", AT::String, "destruction", "Output folder; relative paths are under the workspace."},
+                  {"folder", "fo", AT::String, "destruction", "Output folder. Relative paths are under the workspace."},
                   {"start", "st", AT::Float, nullptr, "First frame. Default: the playback range."},
                   {"end", "e", AT::Float, nullptr, "Last frame."}},
         .run = [](const Args& a) -> json {

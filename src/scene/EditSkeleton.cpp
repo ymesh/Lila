@@ -175,11 +175,11 @@ void enter(Graph& g, const std::vector<std::string>& targets)
     LILA_ZONE();
 
     if (stateNode(g) != kNoNode)
-        throw CommandError("editSkeleton: already editing; turn it off first");
+        throw CommandError("editSkeleton: already editing, turn it off first");
     std::vector<NodeId> skins, joints;
     gatherSkinsAndJoints(g, targets, skins, joints);
     if (joints.empty())
-        throw CommandError("editSkeleton: nothing skinned to edit; select a skinned mesh or a joint");
+        throw CommandError("editSkeleton: nothing skinned to edit. Select a skinned mesh or a joint");
 
     g.evaluate();
     json st;
@@ -604,14 +604,14 @@ void registerCommandsImpl()
 
     ops::registerCommand({
         .name = "editSkeleton",
-        .doc = "Edit a bound skeleton without deforming its mesh. on=True puts the skeleton (of the given meshes or "
-               "joints, else every skinned one) in bind pose and holds its animation; move, orient and re-pivot joints "
-               "freely, then on=False rebinds the skins to the new joints and re-expresses the animation for them. "
-               "preserve=\"worldPose\" keeps every joint's world placement at each key (a moved joint keeps its move); "
+        .doc = "Edit a bound skeleton without deforming its mesh. Use on=True to put the skeleton (of the given meshes or "
+               "joints, else every skinned one) in bind pose and hold its animation. You can then move, orient and re-pivot "
+               "joints freely. After that, on=False rebinds the skins to the new joints and re-expresses the animation for them. "
+               "With preserve=\"worldPose\", every joint keeps its world placement at each key (a moved joint keeps its move), and "
                "\"channels\" keeps the raw key values. Without on, toggles. Returns whether editing is on.",
         .positionalDoc = "meshes or joints",
         .flags = {
-            {"on", "", T::Bool, nullptr, "Turn editing on or off; toggles when omitted."},
+            {"on", "", T::Bool, nullptr, "Turn editing on or off. Toggles when omitted."},
             {"preserve", "pr", T::String, "worldPose", "What leaving keeps: worldPose or channels.", {"worldPose", "channels"}},
         },
         .run = [](const Args& a) -> json {

@@ -17,7 +17,7 @@ namespace trims
 {
 namespace
 {
-constexpr std::array<std::pair<Style, const char*>, 27> kStyles = {{
+constexpr std::array<std::pair<Style, const char*>, 28> kStyles = {{
     {Style::Flat, "flat"},
     {Style::Raised, "raised"},
     {Style::Recessed, "recessed"},
@@ -45,6 +45,7 @@ constexpr std::array<std::pair<Style, const char*>, 27> kStyles = {{
     {Style::Rail, "rail"},
     {Style::Conduit, "conduit"},
     {Style::Hazard, "hazard"},
+    {Style::Bricks, "bricks"},
 }};
 
 constexpr std::array<std::pair<uv::TrimKind, const char*>, 6> kKinds = {{
@@ -166,13 +167,13 @@ const std::vector<PresetInfo> kPresets = {
     {"concrete", "Concrete Architecture", "Steps, double bevels, recessed reveals and grooves for walls, kerbs and floor edges."},
     {"stoneMouldings", "Stone Mouldings", "Rounded and stepped mouldings, string courses and plinths."},
     {"hotspotGrid", "Hotspot Grid", "Valve-style hotspot atlas: framed panels at 1:1, 2:1, 4:1 and 8:1 in several sizes, for fast blockout texturing."},
-    {"ladder", "Power-of-Two Ladder", "Plain strips of 512, 256, 128, 64, 32 and 16 px on a 1024 sheet: a clean start for your own."},
+    {"ladder", "Power-of-Two Ladder", "Plain strips of 512, 256, 128, 64, 32 and 16 px on a 1024 sheet. A clean start for your own."},
     {"monumentalStone", "Monumental Stone",
-     "Carved stone at more than human scale, 32 px per metre: glyph bands, key borders, channels, torus, ogee and cavetto "
-     "mouldings, fluting, dentils, stepped transitions and chipped ashlar courses metres tall."},
+     "Carved stone at more than human scale, 32 px per metre. It has glyph bands, key borders, channels, and torus, ogee and "
+     "cavetto mouldings. It also has fluting, dentils, stepped transitions and chipped ashlar courses metres tall."},
     {"industrialFrame", "Industrial Frame",
-     "Human-scale industry: frame edges, rails, conduits with clips, bar grating, hazard bands, bolted plates, vents and a row of "
-     "mechanical housings."},
+     "Human-scale industry. It has frame edges, rails, conduits with clips and bar grating. It also has hazard bands, bolted "
+     "plates, vents and a row of mechanical housings."},
     {"starfighterFacility", "Starfighter Facility",
      "Hangar and service decks: floor grating and tread, bulkhead bands, gantry rails, conduits, hazard edging, service vents and "
      "equipment surrounds."},
@@ -423,14 +424,14 @@ std::vector<std::string> validate(const Sheet& s)
         for (int v : {t.min.x, t.min.y, t.max.x, t.max.y})
             if (v % grid != 0 && v != s.width && v != s.height)
             {
-                out.push_back(std::format("{} has a border off the {} px grid; mip {} will bleed into its neighbour", label, grid, s.mipLevel));
+                out.push_back(std::format("{} has a border off the {} px grid, so mip {} will bleed into its neighbour", label, grid, s.mipLevel));
                 break;
             }
         if (t.profile.style != Style::Flat && t.kind != uv::TrimKind::Flat)
         {
             if (bevel && std::abs(*bevel - t.profile.bevelPx) > 0.5)
             {
-                out.push_back(std::format("{} bevels {} px where others bevel {} px; edges will read at different widths", label, t.profile.bevelPx, *bevel));
+                out.push_back(std::format("{} bevels {} px where others bevel {} px, so edges will show at different widths", label, t.profile.bevelPx, *bevel));
             }
             bevel = bevel.value_or(t.profile.bevelPx);
         }

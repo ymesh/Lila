@@ -460,7 +460,7 @@ void registerCommands(ext::Context& ctx)
                   {"offset", "o", T::Float, 0.0, "How much the blades narrow as they grow: the cap border moves this far inward, cm."},
                   {"localTranslateZ", "ltz", T::Float, 0.0, "Extra growth along the face normal, cm."},
                   {"divisions", "d", T::Int, 1, "Segments up each blade.", {}, {}, 1.0, 64.0},
-                  {"keepFacesTogether", "kft", T::Bool, false, "Connected faces grow as one blade; off, every face is its own."}},
+                  {"keepFacesTogether", "kft", T::Bool, false, "Connected faces grow as one blade. When off, every face is its own."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             FaceMap targets;
@@ -505,13 +505,13 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "randomizeBladeExtrude",
         .doc = "Give every blade of the meshes random extrude values in the ranges given. Each blade is rebuilt from its root, so "
-               "running it again rerolls rather than stacking. bias 1 gives the high end of a range to the blades nearest the top, "
-               "-1 to the bottom ones, 0 is pure random. seed 0 differs every run. Returns {meshes, blades}.",
+               "running it again rerolls and doesn't stack. With bias 1 the blades nearest the top get the high end of a range, "
+               "with -1 the bottom ones do, and 0 is pure random. seed 0 differs every run. Returns {meshes, blades}.",
         .positionalDoc = "meshes (default the selection)",
         .flags = {{"fields", "", T::Any, nullptr, "{thickness: [low, high], offset: [low, high], localTranslateZ: [low, high]}; leave a field out to keep it."},
                   {"bias", "b", T::Float, 0.0, "Bias to top, -1 to 1.", {}, {}, -1.0, 1.0},
                   {"up", "", T::String, "Auto", "Up axis for the bias: Auto follows the scene.", {"Auto", "X", "Y", "Z"}},
-                  {"seed", "s", T::Int, 0, "0 differs every run; any other number repeats.", {}, {}, 0.0}},
+                  {"seed", "s", T::Int, 0, "0 differs every run. Any other number repeats.", {}, {}, 0.0}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             std::vector<NodeId> meshes = targetMeshes(g, a, "randomizeBladeExtrude");
@@ -558,7 +558,7 @@ void registerCommands(ext::Context& ctx)
         .name = "setBladeExtrude",
         .doc = "Set the extrude values of blades of one mesh directly, every blade by default. Fields not given keep their value.",
         .positionalDoc = "mesh",
-        .flags = {{"blades", "", T::List, nullptr, "Blade ids; default every blade."},
+        .flags = {{"blades", "", T::List, nullptr, "Blade ids. Defaults to every blade."},
                   {"thickness", "t", T::Float, nullptr, "cm."},
                   {"offset", "o", T::Float, nullptr, "cm."},
                   {"localTranslateZ", "ltz", T::Float, nullptr, "cm."}},
@@ -679,8 +679,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "selectBladeFaces",
-        .doc = "Select the faces the blades grew from, which are their caps now, or with stems=True every face a blade made, caps "
-               "and walls, down to the ring it stands on. Worked out from the mesh each time. Returns the face count.",
+        .doc = "Select the faces the blades grew from, which are their caps now. stems=True selects every face a blade made, "
+               "caps and walls, down to the ring it stands on. It is worked out from the mesh each time. Returns the face count.",
         .positionalDoc = "meshes (default the selection)",
         .flags = {{"stems", "", T::Bool, false, "Whole stems rather than caps."}},
         .run = [](const Args& a) -> json {
@@ -720,12 +720,12 @@ void registerCommands(ext::Context& ctx)
                "the amount in low..high. Returns the deformers.",
         .flags = {{"kind", "k", T::String, "bend", "bend | flare | twist | sine | squash | wave",
                    {"bend", "flare", "twist", "sine", "squash", "wave"}},
-                  {"perBlade", "pb", T::Bool, true, "A deformer per blade; off, one for the whole selection."},
-                  {"fromBase", "fb", T::Bool, true, "Anchor the handle at each blade's root so it deforms root to tip; off centres it."},
+                  {"perBlade", "pb", T::Bool, true, "A deformer per blade. When off, one for the whole selection."},
+                  {"fromBase", "fb", T::Bool, true, "Anchor the handle at each blade's root so it deforms root to tip. Off centres it."},
                   {"spin", "", T::Bool, true, "Spin each handle around the up axis, so blades lean different ways."},
                   {"up", "", T::String, "Auto", "Up axis: Auto follows the scene.", {"Auto", "X", "Y", "Z"}},
-                  {"seed", "s", T::Int, 0, "0 differs every run; any other number repeats.", {}, {}, 0.0},
-                  {"low", "", T::Float, nullptr, "Lowest amount; the kind's default range when not given."},
+                  {"seed", "s", T::Int, 0, "0 differs every run. Any other number repeats.", {}, {}, 0.0},
+                  {"low", "", T::Float, nullptr, "Lowest amount. Uses the kind's default range when not given."},
                   {"high", "", T::Float, nullptr, "Highest amount."},
                   {"bias", "b", T::Float, 0.0, "Bias to top, -1 to 1, over the amount range.", {}, {}, -1.0, 1.0}},
         .run = [](const Args& a) -> json {
@@ -814,11 +814,11 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "nodes (default the selection)",
         .flags = {{"kind", "k", T::String, "bend", "bend | flare | twist | sine | squash | wave",
                    {"bend", "flare", "twist", "sine", "squash", "wave"}},
-                  {"low", "", T::Float, nullptr, "Lowest amount; the kind's default range when not given."},
+                  {"low", "", T::Float, nullptr, "Lowest amount. Uses the kind's default range when not given."},
                   {"high", "", T::Float, nullptr, "Highest amount."},
                   {"bias", "b", T::Float, 0.0, "Bias to top, -1 to 1.", {}, {}, -1.0, 1.0},
                   {"up", "", T::String, "Auto", "Up axis: Auto follows the scene.", {"Auto", "X", "Y", "Z"}},
-                  {"seed", "s", T::Int, 0, "0 differs every run; any other number repeats.", {}, {}, 0.0},
+                  {"seed", "s", T::Int, 0, "0 differs every run. Any other number repeats.", {}, {}, 0.0},
                   {"spin", "", T::Bool, false, "Also spin each handle around the up axis."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();

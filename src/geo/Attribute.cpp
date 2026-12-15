@@ -297,4 +297,20 @@ void AttributeSet::mergeLayout(const AttributeSet& other)
             added.reset(i);
     }
 }
+Attribute Attribute::sharing(const Attribute& other)
+{
+    Attribute a(other.mName, other.mType, 0);
+    std::memcpy(a.mDefault, other.mDefault, sizeof(a.mDefault));
+    a.mData.share(other.mData);
+    return a;
+}
+
+void AttributeSet::shareFrom(const AttributeSet& other)
+{
+    mLayers.clear();
+    mLayers.reserve(other.mLayers.size());
+    for (const Attribute& a : other.mLayers)
+        mLayers.push_back(Attribute::sharing(a));
+    mSize = other.mSize;
+}
 } // namespace lila::geo

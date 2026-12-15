@@ -49,6 +49,32 @@ TEST_CASE("samples: listed from sample.json, installed once the scene exists")
     fs::remove_all(root);
 }
 
+TEST_CASE("samples: a changed setup.py sets the sample up again")
+{
+    const fs::path root = fs::temp_directory_path() / "lila_samples_setup_test";
+    fs::remove_all(root);
+    fs::create_directories(root / "Scripted");
+    std::ofstream(root / "Scripted" / "sample.json")
+        << R"({"name": "Scripted", "url": "https://example.com/s.zip", "scene": "scripted.lila", "archive": "lila_samples_setup_test"})";
+    std::ofstream(root / "Scripted" / "setup.py") << "print('one')\n";
+    const std::vector<io::samples::Sample> all = io::samples::list(root);
+    REQUIRE(all.size() == 1);
+    const io::samples::Sample& s = all[0];
+    fs::remove_all(io::samples::installDir(s));
+    fs::create_directories(io::samples::installDir(s));
+    std::ofstream(io::samples::scenePath(s)) << "x";
+    // A scene set up before stamps covered the script counts as stale.
+    CHECK_FALSE(io::samples::installed(s));
+    io::samples::stamp(s);
+    CHECK(io::samples::installed(s));
+    std::ofstream(root / "Scripted" / "setup.py") << "print('one')\r\n";
+    CHECK(io::samples::installed(s));
+    std::ofstream(root / "Scripted" / "setup.py") << "print('two')\n";
+    CHECK_FALSE(io::samples::installed(s));
+    fs::remove_all(io::samples::installDir(s));
+    fs::remove_all(root);
+}
+
 TEST_CASE("samples: bundled ones ship their scene; downloads have a license, a credit and a setup script")
 {
     for (const io::samples::Sample& s : io::samples::list())

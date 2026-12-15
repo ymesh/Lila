@@ -598,7 +598,7 @@ void registerCommands()
         .flags = {
             {"planes", "pl", T::Any, nullptr, "World planes: [{\"origin\": [x, y, z], \"normal\": [x, y, z], \"radius\": r}] or [{\"joint\": name}]."},
             {"suggest", "sg", T::Bool, false, "Add planes at the joint boundaries of a skinned mesh."},
-            {"duplicate", "dup", T::Bool, true, "Leave the mesh and make the pieces from a copy; off replaces it."},
+            {"duplicate", "dup", T::Bool, true, "Leave the mesh and make the pieces from a copy. Off replaces it."},
             {"cap", "c", T::Bool, true, "Close the holes the cuts leave."},
             {"mergeLoose", "ml", T::Bool, true, "Shells no plane cuts join the nearest piece."},
             {"remesh", "rm", T::String, "none", "How each piece is rebuilt.", {"none", "quadRemesh", "voxelRemesh", "decimate"}},
@@ -608,7 +608,7 @@ void registerCommands()
             {"pieceSettings", "ps", T::Any, nullptr, "Per piece index: {remesh, targetFaces, resolution, ratio}."},
             {"pieceFaces", "pf", T::String, "", "Face count per piece, as index:count pairs (0:150 3:80)."},
             {"exactPieces", "ep", T::String, "", "Pieces kept exact, by index (1 4)."},
-            {"name", "n", T::String, nullptr, "Base name of the pieces; the mesh's name by default."},
+            {"name", "n", T::String, nullptr, "Base name of the pieces. Defaults to the mesh's name."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();

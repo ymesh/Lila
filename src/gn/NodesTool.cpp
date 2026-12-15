@@ -39,8 +39,8 @@ void selectionNode()
         .type = "ToolSelection",
         .label = "Selection",
         .category = "Tool",
-        .doc = "The selected elements of the mesh a tool runs on, on whatever domain it is read; everything in object mode and in "
-               "modifiers.",
+        .doc = "The selected elements of the mesh a tool runs on, on whatever domain it is read. In object mode and in "
+               "modifiers it is everything.",
         .sockets = {.outputs = {fout("selection", T::Bool)}},
         .exec = [](ExecContext& c) { c.out("selection", std::make_shared<ToolSelectionField>()); },
     });
@@ -162,7 +162,7 @@ GizmoSpec* beginGizmo(ExecContext& c, GizmoSpec::Kind kind)
     return &c.env.gizmos->back();
 }
 
-const char* kGizmoLink = " Link a group input into value; dragging the handle edits that input.";
+const char* kGizmoLink = " Link a group input into value. Dragging the handle edits that input.";
 
 void linearGizmo()
 {

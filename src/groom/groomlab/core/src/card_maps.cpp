@@ -132,10 +132,10 @@ const std::vector<CardMapSource>& cardMapSources() {
          "Neighbour and world occlusion for the mesh's unique aoWorld UV set (1 open, darker where other cards occlude it)"},
         {"root", "Root to tip", 1, "x", false, "0 at each strand's root, 1 at its tip (Unreal's CoordU)"},
         {"seed", "Seed (per strand)", 1, "x", false, "A random value per strand (Unreal's Seed)"},
-        {"id", "ID (per clump)", 1, "x", false, "A random value per clump (the strands' clumpId; per card without one)"},
+        {"id", "ID (per clump)", 1, "x", false, "A random value per clump (the strands' clumpId, or per card without one)"},
         {"rootuv", "Root UV", 2, "uv", false, "Where each strand grows on the scalp: its UV there (0 without scalp UVs)"},
         {"specular", "Specular", 1, "x", false, "Shine: brightest at the root, duller to the tip, varied per strand, dimmed where occluded"},
-        {"translucency", "Translucency", 1, "x", false, "How much hair the light passes through: higher where the strands lie denser (a thickness map; invert for transmission)"},
+        {"translucency", "Translucency", 1, "x", false, "How much hair the light passes through, higher where the strands are denser. It is a thickness map, so invert it for transmission"},
         {"iridescence", "Iridescence", 1, "x", false, "The strands' iridescence (FeatherColor's channel; 0 when none)"},
     };
     return sources;
@@ -384,7 +384,7 @@ const std::vector<CardMapPreset>& builtinCardMapPresets() {
                 file("Tangent", {"tangent.x", "tangent.y", "tangent.z"}), file("Data", {"depth", "id", "translucency"})}),
         // Every map its own file (FiberShop's simple mode).
         preset("Separate maps (all)",
-               "Every map its own file: Albedo, Alpha, Depth, Direction (flow), Tangent, Normal, Root, ID, Seed, AO, AO_world, Specular, "
+               "Each map is its own file. The maps are Albedo, Alpha, Depth, Direction (flow), Tangent, Normal, Root, ID, Seed, AO, AO_world, Specular, "
                "Translucency and Root UV (Iridescence when the groom has any)",
                "png", "opengl",
                {file("Albedo", {"color.r", "color.g", "color.b"}), file("Alpha", {"coverage"}), file("Depth", {"depth"}),

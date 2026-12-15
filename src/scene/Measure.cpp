@@ -135,6 +135,8 @@ std::string label(const Node& n)
         return formatLength(n.as<double>(DistanceMeasure::kDistance));
     if (n.type().isA("angleMeasure"))
         return formatAngle(n.as<double>(AngleMeasure::kAngle));
+    if (n.type().isA("annotation"))
+        return n.as<std::string>(Annotation::kText);
     if (n.type().isA("radiusMeasure"))
     {
         if (!n.as<bool>(RadiusMeasure::kValid))
@@ -216,6 +218,26 @@ void registerMeasureTypes()
     };
     r.create = [] { return std::make_unique<RadiusMeasure>(); };
     types::registerType(std::move(r));
+
+    NodeType t;
+    t.name = "annotation";
+    t.icon = "message";
+    t.base = transform;
+    t.dag = true;
+    t.ownAttrs = {
+        {.name = "text", .type = PlugType::String, .defaultValue = std::string(), .flags = kStoredFlags, .doc = "The note shown in the viewport."},
+        vec3Attr("textOffset", glm::dvec3(0.0, 20.0, 0.0), kStoredFlags | AttrKeyable,
+                 "Where the text sits, from the annotated point in the node's space, cm. Drag the text in the viewport to set it."),
+        matrixAttr("targetMatrix", kStoredFlags | AttrHidden,
+                   "When connected, the world matrix the arrow points at instead of the node's own position."),
+        boolAttr("showArrow", true, "Draw a leader from the text to the annotated point."),
+        boolAttr("showLocator", true, "Draw a locator cross at the annotated point."),
+        floatAttr("locatorSize", "lsz", 10.0, "Half the width of the locator cross, cm.", 0.0, {}),
+        floatAttr("arrowSize", "asz", 9.0, "Length of the arrowhead, pixels.", 0.0, 100.0),
+        floatAttr("textSize", "tsz", 1.0, "Text size, 1 is the size of the other viewport labels.", 0.25, 4.0),
+    };
+    t.create = [] { return std::make_unique<Annotation>(); };
+    types::registerType(std::move(t));
 }
 
 namespace
@@ -344,8 +366,8 @@ void registerCreateCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "distanceMeasure",
-        .doc = "Live distance between two points. Each point is an object name or [x, y, z] (a locator is made there); with "
-               "neither given, measures between two selected objects or vertices (vertex locators are parented to their "
+        .doc = "Live distance between two points. Each point is an object name or [x, y, z] (a locator is made there). With "
+               "neither given, it measures between two selected objects or vertices (vertex locators are parented to their "
                "mesh). Returns the measure node.",
         .positionalDoc = "objects",
         .flags = {
@@ -378,8 +400,8 @@ void registerCreateCommands()
 
     ops::registerCommand({
         .name = "angleMeasure",
-        .doc = "Live angle at a vertex. points is [arm1, vertex, arm2], each an object name or [x, y, z]; with none given, "
-               "uses three selected objects (the second is the vertex) or vertices (the one joined to both others by edges, "
+        .doc = "Live angle at a vertex. points is [arm1, vertex, arm2], each an object name or [x, y, z]. With none given, "
+               "it uses three selected objects (the second is the vertex) or vertices (the one joined to both others by edges, "
                "else the corner opposite the longest side). Returns the measure node.",
         .positionalDoc = "objects",
         .flags = {
@@ -435,8 +457,8 @@ void registerCreateCommands()
 
     ops::registerCommand({
         .name = "radiusMeasure",
-        .doc = "Best-fit circle (radius and diameter). Either fixed world points, a mesh plus vertex ids (live under edits), "
-               "or with neither, the selected components of one mesh (an edge loop or ring of vertices). Returns the node.",
+        .doc = "Best-fit circle (radius and diameter). Give fixed world points, or a mesh plus vertex ids (which update with edits). "
+               "With neither, it uses the selected components of one mesh (an edge loop or ring of vertices). Returns the node.",
         .flags = {
             {"points", "pts", T::List, nullptr, "Fixed world points, [[x, y, z], ...], at least 3."},
             nodeFlag({"mesh", "m", T::String, nullptr, "Mesh whose vertices are fitted."}, "mesh"),
@@ -509,6 +531,42 @@ void registerCreateCommands()
             g.evaluate();
             if (!n.as<bool>(RadiusMeasure::kValid))
                 log::warn("radiusMeasure: {} points don't define a circle (collinear?)", n.path());
+            return finish(n, a);
+        },
+    });
+
+    ops::registerCommand({
+        .name = "annotate",
+        .doc = "A text note in the viewport with an arrow to the annotated point, drawn as a locator. On an object (the target "
+               "flag or the first selected object) the point is parented to it at its origin, so it follows the object. "
+               "Move the node to move the point; drag the text, or set textOffset, to move the text. Returns the annotation node.",
+        .positionalDoc = "objects",
+        .flags = {
+            {"text", "tx", T::String, "", "The note."},
+            nodeFlag({"target", "t", T::String, nullptr, "Object to annotate."}, "transform"),
+            {"position", "p", T::List, nullptr, "World position of the annotated point, [x, y, z]. Default: the target's origin."},
+            {"textOffset", "to", T::List, nullptr, "Where the text sits from the point, [x, y, z] cm. Default: 20 cm up."},
+            {"name", "n", T::String, nullptr, "Name for the annotation node."},
+            {"skipSelect", "ss", T::Bool, false, "Don't select the new node."},
+        },
+        .run = [](const Args& a) -> json {
+            const char* cmd = "annotate";
+            Graph& g = graph();
+            NodeId target = kNoNode;
+            if (a.has("target"))
+                target = endpoint(json(a.get<std::string>("target")), nullptr, "", cmd);
+            else if (std::vector<std::string> objs = a.objects(); !objs.empty())
+                target = endpoint(json(objs.front()), nullptr, "", cmd);
+            Node& n = *guarded([&] { return g.createNode(*types::find("annotation"), a.get<std::string>("name", "annotation"), target); });
+            g.setValue({n.id(), Annotation::kText}, a.get<std::string>("text", ""));
+            if (a.has("textOffset"))
+                g.setValue({n.id(), Annotation::kTextOffset}, vec3Of(a.flags["textOffset"]));
+            if (a.has("position"))
+            {
+                g.evaluate();
+                glm::dmat4 parentInv = glm::inverse(n.as<glm::dmat4>(Transform::kParentMatrix));
+                g.setValue({n.id(), Transform::kTranslate}, clean(glm::dvec3(parentInv * glm::dvec4(vec3Of(a.flags["position"]), 1.0))));
+            }
             return finish(n, a);
         },
     });

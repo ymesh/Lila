@@ -249,7 +249,8 @@ void Importer::warnOnce(const std::string& key, const std::string& message)
 void Importer::issue(NodeId node, const std::string& message, bool warning)
 {
     const scene::Node* n = g.node(node);
-    if (!n)
+    // Issues name nodes in the open scene, which a reference's graph isn't.
+    if (!n || &g != &Graph::current())
         return;
     scene::diagnostics::Issue i;
     i.source = "blendImport";
@@ -470,7 +471,7 @@ NodeId Importer::buildObject(const View& object, NodeId parent, std::set<const u
             }
         }
         else if ((object.i("partype") & 15) == ob::kParentVertex || (object.i("partype") & 15) == ob::kParentVertex3)
-            warnOnce("vertexParent:" + object.idName(), std::format("'{}' is parented to vertices; parented to the object instead", object.idName()));
+            warnOnce("vertexParent:" + object.idName(), std::format("'{}' is parented to vertices, so it was parented to the object instead", object.idName()));
     }
     // Under a camera or light the turn their own axes got is undone.
     bool underTurned = false;

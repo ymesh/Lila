@@ -267,6 +267,9 @@ TEST_CASE("Link says hello and reports status")
     CHECK(h["project"] == "TestGame");
     CHECK(h["axisProfile"] == "ue5");
     CHECK(h["port"] == server.port());
+    // The fake editor reports 0.1.0, older than this Lila needs.
+    CHECK(h["pluginOutOfDate"] == true);
+    CHECK(h["pluginVersionNeeded"] == kMinPluginVersion);
 
     json s = Link::get().status();
     CHECK(s["connected"] == true);
@@ -479,6 +482,47 @@ TEST_CASE("mappings follow renames and deletes, refuse meshless nodes, and adopt
     g.deleteNode(group->id());
     CHECK(mappings().empty());
     g.deleteNode(joint->id());
+    PrefStore::get().setWorkspaceDir({});
+    fs::remove_all(ws);
+}
+
+TEST_CASE("unrealSend maps each mesh of a group under the send prefs, or the group as one")
+{
+    setup();
+    fs::path ws = tempDir("send_nodes");
+    PrefStore::get().setWorkspaceDir(ws / ".lila");
+    unregisterExporter("fbx");
+
+    scene::Graph& g = scene::Graph::current();
+    scene::Node* engine = g.createNode(*scene::types::find("transform"), "Engine");
+    scene::Node* bolt = g.createNode(*scene::types::find("mesh"), "Bolt", engine->id());
+    scene::Node* inner = g.createNode(*scene::types::find("transform"), "Inner", engine->id());
+    scene::Node* bolt2 = g.createNode(*scene::types::find("mesh"), "Bolt", inner->id());
+    scene::Node* block = g.createNode(*scene::types::find("mesh"), "SM_Block", engine->id());
+    REQUIRE((engine && bolt && bolt2 && block));
+    auto contentPathOf = [](scene::Node* n) { return mappingOf(n->fullPath()).value("contentPath", std::string()); };
+
+    PrefStore::get().set("unreal", "/send/folder", "/Game/Engine", PrefScope::Workspace);
+    PrefStore::get().set("unreal", "/send/nanite", true, PrefScope::Workspace);
+    json r = ops::execute("unrealSend", {{"args", {engine->path()}}});
+    CHECK(r["mapped"].size() == 3);
+    CHECK(mappingOf(engine->fullPath()).is_null());
+    CHECK(contentPathOf(bolt) == "/Game/Engine/SM_Bolt");
+    CHECK(contentPathOf(bolt2) == "/Game/Engine/SM_Bolt_2");
+    CHECK(contentPathOf(block) == "/Game/Engine/SM_Block");
+    CHECK(mappingOf(bolt->fullPath())["nanite"] == true);
+    CHECK(mappingOf(bolt->fullPath())["combineMeshes"] == false);
+
+    // Sending again keeps the mappings. Merged maps the group itself.
+    CHECK(ops::execute("unrealSend", {{"args", {engine->path()}}})["mapped"].empty());
+    ops::execute("unrealUnmap", {{"args", {bolt2->path(), block->path()}}});
+    r = ops::execute("unrealSend", {{"args", {engine->path()}}, {"separate", false}, {"folder", "/Game/Props/"}});
+    REQUIRE(r["mapped"].size() == 1);
+    CHECK(contentPathOf(engine) == "/Game/Props/SM_Engine");
+    CHECK(mappingOf(engine->fullPath())["combineMeshes"] == true);
+
+    CHECK_THROWS_AS(ops::execute("unrealSend", {{"args", {"nobody"}}}), CommandError);
+    g.deleteNode(engine->id());
     PrefStore::get().setWorkspaceDir({});
     fs::remove_all(ws);
 }

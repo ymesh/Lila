@@ -767,7 +767,7 @@ void registerKeyOpCommands()
              {"valueScale", "vs", T::Float, 1.0, "Key values scale about valuePivot."},
              {"valuePivot", "vp", T::Float, 0.0, "Value the scale is about."},
              {"falloff", "fo", T::Float, 0.0, "Seconds: unpicked keys this close to a picked one follow the value change, less with distance.", {}, {}, 0.0},
-             {"snap", "sn", T::Bool, false, "Moved keys land on whole frames."},
+             {"snap", "sn", T::Bool, false, "Moved keys snap to whole frames."},
          })
         transformFlags.push_back(f);
     ops::registerCommand({
@@ -820,9 +820,10 @@ void registerKeyOpCommands()
 
     std::vector<FlagDef> blendFlags = keyFlags();
     blendFlags.push_back({"mode", "m", T::String, "neighbour",
-                          "neighbour: towards the key before (< 0) or after (> 0). ease: onto an ease-in (< 0) or ease-out (> 0) "
-                          "curve between the neighbours. pushPull: away from (> 0) or onto (< 0) the line between them. smooth: "
-                          "towards the average of each key's neighbours. default: towards the attribute's default value.",
+                          "neighbour: towards the key before (< 0) or after (> 0). ease: onto an ease-in (< 0) or ease-out (> "
+                          "0) curve between the neighbours. pushPull: away from (> 0) or onto (< 0) the line between them. "
+                          "smooth: towards the average of each key's neighbours. default: towards the attribute's default "
+                          "value.",
                           {"neighbour", "ease", "pushPull", "smooth", "default"}});
     blendFlags.push_back({"amount", "a", T::Float, 0.5, "-1 to 1.", {}, {}, -2.0, 2.0});
     ops::registerCommand({
@@ -867,8 +868,8 @@ void registerKeyOpCommands()
     std::vector<FlagDef> filterFlags = keyFlags();
     for (FlagDef f : std::vector<FlagDef>{
              {"filter", "f", T::String, "butterworth",
-              "butterworth: low-pass every frame (a key per frame). gaussian: smooth the keys' values, same keys. simplify: "
-              "the fewest keys within tolerance. resample: a key every step frames.",
+              "butterworth is a low-pass of every frame (a key per frame). gaussian smooths the keys' values and keeps the same keys. "
+              "simplify leaves the fewest keys within tolerance. resample puts a key every step frames.",
               {"butterworth", "gaussian", "simplify", "resample"}},
              {"cutoff", "co", T::Float, 7.0, "Hz: Butterworth keeps motion slower than this.", {}, {}, 0.1, 60.0},
              {"width", "w", T::Float, 1.0, "Frames: Gaussian smoothing width.", {}, {}, 0.1, 50.0},
@@ -928,7 +929,7 @@ void registerKeyOpCommands()
     ops::registerCommand({
         .name = "curveModifier",
         .doc = "Add or edit a non-destructive modifier on curves (curves, plugs or nodes, default the selection's animated "
-               "channels): noise, stepped or limits. A curve holds one of each type; giving a type again edits it. remove=True "
+               "channels): noise, stepped or limits. A curve has one of each type, so giving a type again edits it. remove=True "
                "removes that type, or every modifier with no type. query=True returns [{curve, modifiers}].",
         .positionalDoc = "objects",
         .flags = {

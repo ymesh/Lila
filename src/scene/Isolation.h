@@ -64,6 +64,9 @@ LILA_SCENE_API void addSelection(Set& set, Graph& g);
 /** Removes the selection: selected components' faces, or selected objects with their children. */
 LILA_SCENE_API void removeSelection(Set& set, Graph& g);
 
+/** Adds objects whole with their children, or removes them. The selection doesn't matter. */
+LILA_SCENE_API void showNodes(Set& set, const Graph& g, const std::vector<NodeId>& ids, bool show);
+
 /** {"nodes": [names], "faces": {name: {"ids": [...], "capacity": n}}}, or null when not isolating. */
 LILA_SCENE_API nlohmann::json toJson(const Set& set, const Graph& g);
 LILA_SCENE_API Set fromJson(const nlohmann::json& j, const Graph& g);
@@ -102,6 +105,16 @@ LILA_SCENE_API std::vector<uint8_t> subdividedFaces(const geo::Mesh& base, int l
 /** Where component tools find the view they act in (the active viewport); unset in batch, where nothing is hidden. */
 LILA_SCENE_API void setActiveProvider(std::function<const Set*()> provider);
 LILA_SCENE_API const Set* active();
+/** How the active view takes a changed set; unset in batch. */
+LILA_SCENE_API void setActiveEditor(std::function<void(Set)> editor);
+/** showNodes in the active view. */
+LILA_SCENE_API void showInActive(const Graph& g, const std::vector<NodeId>& ids, bool show);
+/** Ends the active view's isolation. */
+LILA_SCENE_API void clearActive();
+/** Views call this when their set changes, and the layout when another view becomes active. */
+LILA_SCENE_API void notifyChanged();
+LILA_SCENE_API int addChangeListener(std::function<void()> fn);
+LILA_SCENE_API void removeChangeListener(int id);
 /** What the active view shows of the node's mesh (its cage, which component ids index). */
 LILA_SCENE_API Visibility activeVisibility(NodeId id, const geo::Mesh& mesh);
 

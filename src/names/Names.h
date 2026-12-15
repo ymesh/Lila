@@ -86,6 +86,8 @@ LILA_SCENE_API std::string streetName(std::string_view culture, int cls, uint64_
 LILA_SCENE_API std::string districtName(std::string_view culture, uint64_t key, int attempt);
 /** A fictional name for a thing of kind; for businesses and buildings, program says what they are (programs()). */
 LILA_SCENE_API std::string placeName(std::string_view culture, Kind kind, std::string_view program, uint64_t key, int attempt);
+/** A fictional family name in a culture's vocabulary, for a household's nameplate. */
+LILA_SCENE_API std::string familyName(std::string_view culture, uint64_t key);
 
 /** Stable 64-bit mix (splitmix64). */
 LILA_SCENE_API uint64_t hash64(uint64_t x);

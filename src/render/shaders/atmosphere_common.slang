@@ -24,9 +24,10 @@ static const uint kAtmMultiScatter = 32;
 static const uint kAtmHeaderTexels = 16;
 static const float kAtmPi = 3.14159265358979;
 
+// Through an integer: Intel and AMD shader compilers have crashed on a direct pointer-to-pointer cast.
 float3 atmTexel(GpuAtmosphere* a, uint index)
 {
-    return ((float4*)a)[kAtmHeaderTexels + index].rgb;
+    return ((float4*)uint64_t(a))[kAtmHeaderTexels + index].rgb;
 }
 
 float3 atmBilinear(GpuAtmosphere* a, uint base, uint w, uint h, float2 uv)

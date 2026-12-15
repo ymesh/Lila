@@ -54,6 +54,11 @@ struct Item
 {
     Op op = Op::Add;
     double blend = 0.0; // smooth radius of the join with what comes before it
+    /**
+     * At least 0: the join radius runs from blend to blendTip by the larger colour red of the two sides (0 to 1), so
+     * a lock whose red is its position along it joins fully at the root and stays apart at the tip. Sampled on the CPU.
+     */
+    double blendTip = -1.0;
     glm::dmat4 matrix{1.0}; // to the parent's space
     std::optional<Primitive> shape;
     std::vector<Item> children;
@@ -108,6 +113,8 @@ public:
 
     Sample eval(const glm::dvec3& p) const;
     bool symmetric() const { return mSymmetric; }
+    /** Some join's radius follows colour (Item::blendTip), which the GPU program does not carry. */
+    bool cpuOnly() const { return mCpuOnly; }
     bool empty() const { return mPrims.empty(); }
 
     /** Where the surface can be: each top-level added primitive's or group's bounds, grown by the largest blend radius. */
@@ -162,6 +169,7 @@ private:
         Kind kind = Kind::Prim;
         Op op = Op::Add;
         double blend = 0.0;
+        double blendTip = -1.0;
         int prim = -1;   // Prim
         int match = -1;  // Begin: its End
         Bounds bounds;   // Prim and Begin: where it can matter
@@ -177,6 +185,7 @@ private:
     std::vector<Bounds> mAddBounds;
     double mReach = 0.0; // the largest blend radius in the tree
     bool mSymmetric = false;
+    bool mCpuOnly = false;
 };
 
 /** Lattice points along a brick's side: its 8 cells, and one cell of apron on either side. */

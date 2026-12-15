@@ -60,7 +60,7 @@ public:
         mBridge = strapPrefD("bridge", 0.0);
         mTaut = strapPrefB("taut", false);
         mTargets = strapTargets();
-        log::info("Strap: drag a slash across what to strap, P: preset, Ctrl+scroll: width, Shift+scroll: bridge, T: taut");
+        log::info("Strap: drag a slash across what to strap. P sets the preset, Ctrl+scroll the width, Shift+scroll the bridge, T taut");
     }
 
     void deactivate() override { viewportTools::requestRedraw(); }
@@ -283,8 +283,8 @@ void registerStrapTool()
                   .label = "Strap Tool",
                   .category = "Curves",
                   .run = [] { viewportTools::activate("curve.strapTool"); },
-                  .doc = "Straps the selected meshes: drag a slash across them and a strap, rope or band goes round what it crosses, "
-                         "kept live. P cycles the presets.",
+                  .doc = "Straps the selected meshes. Drag a slash across them and a strap, rope or band goes round what it crosses. "
+                         "You can edit it afterwards. P cycles the presets.",
                   .python = "lila.ui.run_action(\"curve.strapTool\")"});
     for (size_t k = 0; k < kStrapPresets.size(); ++k)
     {

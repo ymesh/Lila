@@ -14,10 +14,10 @@ This license is non-transferable, except that an organisation's license passes t
 
 You may not, except as expressly permitted in writing by the copyright holder:
 
-a. Redistribute, sell, rent, lease, sublicense or host the Software for others, in whole or in part, other than by pointing them to an official distribution. Copying, deploying and hosting the Software within your organisation, including on its servers and on machines used by its employees and by contractors working on its behalf, is permitted.
+a. Redistribute, sell, rent, lease, sublicense or host the Software for others, in whole or in part, other than by pointing them to an official distribution. Copying, deploying and hosting the Software within your organisation, including on its servers and on machines used by its employees and by contractors working on its behalf, is permitted. For a school, training provider or other educational organisation, this includes machines it provides for its instructors and students.
 b. Distribute modified versions, derivative works or forks of the Software. You may modify the Software for your own use or for internal use within your organisation, including its employees and contractors working on its behalf. Extensions built against the Extension SDK are not derivative works for the purpose of this clause. A public fork kept on the platform hosting the official source repository, to show the copyright holder a change you are requesting, is permitted, provided no builds are published from it and it keeps this license; its changes are a contribution under section 3.
 c. Remove or alter any copyright, license or attribution notice in the Software.
-d. Use the name "Lila" or its logos to endorse or promote a product other than the Software.
+d. Use the name "Lila" or its logos to endorse or promote a product other than the Software, except that you may use the name "Lila" to truthfully describe training, courses, workshops, books and tutorials, paid or free, about the Software, provided you do not imply that they are official, certified, sponsored or endorsed by the copyright holder.
 
 Access to the source code, where provided, is for reference and for building and modifying the Software for the uses permitted above.
 

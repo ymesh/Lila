@@ -94,7 +94,8 @@ void volumeCS(uint3 id: SV_DispatchThreadID)
     float2 ndc = uv * 2.0 - 1.0;
     float4 nearH = mul(pc.invViewProj, float4(ndc, 1.0, 1.0));
     float4 farH = mul(pc.invViewProj, float4(ndc, 0.001, 1.0));
-    float3 origin = pc.eye.xyz;
+    // Orthographic rays (eye.w 0) start on the near plane, each from its own pixel.
+    float3 origin = pc.eye.w > 0.5 ? pc.eye.xyz : nearH.xyz / nearH.w;
     float3 dir = normalize(farH.xyz / farH.w - nearH.xyz / nearH.w);
     float sceneT = 1e30;
     if (depth > 0.0)
@@ -121,9 +122,15 @@ void volumeCS(uint3 id: SV_DispatchThreadID)
         for (uint i = 0; i < steps; ++i)
         {
             float t = r.x + (i + jitter) * dt;
-            float dens = volDensity(v, o + d * t);
+            float3 idx = o + d * t;
+            float dens = volDensity(v, idx);
+            float3 fire = volFire(v, idx);
             if (dens <= 1e-5)
+            {
+                // Flame with no smoke around it still glows, adding light without blocking any.
+                L += T * fire * dt;
                 continue;
+            }
             float3 sigmaS = v->scatter.rgb * dens, sigmaT = sigmaS + v->absorb.rgb * dens;
             float3 P = origin + dir * t;
             float3 lit = pc.ambient.rgb;
@@ -137,7 +144,7 @@ void volumeCS(uint3 id: SV_DispatchThreadID)
                     continue;
                 lit += radiance * volPhase(g, dot(dir, toLight)) * shadowTransmit(v, P, toLight, dist);
             }
-            float3 S = sigmaS * lit + v->emission.rgb * dens;
+            float3 S = sigmaS * lit + v->emission.rgb * dens + fire;
             float3 segT = exp(-sigmaT * dt);
             L += T * S * (1.0 - segT) / max(sigmaT, 1e-8);
             T *= segT;

@@ -117,7 +117,7 @@ LayoutMaps bakeMaps(const Resolved& r, const MapOptions& o)
             }
     }
     if (outside)
-        out.warnings.push_back("UVs outside 0 to 1 were left out of the maps; one tile is baked");
+        out.warnings.push_back("UVs outside 0 to 1 were left out of the maps. One tile is baked");
 
     double deepest = 0.0;
     for (const ResolvedRun& run : r.runs())

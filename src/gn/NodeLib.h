@@ -206,6 +206,8 @@ struct ViewerSink
 struct ExecEnv
 {
     double time = 0.0; // seconds
+    /** Seconds one simulation step covers, inside a simulation zone; 0 elsewhere. */
+    double stepSeconds = 0.0;
     GeometryPtr input;
     std::map<std::string, Value> params;        // group inputs by name
     std::map<std::string, ObjectInput> objects; // by Object Info and Bone Info node name

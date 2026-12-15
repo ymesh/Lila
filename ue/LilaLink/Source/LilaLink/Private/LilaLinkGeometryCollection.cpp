@@ -240,7 +240,7 @@ bool LoadBake(const FString& File, FBake& Out, FString& OutError)
 	const int32 Version = IntField(M, TEXT("version"), 0);
 	if (Version != 1)
 	{
-		OutError = FString::Printf(TEXT("%s is version %d; this plugin reads version 1"), *File, Version);
+		OutError = FString::Printf(TEXT("%s is version %d, and this plugin reads version 1"), *File, Version);
 		return false;
 	}
 	M->TryGetStringField(TEXT("name"), Out.Name);
@@ -710,7 +710,7 @@ UChaosCacheCollection* WriteCache(const FRequest& R, const FBake& Bake, UGeometr
 	FCacheUserToken Token = Cache->BeginRecord(Probe, AdapterGuid, FTransform::Identity);
 	if (!Token.IsOpen())
 	{
-		OutErrors.Add(FString::Printf(TEXT("%s is open for playback or recording elsewhere; stop its cache manager and reimport"), *Cache->GetPathName()));
+		OutErrors.Add(FString::Printf(TEXT("%s is open for playback or recording elsewhere. Stop its cache manager and reimport"), *Cache->GetPathName()));
 		return Caches;
 	}
 
@@ -816,7 +816,7 @@ UChaosCacheCollection* WriteCache(const FRequest& R, const FBake& Bake, UGeometr
 			});
 		if (!bBreaks)
 		{
-			OutWarnings.Add(TEXT("could not write the cache's GC_Breaking events; breaks are left out"));
+			OutWarnings.Add(TEXT("could not write the cache's GC_Breaking events, so breaks are left out"));
 		}
 		// Breaking events have no impulse field: the total N s broken on each frame rides along as a stepped curve.
 		FRichCurve& Impulse = Cache->CurveData.FindOrAdd(FName(TEXT("BreakImpulse")));

@@ -431,6 +431,7 @@ struct GroomBrush::Impl
         t.brush.strength = float(s.strength);
         t.setHardness(float(1.0 - std::clamp(s.falloff, 0.0, 1.0)));
         t.pressure = s.pressure;
+        t.ctrlOneMinus = s.ctrlOneMinus;
         t.brush.collide = s.collide;
         t.maskByScalp = s.frontOnly;
         t.brush.stretch = s.stretch;

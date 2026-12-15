@@ -1,5 +1,12 @@
 find_program(SLANGC slangc
     HINTS ${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/shader-slang)
+if(NOT Python_EXECUTABLE)
+    find_package(Python 3 COMPONENTS Interpreter)
+endif()
+if(NOT Python_EXECUTABLE)
+    message(WARNING "lila_add_shaders: no Python, so shaders keep their forward pointers and may crash Intel's shader compiler")
+endif()
+set(LILA_SPIRV_FIXUP ${CMAKE_CURRENT_LIST_DIR}/spirv_no_forward_pointers.py)
 
 # lila_add_shaders(target FILES a.slang ... [INCLUDES b.slang ...] [OUTPUT_DIR dir]): each .slang in FILES compiles every
 # [shader] entry point to <name>.spv in bin/<config>/shaders, or in OUTPUT_DIR (an SDK extension's own folder, read
@@ -18,13 +25,18 @@ function(lila_add_shaders target)
     foreach(src ${ARG_FILES})
         get_filename_component(name ${src} NAME_WE)
         set(out ${out_dir}/${name}.spv)
+        set(fixup)
+        if(Python_EXECUTABLE)
+            set(fixup COMMAND ${Python_EXECUTABLE} -I ${LILA_SPIRV_FIXUP} ${out})
+        endif()
         add_custom_command(
             OUTPUT ${out}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${out_dir}
             # 41012: entry points add the capabilities they use (ray query, barycentrics...) to the base profile on purpose.
             COMMAND ${SLANGC} ${CMAKE_CURRENT_SOURCE_DIR}/${src} -target spirv -profile spirv_1_6 -warnings-disable 41012
                     -fvk-use-entrypoint-name -matrix-layout-column-major -o ${out}
-            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${src} ${ARG_INCLUDES}
+            ${fixup}
+            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${src} ${ARG_INCLUDES} ${LILA_SPIRV_FIXUP}
             COMMENT "slangc ${src}")
         list(APPEND outputs ${out})
     endforeach()

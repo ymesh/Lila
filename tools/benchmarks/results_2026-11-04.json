@@ -59,7 +59,7 @@
             37.5,
             12.59
           ],
-          "notes": "Lila writes tangents by default, Maya doesn't; without them Lila took 4.7 s"
+          "notes": "Lila writes tangents by default, Maya doesn't. Without them Lila took 4.7 s"
         },
         {
           "task": "Import that FBX, until on screen",
@@ -152,7 +152,7 @@
             13.18,
             3.1
           ],
-          "notes": "Lila fast mode; accurate mode 6.8 ms"
+          "notes": "Lila in fast mode (6.8 ms in accurate mode)"
         },
         {
           "task": "Wireframe on shaded (20 million edges)",
@@ -231,7 +231,7 @@
             13.69,
             2.22e-05
           ],
-          "notes": "Maya: MFnMesh.getPoints; Lila: Node.points_array"
+          "notes": "Maya uses MFnMesh.getPoints, Lila uses Node.points_array"
         },
         {
           "task": "Get every vertex position into numpy, fastest route",
@@ -269,7 +269,7 @@
             75.74,
             0.138
           ],
-          "notes": "Maya: MFnMesh.getNormals and getNormalIds; Lila: Node.normals_array"
+          "notes": "Maya uses MFnMesh.getNormals and getNormalIds, Lila uses Node.normals_array"
         },
         {
           "task": "Get every tangent into numpy (MikkTSpace)",
@@ -277,7 +277,7 @@
             76.01,
             3.28
           ],
-          "notes": "Maya: MFnMesh.getTangents; Lila: Node.tangents_array"
+          "notes": "Maya uses MFnMesh.getTangents, Lila uses Node.tangents_array"
         }
       ]
     }

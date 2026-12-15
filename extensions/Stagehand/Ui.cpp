@@ -537,12 +537,12 @@ void registerUi(ext::Context& ctx)
         const char* doc;
     };
     const ToolAction tools[] = {
-        {"stagehand.tool.grab", "stagehand.menu.grab", "Grab with Physics", Mode::Grab, "Carry selected things through the scene; they collide, fall and knock others over."},
-        {"stagehand.tool.push", "stagehand.menu.push", "Push Tool", Mode::Push, "Drag a direction on a thing and let go to shove it; neighbours it hits react."},
+        {"stagehand.tool.grab", "stagehand.menu.grab", "Grab with Physics", Mode::Grab, "Drag selected things through the scene, and they collide, fall and knock others over."},
+        {"stagehand.tool.push", "stagehand.menu.push", "Push Tool", Mode::Push, "Drag a direction on a thing and let go to shove it. Neighbours it hits react."},
         {"stagehand.tool.wiggle", "stagehand.menu.wiggle", "Wiggle Brush", Mode::Wiggle, "Hold over things to jostle them into a natural, slightly messy rest."},
         {"stagehand.tool.drop", "stagehand.menu.drop", "Drop Tool", Mode::Drop, "Lift things and let them fall where they would land."},
         {"stagehand.tool.shake", "stagehand.menu.shake", "Shake Tool", Mode::Shake, "Click a shelf or table to shake what rests on it."},
-        {"stagehand.tool.sweep", "stagehand.menu.sweep", "Sweep Brush", Mode::Sweep, "Drag to broom things along the stroke; hold Shift to gather them under the brush."},
+        {"stagehand.tool.sweep", "stagehand.menu.sweep", "Sweep Brush", Mode::Sweep, "Drag to broom things along the stroke. Hold Shift to gather them under the brush."},
     };
     for (const ToolAction& t : tools)
     {
@@ -562,8 +562,14 @@ void registerUi(ext::Context& ctx)
                        .doc = "Shake the selected shelf or table so what rests on it shuffles and settles.", .python = "shake('shelf')"});
     actions::add(ctx, {.id = "stagehand.check", .label = "Check Dressing", .category = "Dress", .run = [] { onSelection("dressCheck"); },
                        .doc = "Report anything selected that would move, floats or sits inside something.", .python = "dressCheck(['mug'])"});
-    for (const char* id : {"stagehand.settle", "stagehand.drop", "stagehand.wiggle", "stagehand.shake", "stagehand.check"})
+    actions::add(ctx, {.id = "stagehand.drapeSheet", .label = "Drape Sheet", .category = "Dress",
+                       .doc = "Throw a cloth sheet over the selection: a tarp, tablecloth or dust sheet, kept as a mesh.",
+                       .python = "drapeSheet(['crate_01', 'crate_02'])", .command = "drapeSheet", .call = nlohmann::json::object(),
+                       .icon = "tent", .keywords = {"tarp", "tablecloth", "dust sheet", "cover", "cloth", "drape", "throw"}});
+    for (const char* id : {"stagehand.settle", "stagehand.drop", "stagehand.wiggle", "stagehand.shake", "stagehand.drapeSheet", "stagehand.check"})
         menus::addItem(ctx, {.menu = "Level/Physics Tools", .action = id});
+    menus::addItem(ctx, {.id = "stagehand.menu.tailorDrapeSheet", .menu = "Tailor", .action = "stagehand.drapeSheet",
+                         .before = "tailor.menu.tailor.setFabric"});
 
     // Arrangements: one command each, so their menu items get option boxes for items, seed and the rest.
     const struct
@@ -614,7 +620,8 @@ void registerUi(ext::Context& ctx)
                                       {"stagehand.tool.wiggle", "wave-sine", "Wiggle"}, {"stagehand.tool.drop", "arrow-bar-to-down", "Drop"},
                                       {"stagehand.tool.shake", "activity", "Shake"}, {"stagehand.tool.sweep", "brush", "Sweep"}, {},
                                       {"stagehand.settle", "anchor", "Settle", "Settle"}, {"stagehand.drop", "arrow-down", "Drop"}, {"stagehand.wiggle", "dice", "Wiggle"},
-                                      {"stagehand.shake", "activity", "Shake"}, {"stagehand.check", "checklist", "Check"}, {},
+                                      {"stagehand.shake", "activity", "Shake"}, {"stagehand.drapeSheet", "tent", "Drape Sheet"},
+                                      {"stagehand.check", "checklist", "Check"}, {},
                                       {"stagehand.body.dynamic", "", "Dynamic"}, {"stagehand.body.static", "", "Static"}, {"stagehand.body.off", "", "Ignore"},
                                       {"stagehand.body.remove", "", "Default"}},
                             .order = 40, .docs = "stagehand"});

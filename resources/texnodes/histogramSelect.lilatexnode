@@ -4,7 +4,7 @@
   "type": "histogramSelect",
   "label": "Histogram Select",
   "category": "Filter",
-  "doc": "White where the input is within a band of values around a position, black elsewhere. Contrast 0 fades out from the band's centre; 1 cuts it hard.",
+  "doc": "White where the input is within a band of values around a position, black elsewhere. Contrast 0 fades out from the band's centre. 1 cuts it hard.",
   "keywords": [
     "band",
     "value range",

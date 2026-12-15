@@ -37,7 +37,7 @@ struct PtInstance
     uint64_t indices;
     float4 rows[3];
     uint firstSection;
-    uint sectionCount;
+    uint sectionCount; // top bit: no shadows fall on it; the next: it casts none
     uint2 tint; // halves: linear rgb, amount (read under kInstanceColor)
 };
 
@@ -90,8 +90,22 @@ static const uint kTranslucent = 1 << 8;
 static const uint kUv1 = 1 << 10;
 static const uint kNormalXY = 1 << 17;
 static const uint kGreyBase = 1 << 18;
+static const uint kTintBaseMap = 1 << 23;
 static const uint kInstanceColor = 1 << 20;
+static const uint kVertexColorShaded = 1 << 11;
+static const uint kVertexColorUnlit = 1 << 12;
+static const uint kColorChannelShift = 13; // 3 bits: 0 rgb, 1 r, 2 g, 3 b, 4 a
 static const uint kNoHandle = 0xffff;
+
+/** The vertex color as the mesh shader shows it: one channel isolates as grayscale, display-encoded. */
+float3 vertexColor(float4 c, uint flags)
+{
+    uint channel = (flags >> kColorChannelShift) & 7;
+    if (channel == 0)
+        return max(c.rgb, 0.0);
+    float v = saturate(channel == 1 ? c.r : channel == 2 ? c.g : channel == 3 ? c.b : c.a);
+    return (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)).xxx;
+}
 
 /** The frame's parameters, loaded once by each entry point. */
 static PtParams gP;
@@ -342,6 +356,7 @@ struct Hit
     float metallic, rough, specular;
     float3 emissive;
     bool masked, translucent, unlit;
+    bool noReceive; // no shadows fall on it
     float clip;
     float3 sheen;
     float sheenRough;
@@ -358,7 +373,7 @@ struct Hit
 uint sectionOf(PtInstance inst, uint prim)
 {
     PtSection* sections = (PtSection*)P().sections;
-    for (uint k = 0; k < inst.sectionCount; ++k)
+    for (uint k = 0; k < (inst.sectionCount & 0x3fffffff); ++k)
     {
         PtSection s = sections[inst.firstSection + k];
         if (prim >= s.firstTriangle && prim < s.firstTriangle + s.triangleCount)
@@ -381,6 +396,7 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
     float3 nn = float3(0, 0, 0);
     float2 uv = float2(0, 0);
     float4 tg = float4(0, 0, 0, 0);
+    float4 col = float4(0, 0, 0, 0);
     const bool uv1 = (s.flags & kUv1) != 0;
     for (uint k = 0; k < 3; ++k)
     {
@@ -389,10 +405,13 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
         nn += float3(v[3], v[4], v[5]) * w[k];
         uv += (uv1 ? float2(v[8], v[9]) : float2(v[6], v[7])) * w[k];
         tg += float4(v[10], v[11], v[12], v[13]) * w[k];
+        const uint2 c = uint2(asuint(v[14]), asuint(v[15]));
+        col += float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), f16tof32(c.y >> 16)) * w[k];
     }
     float3x3 m = float3x3(inst.rows[0].xyz, inst.rows[1].xyz, inst.rows[2].xyz);
     float3x3 cof = cofactor(m);
     Hit h;
+    h.noReceive = (inst.sectionCount & 0x80000000u) != 0;
     h.pos = rayOrigin + rayDir * rayT;
     h.ng = normalize(mul(cof, cross(p[1] - p[0], p[2] - p[0])) + 1e-12);
     h.n = normalize(mul(cof, nn) + 1e-12);
@@ -420,7 +439,7 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
         if (c.a >= 0.0)
         {
             if ((s.flags & kGreyBase) == 0)
-                h.baseColor = c.rgb;
+                h.baseColor = (s.flags & kTintBaseMap) != 0 ? h.baseColor * c.rgb : c.rgb;
             h.opacity *= c.a;
         }
     }
@@ -429,10 +448,12 @@ Hit hitOf(uint instanceIndex, uint prim, float2 bary, float3 rayDir, float rayT,
         const float4 tint = float4(f16tof32(inst.tint.x), f16tof32(inst.tint.x >> 16), f16tof32(inst.tint.y), f16tof32(inst.tint.y >> 16));
         h.baseColor = lerp(h.baseColor, (s.flags & kBaseColorMap) != 0 ? h.baseColor * tint.rgb : tint.rgb, saturate(tint.a));
     }
+    if ((s.flags & (kVertexColorShaded | kVertexColorUnlit)) != 0)
+        h.baseColor *= vertexColor(col, s.flags);
     h.masked = (s.flags & kMasked) != 0;
     h.translucent = (s.flags & kTranslucent) != 0;
     h.clip = s.surface.w;
-    h.unlit = uint(s.emissive.w + 0.5) == 4;
+    h.unlit = uint(s.emissive.w + 0.5) == 4 || (s.flags & kVertexColorUnlit) != 0;
     if ((s.flags & kNormalMap) != 0)
     {
         float4 tn4 = sampleMap(s, 1, h.uv);
@@ -647,8 +668,13 @@ float3 aerialOver(float3 c, float2 ndc, float3 dir, float dist)
     return c * transmit + light;
 }
 
-/** A collision with a volume along the ray before maxT, by delta tracking against each volume's majorant. */
-bool volumeCollision(float3 origin, float3 dir, float maxT, inout uint rng, out float hitT, out uint hitVolume, out float hitDensity)
+/**
+ * A collision with a volume along the ray before maxT, by delta tracking against each volume's majorant. fireLight gains
+ * the fire light seen along the way: fire over the majorant at every tentative collision estimates its integral against
+ * the transmittance.
+ */
+bool volumeCollision(float3 origin, float3 dir, float maxT, inout uint rng, out float hitT, out uint hitVolume, out float hitDensity,
+                     inout float3 fireLight)
 {
     hitT = maxT;
     hitVolume = 0;
@@ -675,6 +701,8 @@ bool volumeCollision(float3 origin, float3 dir, float maxT, inout uint rng, out 
             if (t >= end)
                 break;
             float dens = volDensity(v, o + d * t);
+            if (v->heat != nullptr)
+                fireLight += volFire(v, o + d * t) / majorant;
             if (rand(rng) < dens * sigma / majorant)
             {
                 hitT = t;
@@ -768,7 +796,7 @@ bool visible(float3 from, float3 dir, float dist)
     ray.TMin = 0.0;
     ray.TMax = dist;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> q;
-    q.TraceRayInline(sceneAs, RAY_FLAG_NONE, 0xff, ray);
+    q.TraceRayInline(sceneAs, RAY_FLAG_NONE, 0x80, ray);
     q.Proceed();
     return q.CommittedStatus() != COMMITTED_TRIANGLE_HIT;
 }
@@ -887,7 +915,7 @@ float3 sampleLight(Hit h, Lobes lb, float3 v, float3 origin, inout uint rng)
     float3 f = evalBsdf(h, lb, v, L, pdf);
     if (all(f <= 0.0))
         return float3(0.0);
-    if (!visible(origin, L, dist * 0.999))
+    if (!h.noReceive && !visible(origin, L, dist * 0.999))
         return float3(0.0);
     return f * l.radiance.rgb * atten * volumeTransmit(origin, L, dist, rng) * float(count);
 }
@@ -988,7 +1016,10 @@ void traceCS(uint3 id: SV_DispatchThreadID)
             float vt;
             uint vi;
             float vd;
-            if (volumeCollision(ray.Origin, ray.Direction, surface ? length(h.pos - ray.Origin) : 1e30, rng, vt, vi, vd))
+            float3 fireLight = float3(0.0, 0.0, 0.0);
+            const bool collided = volumeCollision(ray.Origin, ray.Direction, surface ? length(h.pos - ray.Origin) : 1e30, rng, vt, vi, vd, fireLight);
+            radiance += throughput * fireLight;
+            if (collided)
             {
                 // A collision in a volume: its own light, then the sun and sky through its phase function, then on in a new direction.
                 GpuVolume* vol = frameHeader()->volumes + vi;
@@ -1088,7 +1119,7 @@ void traceCS(uint3 id: SV_DispatchThreadID)
                 float3 L = sampleEnv(rand(rng), rand(rng), rand(rng), lp);
                 float bp;
                 float3 f = evalBsdf(h, lb, v, L, bp);
-                if (lp > 0.0 && any(f > 0.0) && visible(offsetFrom(h, L), L, 1e30))
+                if (lp > 0.0 && any(f > 0.0) && (h.noReceive || visible(offsetFrom(h, L), L, 1e30)))
                 {
                     float3 c = throughput * f * envRadiance(L) * (mis(lp, bp) / lp);
                     radiance += depth > 0 ? min(c, p.misc.y) : c;

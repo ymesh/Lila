@@ -256,7 +256,7 @@ VolumeOp baseOp(const Args& a, const VolumeTarget& t, const std::string& kind, c
 
 std::vector<FlagDef> commonFlags(std::vector<FlagDef> flags, const char* material, double noise)
 {
-    flags.push_back({"id", "id", VT::String, "", "Stable id; the same id again replaces that edit. Empty makes one."});
+    flags.push_back({"id", "id", VT::String, "", "Stable id. The same id again replaces that edit. Empty makes one."});
     flags.push_back({"material", "mat", VT::String, material, "Material name its surfaces get (a face material on the pieces)."});
     flags.push_back({"noise", "nz", VT::Float, noise, "Surface roughness, a fraction of its size.", {}, {}, 0.0, 2.0});
     flags.push_back({"noiseSize", "ns", VT::Float, 400.0, "Size of the bumps, cm.", {}, {}, 1.0});
@@ -378,11 +378,11 @@ gn::NodeDecl volumeDecl()
     d.type = "TerrainVolume";
     d.label = "Terrain Volume";
     d.category = "Terrain";
-    d.doc = "Caves, tunnels, overhangs, arches and mesh stamps added to or carved from the ground as a sparse signed distance "
-            "field, then split: what the heightfield can hold goes into its heights, every connected place it can't becomes a "
-            "mesh piece (with LODs, triplanar uvs and material ids), with a holes mask under the pieces the ground opens for. "
-            "Mesh edges drop below the ground by a skirt and sit exactly on it at the seam. terrainCave, terrainTunnel, "
-            "terrainOverhang, terrainArch and terrainVolumeStamp write the list; terrainSplit sets the split. Keep it last.";
+    d.doc = "Caves, tunnels and overhangs are carved from the ground, and arches and mesh stamps added to or carved from it, as a "
+            "sparse signed distance field. The result is then split. What the heightfield can hold goes into its heights, and each connected place it "
+            "can't becomes a mesh piece (with LODs, triplanar uvs and material ids). A holes mask covers the pieces the ground "
+            "opens for. Mesh edges meet the ground exactly at the seam, with a skirt dropping below it. The list is "
+            "written by terrainCave, terrainTunnel, terrainOverhang, terrainArch and terrainVolumeStamp, and terrainSplit sets the split. Keep it last.";
     d.props = {{.id = "ops", .defaultValue = "[]", .doc = "The edits, a JSON list in the heightfield's own space (see terrainCave)."},
                {.id = "settings", .defaultValue = "{}", .doc = "Split settings, a JSON object (see terrainSplit)."}};
     d.sockets = {.inputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}, .outputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}};
@@ -505,13 +505,13 @@ void registerVolumeCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainCave",
-        .doc = "Carve a cave into a terrain along a path: a tunnel of radius cm that wanders and swells with noise, branches "
-               "splitting off it, and chambers at their ends. Ground points ([x, z]) sit below cm under the ground, the ends "
-               "only endBelow so the cave opens there; world points ([x, y, z]) are used as they are.\n\n"
+        .doc = "Carve a cave into a terrain along a path. It is a tunnel of radius cm that wanders and swells with noise, with "
+               "branches splitting off it and chambers at their ends. Ground points ([x, z]) are below cm under the ground, and "
+               "the ends only endBelow so the cave opens there. World points ([x, y, z]) are used as they are.\n\n"
                "The terrain's split then keeps what the heightfield can hold in its heights and turns the cave into mesh "
-               "pieces: under solid ground the landscape stays on top, where the cave opens the ground gets a hole and the "
-               "piece fills it, its edge sitting on the ground. Returns the edit's id and bounds, the split (pieces, holes, seam "
-               "figures; see terrainSplit) and the revision. The same id again replaces the cave.",
+               "pieces. Under solid ground the landscape is still on top. Where the cave opens the ground gets a hole and the "
+               "piece fills it, with its edge on the ground. Returns the edit's id and bounds, the split (pieces, holes, seam "
+               "figures, as in terrainSplit) and the revision. The same id again replaces the cave.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags(
             [] {
@@ -548,11 +548,11 @@ void registerVolumeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainTunnel",
-        .doc = "Bore a road tunnel along a path at road level: a flat floor on the path and a round roof radius cm high at "
-               "the middle, opened a radius past each end so the portals are clear. Ground points sit on the ground; world "
-               "points are the road surface. fromStamp='layer/id' takes the tunnel spans of a street or tunnel stamp (see "
-               "terrainAddFeature) with a radius from its width; fromRoad='id' (or 'layer/id') bores every tunnel span of a road "
-               "laid with terrainAddRoad, at its radius. Returns as terrainCave does.",
+        .doc = "Bore a road tunnel along a path at road level. It has a flat floor on the path and a round roof radius cm high at "
+               "the middle, and opens a radius past each end so the portals are clear. Ground points are on the ground, and world "
+               "points are the road surface. With fromStamp='layer/id' it takes the tunnel spans of a street or tunnel stamp (see "
+               "terrainAddFeature) with a radius from its width. With fromRoad='id' (or 'layer/id') it bores every tunnel span of a road "
+               "made with terrainAddRoad, at its radius. Returns as terrainCave does.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags(
             [] {
@@ -613,9 +613,9 @@ void registerVolumeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainOverhang",
-        .doc = "Undercut a cliff along a line: rock is cut into the hill (whichever side rises) depth cm deep from the ground up "
-               "to height cm, deeper in soft strata than in the hard bands between them, roughened by noise, closing toward "
-               "its top and ends, so the hill above overhangs. lip adds a shelf jutting out over the cut. Returns as "
+        .doc = "Undercut a cliff along a line so the hill above overhangs. The cut goes into the hill (whichever side rises) depth cm "
+               "deep, from the ground to height cm. It is deeper in soft strata than in the hard bands between them, is "
+               "roughened by noise, and closes toward its top and ends. lip adds a shelf jutting out over the cut. Returns as "
                "terrainCave does.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags(
@@ -648,8 +648,8 @@ void registerVolumeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainArch",
-        .doc = "Raise a natural arch between two feet on the ground: a rock band height cm high at its top, thickness cm "
-               "thick and width cm wide, thicker at the feet, roughened by noise. carve also opens the rock under it, so an "
+        .doc = "Raise a natural arch between two feet on the ground. It is a rock band height cm high at its top, thickness cm "
+               "thick and width cm wide. It is thicker at the feet and roughened by noise. carve also opens the rock under it, so an "
                "arch drawn through a rock fin or a ridge gets its hole. Returns as terrainCave does.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags(
@@ -681,8 +681,8 @@ void registerVolumeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainVolumeStamp",
-        .doc = "Add or carve a shape in a terrain's volume: a closed mesh (live: moving it moves the stamp; a library rock, a "
-               "boulder, a cut), or a sphere, box or capsule. mode='add' piles it on, 'subtract' carves it out. Returns as "
+        .doc = "Add or carve a shape in a terrain's volume. It can be a closed mesh (a library rock, a boulder, a cut), and moving the "
+               "mesh moves the stamp. It can also be a sphere, box or capsule. mode='add' piles it on, 'subtract' carves it out. Returns as "
                "terrainCave does.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags({nodeFlag({"object", "obj", VT::String, nullptr, "A closed mesh to stamp, followed live."}, "mesh"),
@@ -729,7 +729,7 @@ void registerVolumeCommands(ext::Context& ctx)
         .name = "terrainVolumeRemove",
         .doc = "Remove volume edits from a terrain by id (all of them when ids is empty). Returns the removed ids and the split.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"ids", "i", VT::List, json::array(), "Ids to remove; empty removes every edit."}},
+        .flags = {{"ids", "i", VT::List, json::array(), "Ids to remove. Empty removes every edit."}},
         .run = [](const Args& a) -> json { return removeOps(a, "terrainVolumeRemove"); },
         .examples = {"terrainVolumeRemove('Terrain', ids=['cave1'])"},
     });
@@ -760,16 +760,16 @@ void registerVolumeCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainSplit",
         .doc = "Set how a terrain's volume is split and list the pieces.\n\n"
-               "split on (default, for heightfield engines): what the heightfield can hold goes into its heights; every connected "
+               "With split on (default, for heightfield engines), what the heightfield can hold goes into its heights. Each connected "
                "place it can't (caves, overhangs, arches) becomes a mesh piece. Where the ground still covers a cave from above "
-               "(at least minRoof of rock) the landscape stays and the piece lies under it; where the cave opens, the holes mask "
-               "takes out those cells (margin samples past the opening) and the piece fills them exactly, its edge on the "
-               "ground's heights and normals, and a skirt dropping skirt cm below it. split off keeps the heights as they were "
-               "and meshes every changed place.\n\n"
-               "Returns voxelSize, bricks, heightChanged, heightError (most the heightfield misses of the volume, cm), openCells, "
-               "buriedCells, holeCells, unmeshedColumns (0: every region became a mesh), seamLength, seamUncovered and seamGap "
-               "(cracks: 0 is none), and each piece: name, region, chunk, faces, LOD faces, bounds, centre, hole and buried cells "
-               "and materials.",
+               "(at least minRoof of rock) the landscape is kept and the piece lies under it. Where the cave opens, the holes mask "
+               "takes out those cells (margin samples past the opening) and the piece fills them exactly. Its edge is on the "
+               "ground's heights and normals, and a skirt drops skirt cm below it. With split off the heights don't change "
+               "and every changed place is meshed.\n\n"
+               "Returns voxelSize, bricks, heightChanged and heightError (most the heightfield misses of the volume, cm). It also "
+               "returns openCells, buriedCells, holeCells and unmeshedColumns (0 if every region became a mesh). For the seam it "
+               "returns seamLength, seamUncovered and seamGap (cracks, where 0 is none). Each piece has its name, region and chunk, "
+               "faces and LOD faces, bounds and centre. It also has its hole and buried cells and materials.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"split", "s", VT::Bool, nullptr, "Split for heightfield engines (on), or mesh every changed place (off)."},
                   {"voxelSize", "vs", VT::Float, nullptr, "Voxel edge, cm; 0 picks a third of the smallest feature. Rounded to a whole fraction of the cell.", {}, {}, 0.0},
@@ -780,7 +780,7 @@ void registerVolumeCommands(ext::Context& ctx)
                   {"lods", "ld", VT::Int, nullptr, "Levels of detail per piece.", {}, {}, 1.0, 5.0},
                   {"chunkSize", "cs", VT::Float, nullptr, "Pieces wider than this are cut into chunks, cm; 0 keeps them whole.", {}, {}, 0.0},
                   {"uvScale", "uv", VT::Float, nullptr, "Triplanar texture repeat, cm.", {}, {}, 1.0},
-                  {"maxVoxels", "mv", VT::Float, nullptr, "Most voxels; past it the voxel grows, with a warning.", {}, {}, 1e5}},
+                  {"maxVoxels", "mv", VT::Float, nullptr, "Most voxels. Past it the voxel grows, with a warning.", {}, {}, 1e5}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             const VolumeTarget t = edit::oneTerrain(a, "terrainSplit");
@@ -1011,8 +1011,8 @@ json sendVolumeToUnreal(uint64_t modifier, const glm::dmat4& world, const json& 
     const json features = link::Link::get().status().value("features", json::array());
     if (!features.is_array() || std::find(features.begin(), features.end(), json("landscapeVolume")) == features.end())
     {
-        const std::string w = "the LilaLink plugin in Unreal predates terrain volumes: the landscape has no holes and the pieces keep their imported "
-                              "materials; rebuild LilaLink from Lila's ue/LilaLink";
+        const std::string w = "the LilaLink plugin in Unreal predates terrain volumes, so the landscape has no holes and the pieces keep their imported "
+                              "materials. Update it with File > Install LilaLink in Project...";
         log::warn("terrainSendToUnreal: {}", w);
         out["warnings"].push_back(w);
         return out;

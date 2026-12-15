@@ -145,7 +145,7 @@ bool AudioEngine::ensureDevice()
     {
         ma_device_uninit(&d.device);
         d.deviceFailed = true;
-        log::warn("audio: the output device won't start; sound is off");
+        log::warn("audio: the output device won't start, sound is off");
         return false;
     }
     d.latency = int64_t(d.device.playback.internalPeriodSizeInFrames) * std::max<ma_uint32>(1, d.device.playback.internalPeriods);

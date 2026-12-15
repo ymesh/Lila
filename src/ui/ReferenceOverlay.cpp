@@ -150,7 +150,7 @@ render::TexturePtr textureOf(const refs::Image& img)
     const std::string file = refs::fileOf(img);
     if (media::isVideoFile(file))
         return videoTextures::texture(file, refs::videoFrame(img, scene::Graph::current().time()));
-    return textures::get(file, true);
+    return textures::get(file, true, false, textures::Usage::Color);
 }
 
 QSize pixelSizeOf(const refs::Image& img)
@@ -161,7 +161,7 @@ QSize pixelSizeOf(const refs::Image& img)
         const media::VideoInfo* info = videoTextures::info(file);
         return info ? QSize(info->width, info->height) : QSize();
     }
-    render::TexturePtr t = textures::get(file, true);
+    render::TexturePtr t = textures::get(file, true, false, textures::Usage::Color);
     if (t && t->width > 0 && t->height > 0)
         return {int(t->width), int(t->height)};
     // Still loading: the file header has the size.
@@ -428,7 +428,7 @@ void drawKeys(OverlayPainter& p, const ViewInfo& view)
         {"", ""},
         {o + " tap", "Hide or show this view's overlays"},
         {o + " hold", "Full strength while held, to compare"},
-        {o + " + drag", "Move; right-drag scales, middle-drag rotates, wheel fades"},
+        {o + " + drag", "Move (right-drag scales, middle-drag rotates, wheel fades)"},
         {keyOr("referenceOverlay.adjust", "Shift+O"), "Adjust again"},
         {keyOr("referenceOverlay.next", "Alt+O"), "Each overlay on its own in turn, then all again"},
     };
@@ -691,7 +691,7 @@ void bindToView(const std::string& id, bool matchLens)
         return;
     if (v->lookThroughCamera() != scene::kNoNode)
     {
-        viewportToast::showActive("Bind works on the built-in views; this view looks through a camera");
+        viewportToast::showActive("Bind works on the built-in views, but this view looks through a camera");
         return;
     }
     Camera& cam = v->camera();
@@ -1259,11 +1259,11 @@ void registerCommand()
         .name = "referenceOverlay",
         .doc = "Show a reference image glued to a view's screen, or edit, remove or list overlays.\n\n"
                "The positional argument is a reference image id or an image file (added to the set without a tab). The "
-               "overlay draws in front of the model at low opacity by default; depth behind puts it under the model. "
+               "overlay draws in front of the model at low opacity by default. depth behind puts it under the model. "
                "Placement is in view heights from the anchor, so a parked overlay stays parked when the view resizes. "
-               "bind remembers the view's camera: goTo returns to it, and the overlay fades as the view turns away.",
+               "bind saves the view's camera. goTo returns to it, and the overlay fades as the view turns away.",
         .positionalDoc = "image",
-        .flags = {{.name = "view", .shortName = "v", .type = ArgType::String, .doc = "View name the overlay shows in; default the active view."},
+        .flags = {{.name = "view", .shortName = "v", .type = ArgType::String, .doc = "View name the overlay shows in. Default: the active view."},
                   {.name = "edit", .shortName = "e", .type = ArgType::String, .doc = "Id of the overlay the flags change."},
                   {.name = "remove", .shortName = "rm", .type = ArgType::List, .doc = "Ids of overlays to remove."},
                   {.name = "query", .shortName = "q", .type = ArgType::Bool, .doc = "Return the overlays (of view, when given) as dicts."},
@@ -1440,7 +1440,7 @@ void registerActions()
                   .category = "View",
                   .run = keyDown,
                   .doc = "Hold to move (left drag), scale (right drag), rotate (middle drag) or fade (wheel) the active "
-                         "reference overlay; hold still to see it at full strength; tap to show or hide the overlays."});
+                         "reference overlay. Hold still to see it at full strength. Tap to show or hide the overlays."});
     actions::add({.id = "referenceOverlay.keyUp", .label = "Reference Overlay Key (release)", .category = "View", .run = keyUp,
                   .doc = "Ends the reference overlay key hold."});
     actions::add({.id = "referenceOverlay.toggle",

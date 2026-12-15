@@ -294,8 +294,8 @@ void registerCenterCommands()
     ops::registerCommand({
         .name = "centerJoint",
         .doc = "Move each joint (or any node with centerInMesh/centerMeshes attrs) to the centre of the mesh cross-section "
-               "across its bone: the meshes are cut by the plane through the joint perpendicular to parent->joint (or "
-               "joint->first child), and the joint moves to the area centroid of the loop it sits in, or the nearest "
+               "across its bone. The meshes are cut by the plane through the joint perpendicular to parent->joint (or "
+               "joint->first child). The joint moves to the area centroid of the loop it is inside, or the nearest "
                "loop. Meshes come from centerMeshes, else the skinClusters it influences. Returns the nodes moved.",
         .positionalDoc = "joints",
         .flags = {
@@ -439,7 +439,7 @@ void registerCenterCommands()
                         list.push_back(id);
                 }
             if (list.empty())
-                throw CommandError("snapToComponentCenter: no transforms to move; select them along with the components");
+                throw CommandError("snapToComponentCenter: no transforms to move. Select them along with the components");
             json moved = json::array();
             for (NodeId id : xformops::topLevel(g, list))
             {

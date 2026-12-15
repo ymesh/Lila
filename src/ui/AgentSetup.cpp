@@ -10,6 +10,7 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QGridLayout>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -18,6 +19,8 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace lila::ui::agentSetup
 {
@@ -65,38 +68,60 @@ bool run(QWidget* parent, bool firstTime)
     dlg.setWindowTitle("Agent Integration");
     auto* layout = new QVBoxLayout(&dlg);
     const std::filesystem::path root = mcp::agents::setupRoot(ws.root());
-    auto* intro = new QLabel(QString("Coding agents such as Claude Code can drive Lila through its MCP server: model with Lila's "
-                                     "commands, build node setups, look at the viewport and check their work.<br><br>"
+    auto* intro = new QLabel(QString("Coding agents can drive Lila through its MCP server: model with Lila's commands, build node "
+                                     "setups, look at the viewport and check their work.<br><br>"
                                      "Set this up for <b>%1</b>?")
                                  .arg(native(root).toHtmlEscaped()));
     intro->setWordWrap(true);
     layout->addWidget(intro);
 
     bool mcpOff = !mcp::Server::get().running();
-    auto* mcpOn = new QCheckBox("Turn on Lila's MCP server (localhost only)");
+    auto* mcpOn = new QCheckBox("Turn on MCP server");
+    mcpOn->setToolTip("Lila's MCP server listens on localhost only.");
     mcpOn->setChecked(true);
     mcpOn->setVisible(mcpOff);
-    auto* mcpJson = new QCheckBox("Register Lila in .mcp.json (the token is read from Lila's settings when the agent connects, never "
-                                  "written)");
-    auto* instructions = new QCheckBox("Add a Lila section to CLAUDE.md and AGENTS.md (a marked block; your text is left alone)");
-    auto* skill = new QCheckBox("Install Lila's skills in .claude/skills");
-    for (QCheckBox* c : {mcpOn, mcpJson, instructions, skill})
+    layout->addWidget(mcpOn);
+
+    const mcp::agents::SetupOptions detected = mcp::agents::detectAgents(root);
+    auto* agentsLabel = new QLabel("<b>Agents</b>");
+    layout->addSpacing(8);
+    layout->addWidget(agentsLabel);
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(24);
+    std::vector<std::pair<mcp::agents::Agent, QCheckBox*>> boxes;
+    for (const mcp::agents::AgentInfo& a : mcp::agents::agentList())
     {
-        if (c != mcpOn)
-            c->setChecked(true);
-        layout->addWidget(c);
+        auto* box = new QCheckBox(a.label);
+        QString tip = QString("Writes %1, a Lila section in %2 and Lila's skills in %3.").arg(a.serverFile, a.instructionFile, a.skillDir);
+        if (a.id == mcp::agents::Agent::Claude)
+            tip += " Also covers DeepSeek models run inside Claude Code.";
+        else if (a.id == mcp::agents::Agent::Copilot)
+            tip += " Claude Code reads the same .mcp.json, and it works for both.";
+        box->setToolTip(tip);
+        box->setChecked(detected.has(a.id));
+        const int i = int(boxes.size());
+        grid->addWidget(box, i / 2, i % 2);
+        boxes.push_back({a.id, box});
     }
-    auto* note = new QLabel("Files are written to the project root (the folder with .git or the .uproject) and not added to source "
-                            "control. Agents started anywhere in the project find Lila. Run this again any time from Help > Set Up "
-                            "Agent Integration.");
+    layout->addLayout(grid);
+
+    auto* note = new QLabel("Files go in the project root (the folder with .git or the .uproject) and are not added to source "
+                            "control. The token is read from Lila's settings when the agent connects, never written. Lila's "
+                            "sections in CLAUDE.md and AGENTS.md are marked blocks; your text is left alone.");
     note->setWordWrap(true);
     note->setEnabled(false);
+    layout->addSpacing(8);
     layout->addWidget(note);
 
     auto* buttons = new QDialogButtonBox;
     QPushButton* ok = buttons->addButton("Set Up", QDialogButtonBox::AcceptRole);
     buttons->addButton(firstTime ? "Not for This Workspace" : "Cancel", QDialogButtonBox::RejectRole);
     ok->setDefault(true);
+    auto syncOk = [ok, boxes] {
+        ok->setEnabled(std::any_of(boxes.begin(), boxes.end(), [](const auto& b) { return b.second->isChecked(); }));
+    };
+    for (const auto& b : boxes)
+        QObject::connect(b.second, &QCheckBox::toggled, &dlg, syncOk);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     layout->addWidget(buttons);
@@ -115,9 +140,10 @@ bool run(QWidget* parent, bool firstTime)
         syncMcpButton();
     }
     mcp::agents::SetupOptions o;
-    o.mcpJson = mcpJson->isChecked();
-    o.instructions = instructions->isChecked();
-    o.skill = skill->isChecked();
+    o.agents.clear();
+    for (const auto& b : boxes)
+        if (b.second->isChecked())
+            o.agents.push_back(b.first);
     o.port = mcp::Server::get().running() ? mcp::Server::get().port() : mcp::portFromPrefs();
     mcp::agents::SetupResult r = mcp::agents::setUp(root, o);
     for (const std::string& f : r.written)
@@ -125,8 +151,14 @@ bool run(QWidget* parent, bool firstTime)
     for (const std::string& e : r.errors)
         report << "Failed: " + QString::fromUtf8(e.c_str());
     const bool failed = !r.errors.empty();
-    report << "" << "Start the agent in the project (run claude again if it is already open) and approve the 'lila' server "
-                    "when asked. Lila must be running with its MCP server on.";
+    report << "" << "Lila must be running with its MCP server on. Start the agent in the project (restart it if it is open):";
+    using mcp::agents::Agent;
+    if (o.has(Agent::Claude) || o.has(Agent::Copilot) || o.has(Agent::Cursor))
+        report << "Claude Code, Copilot, Cursor: approve the 'lila' server when asked.";
+    if (o.has(Agent::Codex))
+        report << "Codex: trust the project when asked. Codex reads .codex/config.toml only in trusted projects.";
+    if (o.has(Agent::DeepSeek))
+        report << "DeepSeek Harness: dsh web --patch .dsh/lila.patch.yml";
     if (!failed)
         QMessageBox::information(parent, "Agent Integration", report.join("\n"));
     else
@@ -161,7 +193,7 @@ void maybePrompt(QWidget* parent)
 void registerActions()
 {
     actions::add({"help.agentSetup", "Set Up Agent Integration...", "Help", [] { open(QApplication::activeWindow()); }, nullptr,
-                  "Let coding agents (Claude Code and others) drive Lila: MCP server, .mcp.json, CLAUDE.md/AGENTS.md "
-                  "instructions and Lila's skills."});
+                  "Let coding agents (Claude Code, Codex, Copilot, Cursor, Gemini CLI and others) drive Lila: MCP server, agent config, "
+                  "CLAUDE.md/AGENTS.md instructions and Lila's skills."});
 }
 } // namespace lila::ui::agentSetup

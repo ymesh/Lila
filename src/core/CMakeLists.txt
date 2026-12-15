@@ -14,8 +14,10 @@ target_link_libraries(lila_crashkit PUBLIC ${LILA_CRASHKIT_LIBS})
 lila_module(lila_core Foundation
     ${LILA_CRASHKIT_SOURCES}
     Achievements.cpp
+    Aliases.cpp
     CrashHandler.cpp
     Dds.cpp
+    DdsEncode.cpp
     Events.cpp
     FileBytes.cpp
     ExtensionContext.cpp
@@ -41,8 +43,19 @@ lila_module(lila_core Foundation
 
 find_package(miniz CONFIG REQUIRED)
 find_package(WebP CONFIG REQUIRED)
-target_link_libraries(lila_core PRIVATE miniz::miniz WebP::webpdecoder)
-target_include_directories(lila_core SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/bcdec ${CMAKE_SOURCE_DIR}/third_party/stb)
+# The block encoders are third-party code, built on their own without warnings.
+add_library(lila_bc7enc STATIC ${CMAKE_SOURCE_DIR}/third_party/bc7enc/bc7enc.cpp ${CMAKE_SOURCE_DIR}/third_party/bc7enc/rgbcx.cpp)
+set_target_properties(lila_bc7enc PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    # Swapped rather than appended: /W4 from the top level next to /W0 makes cl warn D9025.
+    get_target_property(bc7enc_options lila_bc7enc COMPILE_OPTIONS)
+    list(REMOVE_ITEM bc7enc_options /W4)
+    set_target_properties(lila_bc7enc PROPERTIES COMPILE_OPTIONS "${bc7enc_options};/W0")
+else()
+    target_compile_options(lila_bc7enc PRIVATE -w)
+endif()
+target_link_libraries(lila_core PRIVATE miniz::miniz WebP::webpdecoder lila_bc7enc)
+target_include_directories(lila_core SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/third_party/bcdec ${CMAKE_SOURCE_DIR}/third_party/bc7enc ${CMAKE_SOURCE_DIR}/third_party/stb)
 if(WIN32)
     target_link_libraries(lila_core PRIVATE mfplat mfreadwrite mfuuid ole32 iphlpapi ws2_32)
 endif()

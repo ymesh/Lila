@@ -11,3 +11,4 @@ description: Build stone and brick masonry in Lila through its lila MCP server: 
 4. Ruin and age it: `ruin(mesh, left=0.5, collapse=90, gaps=1)`, `age(mesh, age=0.8, moss=0.6)`.
 5. Check: `masonryCheck(mesh)` until `ok` is true, then one `captureTurntable(path=, views=['front', 'right', 'top', 'persp'], display='shaded')`.
 6. Ship when asked: `masonryShip(mesh, wait=True)` with Unreal connected (`dryRun=True` without it). Materials build on `MF_LilaMasonry`.
+7. For a stylised, hand-sculpted look use `roundness=1` with a bigger `chipSize` and a thick plaster coat. For a modular kit to place by hand, `masonryKit(mesh)` makes panels, loose stones and plaster slabs in the wall's look (`ship=True` imports them).

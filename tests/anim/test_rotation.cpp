@@ -6,6 +6,7 @@
 #include "scene/Graph.h"
 #include "scene/Rig.h"
 #include "scene/RotationCurve.h"
+#include "scene/Transform.h"
 
 #include <filesystem>
 
@@ -364,4 +365,31 @@ TEST_CASE("setting rotationInterpolation converts the keyed rotate curves, and u
     run("undo");
     CHECK(run("nodeType", {{"args", {"A_rotateX"}}}) == "animCurveTA");
     CHECK(Graph::current().find("A")->as<int64_t>(Transform::kRotationInterpolation) == 0);
+}
+
+TEST_CASE("Parenting under an object scaled to zero keeps the channels, and a flattened object comes back flat")
+{
+    run("newScene");
+    Graph& g = Graph::current();
+    const auto vec = [&](NodeId id, int attr) {
+        g.evaluate();
+        return g.node(id)->as<glm::dvec3>(attr);
+    };
+    const auto make = [&](const char* name) { return g.createNode(*types::find("transform"), name)->id(); };
+    const NodeId flat = make("flat"), child = make("child"), parent = make("parent");
+    g.setValue({flat, Transform::kScale}, glm::dvec3(1, 0, 1));
+    g.setValue({child, Transform::kTranslate}, glm::dvec3(1, 2, 3));
+    g.setParent(child, flat);
+    CHECK(vec(child, Transform::kTranslate) == glm::dvec3(1, 2, 3));
+    CHECK(vec(child, Transform::kScale) == glm::dvec3(1));
+
+    g.setValue({parent, Transform::kRotate}, glm::dvec3(0, 90, 0));
+    g.setParent(flat, parent);
+    const glm::dvec3 scale = vec(flat, Transform::kScale);
+    CHECK(scale.y == 0.0);
+    CHECK(std::abs(scale.x) == doctest::Approx(1));
+    CHECK(std::abs(scale.z) == doctest::Approx(1));
+    const glm::dmat4 world = g.node(flat)->as<glm::dmat4>(Transform::kWorldMatrix);
+    CHECK(glm::length(glm::dvec3(world[0]) - glm::dvec3(1, 0, 0)) < 1e-9);
+    CHECK(glm::length(glm::dvec3(world[2]) - glm::dvec3(0, 0, 1)) < 1e-9);
 }

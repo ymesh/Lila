@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,6 +26,13 @@ constexpr bool kRecordedMath = true;
 #else
 constexpr bool kRecordedMath = false;
 #endif
+
+// Whether wall-clock budgets gate (test_budgets.cpp's rule): GROOMLAB_ENFORCE_BUDGETS decides when set, else
+// they gate locally and only report on CI.
+inline bool budgetsEnforced() {
+    if (const char* force = std::getenv("GROOMLAB_ENFORCE_BUDGETS")) return *force && std::string(force) != "0";
+    return std::getenv("CI") == nullptr;
+}
 
 // Unit square in the XZ plane, normal +Y, split into cells x cells quads.
 inline std::shared_ptr<const ScalpMesh> makePlane(int cells = 4, float size = 1.0f) {

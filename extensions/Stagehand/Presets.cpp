@@ -450,12 +450,12 @@ void registerPresetCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "arrangePreset",
-        .doc = "Dress a place from an arrangement preset: fill its slots (the floor, the boards, the books) and it runs its "
-               "steps as one undo step, gathering what they make into one group. Slots left out take their defaults; an "
+        .doc = "Dress a place from an arrangement preset. Fill its slots (the floor, the boards, the books) and it runs its "
+               "steps as one undo step, gathering what they make into one group. Slots left out take their defaults. An "
                "optional slot left unset skips the steps that need it. Returns group, preset and each step's result.",
         .positionalDoc = "preset name",
         .flags = {{"slots", "sl", T::Any, nullptr, "Slot values: {slot: mesh name, [meshes] or [items]}."},
-                  {"seed", "s", T::Int, int64_t(1), "Another seed gives another arrangement; each step adds its index to it."},
+                  {"seed", "s", T::Int, int64_t(1), "Another seed gives another arrangement. Each step adds its index to it."},
                   {"skipCommands", "sc", T::List, json::array(), "Steps running these commands are skipped and reported, e.g. when what they need is off."},
                   {"name", "n", T::String, nullptr, "Name of the group made (default the preset's name)."}},
         .run = [](const Args& a) -> json {
@@ -525,7 +525,7 @@ void registerPresetCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "arrangementRegister",
-        .doc = "Add a built-in arrangement preset for this session, as an extension does at load: the spec's shape is "
+        .doc = "Add a built-in arrangement preset for this session, as an extension does at load. The spec's shape is "
                "arrangementSave's. A saved user or workspace preset of the same name still wins. Optional spec fields shown in "
                "the library's Presets tab: category, style (realistic, toon), tags, thumbnail (an image path), thumbnailVersion (raise it "
                "when the preset's look changes, so drawn thumbnails are redrawn).",

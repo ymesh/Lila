@@ -50,8 +50,8 @@ struct Exposed
 };
 
 constexpr Exposed kInputs[] = {
-    {"profile", "string", "Style", 0, 0, "hamlet, streetVillage, medievalTown, usTown, mexicanCity, manhattan, europeanCity, modernCity or scifiMegacity."},
-    {"pattern", "string", "Style", 0, 0, "Empty for the profile's; else organic, grid, radial, linear, organicGrid, none, tensor, contour, osm or example."},
+    {"profile", "string", "Style", 0, 0, "hamlet, streetVillage, medievalTown, usTown, mexicanCity, japaneseTown, manhattan, europeanCity, modernCity or scifiMegacity."},
+    {"pattern", "string", "Style", 0, 0, "Empty for the profile's, else organic, grid, radial, linear, organicGrid, none, tensor, contour, osm or example."},
     {"overrides", "string", "Style", 0, 0, "JSON object of profile fields to change, such as {\"maxFloors\": 6}."},
     {"growth", "float", "Layout", 0, 1, "How far the settlement has grown, 0 to 1."},
     {"seed", "int", "Layout", 0, 0, "Another seed gives another settlement on the same site."},
@@ -59,7 +59,7 @@ constexpr Exposed kInputs[] = {
     {"heightScale", "float", "Scale", 0, 4, "Multiplies every building's floors."},
     {"widthScale", "float", "Scale", 0.05, 4, "Multiplies every street width."},
     {"lotScale", "float", "Scale", 0.05, 4, "Multiplies lot frontage, depth and building depth."},
-    {"blocks", "bool", "Layout", 0, 0, "Blocks and lots between the streets; off for streets and paths only."},
+    {"blocks", "bool", "Layout", 0, 0, "Blocks and lots between the streets. Off for streets and paths only."},
     {"buildings", "bool", "Layout", 0, 0, "A building envelope on each lot."},
     {"walkSlope", "float", "Surface", 0, 89, "Steepest walkable face, degrees."},
     {"walkStep", "float", "Surface", 0, 200, "Height a walk may step between separate pieces, cm."},
@@ -84,8 +84,8 @@ std::vector<FlagDef> layoutFlags()
         {"heightScale", "hs", T::Float, o.heightScale, "Multiplies building floors.", {}, {}, 0.0},
         {"widthScale", "ws", T::Float, o.widthScale, "Multiplies street widths.", {}, {}, 0.0},
         {"lotScale", "ls", T::Float, o.lotScale, "Multiplies lot sizes.", {}, {}, 0.0},
-        {"blocks", "bk", T::Bool, true, "Blocks and lots between the streets; off for streets and paths only."},
-        {"buildings", "bu", T::Bool, true, "A building envelope on each lot; off for empty lots."},
+        {"blocks", "bk", T::Bool, true, "Blocks and lots between the streets. Off for streets and paths only."},
+        {"buildings", "bu", T::Bool, true, "A building envelope on each lot. Off for empty lots."},
         {"walkSlope", "wsl", T::Float, o.walk.maxSlope, "Steepest walkable face of the walkable mesh, degrees.", {}, {}, 0.0, 89.0},
         {"walkStep", "wst", T::Float, o.walk.step, "Height a walk may step between separate pieces of it, cm.", {}, {}, 0.0},
         {"edits", "ed", T::String, "", "Streets, routes, exclusions and road profiles as JSON (the edit commands write it)."},
@@ -638,8 +638,8 @@ std::vector<FlagDef> pathFlags(const char* defaultClass)
     return {{"streetClass", "c", T::String, defaultClass, "Street class.", {"arterial", "collector", "local", "alley", "path"}},
             {"profile", "pf", T::String, nullptr, "Road profile (cross-section): settlementRoadProfiles lists them. Default: the class's."},
             {"width", "w", T::Float, nullptr, "Width in cm, over the profile's.", {}, {}, 0.0},
-            {"mode", "md", T::String, nullptr, "auto (default): stops with a height on the walkable mesh go there, the rest on the "
-                                               "ground; ground; or surface.", {"auto", "ground", "surface"}},
+            {"mode", "md", T::String, nullptr, "auto (default) puts stops with a height on the walkable mesh there and the rest on "
+                                               "the ground. Or ground or surface.", {"auto", "ground", "surface"}},
             {"name", "n", T::String, nullptr, "A name to find it by."}};
 }
 /** The siting rules from profile=, kind= and rules= (in that order). */
@@ -665,6 +665,7 @@ SitingRules sitingRulesFrom(const Args& a, const char* cmd)
 } // namespace
 
 Rebuilt rebuildSettlement(scene::Graph& g, const std::string& name, const char* cmd, const json* edits) { return rebuild(g, name, cmd, edits); }
+void ensureSettlementMaterials(scene::Graph& g) { ensureSurfaceMaterials(g); }
 
 /** The site's outline from settlementCreate's flags, for generators that need it before the settlement exists. */
 static std::vector<Vec2> generatorRegion(const Args& a)
@@ -694,21 +695,21 @@ void registerCommands(ext::Context& ctx)
     std::vector<FlagDef> flags = {
         {"outline", "o", T::List, nullptr, "Closed outline, [[x, z], ...] or [[x, y, z], ...] in cm. Omit for a square of size."},
         {"streets", "st", T::List, nullptr, "Streets to keep as they are: a list of polylines."},
-        {"roads", "rd", T::List, nullptr, "Main roads arriving from outside, kept as arterials: a list of polylines."},
+        {"roads", "rd", T::List, nullptr, "Main roads arriving from outside, which become arterials, as a list of polylines."},
         {"water", "wa", T::List, nullptr, "Rivers and canals as centrelines: a list of polylines. Only arterials bridge them."},
         {"waterWidth", "ww", T::Float, 2000.0, "Width of the water lines, cm.", {}, {}, 0.0},
         {"attractors", "at", T::List, nullptr, "Points: the first is the centre, the rest are places main roads run to (bridge, harbour, gate)."},
         nodeFlag({"ground", "gd", T::String, "", "Mesh the settlement stands on (world space). Empty for flat ground."}, "mesh"),
         nodeFlag({"walkable", "wk", T::String, "", "Mesh routes may walk on: a structure's ramps, terraces and floors (world space)."}, "mesh"),
         {"exclusions", "ex", T::List, nullptr, "Regions kept clear: a list of closed polygons [[x, z], ...]."},
-        {"exclude", "xo", T::List, nullptr, "Objects kept clear: meshes by their footprint seen from above, curves (closed: their "
-                                            "inside; open: a corridor along them)."},
+        {"exclude", "xo", T::List, nullptr, "Objects kept clear. Meshes count by their footprint seen from above, closed curves by "
+                                            "their inside, and open curves by a corridor along them."},
         {"exclusionMargin", "xm", T::Float, 0.0, "Clearance around exclusions, cm.", {}, {}, 0.0},
         {"name", "n", T::String, "Settlement", "Name of the mesh made to hold the site."},
         {"terrainWater", "tw", T::Bool, true, "On a Terrain ground with no water of its own: the terrain's rivers crossing the outline become the settlement's water."},
         {"buildingRoute", "br", T::String, "outline", "How buildings are made once laid out (settlementBuildings route=); buildings makes procedural ones.",
          {"outline", "massing", "library", "masonry", "unreal", "buildings"}},
-        {"buildingStyle", "bs", T::String, nullptr, "buildings route: one Buildings style for every building; empty picks per envelope."},
+        {"buildingStyle", "bs", T::String, nullptr, "buildings route: one Buildings style for every building. Empty picks per envelope."},
     };
     for (FlagDef& f : layoutFlags())
         flags.push_back(std::move(f));
@@ -717,12 +718,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementCreate",
-        .doc = "Lay out a settlement: arterial roads routed over the ground from the centre to gates and attractors, streets "
-               "grown, gridded or ringed by the profile, blocks between them, lots along the streets and a building envelope "
-               "on each lot (footprint, floors, height, roof: the space a building may fill; buildings are made elsewhere).\n\n"
+        .doc = "Lay out a settlement. Arterial roads are routed over the ground from the centre to gates and attractors, and "
+               "streets are grown, gridded or ringed by the profile. Blocks go between them, lots along the streets and a building "
+               "envelope on each lot. An envelope (footprint, floors, height, roof) is the space a building may fill. Buildings "
+               "are made elsewhere.\n\n"
                "Give outline= (and optionally streets=, attractors=), or a mesh whose loose-edge loop is the outline, open "
                "loose-edge lines fixed streets and loose points the centre and attractors. The settlement is a geometry-nodes "
-               "modifier around a Settlement node; every layout flag becomes a keyable input on it, so change it later with "
+               "modifier around a Settlement node. Every layout flag becomes a keyable input on it, so change it later with "
                "setAttr on '<modifier>.<flag>' and check it with settlementInfo. Returns the mesh, modifier, group, stats, "
                "metrics and checks. Lengths are cm, Y up.",
         .positionalDoc = "mesh holding the site (optional)",
@@ -845,11 +847,11 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settlementInfo",
         .doc = "Measures and checks a settlement.\n\n"
-               "Returns stats (street metres by class, blocks, lots by use, buildings, floors), metrics comparable with real "
+               "Returns stats (street metres by class, blocks, lots by use, buildings, floors). The metrics are comparable with real "
                "cities (street length and density, orientation entropy and order after Boeing 2019, intersections, dead-end "
-               "ratio, degree histogram, block areas), checks (components: separate street networks, crossings: streets that "
-               "cross without a junction, steepStreets, sharpJunctions, landlockedLots, badEnvelopes, ok), the current "
-               "settings and the resolved profile.",
+               "ratio, degree histogram, block areas). The checks are components (separate street networks), crossings (streets "
+               "that cross without a junction), steepStreets, sharpJunctions, landlockedLots, badEnvelopes and ok. Also returns "
+               "the current settings and the resolved profile.",
         .positionalDoc = "mesh or its settlement modifier (default the selection)",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -893,13 +895,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementSuggest",
-        .doc = "Where settlements would go: the best sites inside an outline, best first, no two closer than spacing. Each "
-               "site has its position, score and reasons: reasons.terms scores every siting term (flat, water, trade, defense, "
-               "resource, climate, flood) with its value, weight, contribution and why (\"ford on river 2, 340 m away\"), from "
-               "the kind's preset (town, market, port, mining, fort, farming, mill) and any rules= weights. On a Terrain "
+        .doc = "Where settlements would go. Returns the best sites inside an outline, best first and at least spacing apart. Each "
+               "site has its position, score and reasons. reasons.terms scores every siting term (flat, water, trade, defense, "
+               "resource, climate, flood) with its value, weight, contribution and why (\"ford on river 2, 340 m away\"). Weights "
+               "come from the kind's preset (town, market, port, mining, fort, farming, mill) and any rules= weights. On a Terrain "
                "ground the terms come from the terrain's analysis (terrainSample fields, terrainWaterInfo crossings and "
-               "harbours, terrainSites resources, terrainBuildable land, terrainRegionStats over the best sites); on a mesh or "
-               "flat ground from its slope, height and the water= lines given. ground says which was used. Changes nothing.",
+               "harbours, terrainSites resources, terrainBuildable land, terrainRegionStats over the best sites). On a mesh or "
+               "flat ground they come from its slope, height and the water= lines given. ground says which was used. Changes nothing.",
         .flags = {{"outline", "o", T::List, nullptr, "Region outline, [[x, z], ...] in cm. Omit for the ground's extent, else a square of size."},
                   {"size", "sz", T::Float, 400000.0, "Side of the square used without an outline or ground, cm.", {}, {}, 0.0},
                   nodeFlag({"ground", "gd", T::String, "", "Ground mesh or Terrain (world space). Empty for flat ground."}, "mesh"),
@@ -907,7 +909,7 @@ void registerCommands(ext::Context& ctx)
                   {"waterWidth", "ww", T::Float, 2000.0, "Width of the rivers, cm.", {}, {}, 0.0},
                   {"count", "c", T::Int, int64_t(5), "How many sites.", {}, {}, 1.0},
                   {"spacing", "sp", T::Float, 0.0, "Least distance between sites, cm; 0 picks one from the area and count.", {}, {}, 0.0},
-                  {"kind", "k", T::String, "", "Kind of place, setting the term weights; empty for the profile's (town).", [] {
+                  {"kind", "k", T::String, "", "Kind of place, setting the term weights. Empty for the profile's (town).", [] {
                        std::vector<std::string> k{""};
                        for (const std::string& n : sitingKinds())
                            k.push_back(n);
@@ -956,14 +958,15 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementRegion",
-        .doc = "Settles a whole map: cities on the best sites (scored as settlementSuggest scores them, for kind=), towns "
-               "between them and villages filling in, spaced as central places; roads routed between neighbours over the ground, "
-               "bridging rivers where they must; then each settlement laid out with settlementCreate, its main roads continuing "
-               "the regional ones. Makes a Region mesh holding the roads and rivers as lines, plus one settlement mesh per place. "
-               "On a Terrain ground the sites come from its analysis, the roads from terrainRoute and, with no water= given, the "
-               "rivers from terrainWaterInfo; each settlement keeps its site record for settlementExplain id='site'. Returns "
-               "each settlement (name, tier, profile, centre, radius, site score and reasons, lots, buildings, checks), the road "
-               "count, the bridges, which ground was used and roadNotes (pairs the terrain router could not join).",
+        .doc = "Settles a whole map. Cities go on the best sites (scored as settlementSuggest scores them, for kind=), with towns "
+               "between them and villages filling in, spaced as central places. Roads are routed between neighbours over the "
+               "ground and bridge rivers where they must. Then each settlement is laid out with settlementCreate, and its main "
+               "roads continue the regional ones. Makes a Region mesh holding the roads and rivers as lines, plus one settlement "
+               "mesh per place. On a Terrain ground the sites come from its analysis and the roads from terrainRoute. When water= "
+               "isn't given the rivers come from terrainWaterInfo. Each settlement keeps its site record for settlementExplain "
+               "id='site'. Returns each settlement with its name, tier, profile, centre and radius. It has its site score "
+               "and reasons, lots, buildings and checks. Also returns the road count, the bridges, which ground was used "
+               "and roadNotes (pairs the terrain router could not join).",
         .flags = {{"outline", "o", T::List, nullptr, "Region outline, [[x, z], ...] in cm. Omit for the ground's extent, else a square of size."},
                   {"size", "sz", T::Float, 400000.0, "Side of the square used without an outline or ground, cm.", {}, {}, 0.0},
                   nodeFlag({"ground", "gd", T::String, "", "Ground mesh (world space). Empty for flat ground."}, "mesh"),
@@ -980,7 +983,7 @@ void registerCommands(ext::Context& ctx)
                   {"villageRadius", "vr", T::Float, 15000.0, "Largest village radius, cm.", {}, {}, 0.0},
                   {"seed", "s", T::Int, int64_t(1), "Random seed."},
                   {"name", "n", T::String, "Region", "Name of the mesh holding the roads and rivers."},
-                  {"kind", "k", T::String, "", "Kind of place the sites are scored for (settlementSuggest); empty for town.", [] {
+                  {"kind", "k", T::String, "", "Kind of place the sites are scored for (settlementSuggest). Empty for town.", [] {
                        std::vector<std::string> k{""};
                        for (const std::string& n : sitingKinds())
                            k.push_back(n);
@@ -1151,10 +1154,10 @@ void registerCommands(ext::Context& ctx)
         streetFlags.push_back(std::move(f));
     ctx.registerCommand({
         .name = "settlementAddStreet",
-        .doc = "Adds a street the way it is drawn: its points are kept, and generated streets fill in around it. Points with "
-               "heights that all lie on the walkable mesh (ramps, terraces, floors) make a path on it; otherwise it lies on the "
+        .doc = "Adds a street the way it is drawn. Its points are kept, and generated streets fill in around it. Points with "
+               "heights that all lie on the walkable mesh (ramps, terraces, floors) make a path on it. Otherwise it lies on the "
                "ground, cut where it enters an exclusion or leaves the outline. Returns the edit id, how it came out (paths), "
-               "the checks and the counts. Undo removes it; it saves with the scene.",
+               "the checks and the counts. Undo removes it, and it saves with the scene.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = streetFlags,
         .run = [](const Args& a) -> json {
@@ -1182,11 +1185,11 @@ void registerCommands(ext::Context& ctx)
         routeFlags.push_back(std::move(f));
     ctx.registerCommand({
         .name = "settlementRoute",
-        .doc = "Routes a street or path between points: each leg the cheapest way over the ground (around exclusions, along "
-               "the slope, across rivers only where it must) or across the walkable mesh, from floor to ramp to terrace; a leg "
+        .doc = "Routes a street or path between points. Each leg takes the cheapest way over the ground (around exclusions, along "
+               "the slope, across rivers only where it must) or across the walkable mesh, from floor to ramp to terrace. A leg "
                "from one to the other leaves the mesh where it meets the ground nearest the way on. The route is re-solved "
                "whenever the ground, the walkable mesh or the exclusions change. Returns the edit id, its ground and surface "
-               "lengths (or why it failed), the checks and the counts. Undo removes it; it saves with the scene.",
+               "lengths (or why it failed), the checks and the counts. Undo removes it, and it saves with the scene.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = routeFlags,
         .run = [](const Args& a) -> json {
@@ -1220,9 +1223,10 @@ void registerCommands(ext::Context& ctx)
     }
     ctx.registerCommand({
         .name = "settlementEditStreet",
-        .doc = "Changes a street or route added by settlementAddStreet or settlementRoute: its points (or stops), class, road "
-               "profile, width, mode or name; or a generated street by its stable id (settlementStreets lists them): its class, "
-               "profile, width or name (the name holds along the whole street through its junctions), kept through re-runs. Only the flags given change. Returns the outcome as settlementRoute does.",
+        .doc = "Changes a street or route added by settlementAddStreet or settlementRoute. You can change its points (or stops), "
+               "class, road profile, width, mode or name. A generated street is changed by its stable id (settlementStreets lists "
+               "them). You can change its class, profile, width or name (the name applies along the street through its junctions), "
+               "and re-runs keep the change. Only the flags given change. Returns the outcome as settlementRoute does.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = editFlags,
         .run = [](const Args& a) -> json {
@@ -1241,7 +1245,7 @@ void registerCommands(ext::Context& ctx)
                 if (!hasStreet(rebuild(g, t.modifier->path(), cmd).layout, street))
                     throw CommandError(std::string(cmd) + ": no street with id " + std::to_string(street) + " (settlementStreets lists them)");
                 if (a.has("points"))
-                    throw CommandError(std::string(cmd) + ": a generated street runs where the layout puts it; delete it and add a street instead");
+                    throw CommandError(std::string(cmd) + ": a generated street runs where the layout puts it. Delete it and add a street instead");
                 json& o = overrideFor(t.edits, street);
                 if (a.has("streetClass"))
                 {
@@ -1306,10 +1310,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementAddExclusion",
-        .doc = "Keeps a region clear of everything the settlement lays out (streets, blocks, lots, buildings, routes, growth): "
-               "a polygon, or objects (a mesh by its footprint seen from above, a closed curve by its inside, an open curve as a "
-               "corridor along it), with a clearance margin. Objects are measured now; run it again after moving them. Returns "
-               "the edit ids, the checks and the counts. Undo removes them; they save with the scene.",
+        .doc = "Keeps a region clear of everything the settlement lays out (streets, blocks, lots, buildings, routes, growth), "
+               "with a clearance margin. The region is a polygon, or objects (a mesh by its footprint seen from above, a closed "
+               "curve by its inside, an open curve as a corridor along it). Objects are measured now, so run it again after moving "
+               "them. Returns the edit ids, the checks and the counts. Undo removes them, and they save with the scene.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"polygon", "pg", T::List, nullptr, "A closed polygon, [[x, z], ...] in cm."},
                   nodeFlag({"objects", "ob", T::List, nullptr, "Meshes or curves to keep clear, by name."}, "mesh|curve"),
@@ -1345,8 +1349,8 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settlementDelete",
         .doc = "Removes streets, routes and exclusions added by the edit commands, by id, and generated streets by their "
-               "stable id (settlementStreets lists them; the removal holds through re-runs while the layout still makes that "
-               "street). Returns the ids removed, the checks and the counts.",
+               "stable id (settlementStreets lists them). A removal lasts through re-runs while the layout still makes that "
+               "street. Returns the ids removed, the checks and the counts.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"ids", "i", T::List, nullptr, "Edit ids to remove."}},
         .run = [](const Args& a) -> json {
@@ -1408,8 +1412,8 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settlementStreets",
         .doc = "The streets a settlement lays, each with its stable id (the same street keeps it through unrelated edits and "
-               "re-runs), class, road profile, width, length, the edit it came from (path, -1 when generated) and its points "
-               "[x, y, z]. near= and radius= keep those passing close to a point; streetClass= one class. Pass an id to "
+               "re-runs). Also lists class, road profile, width, length, the edit it came from (path, -1 when generated) and its "
+               "points [x, y, z]. near= and radius= keep those passing close to a point, and streetClass= one class. Pass an id to "
                "settlementEditStreet or settlementDelete to change or remove a generated street. Changes nothing.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"near", "nr", T::List, nullptr, "[x, z]: only streets passing within radius of it."},
@@ -1448,9 +1452,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementSurfaces",
-        .doc = "Sets what a settlement stands and walks on: ground (the mesh its streets and lots sit on; empty for flat "
-               "ground) and walkable (the mesh routes may walk on: a structure's ramps, terraces and floors). Both are live: "
-               "editing the meshes re-runs the layout.",
+        .doc = "Sets what a settlement stands and walks on. ground is the mesh under its streets and lots (empty for flat "
+               "ground). walkable is the mesh routes may walk on, such as a structure's ramps, terraces and floors. Both are "
+               "live, so editing the meshes re-runs the layout.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {nodeFlag({"ground", "gd", T::String, nullptr, "Ground mesh, or empty for flat ground."}, "mesh"),
                   nodeFlag({"walkable", "wk", T::String, nullptr, "Walkable mesh, or empty for none."}, "mesh")},

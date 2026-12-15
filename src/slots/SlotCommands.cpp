@@ -444,7 +444,7 @@ void runValidator()
         dx::Issue i;
         i.severity = dx::Severity::Info;
         const std::string id = c.get<std::string>();
-        i.message = "Slots: " + id + " is pinned; its generator moved, retyped or added it, and the pin was kept";
+        i.message = "Slots: " + id + " is pinned. Its generator moved, retyped or added it, and the pin was kept";
         i.select = std::format("from lila import ops\nops.slotFind(id={}, select=True)", pyString(id));
         i.fix = std::format("from lila import ops\nops.slotPin({}, remove=True)", pyString(id));
         dx::report(std::move(i));
@@ -453,7 +453,7 @@ void runValidator()
     {
         dx::Issue i;
         i.severity = dx::Severity::Error;
-        i.message = "Slots: id " + d.get<std::string>() + " is made more than once; give the generators distinct owners";
+        i.message = "Slots: id " + d.get<std::string>() + " is made more than once. Give the generators distinct owners";
         i.select = std::format("from lila import ops\nops.slotFind(id={}, select=True)", pyString(d.get<std::string>()));
         dx::report(std::move(i));
     }
@@ -533,13 +533,17 @@ void prewarm(Graph& g)
 {
     StatePtr st = state();
     std::set<std::string> done;
+    bool recovered = false;
     for (const Slot& s : collect(g))
     {
         const Resolved r = detail::resolveImpl(s, *st, true);
         const std::string key = visualKey(r, s.type);
         if (!key.empty() && done.insert(key).second)
-            visualFor(g, r, s.type, true);
+            recovered = visualFor(g, r, s.type, true).recovered || recovered;
     }
+    // Collecting evaluated the publishers before these items loaded, so they drew placeholders.
+    if (recovered)
+        touchPublishers(g);
 }
 } // namespace
 
@@ -548,7 +552,12 @@ namespace detail
 bool scheduleItemLoad()
 {
     if (!ops::find("slotLoadItems") || unloadedItems(Graph::current()).empty())
+    {
+        // Everything named is loaded, but slots evaluated while the scene was still reading may have cached placeholders.
+        if (recoverMissingVisuals(Graph::current()))
+            slots::touchPublishers(Graph::current());
         return false;
+    }
     try
     {
         const json r = ops::execute("slotLoadItems", json::object());
@@ -571,7 +580,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "slotTypes",
         .doc = "The slot types: id, label, tags, footprint (cm, width/height/depth), attach frame and placeholder shape. Types are "
-               "dotted, most general first (door.shop is a door); rules naming door cover every door type.",
+               "dotted, most general first (door.shop is a door). Rules naming door cover every door type.",
         .positionalDoc = "type pattern",
         .flags = {{"tag", "tg", T::String, nullptr, "Only types carrying this tag."},
                   {"add", "a", T::Any, nullptr,
@@ -624,7 +633,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "slotFind",
-        .doc = "Find slots by type, region, tag, owner, rule or distance, with each one's resolved payload and what decided it "
+        .doc = "Find slots by type, region, tag, owner, rule or distance. Returns each one's resolved payload and what decided it "
                "(default, rule:<id>, override, pin). select=True selects the nodes publishing them.",
         .flags = {{"type", "t", T::String, nullptr, "Type pattern: \"door\" covers every door, \"door.*\" only the subtypes, a comma list any."},
                   {"region", "r", T::String, nullptr, "A region the slot lies in (\"settlement:Town\", \"district:\" for any district)."},
@@ -633,8 +642,8 @@ void registerCommands()
                   {"id", "id", T::Any, nullptr, "Exact slot ids (one or a list)."},
                   {"rule", "ru", T::String, nullptr, "Only slots this rule applies to."},
                   {"near", "n", T::List, nullptr, "[x, y, z]: nearest first (with radius, only within it)."},
-                  {"radius", "rad", T::Float, 0.0, "With near: furthest distance, cm; 0 for any.", {}, {}, 0.0},
-                  {"limit", "l", T::Int, 500, "Most slots listed, 0 for all; count is always the full number.", {}, {}, 0.0},
+                  {"radius", "rad", T::Float, 0.0, "With near: furthest distance, cm. 0 for any.", {}, {}, 0.0},
+                  {"limit", "l", T::Int, 500, "Most slots listed, 0 for all. count is always the full number.", {}, {}, 0.0},
                   {"full", "f", T::Bool, false, "Add regions, tags, default payload and matrix."},
                   {"select", "sl", T::Bool, false, "Select the nodes publishing them."}},
         .undoable = true,
@@ -656,13 +665,13 @@ void registerCommands()
     });
 
     std::vector<FlagDef> ruleFlags = {
-        {"id", "id", T::String, nullptr, "The rule (edit, remove, move); add takes it as the new rule's id."},
+        {"id", "id", T::String, nullptr, "The rule (edit, remove, move). add takes it as the new rule's id."},
         {"name", "nm", T::String, nullptr, "A label for the rule."},
         {"level", "lv", T::String, nullptr, "global, region or owner: rules apply in that order, then overrides.", {"global", "region", "owner"}},
         {"type", "t", T::String, nullptr, "Type pattern the rule covers (\"sign.storefront\", \"door\", \"*\")."},
         {"region", "r", T::String, nullptr, "Region rule: a region slots list (\"district:3\", \"settlement:Town\")."},
         {"owner", "o", T::String, nullptr, "Owner rule: an owner id or its prefix (a building, lot, street)."},
-        {"tag", "tg", T::List, nullptr, "Slots must carry every tag."},
+        {"tag", "tg", T::List, nullptr, "Slots must have every tag."},
         {"enabled", "en", T::Bool, nullptr, "Switch the rule on or off."},
         {"index", "ix", T::Int, -1, "Position in the list (add, move); -1 for the end."},
         {"rule", "rl", T::Any, nullptr, "The whole rule as JSON ({level, type, region, owner, tags, payload, enabled})."},
@@ -673,8 +682,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "slotRule",
         .doc = "Add, edit, remove, move or list swap rules. A rule gives every slot it covers its payload (an item, a variant pool, "
-               "a mesh, an Unreal class, data); rules apply global, then region, then owner, each in list order, then per-slot "
-               "overrides. Rules are saved in the scene; every change undoes.",
+               "a mesh, an Unreal class, data). Rules apply global, then region, then owner, each in list order, then per-slot "
+               "overrides. Rules are saved in the scene, and you can undo every change.",
         .positionalDoc = "action: add | edit | remove | move | list",
         .flags = ruleFlags,
         .run = [](const Args& a) -> json {
@@ -739,8 +748,8 @@ void registerCommands()
         setFlags.push_back(std::move(f));
     ops::registerCommand({
         .name = "slotSet",
-        .doc = "Override slots by id: the payload fields given replace what rules gave (item, pool, mesh, Unreal class), data merges "
-               "key by key. Overrides are keyed by the stable slot id, so they survive regenerating the generator; one whose slot "
+        .doc = "Override slots by id. The payload fields given replace what rules gave (item, pool, mesh, Unreal class), and data merges "
+               "key by key. Overrides are keyed by the stable slot id, so they are kept when you regenerate. One whose slot "
                "disappears is reported as an orphan (Validation panel) and can be reassigned.",
         .flags = setFlags,
         .run = [](const Args& a) -> json {
@@ -821,9 +830,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "slotReport",
-        .doc = "Counts of slots per type, rule and owner, the rules with how many slots each covers, orphaned overrides (with the "
-               "nearest slot of their type to reassign to), pin conflicts, duplicate ids, unregistered types and payloads that fell "
-               "back to placeholders. validate=True also lists them in the Validation panel.",
+        .doc = "Counts of slots per type, rule and owner, and the rules with how many slots each covers. Lists orphaned overrides (with "
+               "the nearest slot of their type to reassign to), pin conflicts and duplicate ids. Also lists unregistered types and "
+               "payloads that fell back to placeholders. validate=True also lists them in the Validation panel.",
         .flags = {{"validate", "v", T::Bool, true, "Report problems to the Validation panel too."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -886,9 +895,9 @@ void registerCommands()
     ops::registerCommand({
         .name = "slotLoadItems",
         .doc = "Load the Set Dressing library items the scene's slots name (rules, overrides, pins, pools, pool tags and the slots' own "
-               "payloads) so they draw as themselves rather than placeholders. Runs by itself when a scene opens with named items "
-               "not loaded yet. Returns {loaded: [item ids], missing: [{item, why}]} (missing: no such library item, or its model "
-               "brought in nothing).",
+               "payloads) so they draw as themselves and not as placeholders. Runs by itself when a scene opens with named items "
+               "not loaded yet. Returns {loaded: [item ids], missing: [{item, why}]}. An item is missing when the library doesn't "
+               "have it or its model is empty.",
         .run = [](const Args&) -> json {
             Graph& g = Graph::current();
             json loaded = json::array(), missing = json::array();
@@ -918,6 +927,9 @@ void registerCommands()
                 clearVisuals();
                 prewarm(g);
                 refresh();
+                // The publishers drew placeholders for these items before they loaded; the rules didn't change, so refresh
+                // alone wouldn't redraw them.
+                slots::touchPublishers(g);
             }
             return {{"loaded", loaded}, {"missing", missing}};
         },

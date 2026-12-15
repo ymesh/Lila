@@ -4,6 +4,11 @@
 
 #include "ui/MenuContext.h"
 #include "ui/Updater.h"
+#include "ui/TopBar.h"
+#include "ui/WindowFrame.h"
+
+#include <QMenuBar>
+#include <QWindow>
 
 namespace lila::ui
 {
@@ -94,12 +99,13 @@ void MainWindow::applyChromePrefs()
 {
     PrefStore& p = PrefStore::get();
     menuBar()->setVisible(p.value<bool>("general", "/ui/showMenuBar", true));
+    applyWindowFrame();
     QDockWidget* shelf = findChild<QDockWidget*>("shelf");
     bool showShelf = p.value<bool>("general", "/ui/showShelf", false);
     if (!shelf)
         return;
     shelf->toggleViewAction()->setEnabled(showShelf);
-    shelf->toggleViewAction()->setToolTip(showShelf ? QString() : "Hidden by Preferences > Interface > Show shelf. ` still opens the floating shelf.");
+    shelf->toggleViewAction()->setToolTip(showShelf ? QString() : "Hidden by Preferences > Interface > Window > Shelf. ` still opens the floating shelf.");
     if (showShelf == mShelfShown)
         return;
     mShelfShown = showShelf;
@@ -201,7 +207,7 @@ void MainWindow::resetLayout()
 bool MainWindow::restoreDocks(const QByteArray& state)
 {
     const progress::NoPump noPump;
-    return restoreState(state);
+    return restoreDockState(this, state);
 }
 
 void MainWindow::fitToScreen()
@@ -229,6 +235,12 @@ void MainWindow::scheduleLayoutSave()
 
 void MainWindow::saveLayout()
 {
+    // Mid-drag the layout holds the drop preview's gap.
+    if (dockDragActive() && mLayoutTimer)
+    {
+        mLayoutTimer->start();
+        return;
+    }
     PrefStore& p = PrefStore::get();
     p.set(kLayoutFile, "/geometry", saveGeometry().toBase64().toStdString());
     p.set(kLayoutFile, "/state", saveState().toBase64().toStdString());
@@ -260,6 +272,57 @@ void MainWindow::saveLayout()
             maximizeHidden.push_back({{"name", d->objectName().toStdString()}, {"showing", showing}});
     p.set(kLayoutFile, "/maximizeHidden", maximizeHidden);
     p.set(kLayoutFile, "/version", kLayoutVersion);
+}
+
+void MainWindow::applyWindowFrame()
+{
+    if (!windowFrame::supported() || !mTopBar)
+        return;
+    PrefStore& p = PrefStore::get();
+    // Without the menu bar there is nothing to drag the window by.
+    const bool custom = !p.value<bool>("general", windowFrame::kSystemTitleBarPref, false) && p.value<bool>("general", "/ui/showMenuBar", true);
+    mTopBar->setWindowButtons(custom);
+    if (mTitleLabel)
+        mTitleLabel->setVisible(custom);
+    windowFrame::apply(this, custom, {[this](QPoint at) { return isCaption(at); }, [this]() -> QWidget* { return mTopBar->maximizeButton(); }});
+    if (!mFrameHooked && windowHandle())
+    {
+        mFrameHooked = true;
+        // The caption and border sizes follow the screen's DPI.
+        connect(windowHandle(), &QWindow::screenChanged, this, [this] { applyWindowFrame(); });
+    }
+}
+
+bool MainWindow::isCaption(QPoint at) const
+{
+    QMenuBar* bar = menuBar();
+    if (!bar->isVisible())
+        return false;
+    const QRect barRect = bar->geometry();
+    // Above the bar is the strip a maximized window keeps clear of the screen edge.
+    if (at.y() < barRect.top())
+        return true;
+    if (!barRect.contains(at))
+        return false;
+    const QPoint inBar = bar->mapFrom(this, at);
+    QWidget* child = bar->childAt(inBar);
+    if (!child)
+        return bar->actionAt(inBar) == nullptr;
+    if (child == mTopBar || mTopBar->isAncestorOf(child))
+        return mTopBar->isEmptySpace(mTopBar->mapFrom(bar, inBar));
+    return false;
+}
+
+void MainWindow::changeEvent(QEvent* e)
+{
+    QMainWindow::changeEvent(e);
+    if (e->type() == QEvent::WindowStateChange && windowFrame::active(this))
+        applyWindowFrame();
+}
+
+bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result)
+{
+    return windowFrame::nativeEvent(this, eventType, message, result) || QMainWindow::nativeEvent(eventType, message, result);
 }
 
 void MainWindow::resizeEvent(QResizeEvent* e)

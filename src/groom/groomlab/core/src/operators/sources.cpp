@@ -21,9 +21,9 @@ namespace {
 ParamSpec subdivisionSpec(const std::string& what) {
     return notAnimatable({"subdivision", std::string("matchRender"),
                           "Catmull-Clark levels the " + what +
-                              " is refined by, so hair sits on the surface the render draws: matchRender takes the "
-                              "mesh's render subdivision (Maya: its Arnold subdivision, else its smooth mesh preview; "
-                              "a groom file: the level saved with it), off the mesh as it is",
+                              " is refined by, so hair is on the surface the render draws. matchRender takes the "
+                              "mesh's render subdivision. That is its Arnold subdivision in Maya, else its smooth mesh preview, "
+                              "or the level saved with a groom file. off takes the mesh as it is",
                           "", {"matchRender", "off", "1", "2", "3"}});
 }
 

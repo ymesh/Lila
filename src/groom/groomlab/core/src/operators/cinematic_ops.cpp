@@ -172,11 +172,11 @@ public:
             ParamSpec{"span", 0.4, "Length of the stuck span, a fraction of the strand", "fraction"}.range(0.01, 1),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Strands stick only to strands of their own clump (this channel, which a Clump writes), never "
-                      "across the gap to the next clump; empty, or a channel the strands lack: across clumps"}
+                      "across the gap to the next clump. Empty, or a channel the strands lack, sticks across clumps"}
                 .readsChannel(true),
             ParamSpec{"regionChannel", std::string("region"),
-                      "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands stick "
-                      "only to strands of their own region; empty, or a channel the strands lack: across regions"}
+                      "Channel numbering each strand's region (an Interpolate's regionMap writes region). Strands stick "
+                      "only to strands of their own region. Empty, or a channel the strands lack, sticks across regions"}
                 .adv()
                 .readsChannel(true),
             ParamSpec{"reach", 0.25, "How far a strand is pulled to its partner at most, scene units: farther apart "
@@ -369,8 +369,8 @@ private:
             }
         }
         const bool arrows = flow && !flow->empty();
-        if (!arrows) ctx.note("no flow arrows: lay some with the Flow tool (Groom Tools > Create > Flow); strands lie along their own "
-                                "direction");
+        if (!arrows) ctx.note("no flow arrows, so strands lie along their own direction. Lay some with the Flow tool "
+                                "(Groom Tools > Create > Flow)");
         // look.slang's FlowCS, the GPU preview's own (look_cpu.h), on the core's field and scalp (each
         // strand's root traced here): in full, or the strands the input changed in.
         gpu::StageInputs traced;
@@ -440,27 +440,27 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             notAnimatable({"cardsFrom", std::string("strands"),
-                           "What the hair's cards follow: strands: the strands, grouped by their clumps (else by root), "
-                           "each card along its own strands; guides: the guides input, a card (or a cross) along each "
-                           "guide itself from where it grows, as wide as the strands nearest it and baked from them "
+                           "What the hair's cards follow. With strands, each card follows its own strands, grouped by "
+                           "their clumps (else by root). With guides, a card (or a cross) follows each guide of the guides "
+                           "input from where it grows, as wide as the strands nearest it and baked from them "
                            "(clumps, cardsPerClump, layers and flyawayCards then do nothing)",
                            "", {"strands", "guides"}})
                 .when("featherMode", {"auto", "perVane", "off"}),
-            ParamSpec{"clumpChannel", std::string("clumpId"), "Group strands by this channel (Clump writes clumpId); "
-                                                              "without it, strands group by root into as many groups as "
+            ParamSpec{"clumpChannel", std::string("clumpId"), "Group strands by this channel (Clump writes clumpId). "
+                                                              "Without it, strands group by root into as many groups as "
                                                               "maxCards allows (0: 60)"}
                 .adv()
                 .when("featherMode", {"auto", "perVane", "off"})
                 .readsChannel(),
-            notAnimatable({"cardsPerClump", std::int64_t{1}, "Cards per clump: its strands split into this many groups lying together, "
-                                                              "each a card along its own mean curve (1: one card per clump; a hero "
+            notAnimatable({"cardsPerClump", std::int64_t{1}, "Cards per clump. Its strands split into this many groups lying together, "
+                                                              "each a card along its own mean curve (1 is one card per clump, a hero "
                                                               "groom wants 4 to 8)"})
                 .range(1, 64)
                 .soft(1, 8)
                 .when("featherMode", {"auto", "perVane", "off"}),
-            notAnimatable({"layers", std::int64_t{1}, "Depth layers per clump (1 to 3): inner and outer shells of cards, each showing "
-                                                       "its own strands, alternately turned; cards per clump in all: cardsPerClump x "
-                                                       "layers"})
+            notAnimatable({"layers", std::int64_t{1}, "Depth layers per clump (1 to 3). They are inner and outer shells of cards, each "
+                                                       "showing its own strands, alternately turned. A clump has cardsPerClump x "
+                                                       "layers cards in all"})
                 .range(1, 3)
                 .when("featherMode", {"auto", "perVane", "off"}),
             notAnimatable({"segments", std::int64_t{8}, "Quads along each card"}).range(1, 256).soft(1, 32).in("Shape")
@@ -503,16 +503,16 @@ public:
                 .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
             notAnimatable({"flyawayCards", std::int64_t{0}, "Thin cards for strands no card holds (small clumps, strands without "
-                                                             "one), the farthest from any card first; the rest join the nearest card "
+                                                             "one), the farthest from any card first. The rest join the nearest card "
                                                              "within reach"})
                 .range(0, 100000)
                 .soft(0, 200)
                 .when("featherMode", {"auto", "perVane", "off"}),
             notAnimatable({"minWidth", 0.002, "Narrowest card", "width"}).soft(0, 0.05).in("Shape")
                 .adv(),
-            notAnimatable({"maxCards", std::int64_t{0}, "At most this many cards (sub-cards, crossed and flyaway cards count): clumps "
-                                                         "give up sub-cards, then neighbouring clumps share wider cards (0: no "
-                                                         "limit). Lower LODs use fewer. The one budget: without clumps, the "
+            notAnimatable({"maxCards", std::int64_t{0}, "At most this many cards (sub-cards, crossed and flyaway cards count). Clumps "
+                                                         "give up sub-cards, then neighbouring clumps share wider cards (0 is no "
+                                                         "limit). Lower LODs use fewer. It is the one budget, so without clumps the "
                                                          "strands group into as many as it allows"})
                 .range(0, 100000)
                 .soft(0, 5000),
@@ -533,9 +533,9 @@ public:
                                                           "an X, 3 a star, up to 6"})
                 .range(2, 6)
                 .adv(),
-            notAnimatable({"braids", true, "Braided strands (a Braid node's braidId channel) make one card set per braid: "
-                                           "cards crossed along the braid, a cornrow one card lying on the scalp; off, they "
-                                           "are carded by their clumps"})
+            notAnimatable({"braids", true, "Braided strands (a Braid node's braidId channel) make one card set per braid. "
+                                           "The cards cross along the braid, and a cornrow is one card lying on the scalp. When "
+                                           "off, they are carded by their clumps"})
                 .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
             notAnimatable({"segmentsByLength", true, "Segments in proportion to each card's length: `segments` for the longest, "
@@ -554,9 +554,10 @@ public:
                 .when("featherMode", {"auto", "perVane", "off"})
                 .adv(),
             ParamSpec{"featherMode", std::string("auto"),
-                      "Feathers (a Propagate node's barbs): auto cards each feather as one strip along its shaft spanning "
-                      "both vanes (down feathers crossed cards) and the rest as hair; perFeather cards only the feathers; "
-                      "perVane cards everything as hair (a card per vane or split); off cards only the hair", "",
+                      "How to card feathers (a Propagate node's barbs). With auto, each feather is one strip along its shaft "
+                      "spanning both vanes (down feathers crossed cards) and the rest is carded as hair. With perFeather, only "
+                      "the feathers are carded. With perVane, everything is carded as hair (a card per vane or split). With "
+                      "off, only the hair is carded", "",
                       {"auto", "perFeather", "perVane", "off"}}
                 .in("Feathers"),
             ParamSpec{"followBarbs", 0.5, "Follow Barbs: turns feather cross-edges to follow each vane's barb direction; "
@@ -590,14 +591,14 @@ public:
                 .when("featherMode", {"auto", "perFeather"})
                 .adv(),
             ParamSpec{"flatten", 1.0, "How flat each hair card lies: 1 uses one best-fit plane along its centerline, "
-                                      "preventing twisted quads from showing a wavy diagonal; 0 follows the "
+                                      "preventing twisted quads from showing a wavy diagonal. 0 follows the "
                                       "rotation-minimizing frame",
                       "fraction"}
                 .range(0, 1)
                 .in("Shape")
                 .adv(),
-            notAnimatable({"featherFlatten", 1.0, "How flat each feather card lies: 1 one plane along the shaft and one fold per "
-                                                  "half (every quad flat), 0 turning and folding with its barbs station by "
+            notAnimatable({"featherFlatten", 1.0, "How flat each feather card lies. At 1 it is one plane along the shaft and one fold per "
+                                                  "half (every quad flat). At 0 it turns and folds with its barbs station by "
                                                   "station (closer to the strands, but twisted quads show the texture faceted)",
                            "fraction"})
                 .range(0, 1)
@@ -627,14 +628,14 @@ public:
                 .soft(1, 16)
                 .in("Separation")
                 .adv(),
-            notAnimatable({"atlasSize", std::int64_t{2048}, "Atlas resolution to bake (pixels); several Cards nodes share one "
+            notAnimatable({"atlasSize", std::int64_t{2048}, "Atlas resolution to bake (pixels). Several Cards nodes share one "
                                                             "atlas and bake, at the largest of theirs", "pixels"})
                 .range(16, 16384)
                 .soft(256, 8192)
                 .in("Texture"),
             notAnimatable({"padding", std::string("Full"),
                            "How baked values spread outside strand coverage: Full fills all empty texels from the nearest "
-                           "strand for mip-safe textures; None leaves them undilated. Coverage is never padded", "",
+                           "strand for mip-safe textures. None leaves them undilated. Coverage is never padded", "",
                            {"Full", "None"}})
                 .in("Texture"),
             notAnimatable({"strandsRootFade", 0.06, "Share of each strands card, from its root, over which coverage fades in so "
@@ -650,7 +651,7 @@ public:
                 .in("Texture")
                 .when("featherMode", {"auto", "perFeather"}),
             notAnimatable({"thinnestStrand", 0.0, "Minimum solid strand width in atlas pixels. 0 preserves the upstream Width node "
-                                                  "and its root-to-tip profile with antialiased fractional coverage; raise it only for "
+                                                  "and its root-to-tip profile with antialiased fractional coverage. Raise it only for "
                                                   "alpha-tested cards that need minimum solid pixels. Several Cards nodes share one "
                                                   "bake, at the largest of theirs", "pixels"})
                 .range(0, 8)
@@ -671,7 +672,7 @@ public:
         const bool fromGuides = params().getString("cardsFrom") == "guides";
         const GuidesPtr guides = fromGuides && inputs.size() > 1 ? valueAs<GuidesPtr>(inputs[1]) : nullptr;
         if (fromGuides && (!guides || guides->empty())) {
-            ctx.note("cardsFrom guides: connect the guides input (a Guides node) with some guides; the cards follow "
+            ctx.note("cardsFrom guides: connect the guides input (a Guides node) with some guides. The cards follow "
                      "the strands until then");
         }
         if (!guides && !channel.empty() && !in->empty() && !in->strandChannel(channel)) {
@@ -778,9 +779,9 @@ void registerCardsOperator(OperatorRegistry& registry) {
 void registerFlowOperator(OperatorRegistry& registry) {
     registry.registerType(op::kFlow,
                           {"shape",
-                           "Lays short hair along the flow arrows on the scalp. The arrows are kept on the groom, laid with "
-                           "the Flow tool (Groom Tools > Create > Flow); GroomLab > Utilities > Delete All Flow Arrows "
-                           "removes them.",
+                           "Lays short hair along the flow arrows on the scalp. The arrows are stored on the groom. You lay "
+                           "them with the Flow tool (Groom Tools > Create > Flow), and GroomLab > Utilities > Delete All Flow "
+                           "Arrows removes them.",
                            "arrows comb short hair direction"},
                           [] { return std::make_unique<FlowOp>(); });
 }

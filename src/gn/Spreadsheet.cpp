@@ -208,7 +208,7 @@ void registerSpreadsheetCommand()
                "component with its element counts.",
         .positionalDoc = "target",
         .flags = {{"component", "", Arg::String, "mesh", "mesh, points, curves, instances or volume."},
-                  {"domain", "", Arg::String, "point", "point, edge, face or corner for meshes; point or curve for curves."},
+                  {"domain", "", Arg::String, "point", "point, edge, face or corner for meshes, point or curve for curves."},
                   {"start", "", Arg::Int, 0, "First row."},
                   {"count", "", Arg::Int, 1000, "Most rows to return."}},
         .undoable = false,

@@ -314,9 +314,9 @@ std::vector<FlagDef> shapeFlags()
     return {
         {"shape", "sh", T::String, "sphere", "Primitive shape.", kShapes},
         {"operation", "op", T::String, "add", "Add to, subtract from, or intersect with the clay before it.", kOps},
-        {"blend", "b", T::Float, nullptr, "Smooth join radius, cm; 0 is a hard edge.", {}, {}, 0.0},
-        {"radius", "r", T::Float, nullptr, "Sphere radius; capsule and cone radius at -Y; cylinder radius; torus ring radius. cm."},
-        {"endRadius", "er", T::Float, nullptr, "Capsule and cone radius at +Y; torus tube radius. cm."},
+        {"blend", "b", T::Float, nullptr, "Smooth join radius, cm. 0 is a hard edge.", {}, {}, 0.0},
+        {"radius", "r", T::Float, nullptr, "Radius of a sphere, cylinder or torus ring, or of a capsule or cone at -Y, cm."},
+        {"endRadius", "er", T::Float, nullptr, "Radius of a capsule or cone at +Y, or of a torus tube, cm."},
         {"length", "l", T::Float, nullptr, "Capsule, cylinder and cone length along Y, cm."},
         {"extents", "ex", T::Vec3, nullptr, "Box half sizes, ellipsoid semi-axes, cm."},
         {"rounding", "rn", T::Float, nullptr, "Box, cylinder and cone edge rounding, cm."},
@@ -556,13 +556,13 @@ void registerTypes()
     prim.icon = "circle-dot";
     prim.base = types::find("locator");
     prim.dag = true;
-    prim.doc = "A shape in a clay object: a sphere, ellipsoid, box, capsule, cylinder, cone or torus that adds to, cuts or "
+    prim.doc = "A shape in a clay object (a sphere, ellipsoid, box, capsule, cylinder, cone or torus). It adds to, cuts or "
                "intersects the clay before it with a smooth join. Order among siblings is the order they join in.";
     prim.ownAttrs = {param("shape", PlugType::Enum, int64_t(0), "The primitive's shape.", kShapes)};
     for (AttrDef& d : joinAttrs())
         prim.ownAttrs.push_back(std::move(d));
-    prim.ownAttrs.push_back(param("radius", PlugType::Float, 10.0, "Sphere radius; capsule and cone radius at -Y; cylinder radius; torus ring radius. cm.", {}, 0.0, 100.0));
-    prim.ownAttrs.push_back(param("endRadius", PlugType::Float, 10.0, "Capsule and cone radius at +Y; torus tube radius. cm.", {}, 0.0, 100.0));
+    prim.ownAttrs.push_back(param("radius", PlugType::Float, 10.0, "Radius of a sphere, cylinder or torus ring, or of a capsule or cone at -Y, cm.", {}, 0.0, 100.0));
+    prim.ownAttrs.push_back(param("endRadius", PlugType::Float, 10.0, "Radius of a capsule or cone at +Y, or of a torus tube, cm.", {}, 0.0, 100.0));
     prim.ownAttrs.push_back(param("length", PlugType::Float, 20.0, "Capsule, cylinder and cone length along Y, cm.", {}, 0.0, 200.0));
     prim.ownAttrs.push_back(vec3("extents", "XYZ", glm::dvec3(10.0), "Box half sizes and ellipsoid semi-axes, cm."));
     prim.ownAttrs.push_back(param("rounding", PlugType::Float, 0.0, "Box, cylinder and cone edge rounding, cm.", {}, 0.0, 20.0));
@@ -607,7 +607,7 @@ void registerTypes()
                   "Only the part of the surface an edit reaches is rebuilt.";
     surface.ownAttrs = {
         {.name = "items", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrArray | AttrHidden,
-         .doc = "The clay object's shapes and groups, depth first in join order, kept by the clay commands."},
+         .doc = "The clay object's shapes and groups, depth first in join order. The clay commands maintain it."},
         {.name = "depths", .type = PlugType::Int, .defaultValue = int64_t(1), .flags = AttrInput | AttrStorable | AttrArray | AttrHidden,
          .doc = "How deep each of items sits below the clay object: 1 for its children, 2 inside a group, and so on."},
         {.name = "objectMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden,
@@ -615,9 +615,9 @@ void registerTypes()
         param("voxelSize", PlugType::Float, 0.5, "Lattice spacing while editing, cm. Smaller is finer and slower.", {}, 0.01, 5.0),
         param("finalVoxelSize", PlugType::Float, 0.25, "Lattice spacing convertClayToMesh uses, cm.", {}, 0.01, 5.0),
         param("symmetry", PlugType::Enum, int64_t(0), "Mirror the clay across the object's YZ plane.", {"off", "x"}),
-        param("sharpEdges", PlugType::Bool, false, "Keep hard joins and box edges sharp (dual contouring). For hard-surface clay; slower."),
+        param("sharpEdges", PlugType::Bool, false, "Keep hard joins and box edges sharp (dual contouring). For hard-surface clay. Slower."),
         param("colors", PlugType::Bool, true, "Write the shapes' colours to the clay color set."),
-        param("gpu", PlugType::Bool, true, "Sample the surface on the GPU when one is available; off meshes on the CPU."),
+        param("gpu", PlugType::Bool, true, "Sample the surface on the GPU when one is available. When off, it is meshed on the CPU."),
         {.name = "warning", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrOutput, .doc = "Problems with the last build."},
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden, .doc = "The clay surface."},
     };
@@ -633,7 +633,7 @@ void registerCommands()
         .name = "createClay",
         .doc = "Create a clay object: a transform holding clay shapes, and a mesh under it that shows them blended by a "
                "claySurface. Starts with one shape unless empty. Returns [object, mesh, surface, firstShape or None].",
-        .flags = {{"name", "n", T::String, "Clay", "Object name; made unique."},
+        .flags = {{"name", "n", T::String, "Clay", "Object name. Made unique."},
                   {"shape", "sh", T::String, "sphere", "The first shape.", kShapes},
                   {"symmetry", "sy", T::String, "x", "Mirror across the object's YZ plane.", {"off", "x"}},
                   {"position", "p", T::Vec3, nullptr, "World position."},
@@ -683,7 +683,7 @@ void registerCommands()
         .positionalDoc = "shapes",
         .flags = {{"operation", "op", T::String, "add", "How the group joins the clay before it.", kOps},
                   {"blend", "b", T::Float, nullptr, "Smooth join radius of the group, cm.", {}, {}, 0.0},
-                  {"name", "n", T::String, "ClayGroup", "Group name; made unique."}},
+                  {"name", "n", T::String, "ClayGroup", "Group name. Made unique."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             std::vector<Node*> items = targets(g, a, "groupClay");
@@ -716,7 +716,7 @@ void registerCommands()
         .positionalDoc = "clay object, group or shape",
         .flags = {{"points", "pts", T::List, nullptr, "World points, two or more: [[x, y, z], ...]."},
                   {"radius", "r", T::Float, 2.0, "Radius at the first point, cm.", {}, {}, 0.0},
-                  {"endRadius", "er", T::Float, nullptr, "Radius at the last point, cm; defaults to radius.", {}, {}, 0.0},
+                  {"endRadius", "er", T::Float, nullptr, "Radius at the last point, cm. Defaults to radius.", {}, {}, 0.0},
                   {"operation", "op", T::String, "add", "How the stroke joins the clay before it.", kOps},
                   {"blend", "b", T::Float, nullptr, "Smooth join radius of the stroke, cm.", {}, {}, 0.0},
                   {"color", "c", T::Vec3, nullptr, "Linear colour."},
@@ -757,7 +757,7 @@ void registerCommands()
                   {"operation", "op", T::String, "add", "How the link joins the clay before it.", kOps},
                   {"blend", "b", T::Float, nullptr, "Smooth join radius, cm; 0 by default at full thickness.", {}, {}, 0.0},
                   {"color", "c", T::Vec3, nullptr, "Linear colour."},
-                  {"name", "n", T::String, "ClayLink", "Name; made unique."},
+                  {"name", "n", T::String, "ClayLink", "Name. Made unique."},
                   {"skipSelect", "ss", T::Bool, false, "Leave the selection as it is."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -789,7 +789,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "clayShapeAt",
-        .doc = "The clay shape or link of a clay object at a world point: the one the point is deepest inside, else the nearest. Cuts "
+        .doc = "The clay shape or link of a clay object at a world point. Picks the shape that contains the point deepest, else the nearest. Cuts "
                "count. Returns its path, or None for an object without shapes.",
         .positionalDoc = "clay object or anything in it",
         .flags = {{"point", "p", T::Vec3, nullptr, "World point."}},
@@ -808,9 +808,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "clayJoints",
-        .doc = "Joints from a clay object: a root at the object for the body, and a chain down each stroke (a group of capsules). "
-               "Given a mesh (the converted clay), binds it and starts its weights from the clay: each point leans on the "
-               "joints of the shapes it lies nearest. Returns [root, skinCluster or None].",
+        .doc = "Make joints from a clay object, with a root at the object for the body and a chain down each stroke (a group of capsules). "
+               "Given a mesh (the converted clay), it binds it and starts its weights from the clay. Each point is weighted to the "
+               "joints of the shapes it is nearest. Returns [root, skinCluster or None].",
         .positionalDoc = "clay object",
         .flags = {nodeFlag({"mesh", "m", T::String, nullptr, "Mesh to bind, usually the clay converted with convertClayToMesh."}, "mesh"),
                   {"maxInfluences", "mi", T::Int, 4, "Influences per point.", {}, {}, 1.0}},
@@ -909,11 +909,11 @@ void registerCommands()
         .doc = "Bake a clay object into a plain mesh at the surface's finalVoxelSize, optionally quad remeshed. The clay object "
                "stays, hidden, unless keepSource is off. Returns the new mesh.",
         .positionalDoc = "clay object",
-        .flags = {{"voxelSize", "vs", T::Float, nullptr, "Lattice spacing, cm; defaults to the surface's finalVoxelSize.", {}, {}, 0.01},
-                  {"keepSource", "ks", T::Bool, true, "Keep the clay object, hidden, to edit and convert again; off deletes it."},
+        .flags = {{"voxelSize", "vs", T::Float, nullptr, "Lattice spacing, cm. Defaults to the surface's finalVoxelSize.", {}, {}, 0.01},
+                  {"keepSource", "ks", T::Bool, true, "Keep the clay object, hidden, to edit and convert again. When off, it is deleted."},
                   {"remesh", "rm", T::Bool, false, "Quad remesh the result."},
                   {"targetFaces", "tf", T::Int, 2000, "Face count for remesh.", {}, {}, 8.0},
-                  {"name", "n", T::String, nullptr, "Mesh name; made unique. Defaults to the clay object's name."}},
+                  {"name", "n", T::String, nullptr, "Mesh name, made unique. Defaults to the clay object's name."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             std::vector<Node*> t = targets(g, a, "convertClayToMesh");

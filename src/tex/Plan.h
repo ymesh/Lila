@@ -137,6 +137,16 @@ struct PlanRequest
     double cheapCost = 8.0;
     double tapBudget = 256.0;
     double passBudget = 4096.0;
+    /**
+     * Most node outputs one pass fuses. A pass is one function to the shader compilers, whose time and memory grow much
+     * faster than its length: a stack of layers fused whole took Slang minutes and tens of GB.
+     */
+    int passNodeBudget = 24;
+    /**
+     * Buffers what each paint layer blends over, so a change to one layer's paint reruns only its own blend and those
+     * above it: for live previews, where a stroke changes one layer many times a second.
+     */
+    bool splitPaint = false;
 };
 
 struct LILA_SCENE_API Plan

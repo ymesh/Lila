@@ -31,7 +31,7 @@ VolumePtr sdfOf(const ExecContext& c, std::string_view id)
 }
 
 SocketDecl voxelSizeIn() { return bounded(in("voxelSize", T::Float, 5.0, "Edge length of a voxel."), 0.01); }
-SocketDecl bandWidthIn() { return bounded(in("bandWidth", T::Int, 3, "Voxels kept either side of the surface; further ones hold the band distance."), 1, 100); }
+SocketDecl bandWidthIn() { return bounded(in("bandWidth", T::Int, 3, "Voxels kept either side of the surface. Further ones have the band distance."), 1, 100); }
 
 /** Polynomial smooth minimum: min(a, b) with the crease rounded over k. */
 double smoothMin(double a, double b, double k)
@@ -172,10 +172,10 @@ void sdfBoolean()
         .type = "SDFBoolean",
         .label = "SDF Boolean",
         .category = "Volume",
-        .doc = "Combines signed distance volumes. Union grows the grid to cover every input at a's voxel size; intersect and difference "
+        .doc = "Combines signed distance volumes. Union grows the grid to cover every input at a's voxel size. Intersect and difference "
                "keep a's grid. Smooth rounds the seam over that distance.",
         .props = {prop("operation", {"union", "intersect", "difference"}, "union")},
-        .sockets = {.inputs = {geoIn("a"), multiIn("b", "Volumes combined with a; difference subtracts each."), bounded(in("smooth", T::Float, 0.0), 0.0)},
+        .sockets = {.inputs = {geoIn("a"), multiIn("b", "Volumes combined with a. Difference subtracts each."), bounded(in("smooth", T::Float, 0.0), 0.0)},
                     .outputs = {geoOut("volume")}},
         .exec =
             [](ExecContext& c) {
@@ -331,7 +331,7 @@ void sampleVolume()
         .type = "SampleVolume",
         .label = "Sample Volume",
         .category = "Volume",
-        .doc = "The volume's value at each position; outside the grid it reads the background.",
+        .doc = "The volume's value at each position. Outside the grid it reads the background.",
         .props = {prop("interpolation", {"trilinear", "nearest"}, "trilinear")},
         .sockets = {.inputs = {geoIn("volume"), fin("position", T::Vector, nullptr, Implicit::Position)}, .outputs = {fout("value", T::Float)}},
         .exec =
@@ -353,8 +353,8 @@ void volumeToMeshNode()
         .type = "VolumeToMesh",
         .label = "Volume to Mesh",
         .category = "Volume",
-        .doc = "The volume's surface as quads, joined with any mesh the geometry already has. Density above threshold is solid; for a signed "
-               "distance, distance below it, so 0 is the surface itself.",
+        .doc = "The volume's surface as quads, joined with any mesh the geometry already has. Density above threshold is solid. For a signed "
+               "distance, distance below it is solid, so 0 is the surface itself.",
         .sockets = {.inputs = {geoIn("volume"), in("threshold", T::Float, 0.1)}, .outputs = {geoOut("mesh")}},
         .exec =
             [](ExecContext& c) {
@@ -378,7 +378,7 @@ void distributeInVolume()
         .type = "DistributePointsInVolume",
         .label = "Distribute Points in Volume",
         .category = "Volume",
-        .doc = "Points inside a volume. Random scatters density points per 100-unit cube, scaled by a density volume's value; a signed "
+        .doc = "Points inside a volume. Random scatters density points per 100-unit cube, scaled by a density volume's value. A signed "
                "distance counts as 1 inside. Grid places a point every spacing where the density is above threshold, or the distance below 0.",
         .props = {prop("mode", {"random", "grid"}, "random")},
         .sockets = {.inputs = {geoIn("volume"), bounded(in("density", T::Float, 100.0), 0.0), in("seed", T::Int, 0),
@@ -401,7 +401,7 @@ void distributeInVolume()
                     geo::Bounds b = v->bounds();
                     glm::dvec3 n = glm::floor(b.size() / sp) + 1.0;
                     if (n.x * n.y * n.z > double(kMaxPoints))
-                        throw ExecError(c.node.name + ": over 50 million grid points; raise the spacing");
+                        throw ExecError(c.node.name + ": over 50 million grid points. Raise the spacing");
                     const double threshold = c.f("threshold");
                     for (int k = 0; k < int(n.z); ++k)
                         for (int j = 0; j < int(n.y); ++j)
@@ -423,7 +423,7 @@ void distributeInVolume()
                 for (float x : v->values)
                     expected += weight(x) * perVoxel;
                 if (expected > double(kMaxPoints))
-                    throw ExecError(c.node.name + ": over 50 million points; lower the density");
+                    throw ExecError(c.node.name + ": over 50 million points. Lower the density");
                 std::vector<std::vector<D3>> slices(size_t(v->dims.z));
                 tbb::parallel_for(0, v->dims.z, [&](int k) {
                     for (int j = 0; j < v->dims.y; ++j)

@@ -816,7 +816,7 @@ json bake(Graph& g, NodeId mesh, const Args& a)
     LILA_ZONE();
     const NodeId skin = skin::find(g, mesh);
     if (skin == kNoNode)
-        throw CommandError("bakeSoftNet: " + g.node(mesh)->path() + " has no skin to bake into; skin it first, or send it to Unreal as a geometry cache");
+        throw CommandError("bakeSoftNet: " + g.node(mesh)->path() + " has no skin to bake into. Skin it first, or send it to Unreal as a geometry cache");
     const NodeId hub = netOf(g, mesh);
     const Range range = rangeOf(a);
     const int step = std::max(1, a.get<int>("step", 1));
@@ -876,7 +876,7 @@ json bake(Graph& g, NodeId mesh, const Args& a)
     // Helpers are keyed to the range, so poses outside it can't be sampled with them.
     const int romCount = fo.helpers > 0 ? 0 : std::clamp(int(channels.size()) * 2, 64, 256);
     if (fo.helpers > 0 && a.get<int>("correctives") > 0)
-        log::write(LogLevel::Info, "bakeSoftNet: helper joints are keyed to the range, so correctives are fitted to the range only; poses outside it may miss them");
+        log::write(LogLevel::Info, "bakeSoftNet: helper joints are keyed to the range, so correctives are fitted to the range only. Poses outside it may miss them");
     const CorrectiveRows rom = romRows(g, mesh, skin, hub, joints, channels, range.times, romCount);
     const json correctives =
         bakeCorrectives(g, mesh, skin, channels, range.times, clipTargets, rom, a.get<int>("correctives"), a.get<double>("tolerance"));
@@ -925,7 +925,7 @@ json unrealPayload(Graph& g, NodeId mesh, const NetJoints& joints, const std::st
     const MeshPtr in = dn.as<MeshPtr>(DeformerNode::kInMesh);
     const MeshPtr rest = skin != kNoNode ? skin::inputMesh(g, skin) : in;
     if (!in || !rest || b.points != in->pointCapacity())
-        throw CommandError("unrealSoftNet: the mesh changed since the net was bound; run softNetRebind");
+        throw CommandError("unrealSoftNet: the mesh changed since the net was bound. Run softNetRebind");
     const double reach = dn.as<double>(dn.type().attrIndex("reach"));
     const InfluencePtr shared =
         influenceTable(*in, dn.as<std::string>(dn.type().attrIndex("binding")), reach, dn.as<double>(dn.type().attrIndex("stiffness"))).get();
@@ -940,7 +940,7 @@ json unrealPayload(Graph& g, NodeId mesh, const NetJoints& joints, const std::st
         const auto src = g.source({d, dn.type().attrIndex("tangentMatrix"), -1, int(t)});
         const auto it = src ? joints.handles.find(src->node) : joints.handles.end();
         if (it == joints.handles.end())
-            throw CommandError("unrealSoftNet: tangent handle " + std::to_string(t) + " has no control; run softNetRebind");
+            throw CommandError("unrealSoftNet: tangent handle " + std::to_string(t) + " has no control. Run softNetRebind");
         tangents.push_back({{"bone", bareName(g.node(it->second.first)->name())}, {"rest", bareName(g.node(it->second.second)->name())}});
     }
     const glm::dmat4 toWorld = skin != kNoNode ? g.node(skin)->as<glm::dmat4>(SkinClusterNode::kGeomMatrix) : worldOf(*g.node(mesh));
@@ -1008,13 +1008,14 @@ void registerSoftNetExportCommands()
     });
     ops::registerCommand({
         .name = "bakeSoftNet",
-        .doc = "Bake a skinned mesh's Soft Net for Unreal: each knot becomes a frame joint riding the surface with a control joint "
-               "under it, each tangent handle a joint under its knot, keyed over the range and added to the skin as fixed bones; "
-               "weights are fitted to the net's result (with up to helpers helper joints), and morph correctives take the residual, "
-               "each weighted by an expression on the knot, handle and skin joints' channels, so poses outside the range get them "
-               "too (unrealExpressionRig sends them to Unreal). The net is turned off so the viewport shows what Unreal gets. "
-               "Returns {joints, helpers, correctives, skinnedRmse, rmse, maxError, frameError, frames, check, unrealCheck}: "
-               "errors in cm against the net, per frame worst, the checkTo frames' errors, and the Unreal round-trip check.",
+        .doc = "Bake a skinned mesh's Soft Net for Unreal. Each knot becomes a frame joint that moves with the surface, with a control "
+               "joint under it, and each tangent handle becomes a joint under its knot. They are keyed over the range and added to "
+               "the skin as fixed bones. Weights are fitted to the net's result (with up to helpers helper joints), and morph "
+               "correctives take the residual. Each is weighted by an expression on the knot, handle and skin joints' channels, so "
+               "poses outside the range get them too (unrealExpressionRig sends them to Unreal). The net is turned off so the "
+               "viewport shows what Unreal gets. "
+               "Returns {joints, helpers, correctives, skinnedRmse, rmse, maxError, frameError, frames, check, unrealCheck}. They "
+               "give errors in cm against the net, per frame worst, the checkTo frames' errors, and the Unreal round-trip check.",
         .positionalDoc = "mesh (or its net)",
         .flags = bakeFlags,
         .run = [](const Args& a) -> json {
@@ -1027,13 +1028,13 @@ void registerSoftNetExportCommands()
     std::vector<FlagDef> routeFlags = bakeFlags;
     routeFlags.insert(routeFlags.begin(), {"route", "", T::String, "bake", "How the net reaches Unreal.", {"bake", "live", "cache"}});
     routeFlags.push_back({"cacheFormat", "", T::String, "alembic", "cache: Alembic or vertex animation (VAT).", {"alembic", "vat"}});
-    routeFlags.push_back({"path", "", T::String, nullptr, "cache: the file to write; default beside the scene."});
+    routeFlags.push_back({"path", "", T::String, nullptr, "cache: the file to write. Default beside the scene."});
     ops::registerCommand({
         .name = "softNetUnreal",
-        .doc = "Send a Soft Net to Unreal one of three ways. bake (default): knot joints, fitted weights and morph correctives on "
-               "the skin (bakeSoftNet), so any Unreal export carries it. live: the net runs in Unreal as a Deformer Graph over "
-               "the skin, matching Lila (unrealSoftNet; knot joints are baked to drive it). cache: the deformed mesh as an Alembic "
-               "or vertex animation cache, exact but fixed, for cinematics. Returns that route's result.",
+        .doc = "Send a Soft Net to Unreal one of three ways. With bake (default), knot joints, fitted weights and morph "
+               "correctives go on the skin (bakeSoftNet), so any Unreal export includes it. With live, the net runs in Unreal as a "
+               "Deformer Graph over the skin, matching Lila (unrealSoftNet, with knot joints baked to drive it). With cache, the "
+               "deformed mesh goes as an Alembic or vertex animation cache, exact but fixed, for cinematics. Returns that route's result.",
         .positionalDoc = "mesh (or its net)",
         .flags = routeFlags,
         .run = [](const Args& a) -> json {
@@ -1066,10 +1067,10 @@ void registerSoftNetExportCommands()
     });
     ops::registerCommand({
         .name = "unrealSoftNet",
-        .doc = "Run a skinned mesh's Soft Net live in Unreal: its knots and tangent handles become joints keyed over the range "
-               "(export the skeleton with them, deformOnly off), and LilaLink binds every LOD of the skeletal mesh to the net's "
-               "precomputed influence (each vertex takes the entries of the point at its place) under the Lila Soft Net "
-               "Deformer Graph: linear skinning, then the net's offset from the knot bones. Returns {skeletalMesh, deformer, "
+        .doc = "Run a skinned mesh's Soft Net in Unreal in real time. Its knots and tangent handles become joints keyed over the range "
+               "(export the skeleton with them, deformOnly off). LilaLink binds every LOD of the skeletal mesh to the net's "
+               "precomputed influence (each vertex takes the entries of the point at its place). The Lila Soft Net Deformer Graph "
+               "does linear skinning, then the net's offset from the knot bones. Returns {skeletalMesh, deformer, "
                "joints, unreal}.",
         .positionalDoc = "mesh (or its net)",
         .flags = liveFlags,
@@ -1078,7 +1079,7 @@ void registerSoftNetExportCommands()
             const NodeId mesh = exportMeshArg(g, a, "unrealSoftNet");
             const NodeId skin = skin::find(g, mesh);
             if (skin == kNoNode)
-                throw CommandError("unrealSoftNet: " + g.node(mesh)->path() + " has no skin; the live net runs over a skinned mesh");
+                throw CommandError("unrealSoftNet: " + g.node(mesh)->path() + " has no skin. The live net runs over a skinned mesh");
             std::string sm = a.get<std::string>("skeletalMesh", "");
             if (sm.empty())
                 sm = mappedSkeletalMesh(g, mesh);

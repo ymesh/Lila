@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstdint>
 #include <atomic>
+#include <functional>
+#include <initializer_list>
 #include <map>
 #include <mutex>
 #include <shared_mutex>
@@ -64,6 +66,11 @@ LILA_UI_API uint64_t spirvHash(std::span<const uint32_t> code);
 LILA_UI_API VkShaderModule shaderModule(VulkanContext& vk, std::span<const uint32_t> code);
 /** Null when the driver rejects it. */
 LILA_UI_API VkPipeline computePipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderModule module, const char* entry);
+/**
+ * computePipeline under a driver guard for this shader, so a driver crash while building it happens once: on later
+ * launches with the same GPU, driver and shader it is null, with a warning, until the block is cleared.
+ */
+LILA_UI_API VkPipeline guardedPipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderModule module, uint64_t codeHash, const char* entry);
 /** One push constant range of pushBytes for stages, and the set layouts in order. */
 LILA_UI_API VkPipelineLayout pipelineLayout(VulkanContext& vk, uint32_t pushBytes, VkShaderStageFlags stages,
                                             std::span<const VkDescriptorSetLayout> sets = {});
@@ -124,8 +131,25 @@ LILA_UI_API uint64_t layoutKey(uint32_t pushBytes, VkShaderStageFlags stages, st
  * full and the items wait for the next one; an empty slice always takes at least min(n, minItems).
  */
 LILA_UI_API size_t sliceFit(size_t n, double perItemMs, double usedMs, double sliceMs, size_t minItems = 4096);
+/**
+ * Render thread: destroys buffers once the GPU has finished everything submitted so far, without waiting for it: for
+ * ones replaced while earlier work may still read them. Null ones are skipped; all are null after.
+ */
+LILA_UI_API void retire(VulkanContext& vk, std::initializer_list<Buffer*> buffers);
+/** The same for anything else: fn runs on a thread of its own, the device still there. */
+LILA_UI_API void afterGpu(VulkanContext& vk, std::function<void()> fn);
+/**
+ * Waits for big buffers destroy handed to a thread of its own (the driver takes a tenth of a second and more to give
+ * gigabytes back, which a frame would wait for), and for retired ones. The renderer calls it before the device goes.
+ */
+LILA_UI_API void finishDestroys();
 /** A throughput estimate (items per ms) moved toward what a slice measured: predicted ms at that rate, measured ms. */
 LILA_UI_API double adaptRate(double rate, double predictedMs, double measuredMs);
+/**
+ * What to multiply a starting throughput guess by on this GPU: 1 on a discrete one, a small fraction on one built into a
+ * processor. The first slice runs on the guess alone, and one far too long ends in the driver's timeout and a lost device.
+ */
+LILA_UI_API double startingRateScale(const VulkanContext& vk);
 
 /** Dispatches items [first, first + count) of a kernel in chunks under the workgroup limit; set fills a chunk's push. */
 template <class Push, class Set>
@@ -179,6 +203,8 @@ struct LILA_UI_API Submitter
     bool busy() const { return mInFlight; }
     /** Waits for the launch in flight without finishing it (poll still does that); from another thread, only while nothing launches. */
     void waitLaunched(VulkanContext& vk) const;
+    /** GPU time of the launch waitLaunched just waited for, ms, before poll finishes it: 0 without timestamps. Any thread, as waitLaunched. */
+    double stampedMs(VulkanContext& vk) const;
     /** GPU time of the last finished submission, ms: its timestamps, else the wall time to its fence. */
     double gpuMs() const { return mGpuMs; }
 

@@ -164,7 +164,7 @@ void BuildFunction(UMaterialFunction* Function)
 		{TEXT("Tint"), TEXT("Texture"), TEXT("WorldTile"), TEXT("Normal"), TEXT("Sharpness"), TEXT("HexTile"), TEXT("CavityStrength"), TEXT("Masks")});
 	auto* Mobile = Custom(TEXT("colour mobile"), BiplanarCode,
 		{TEXT("Tint"), TEXT("Texture"), TEXT("WorldTile"), TEXT("Normal"), TEXT("Sharpness"), TEXT("CavityStrength"), TEXT("Masks")});
-	G.Output(G.FeatureLevelSwitch(Full, Mobile), TEXT("BaseColor"), TEXT("The projected, tinted texture (triplanar; biplanar on mobile)."));
+	G.Output(G.FeatureLevelSwitch(Full, Mobile), TEXT("BaseColor"), TEXT("The projected, tinted texture (triplanar, or biplanar on mobile)."));
 	G.Output(Rough, TEXT("Roughness"), TEXT("Roughness."));
 	G.Output(VertexColor, TEXT("Strata"), TEXT("Cliff meshes: where in its rock layer a point is, 0 bottom to 1 top (vertex colour R)."), 1);
 	G.Output(VertexColor, TEXT("Openness"), TEXT("Cliff meshes: 1 open, 0 deep in a cavity (vertex colour G)."), 2);
@@ -298,7 +298,7 @@ UMaterialInterface* EnsureHoleMaterial(ALandscape* Landscape, TArray<FString>& O
 	}
 	if (!Base->GetPathName().StartsWith(LandscapeFolder))
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s has no Landscape Visibility Mask, so the holes were not cut; add one on Opacity Mask (Masked) "
+		OutWarnings.Add(FString::Printf(TEXT("%s has no Landscape Visibility Mask, so the holes were not cut. Add one on Opacity Mask (Masked) "
 										 "or set a Landscape Hole Material"),
 			*Base->GetPathName()));
 		return nullptr;

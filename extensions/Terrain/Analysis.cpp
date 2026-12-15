@@ -19,6 +19,7 @@
 #include <numeric>
 #include <queue>
 #include <set>
+#include <unordered_map>
 
 using namespace lila;
 
@@ -147,13 +148,10 @@ json worldRingJson(const WorldMap& w, const Heightfield& h, const std::vector<gl
 }
 
 /** Keeps the best-scored samples, each at least spacing samples from those kept before. */
-std::vector<uint32_t> pickBest(const std::vector<float>& score, int nx, int count, double spacingSamples, float minScore)
+template <class Score>
+std::vector<uint32_t> pickBestOf(std::vector<uint32_t> order, const Score& score, int nx, int count, double spacingSamples)
 {
-    std::vector<uint32_t> order;
-    for (uint32_t i = 0; i < score.size(); ++i)
-        if (score[i] > minScore)
-            order.push_back(i);
-    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return score[a] > score[b] || (score[a] == score[b] && a < b); });
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return score(a) > score(b) || (score(a) == score(b) && a < b); });
     std::vector<uint32_t> kept;
     for (uint32_t i : order)
     {
@@ -171,6 +169,25 @@ std::vector<uint32_t> pickBest(const std::vector<float>& score, int nx, int coun
             kept.push_back(i);
     }
     return kept;
+}
+
+std::vector<uint32_t> pickBest(const std::vector<float>& score, int nx, int count, double spacingSamples, float minScore)
+{
+    std::vector<uint32_t> order;
+    for (uint32_t i = 0; i < score.size(); ++i)
+        if (score[i] > minScore)
+            order.push_back(i);
+    return pickBestOf(std::move(order), [&](uint32_t i) { return score[i]; }, nx, count, spacingSamples);
+}
+
+/** pickBest over the few samples that have a score. */
+std::vector<uint32_t> pickBest(const std::unordered_map<uint32_t, float>& score, int nx, int count, double spacingSamples, float minScore)
+{
+    std::vector<uint32_t> order;
+    for (const auto& [i, s] : score)
+        if (s > minScore)
+            order.push_back(i);
+    return pickBestOf(std::move(order), [&](uint32_t i) { return score.at(i); }, nx, count, spacingSamples);
 }
 } // namespace
 
@@ -299,19 +316,21 @@ std::vector<std::vector<glm::dvec2>> contourLines(const std::vector<float>& g, i
     return out;
 }
 
-std::vector<std::vector<glm::dvec2>> outlines(const Heightfield& h, const std::vector<uint8_t>& set)
+std::vector<std::vector<glm::dvec2>> outlines(const Heightfield& h, const std::vector<uint8_t>& set, glm::ivec4 box)
 {
-    // Pad by a ring of empty samples so outlines touching the edge close.
-    const int nx = h.nx + 2, nz = h.nz + 2;
+    // The samples x0..x1, z0..z1 (all of them by default), padded by a ring of empty ones so outlines touching an edge close.
+    if (box.x < 0)
+        box = {0, 0, h.nx - 1, h.nz - 1};
+    const int nx = box.z - box.x + 3, nz = box.w - box.y + 3;
     std::vector<float> g(size_t(nx) * size_t(nz), 0.0f);
-    for (int z = 0; z < h.nz; ++z)
-        for (int x = 0; x < h.nx; ++x)
-            g[size_t(z + 1) * size_t(nx) + size_t(x + 1)] = set[h.index(x, z)] ? 1.0f : 0.0f;
+    for (int z = box.y; z <= box.w; ++z)
+        for (int x = box.x; x <= box.z; ++x)
+            g[size_t(z - box.y + 1) * size_t(nx) + size_t(x - box.x + 1)] = set[h.index(x, z)] ? 1.0f : 0.0f;
     std::vector<std::vector<glm::dvec2>> out;
     for (auto& line : contourLines(g, nx, nz, 0.5f))
     {
         for (glm::dvec2& p : line)
-            p = h.origin + (glm::clamp(p - glm::dvec2(1.0), glm::dvec2(0.0), glm::dvec2(h.nx - 1, h.nz - 1))) * h.cell;
+            p = h.origin + (glm::clamp(p - glm::dvec2(1.0) + glm::dvec2(box.x, box.y), glm::dvec2(0.0), glm::dvec2(h.nx - 1, h.nz - 1))) * h.cell;
         if (line.size() >= 2 && glm::length(line.front() - line.back()) < 1e-9)
             line.pop_back();
         out.push_back(std::move(line));
@@ -999,19 +1018,22 @@ json waterGraph(const Analysis& a, const WorldMap& w)
     }
 
     json lakes = json::array(), sea = nullptr;
-    std::vector<uint8_t> set(h.size());
+    // Each lake works over its own cells and the box round them, not the whole heightfield: a terrain has hundreds.
+    std::vector<uint8_t> set(h.size(), 0);
     for (const Lake& l : a.lakes())
     {
-        std::fill(set.begin(), set.end(), 0);
         double depthSum = 0.0;
+        glm::ivec4 box(h.nx, h.nz, -1, -1);
         for (uint32_t i : l.cells)
         {
             set[i] = 1;
             depthSum += l.level - h.heights[i];
+            const int x = int(i % uint32_t(h.nx)), z = int(i / uint32_t(h.nx));
+            box = {std::min(box.x, x), std::min(box.y, z), std::max(box.z, x), std::max(box.w, z)};
         }
         json shores = json::array(), segments = json::array(), harbours = json::array();
-        std::vector<float> score(h.size(), 0.0f);
-        for (const auto& ring : outlines(h, set))
+        std::unordered_map<uint32_t, float> score;
+        for (const auto& ring : outlines(h, set, box))
         {
             shores.push_back(worldRingJson(w, h, ring));
             std::string runType;
@@ -1074,7 +1096,8 @@ json waterGraph(const Analysis& a, const WorldMap& w)
                     for (int inlet : l.inlets)
                         if (glm::length(pos(a.reaches()[size_t(inlet)].cells.back()) - p) < 10.0 * h.cell)
                             mouth = 0.3;
-                    score[c] = std::max(score[c], float((double(land) / 16.0) * deep * flat + mouth));
+                    float& sc = score[c];
+                    sc = std::max(sc, float((double(land) / 16.0) * deep * flat + mouth));
                 }
             }
             if (!run.empty())
@@ -1103,6 +1126,8 @@ json waterGraph(const Analysis& a, const WorldMap& w)
             sea = lake;
         else
             lakes.push_back(lake);
+        for (uint32_t i : l.cells)
+            set[i] = 0;
     }
 
     // Wetlands: low (within half a metre of the drainage), flat and wet ground outside the water.

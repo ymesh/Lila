@@ -30,6 +30,10 @@ namespace lila::ui::iconBars
 inline constexpr const char* kToolBox = "toolBox";
 /** The row along the top of the outliner. */
 inline constexpr const char* kOutliner = "outliner";
+/** The row at the right of the menu bar, before the command search. Hidden while it has no items. */
+inline constexpr const char* kTopBar = "topBar";
+/** The status bar's right end, before Lila's own controls. Hidden while it has no items. */
+inline constexpr const char* kStatusBar = "statusBar";
 
 enum class Kind
 {
@@ -44,8 +48,9 @@ struct Item
     std::string bar; // kToolBox, kOutliner, or any other bar's name
     Kind kind = Kind::Action;
     std::string action;
-    std::string icon;  // a Tabler icon name
+    std::string icon;  // a Tabler icon name, or the path of an .svg or .png
     std::string label; // the tooltip's title; the action's label when empty
+    int iconSize = 0;  // in pixels; 0 uses the bar's own size (16 on the top bar and status bar)
     /** Kind::Menu without `fill`: its rows, as action ids; "" adds a separator and "#Title" a section. */
     std::vector<std::string> menuActions;
     /** Kind::Menu: fills the menu each time it opens, instead of menuActions. */
@@ -112,6 +117,8 @@ public:
     void setFill(bool fill);
     /** Takes whatever length its layout gives and wraps into further columns (or rows) instead of overflowing. */
     void setWrap(bool wrap);
+    /** Hides the bar while it has no items. */
+    void setHideWhenEmpty(bool hide);
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -152,6 +159,7 @@ private:
     QToolButton* mChevron = nullptr;
     bool mFill = false;
     bool mWrap = false;
+    bool mHideWhenEmpty = false;
     int mLines = 1;
     bool mRebuildQueued = false;
     bool mRefreshQueued = false;

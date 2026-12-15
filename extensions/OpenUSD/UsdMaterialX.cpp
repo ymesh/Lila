@@ -353,7 +353,7 @@ mtlx::Network MaterialWriter::network(const std::string& slot, mtlx::Surface sur
             value("emission_color", "color3", baseValue);
         writeOpacity("opacity", false);
         if (alone && !n->as<std::string>(mat::kEmissiveMap).empty())
-            warnings.push_back(std::format("material {}: MaterialX's unlit surface has no room for an emissive map; left out", slot));
+            warnings.push_back(std::format("material {}: MaterialX's unlit surface has no emissive map input, so the map was left out", slot));
         return net;
     }
     if (!color.empty())
@@ -384,7 +384,7 @@ mtlx::Network MaterialWriter::network(const std::string& slot, mtlx::Surface sur
         else
             value(model.roughness, "float", {float(n->as<double>(mat::kRoughness))});
         if (alone && !n->as<std::string>(mat::kAmbientOcclusionMap).empty())
-            warnings.push_back(std::format("material {}: {} has no occlusion input; its occlusion map is left out", slot, model.category));
+            warnings.push_back(std::format("material {}: {} has no occlusion input, so its occlusion map is left out", slot, model.category));
     }
     if (const double s = n->as<double>(mat::kSpecular); std::abs(s - 0.5) > 1e-6)
         value(model.ior, "float", {float(iorOfSpecular(s))});
@@ -421,7 +421,7 @@ mtlx::Network MaterialWriter::network(const std::string& slot, mtlx::Surface sur
     }
     writeOpacity(model.opacity, standard);
     if (alone && mat::ShadingModel(n->as<int64_t>(mat::kShadingModel)) != mat::ShadingModel::DefaultLit)
-        warnings.push_back(std::format("material {}: its {} shading is kept for Lila only; other tools see the default lit inputs", slot,
+        warnings.push_back(std::format("material {}: its {} shading is kept for Lila only, and other tools see the default lit inputs", slot,
                                        n->type().attrs[mat::kShadingModel].enumNames[size_t(n->as<int64_t>(mat::kShadingModel))]));
     return net;
 }
@@ -829,7 +829,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
                 src = next;
                 continue;
             }
-            warnings.push_back(std::format("material {}: texture coordinates come from a {} node; read as UV set 0", name, kind));
+            warnings.push_back(std::format("material {}: texture coordinates come from a {} node and are read as UV set 0", name, kind));
             break;
         }
         if (uvSet >= 0 && set != uvSet)
@@ -918,7 +918,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
         if (translucent)
             set(material::kBlendMode, int64_t(material::BlendMode::Translucent));
         if (const Signal t = input("transmission"); t.kind == Signal::Texture || (t.kind == Signal::Value && t.scalar() != 0.0f))
-            skipped.push_back(std::format("material {}: transmission has no Lila equivalent; left out", name));
+            skipped.push_back(std::format("material {}: transmission has no Lila equivalent and was left out", name));
         if (uvSet > 0)
             set(material::kUvSet, int64_t(uvSet));
         return;
@@ -927,7 +927,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
     const Model* model = modelOf(surfaceId);
     if (!model)
     {
-        skipped.push_back(std::format("material {}: its MaterialX surface {} has no Lila mapping; imported with default settings", name, surfaceId));
+        skipped.push_back(std::format("material {}: its MaterialX surface {} has no Lila mapping, so it was imported with default settings", name, surfaceId));
         return;
     }
     std::set<std::string> handled;
@@ -954,7 +954,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
     else
         skip(base, model->baseColor);
     if (baseWeight.kind == Signal::Texture || baseWeight.kind == Signal::Unmapped)
-        skipped.push_back(std::format("material {}: {} is driven by a network; not kept", name, model->baseWeight));
+        skipped.push_back(std::format("material {}: {} is driven by a network and was not kept", name, model->baseWeight));
 
     // Metallic, roughness and occlusion: one texture feeding them in a known channel order is a packed map.
     const Signal metal = input(model->metalness).orElse(model->metalnessDefault);
@@ -998,7 +998,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
         }
         if (!packed)
             warnings.push_back(std::format("material {}: occlusion, roughness and metallic share a texture in an order Lila has no layout "
-                                           "for; each is read as its own map's red channel",
+                                           "for, so each is read as its own map's red channel",
                                            name));
     }
     auto single = [&](const Signal& s, const char* inputName, int mapAttr, int valueAttr, const char* role) {
@@ -1030,7 +1030,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
     }
     for (const auto& [s, in] : {std::pair{&ior, model->ior}, std::pair{&specWeight, model->specularWeight}})
         if (s->kind == Signal::Texture || s->kind == Signal::Unmapped)
-            skipped.push_back(std::format("material {}: {} is driven by a network; not kept", name, in));
+            skipped.push_back(std::format("material {}: {} is driven by a network and was not kept", name, in));
 
     // Normal map; a negative green scale (a flip on the way in) means DirectX.
     if (const Signal nrm = input(model->normal); nrm.kind == Signal::Texture)
@@ -1064,7 +1064,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
             skip(emColor, model->emissionColor);
     }
     else if (emWeight.kind == Signal::Texture || emWeight.kind == Signal::Unmapped)
-        skipped.push_back(std::format("material {}: {} is driven by a network; not kept", name, model->emission));
+        skipped.push_back(std::format("material {}: {} is driven by a network and was not kept", name, model->emission));
 
     // Opacity, and the blend mode the surface implies.
     bool translucent = false;
@@ -1108,7 +1108,7 @@ void MaterialReader::readMtlx(const UsdShadeShader& surface, scene::NodeId id, c
         if (s.kind == Signal::Texture || s.kind == Signal::Unmapped)
             skipped.push_back(std::format("material {}: {} is driven by a network; Lila has no equivalent", name, u));
         else if (s.kind == Signal::Value && (s.value != GfVec4f(0.0f)))
-            skipped.push_back(std::format("material {}: {} {} has no Lila equivalent; left out", name, u, describe(s)));
+            skipped.push_back(std::format("material {}: {} {} has no Lila equivalent and was left out", name, u, describe(s)));
     }
     for (const UsdShadeInput& in : surface.GetInputs())
     {

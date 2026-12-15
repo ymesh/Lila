@@ -6,6 +6,7 @@
 #include "scene/Components.h"
 #include "ui/Actions.h"
 #include "ui/Arrange.h"
+#include "ui/Controls.h"
 #include "ui/Icons.h"
 #include "ui/Tools.h"
 #include "ui/ViewportTool.h"
@@ -51,6 +52,8 @@ public:
 
     /** The dropdown of a button that also runs an action, kept off QToolButton so its own popup logic stays out of the way. */
     QMenu* dropdown = nullptr;
+    /** Opens the dropdown under the button, as a horizontal bar's should, instead of beside it. */
+    bool dropBelow = false;
 
 protected:
     void paintEvent(QPaintEvent* e) override
@@ -115,7 +118,7 @@ private:
     {
         mHold.stop();
         setDown(false);
-        dropdown->popup(mapToGlobal(QPoint(width(), 0)));
+        dropdown->popup(mapToGlobal(dropBelow ? QPoint(0, height()) : QPoint(width(), 0)));
     }
 
     QTimer mHold;
@@ -495,12 +498,14 @@ void IconBar::rebuild()
             continue;
         }
         auto* button = new BarButton(this);
-        button->setIconSize(iconSize);
+        button->setIconSize(item->iconSize > 0 ? QSize(item->iconSize, item->iconSize) : iconSize);
+        button->dropBelow = mOrientation == Qt::Horizontal;
         const QIcon ic = icon(QString::fromStdString(item->icon));
         if (!item->action.empty())
         {
             auto* a = new QAction(ic, labelOf(*item), button);
             button->setDefaultAction(a);
+            button->setProperty(controls::kActionProperty, QString::fromStdString(item->action));
             std::string action = item->action;
             connect(a, &QAction::triggered, this, [this, action] {
                 actions::run(action);
@@ -535,6 +540,8 @@ void IconBar::rebuild()
     for (Button& b : mButtons)
         b.widget->show();
     mChevron->raise();
+    if (mHideWhenEmpty)
+        setVisible(!mButtons.empty());
     refresh();
     refreshTooltips();
     updateGeometry();
@@ -630,6 +637,13 @@ void IconBar::setWrap(bool wrap)
     setSizePolicy(mOrientation == Qt::Vertical ? QSizePolicy::Preferred : QSizePolicy::Expanding,
                   mOrientation == Qt::Vertical ? QSizePolicy::Expanding : QSizePolicy::Preferred);
     updateGeometry();
+}
+
+void IconBar::setHideWhenEmpty(bool hide)
+{
+    mHideWhenEmpty = hide;
+    if (hide)
+        setVisible(!mButtons.empty());
 }
 
 int IconBar::lines(int length) const

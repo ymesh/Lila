@@ -71,6 +71,61 @@ TEST_CASE("polyMirror directions and world space")
     CHECK(faces(cube) == 12);
 }
 
+TEST_CASE("polyMirror object space mirrors through the pivot, boundingBox through the bounds centre")
+{
+    namespace lo = scene::lastOp;
+    auto xRange = [](const std::string& m, bool base = true) {
+        json pts = run("meshData", {{"args", {m}}, {"base", base}})["points"];
+        double least = 1e9, most = -1e9;
+        for (const json& p : pts)
+        {
+            least = std::min(least, p[0].get<double>());
+            most = std::max(most, p[0].get<double>());
+        }
+        return std::pair{least, most};
+    };
+    run("newScene");
+    // Frozen at x 200 with the pivot moved onto the mesh's -x face: the object origin is far from both.
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("setAttr", {{"args", {cube + ".translate", {200.0, 0.0, 0.0}}}});
+    run("freezeTransforms", {{"args", {cube}}});
+    run("setAttr", {{"args", {cube + ".rotatePivot", {150.0, 0.0, 0.0}}}});
+    run("setAttr", {{"args", {cube + ".scalePivot", {150.0, 0.0, 0.0}}}});
+
+    run("polyMirror", {{"args", {cube}}});
+    auto [pMin, pMax] = xRange(cube);
+    CHECK(pMin == doctest::Approx(50.0));
+    CHECK(pMax == doctest::Approx(250.0));
+    run("undo");
+
+    run("polyMirror", {{"args", {cube}}, {"space", "boundingBox"}, {"direction", "both"}});
+    auto [bMin, bMax] = xRange(cube);
+    CHECK(bMin == doctest::Approx(150.0));
+    CHECK(bMax == doctest::Approx(250.0));
+    CHECK(faces(cube) == 12);
+    run("undo");
+
+    run("polyMirror", {{"args", {cube}}, {"flip", true}});
+    auto [fMin, fMax] = xRange(cube);
+    CHECK(fMin == doctest::Approx(50.0));
+    CHECK(fMax == doctest::Approx(150.0));
+    run("undo");
+
+    run("select", {{"args", {cube}}});
+    runUi("polyMirror", {{"axis", "x"}});
+    lo::makeNonDestructive();
+    json stack = run("modifiers", {{"args", {cube}}});
+    REQUIRE(stack.size() == 1);
+    CHECK(run("getAttr", {{"args", {stack[0].get<std::string>() + ".offset"}}}).get<double>() == doctest::Approx(150.0));
+    auto [mMin, mMax] = xRange(cube, false);
+    CHECK(mMin == doctest::Approx(50.0));
+    CHECK(mMax == doctest::Approx(250.0));
+    run("undo");
+
+    runUi("polyMirror", {{"axis", "x"}, {"space", "world"}});
+    CHECK_THROWS_AS(lo::makeNonDestructive(), CommandError);
+}
+
 TEST_CASE("polyMirror adjusts through every direction and space, undoing and redoing on a transformed mesh")
 {
     namespace lo = scene::lastOp;
@@ -85,7 +140,7 @@ TEST_CASE("polyMirror adjusts through every direction and space, undoing and red
     runUi("polyMirror", {{"axis", "x"}});
     REQUIRE(lo::live());
     std::vector<json> results = {points(cube)};
-    for (const char* space : {"object", "world"})
+    for (const char* space : {"object", "boundingBox", "world"})
         for (const char* direction : {"positive", "negative", "both"})
             for (bool weld : {true, false})
                 for (const char* axis : {"x", "y", "z"})

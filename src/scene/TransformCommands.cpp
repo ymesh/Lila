@@ -161,7 +161,7 @@ void registerTransformCommands()
         .flags = {
             {"by", "", T::Vec3, nullptr, "Relative rotation, degrees."},
             {"to", "", T::Vec3, nullptr, "Absolute local rotation, degrees."},
-            {"x", "", T::Float, nullptr, "Local X rotation, degrees; on components, a turn about world X."},
+            {"x", "", T::Float, nullptr, "Local X rotation, degrees. On components, a turn about world X."},
             {"y", "", T::Float, nullptr, "Local Y rotation, degrees."},
             {"z", "", T::Float, nullptr, "Local Z rotation, degrees."},
             {"space", "", T::String, "world", "'world', 'object' or 'parent' for `by`, or 'gimbal' to add `by` to the rotate channels."},
@@ -205,14 +205,14 @@ void registerTransformCommands()
 
     ops::registerCommand({
         .name = "scale",
-        .doc = "Scale objects along their own axes. scale(by=(x, y, z)) multiplies; scale(to=(x, y, z)) sets.\n\n"
+        .doc = "Scale objects along their own axes. scale(by=(x, y, z)) multiplies and scale(to=(x, y, z)) sets.\n\n"
                "scale(x=2) sets one local scale and leaves the others. With components selected it scales them by that factor "
                "along the world axis about their centre instead, so scale(y=0) flattens them.",
         .positionalDoc = "objects",
         .flags = {
             {"by", "", T::Vec3, nullptr, "Factor per axis."},
             {"to", "", T::Vec3, nullptr, "Absolute scale."},
-            {"x", "", T::Float, nullptr, "Local X scale; on components, a factor along world X."},
+            {"x", "", T::Float, nullptr, "Local X scale. On components, a factor along world X."},
             {"y", "", T::Float, nullptr, "Local Y scale."},
             {"z", "", T::Float, nullptr, "Local Z scale."},
         },
@@ -254,8 +254,8 @@ void registerTransformCommands()
         .positionalDoc = "objects",
         .flags = {
             {"position", "", T::Vec3, nullptr, "World position, cm."},
-            {"orient", "", T::Vec3, nullptr, "Pivot orientation relative to the object's axes, Euler XYZ degrees (pivotOrient); "
-                                             "on a joint, its jointOrient."},
+            {"orient", "", T::Vec3, nullptr, "Pivot orientation relative to the object's axes, Euler XYZ degrees (pivotOrient). "
+                                             "On a joint, its jointOrient."},
         },
         .run = [](const Args& a) -> json {
             if (!a.has("position") && !a.has("orient"))

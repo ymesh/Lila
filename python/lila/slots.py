@@ -137,7 +137,7 @@ def unpin(key: str) -> list:
 
 
 def report(validate: bool = False) -> Report:
-    """Counts and problems; validate=True lists the problems in the Validation panel too."""
+    """Counts and problems. Use validate=True to list the problems in the Validation panel too."""
     return Report.of(ops.slotReport(validate=validate))
 
 

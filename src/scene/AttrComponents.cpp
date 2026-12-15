@@ -350,7 +350,7 @@ std::vector<std::string> apply(Graph& g, NodeId node, const Component& c)
         int list = stringArrayAttr(*n, kSchemasAttr);
         if (list < 0 && n->type().attrIndex(kSchemasAttr) < 0)
             list = g.addAttr(node, AttrDef{.name = kSchemasAttr, .type = PlugType::String, .defaultValue = std::string(), .flags = AttrArray,
-                                           .doc = "The API schemas applied to this object's prim that Lila keeps as attributes; export applies them again.",
+                                           .doc = "The API schemas applied to this object's prim that Lila keeps as attributes. Export applies them again.",
                                            .niceName = "USD API Schemas"});
         if (list >= 0)
         {

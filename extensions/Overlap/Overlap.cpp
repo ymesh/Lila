@@ -17,7 +17,9 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
 #include <map>
 #include <memory>
 #include <set>
@@ -219,7 +221,10 @@ BoneSettings chainSettings(const Node& c)
     b.scale.preserveVolume = flag(c, "preserveVolume");
     b.scale.minScale = num(c, "squashMin");
     b.scale.maxScale = num(c, "squashMax");
-    b.response = {num(c, "inertia"), num(c, "velocityInfluence"), num(c, "accelerationInfluence"), num(c, "gravityScale"), num(c, "windScale")};
+    // windScale is what older scenes stored for both: 1 in newer ones.
+    const double wind = num(c, "windScale");
+    b.response = {num(c, "inertia"),      num(c, "velocityInfluence"), num(c, "accelerationInfluence"),
+                  num(c, "gravityScale"), num(c, "forceScale") * wind, num(c, "torqueScale") * wind};
     b.style = {num(c, "exaggeration"), num(c, "blend")};
     return b;
 }
@@ -240,7 +245,56 @@ Global globalSettings(const Node& o)
     g.gravity = num(o, "gravityMultiplier");
     g.exaggeration = num(o, "exaggerationScale");
     g.squash = num(o, "squashScale");
+    g.force = num(o, "forceScale");
+    g.torque = num(o, "torqueScale");
     return g;
+}
+
+/** A state's multipliers: the Overlap node's attribute names, plus weight, the state's share of the overlap. */
+Global stateSettings(const Node& s)
+{
+    Global g = globalSettings(s);
+    g.weight = num(s, "weight");
+    return g;
+}
+
+constexpr size_t kGlobalCount = 11;
+
+std::array<double, kGlobalCount> globalValues(const Global& g)
+{
+    return {g.weight, g.stiffness, g.damping, g.maxOffset, g.maxAngle, g.inertia, g.gravity, g.exaggeration, g.squash, g.force, g.torque};
+}
+
+Global globalFrom(const double* v) { return {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]}; }
+
+Global lerpGlobal(const Global& a, const Global& b, double t)
+{
+    const std::array<double, kGlobalCount> x = globalValues(a), y = globalValues(b);
+    std::array<double, kGlobalCount> r;
+    for (size_t i = 0; i < kGlobalCount; ++i)
+        r[i] = x[i] + (y[i] - x[i]) * t;
+    return globalFrom(r.data());
+}
+
+Global multiplyGlobal(const Global& a, const Global& b)
+{
+    const std::array<double, kGlobalCount> x = globalValues(a), y = globalValues(b);
+    std::array<double, kGlobalCount> r;
+    for (size_t i = 0; i < kGlobalCount; ++i)
+        r[i] = x[i] * y[i];
+    return globalFrom(r.data());
+}
+
+/** A plug's number, or nothing for a value that isn't one. */
+std::optional<double> plugNumber(const PlugValue& v)
+{
+    if (const double* d = std::get_if<double>(&v))
+        return *d;
+    if (const int64_t* i = std::get_if<int64_t>(&v))
+        return double(*i);
+    if (const bool* b = std::get_if<bool>(&v))
+        return *b ? 1.0 : 0.0;
+    return std::nullopt;
 }
 
 /** Cardinal axis down the bone toward its first child joint, in the joint's own space. */
@@ -281,10 +335,22 @@ public:
         mCarrierInertia = num(*o, "carrierInertia");
         if (mCarrier)
             mSpace = Space::CharacterRoot;
-        const Global global = globalSettings(*o);
+        mGlobal = globalSettings(*o);
         const int substeps = int(std::clamp<int64_t>(integer(*o, "substeps"), 1, 64));
 
         uint64_t h = hashOwn(g, *o, 0x9ae16a3b2f90404full);
+
+        mStates.clear();
+        mStateAttr = attr(*o, "state");
+        mBlendTime = std::max(num(*o, "stateBlend"), 0.0);
+        for (NodeId s : descendantsOfType(g, mNode, kStateType))
+        {
+            const Node& sn = *g.node(s);
+            h = hashOwn(g, sn, h);
+            const int64_t id = integer(sn, "id");
+            if (id > 0 && std::none_of(mStates.begin(), mStates.end(), [&](const State& x) { return x.id == id; }))
+                mStates.push_back({id, stateSettings(sn)});
+        }
 
         // Per-joint overrides, by the joint they name.
         std::map<NodeId, NodeId> overrides;
@@ -319,7 +385,8 @@ public:
                 Entry e;
                 e.joint = joints[size_t(i)];
                 const Node& jn = *g.node(e.joint);
-                e.settings = global.apply(chainBone(base, bias, count > 1 ? double(i) / double(count - 1) : 0.0, count));
+                e.base = chainBone(base, bias, count > 1 ? double(i) / double(count - 1) : 0.0, count);
+                addChannel(g, *o, e, text(chain, "alphaChannel"));
                 double delay = num(chain, "delay");
                 e.collide = flag(chain, "collide");
                 e.radius = num(chain, "radius");
@@ -335,18 +402,16 @@ public:
                     e.pinAttr = attr(j, "pin");
                     if (num(j, "delay") >= 0.0)
                         delay = num(j, "delay");
-                    const double stiff = num(j, "stiffnessScale");
-                    e.settings.translation.stiffness *= stiff;
-                    e.settings.rotation.stiffness *= stiff;
-                    e.settings.translation.damping *= std::sqrt(std::max(stiff, 0.0));
-                    e.settings.rotation.damping *= std::sqrt(std::max(stiff, 0.0));
-                    e.settings.style.exaggeration *= num(j, "exaggerationScale");
+                    e.stiffnessScale = num(j, "stiffnessScale");
+                    e.exaggerationScale = num(j, "exaggerationScale");
+                    addChannel(g, *o, e, text(j, "alphaChannel"));
                 }
+                e.settings = settingsFor(e, mGlobal);
                 e.delaySteps = int(std::clamp<int64_t>(int64_t(std::llround(std::max(delay, 0.0) * substeps)), 0, 4096));
                 e.aim = flag(chain, "aim");
                 if (i + 1 < count)
                     e.next = joints[size_t(i) + 1];
-                switch (e.settings.scale.axis)
+                switch (e.base.scale.axis)
                 {
                 case StretchAxis::X: e.stretchAxis = {1, 0, 0}; break;
                 case StretchAxis::Y: e.stretchAxis = {0, 1, 0}; break;
@@ -394,7 +459,14 @@ public:
         // The carrier's last position and velocity, and how many of them are known yet.
         mCarrierBase = offset;
         if (mCarrier)
+        {
             su.layout.push_back({sim::Channel::Ignore, 7});
+            offset += 7;
+        }
+        // The state blend: the state it blends to, seconds since that was asked for, and the multipliers it blends from.
+        mStateBase = offset;
+        if (!mStates.empty())
+            su.layout.push_back({sim::Channel::Ignore, uint32_t(2 + kGlobalCount)});
 
         if (mCarrier)
             mRoot = mCarrier;
@@ -434,12 +506,8 @@ public:
             su.reads.insert(su.reads.end(), {e.joint, e.parent});
             if (e.override)
                 su.reads.push_back(e.override);
-        }
-        if (!mEnabled)
-        {
-            // Disabled: nothing simulates, every output follows the animation.
-            for (Entry& e : mEntries)
-                e.settings.style.weight = 0.0;
+            for (const PlugRef& c : e.channels)
+                su.reads.push_back(c.node);
         }
         return su;
     }
@@ -460,7 +528,12 @@ public:
             putMatrix(in, world(e.joint));
             putMatrix(in, world(e.parent));
             in.push_back(e.override && e.pinAttr >= 0 ? std::get<double>(g.value({e.override, e.pinAttr, -1})) : 0.0);
+            double alpha = 1.0;
+            for (const PlugRef& c : e.channels)
+                alpha *= std::clamp(plugNumber(g.value(c)).value_or(1.0), 0.0, 1.0);
+            in.push_back(alpha);
         }
+        in.push_back(mStateAttr >= 0 ? plugNumber(g.value({mNode, mStateAttr, -1})).value_or(0.0) : 0.0);
     }
 
     void reset(const std::vector<double>& in, std::vector<double>& state) override
@@ -481,6 +554,15 @@ public:
             std::fill(c, c + 7, 0.0);
             c[0] = p.x, c[1] = p.y, c[2] = p.z;
             c[6] = 1.0;
+        }
+        if (!mStates.empty())
+        {
+            // Settled on the requested state: a simulation starts in it rather than blending into it.
+            double* b = &state[mStateBase];
+            b[0] = double(requestedState(in));
+            b[1] = mBlendTime;
+            const std::array<double, kGlobalCount> to = globalValues(stateMultipliers(int64_t(b[0])));
+            std::copy(to.begin(), to.end(), b + 2);
         }
     }
 
@@ -507,15 +589,17 @@ public:
         const glm::dvec3 wind = windAt(at, -1);
         std::vector<Collider> worldColliders = colliders(in);
         const glm::dvec3 carried = mCarrier ? carrierAcceleration(in, state, at) * mCarrierInertia : glm::dvec3(0.0);
+        const std::optional<Global> blended = advanceStates(in, state, at.dt);
         for (size_t i = 0; i < mEntries.size(); ++i)
         {
             const Entry& e = mEntries[i];
+            const BoneSettings settings = blended ? settingsFor(e, *blended) : e.settings;
             const Rigid frame = frameOf(in, i);
             const Rigid t = target(in, i);
             BoneState s;
             s.read(&state[e.offset]);
-            const double alpha = e.settings.style.weight * weight * (1.0 - std::clamp(pin(in, i), 0.0, 1.0));
-            if (alpha < kSmall || !e.settings.relevant())
+            const double alpha = boneAlpha(settings, in, i, weight);
+            if (alpha < kSmall || !settings.relevant())
             {
                 // Suppressed bones still anchor their children, but hold no stale state.
                 overlap::reset(s, t.p, t.q);
@@ -530,7 +614,7 @@ public:
             ctx.force = toFrame * (mWindStrength != 0.0 ? wind + windAt(at, int(i)) : glm::dvec3(0.0));
             ctx.carried = toFrame * carried;
             ctx.stretchAxis = e.stretchAxis;
-            integrate(e.settings, s, t.p, delayed, at.dt, ctx);
+            integrate(settings, s, t.p, delayed, at.dt, ctx);
             if (e.collide)
                 for (const Collider& wc : worldColliders)
                 {
@@ -558,19 +642,21 @@ public:
         std::vector<Pose> poses(n);
         std::vector<Collider> worldColliders = colliders(in);
         const double weight = in[16];
+        const std::optional<Global> blended = currentStates(state);
         for (size_t i = 0; i < n; ++i)
         {
             const Entry& e = mEntries[i];
+            const BoneSettings settings = blended ? settingsFor(e, *blended) : e.settings;
             authored[i] = getMatrix(&in[entryBase(i)]);
             frames[i] = frameOf(in, i);
             targets[i] = target(in, i);
             BoneState s;
             s.read(&state[e.offset]);
-            const double alpha = e.settings.style.weight * weight * (1.0 - std::clamp(pin(in, i), 0.0, 1.0));
+            const double alpha = boneAlpha(settings, in, i, weight);
             poses[i].position = targets[i].p;
             poses[i].rotation = targets[i].q;
-            if (alpha >= kSmall && e.settings.relevant())
-                poses[i] = compose(e.settings, s, targets[i].p, s.prevTargetRotation, alpha, e.stretchAxis);
+            if (alpha >= kSmall && settings.relevant())
+                poses[i] = compose(settings, s, targets[i].p, s.prevTargetRotation, alpha, e.stretchAxis);
         }
         for (size_t i = 0; i < n; ++i)
         {
@@ -629,7 +715,14 @@ private:
         NodeId override = kNoNode;
         int pinAttr = -1;
         int ancestor = -1;
+        /** The chain's settings at this joint, before the Overlap node's multipliers and the joint's own scales. */
+        BoneSettings base;
+        double stiffnessScale = 1.0;
+        double exaggerationScale = 1.0;
+        /** base under the Overlap node's own multipliers, which is all of them while it has no states. */
         BoneSettings settings;
+        /** Channels whose values multiply the joint's blend. */
+        std::vector<PlugRef> channels;
         glm::dvec3 stretchAxis{1.0, 0.0, 0.0};
         int delaySteps = 0;
         bool collide = true;
@@ -648,10 +741,113 @@ private:
         double length = 0.0;
     };
 
+    struct State
+    {
+        int64_t id = 0;
+        Global multipliers;
+    };
+
     // Inputs: root world (16), weight (1), each collider's world (16), then per entry its world, its parent's world
-    // (16 each) and its pin.
-    size_t entryBase(size_t i) const { return 17 + mColliders.size() * 16 + i * 33; }
+    // (16 each), its pin and its channel alpha, then the requested state.
+    size_t entryBase(size_t i) const { return 17 + mColliders.size() * 16 + i * 34; }
     double pin(const std::vector<double>& in, size_t i) const { return in[entryBase(i) + 32]; }
+    double channelAlpha(const std::vector<double>& in, size_t i) const { return in[entryBase(i) + 33]; }
+    int64_t requestedState(const std::vector<double>& in) const { return std::llround(in[entryBase(mEntries.size())]); }
+
+    double boneAlpha(const BoneSettings& b, const std::vector<double>& in, size_t i, double weight) const
+    {
+        return b.style.weight * weight * (1.0 - std::clamp(pin(in, i), 0.0, 1.0)) * channelAlpha(in, i);
+    }
+
+    /** The joint's settings under these node-wide multipliers, then its own scales. */
+    BoneSettings settingsFor(const Entry& e, const Global& global) const
+    {
+        BoneSettings r = global.apply(e.base);
+        if (e.override)
+        {
+            r.translation.stiffness *= e.stiffnessScale;
+            r.rotation.stiffness *= e.stiffnessScale;
+            r.translation.damping *= std::sqrt(std::max(e.stiffnessScale, 0.0));
+            r.rotation.damping *= std::sqrt(std::max(e.stiffnessScale, 0.0));
+            r.style.exaggeration *= e.exaggerationScale;
+        }
+        // Disabled: nothing simulates, every output follows the animation.
+        if (!mEnabled)
+            r.style.weight = 0.0;
+        return r;
+    }
+
+    /** "node.attr", or an attribute of the Overlap node, then of the character's top joint. Unknown names are left out. */
+    void addChannel(Graph& g, const Node& o, Entry& e, const std::string& name) const
+    {
+        if (name.empty())
+            return;
+        if (name.find('.') != std::string::npos)
+        {
+            try
+            {
+                e.channels.push_back(g.plug(name));
+            }
+            catch (const std::exception&)
+            {
+            }
+            return;
+        }
+        NodeId top = e.joint;
+        for (NodeId cur = g.parent(e.joint); cur; cur = g.parent(cur))
+            if (Node* n = g.node(cur); n && isJoint(*n))
+                top = cur;
+        for (NodeId id : {o.id(), top})
+            if (const int a = attr(*g.node(id), name.c_str()); a >= 0)
+            {
+                e.channels.push_back({id, a, -1});
+                return;
+            }
+    }
+
+    /** A state's multipliers; 1 throughout for none (0) or an id no state has. */
+    Global stateMultipliers(int64_t id) const
+    {
+        for (const State& s : mStates)
+            if (s.id == id)
+                return s.multipliers;
+        return {};
+    }
+
+    /** Where the blend in the state block has got to. */
+    Global blendedState(const double* b) const
+    {
+        const double t = mBlendTime > kSmall ? std::clamp(b[1] / mBlendTime, 0.0, 1.0) : 1.0;
+        return lerpGlobal(globalFrom(b + 2), stateMultipliers(int64_t(b[0])), t);
+    }
+
+    /** The Overlap node's multipliers times its states' blend; nothing without states. */
+    std::optional<Global> currentStates(const std::vector<double>& state) const
+    {
+        if (mStates.empty())
+            return std::nullopt;
+        return multiplyGlobal(mGlobal, blendedState(&state[mStateBase]));
+    }
+
+    /**
+     * Steps the state blend. A new request blends from wherever the last blend had got to, so a switch never jumps,
+     * even mid-blend. Returns the multipliers for this step.
+     */
+    std::optional<Global> advanceStates(const std::vector<double>& in, std::vector<double>& state, double dt) const
+    {
+        if (mStates.empty())
+            return std::nullopt;
+        double* b = &state[mStateBase];
+        if (const int64_t want = requestedState(in); want != int64_t(b[0]))
+        {
+            const std::array<double, kGlobalCount> from = globalValues(blendedState(b));
+            std::copy(from.begin(), from.end(), b + 2);
+            b[0] = double(want);
+            b[1] = 0.0;
+        }
+        b[1] = std::min(b[1] + dt, mBlendTime);
+        return currentStates(state);
+    }
 
     Rigid frameOf(const std::vector<double>& in, size_t i) const
     {
@@ -753,6 +949,11 @@ private:
     NodeId mCarrier = kNoNode;
     double mCarrierInertia = 1.0;
     size_t mCarrierBase = 0;
+    Global mGlobal;
+    std::vector<State> mStates;
+    int mStateAttr = -1;
+    double mBlendTime = 0.2;
+    size_t mStateBase = 0;
 };
 
 bool registerTypes(ext::Context& ctx)
@@ -773,9 +974,9 @@ bool registerTypes(ext::Context& ctx)
         boolean("enabled", true, "Simulate. Off, every joint follows its animation."),
         string("root", "The character's root joint, the frame of the character-root space. Empty: the top joint above the first chain."),
         whole("startFrame", 0, "Frame the simulation starts from, at rest on the animation."),
-        limited(whole("substeps", 2, "Simulation steps per frame. More is more accurate; the result never depends on playback."), 1.0, 64.0),
+        limited(whole("substeps", 2, "Simulation steps per frame. More is more accurate. The result never depends on playback."), 1.0, 64.0),
         choice("space", 1, {"world", "characterRoot", "parent"},
-               "Frame the deviation lives in: world, the character root (travel doesn't drag the chains) or each joint's parent."),
+               "Frame the deviation is measured in: world, the character root (travel doesn't drag the chains) or each joint's parent."),
         vector3("gravity", {0.0, -980.0, 0.0}, "Gravity, cm/s^2, scaled by each chain's gravity scale."),
         vector3("windDirection", {1.0, 0.0, 0.0}, "Wind direction, world space."),
         limited(number("windStrength", 0.0, "Wind acceleration, cm/s^2, scaled by each chain's wind scale."), 0.0),
@@ -792,10 +993,16 @@ bool registerTypes(ext::Context& ctx)
         number("gravityMultiplier", 1.0, "Multiplies every chain's gravity scale."),
         limited(number("exaggerationScale", 1.0, "Multiplies every chain's exaggeration."), 0.0),
         limited(number("squashScale", 1.0, "Multiplies every chain's squash and stretch."), 0.0),
+        limited(number("forceScale", 1.0, "Multiplies every chain's force scale."), 0.0),
+        limited(number("torqueScale", 1.0, "Multiplies every chain's torque scale."), 0.0),
+        limited(AttrDef{.name = "state", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable | AttrKeyable,
+                        .doc = "The active state's id, whose multipliers apply on top of these. 0 is none. Key it with stepped keys."},
+                0.0),
+        limited(number("stateBlend", 0.2, "Seconds a change of state takes to blend in."), 0.0),
         boolean("preview", true, "Draw the simulated chains in the viewport, simulating as the time changes."),
         string(sim::kRecordingsAttr, "Layers recorded from this simulation, muted while it samples its inputs.", hidden),
-        string("carrier", "Carried motion: a transform (saddle, seat) whose space the chains simulate in, overriding space."),
-        limited(number("carrierInertia", 1.0, "Share of the carrier's acceleration the chains feel: 1 like the world, 0 carried rigidly."), 0.0),
+        string("carrier", "A transform (saddle, seat) whose space the chains simulate in. It overrides space."),
+        limited(number("carrierInertia", 1.0, "Share of the carrier's acceleration the chains feel. 1 is like the world, 0 moves them rigidly with it."), 0.0),
     };
 
     NodeType chain{.name = kChainType,
@@ -810,7 +1017,7 @@ bool registerTypes(ext::Context& ctx)
         boolean("enabled", true, "Simulate this chain."),
         limited(number("bias", 0.0, "Where the motion concentrates: 0 even, +1 fades out toward the root, -1 toward the tip."), -1.0, 1.0),
         limited(number("falloff", 1.0, "Shape of the bias: 1 linear, above 1 holds the strong end longer."), 0.01),
-        limited(number("tipStiffness", 1.0, "Stiffness multiplier at the tip; damping follows so the bounce stays the same."), 0.01),
+        limited(number("tipStiffness", 1.0, "Stiffness multiplier at the tip. Damping follows so the bounce stays the same."), 0.01),
         limited(number("tipExaggeration", 1.0, "Exaggeration multiplier at the tip, for a whip that grows to the end."), 0.0),
         boolean("distribute", true, "The settings are the whole chain's motion, not every joint's: shares are normalised."),
         limited(number("translationWeight", 1.0, "How much of the positional deviation is applied."), 0.0, 1.0),
@@ -825,14 +1032,18 @@ bool registerTypes(ext::Context& ctx)
         number("velocityInfluence", 0.0, "Trail behind the motion in proportion to its speed."),
         number("accelerationInfluence", 0.0, "Snap on acceleration and deceleration."),
         number("gravityScale", 0.0, "Share of the gravity: the joint sags about gravity * scale / stiffness."),
-        number("windScale", 1.0, "Share of the wind."),
+        number("forceScale", 1.0, "Share of the wind and other external force."),
+        number("torqueScale", 1.0, "Share of the external torque."),
+        number("windScale", 1.0, "Share of both the force and the torque, as older scenes stored it.", hidden),
         limited(number("exaggeration", 1.0, "Scales the deviation on output: 1 simulated, 1.5 cartoony, 2 strongly exaggerated."), 0.0),
         limited(number("blend", 1.0, "Blend between the animation and the simulated pose."), 0.0, 1.0),
+        string("alphaChannel", "A channel scaling the blend, clamped to 0..1: node.attr, or an attribute of the Overlap node or "
+                               "the top joint. Empty or missing is 1."),
         number("squash", 0.0, "Squash and stretch from the deviation: 0 off, negative inverts."),
         limited(number("squashReference", 10.0, "Deviation that reaches the full squash, cm."), 0.0),
         limited(number("squashSmoothing", 0.08, "Seconds the stretch takes to follow the deviation."), 0.0),
         limited(number("squashRestAdapt", 0.5, "Seconds a deviation holds before it counts as the new neutral. 0 measures from the animation."), 0.0),
-        choice("stretchAxis", 0, {"auto", "x", "y", "z"}, "Axis the joint stretches along; auto points at its first child."),
+        choice("stretchAxis", 0, {"auto", "x", "y", "z"}, "Axis the joint stretches along. auto points at its first child."),
         boolean("preserveVolume", true, "Thin the other axes as the joint stretches."),
         limited(number("squashMin", 0.6, "Smallest scale along the axis."), 0.01, 1.0),
         limited(number("squashMax", 1.8, "Largest scale along the axis."), 1.0),
@@ -853,9 +1064,32 @@ bool registerTypes(ext::Context& ctx)
         string("joint", "The joint these settings apply to."),
         boolean("enabled", true, "Simulate this joint. Off, it follows its animation."),
         limited(number("pin", 0.0, "Pin the joint to its animation: 1 holds it exactly, 0 lets it overlap freely. Keyable.", AttrKeyable), 0.0, 1.0),
-        limited(number("delay", -1.0, "Frames this joint's rotation lags its animation; negative uses the chain's."), -1.0),
+        limited(number("delay", -1.0, "Frames this joint's rotation lags its animation. Negative uses the chain's."), -1.0),
         limited(number("stiffnessScale", 1.0, "Multiplies the chain's stiffness here."), 0.0),
         limited(number("exaggerationScale", 1.0, "Multiplies the chain's exaggeration here."), 0.0),
+        string("alphaChannel", "A channel scaling this joint's blend, on top of the chain's: node.attr, or an attribute of the "
+                               "Overlap node or the top joint. Empty or missing is 1."),
+    };
+
+    NodeType state{.name = kStateType,
+                   .base = transform,
+                   .dag = true,
+                   .doc = "A named set of Overlap multipliers. The Overlap node's state attribute picks one by id and blends to it.",
+                   .icon = "adjustments",
+                   .create = transform->create};
+    state.ownAttrs = {
+        limited(whole("id", 0, "The number the Overlap node's state attribute uses for this state."), 1.0),
+        limited(number("weight", 1.0, "Multiplies every joint's blend."), 0.0, 1.0),
+        limited(number("stiffnessScale", 1.0, "Multiplies every chain's stiffness."), 0.0),
+        limited(number("dampingScale", 1.0, "Multiplies every chain's damping."), 0.0),
+        limited(number("maxOffsetScale", 1.0, "Multiplies every chain's max offset."), 0.0),
+        limited(number("maxAngleScale", 1.0, "Multiplies every chain's max angle."), 0.0),
+        limited(number("inertiaScale", 1.0, "Multiplies every chain's inertia."), 0.0),
+        number("gravityMultiplier", 1.0, "Multiplies every chain's gravity scale."),
+        limited(number("exaggerationScale", 1.0, "Multiplies every chain's exaggeration."), 0.0),
+        limited(number("squashScale", 1.0, "Multiplies every chain's squash and stretch."), 0.0),
+        limited(number("forceScale", 1.0, "Multiplies every chain's force scale."), 0.0),
+        limited(number("torqueScale", 1.0, "Multiplies every chain's torque scale."), 0.0),
     };
 
     NodeType collider{.name = kColliderType,
@@ -872,9 +1106,9 @@ bool registerTypes(ext::Context& ctx)
     };
 
     lila::scene::relocate::registerWorldAttrs(o.name, {.directions = {"gravity", "windDirection"}});
-    for (const NodeType* t : {&chain, &joint, &collider})
+    for (const NodeType* t : {&chain, &joint, &collider, &state})
         lila::scene::relocate::registerNeutral(t->name);
-    for (NodeType* t : {&o, &chain, &joint, &collider})
+    for (NodeType* t : {&o, &chain, &joint, &collider, &state})
         if (!types::registerType(ctx, std::move(*t)))
             return false;
     return true;
@@ -903,6 +1137,28 @@ NodeId overlapFor(Graph& g, NodeId root)
         if (Node* n = g.node(id); n && n->type().name == kOverlapType && named(g, text(*n, "root")) == g.node(root))
             return id;
     return kNoNode;
+}
+
+/** The overlap flag, else the selected Overlap node, else the scene's only one. */
+NodeId overlapArg(Graph& g, const Args& a, const char* cmd)
+{
+    if (a.has("overlap"))
+    {
+        Node* n = g.find(a.get<std::string>("overlap"));
+        if (!n || n->type().name != kOverlapType)
+            throw CommandError(std::string(cmd) + ": " + a.get<std::string>("overlap") + " is not an Overlap node");
+        return n->id();
+    }
+    for (NodeId id : g.selection())
+        if (Node* n = g.node(id); n && n->type().name == kOverlapType)
+            return id;
+    std::vector<NodeId> all;
+    for (NodeId id : g.nodes())
+        if (Node* n = g.node(id); n && n->type().name == kOverlapType)
+            all.push_back(id);
+    if (all.size() != 1)
+        throw CommandError(std::string(cmd) + ": select an Overlap node or pass overlap");
+    return all.front();
 }
 
 std::vector<NodeId> jointArgs(Graph& g, const Args& a, const char* cmd)
@@ -975,7 +1231,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "createOverlapCollider",
         .doc = "Make an Overlap collider (sphere or capsule), parented to a node so it follows it. Returns its name.",
-        .positionalDoc = "parent (default the first selected node; none for world)",
+        .positionalDoc = "parent (default the first selected node, or none for world)",
         .flags = {
             {"shape", "sh", T::String, "sphere", "sphere | capsule", {"sphere", "capsule"}},
             {"radius", "r", T::Float, 5.0, "Radius, cm.", {}, {}, 0.0},
@@ -1020,7 +1276,7 @@ void registerCommands(ext::Context& ctx)
                 const std::string name = g.node(j)->name();
                 NodeId o = overlapFor(g, topJoint(g, j));
                 if (!o)
-                    throw CommandError("addOverlapJoint: " + g.path(j) + " has no Overlap; run createOverlap first");
+                    throw CommandError("addOverlapJoint: " + g.path(j) + " has no Overlap. RuncreateOverlap first");
                 NodeId settings = kNoNode;
                 for (NodeId s : descendantsOfType(g, o, kJointType))
                     if (named(g, text(*g.node(s), "joint")) == g.node(j))
@@ -1037,6 +1293,66 @@ void registerCommands(ext::Context& ctx)
                 out.push_back(g.node(settings)->path());
             }
             return out;
+        },
+    });
+
+    ctx.registerCommand({
+        .name = "addOverlapState",
+        .doc = "A named state on an Overlap node: a set of multipliers its state attribute can switch to, blended over its "
+               "stateBlend. Returns the state node.",
+        .positionalDoc = "name of the state",
+        .flags = {
+            nodeFlag({"overlap", "o", T::String, nullptr, "The Overlap node. Default: the selected one, or the scene's only one."}, kOverlapType),
+        },
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            const std::vector<std::string> objs = a.objects();
+            if (objs.size() != 1 || objs.front().empty())
+                throw CommandError("addOverlapState: name the state");
+            const NodeId o = overlapArg(g, a, "addOverlapState");
+            int64_t id = 1;
+            for (NodeId s : descendantsOfType(g, o, kStateType))
+            {
+                if (g.node(s)->name() == objs.front())
+                    throw CommandError("addOverlapState: " + g.path(o) + " already has a state named " + objs.front());
+                id = std::max(id, integer(*g.node(s), "id") + 1);
+            }
+            // The node's name is the state's name, so renaming it in the Outliner renames the state.
+            const NodeId s = g.createNode(*types::find(kStateType), objs.front(), o)->id();
+            g.setValue({s, attr(*g.node(s), "id"), -1}, id);
+            return g.node(s)->path();
+        },
+    });
+
+    ctx.registerCommand({
+        .name = "setOverlapState",
+        .doc = "Switch an Overlap node to one of its states by name, or to none. With key, sets a stepped key at the current time. "
+               "Returns the state's id.",
+        .positionalDoc = "state name, or none",
+        .flags = {
+            nodeFlag({"overlap", "o", T::String, nullptr, "The Overlap node. Default: the selected one, or the scene's only one."}, kOverlapType),
+            {"key", "k", T::Bool, false, "Key the state attribute."},
+        },
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            const std::vector<std::string> objs = a.objects();
+            if (objs.size() != 1)
+                throw CommandError("setOverlapState: name one state, or none");
+            const NodeId o = overlapArg(g, a, "setOverlapState");
+            int64_t id = -1;
+            if (objs.front() == "none" || objs.front().empty())
+                id = 0;
+            for (NodeId s : descendantsOfType(g, o, kStateType))
+                if (g.node(s)->name() == objs.front())
+                    id = integer(*g.node(s), "id");
+            if (id < 0)
+                throw CommandError("setOverlapState: " + g.path(o) + " has no state named " + objs.front());
+            const std::string plug = g.path(o) + ".state";
+            if (a.get<bool>("key", false))
+                ops::execute("setKeyframe", {{"args", {plug}}, {"value", double(id)}, {"inTangentType", "step"}, {"outTangentType", "step"}});
+            else
+                g.setValue({o, attr(*g.node(o), "state"), -1}, id);
+            return id;
         },
     });
 }

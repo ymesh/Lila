@@ -609,10 +609,10 @@ json routeIssues(const Heightfield& h, const CoastResult& r)
             const size_t kw = size_t(std::min_element(st.width.begin(), st.width.end()) - st.width.begin());
             if (st.minDepth < craft->minDepth)
                 issue("channelShallow", about, {st.points[kd].x, c.waterLevel, st.points[kd].y},
-                      std::format("{:.0f} cm deep at its shallowest; a {} needs {:.0f}", st.minDepth, craft->label, craft->minDepth));
+                      std::format("{:.0f} cm deep at its shallowest, but a {} needs {:.0f}", st.minDepth, craft->label, craft->minDepth));
             if (st.minWidth < craft->minWidth)
                 issue("channelNarrow", about, {st.points[kw].x, c.waterLevel, st.points[kw].y},
-                      std::format("{:.0f} cm wide at its narrowest; a {} needs {:.0f}", st.minWidth, craft->label, craft->minWidth));
+                      std::format("{:.0f} cm wide at its narrowest, but a {} needs {:.0f}", st.minWidth, craft->label, craft->minWidth));
         }
     }
     for (const Lane& l : r.lanes)
@@ -644,7 +644,7 @@ json routeIssues(const Heightfield& h, const CoastResult& r)
             }
             if (worstShort > 1.0)
                 issue("airClearance", l.id, l.points[worst],
-                      std::format("clears the ground by {:.0f} cm; a {} needs {:.0f} there", low, craft->label, need));
+                      std::format("clears the ground by {:.0f} cm, but a {} needs {:.0f} there", low, craft->label, need));
             continue;
         }
         size_t dry = 0, firstDry = 0;
@@ -678,9 +678,9 @@ json routeIssues(const Heightfield& h, const CoastResult& r)
                 }
             }
             if (minD < craft->minDepth)
-                issue("laneShallow", l.id, l.points[kd], std::format("{:.0f} cm deep at its shallowest; a {} needs {:.0f}", minD, craft->label, craft->minDepth));
+                issue("laneShallow", l.id, l.points[kd], std::format("{:.0f} cm deep at its shallowest, but a {} needs {:.0f}", minD, craft->label, craft->minDepth));
             if (minW < craft->minWidth)
-                issue("laneNarrow", l.id, l.points[kw], std::format("{:.0f} cm clear at its narrowest; a {} needs {:.0f}", minW, craft->label, craft->minWidth));
+                issue("laneNarrow", l.id, l.points[kw], std::format("{:.0f} cm clear at its narrowest, but a {} needs {:.0f}", minW, craft->label, craft->minWidth));
         }
         if (r.mainComponent >= 0 && l.component != r.mainComponent)
             issue("laneDisconnected", l.id, l.points.front(), "not joined to the main boat network");

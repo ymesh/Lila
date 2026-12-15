@@ -36,8 +36,8 @@ const char* strokeFieldName(StrokeField field) {
 std::string sculptRefusal(const BrushToolSettings& s) {
     using Tool = BrushToolSettings::Tool;
     const char* why = "GroomLab sculpt: only shaping brushes (comb, smooth, lift, length, twist, straighten, attract, "
-                      "cut) shape a Sculpt node's guides (pick no Sculpt node to place, draw, erase, paint "
-                      "or part)";
+                      "cut) shape a Sculpt node's guides. Pick no Sculpt node to place, draw, erase, paint "
+                      "or part";
     if (s.tool != Tool::Brush || s.paintsScalp()) return why;
     switch (s.brush.mode) {
         case BrushMode::Comb:
@@ -156,7 +156,7 @@ BrushSettings BrushTool::pressed() const {
         // value is 0 (grayCtrlTarget; a color map's inverse color is MapDab's); Cut grows instead.
         // Comb, Slide, Smooth, Straighten and Erase have no opposite: Ctrl leaves them as they are.
         switch (b.mode) {
-            case BrushMode::Attribute: b.value = grayCtrlTarget(b.value); break;
+            case BrushMode::Attribute: b.value = settings.ctrlOneMinus ? 1.0f - std::clamp(b.value, 0.0f, 1.0f) : grayCtrlTarget(b.value); break;
             case BrushMode::Cut: b.mode = BrushMode::Length; break;
             case BrushMode::Lift:
             case BrushMode::Length:
@@ -509,7 +509,7 @@ bool BrushTool::beginMapStroke(StrokeHost& host) {
         std::vector<float> values = vertexMapToPaint(host.scalpMaps(), paintMapName_, workingChannels_, paintScalp_->pointCount(), &restarted);
         if (restarted) {
             host.warn("GroomLab paint: map " + paintMapName_ +
-                      " was painted on a scalp with another vertex count; painting starts it over here");
+                      " was painted on a scalp with another vertex count, so painting starts it over here");
         }
         workingVertexMap_ = std::make_shared<std::vector<float>>(std::move(values));
         startingVertexMap_ = std::make_shared<const std::vector<float>>(*workingVertexMap_);

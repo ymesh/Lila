@@ -453,12 +453,12 @@ void afterPattern(Layout& l, const Ground& g, const Options& o)
             for (const Vec2& q : poly.pts)
                 if (!contains(l.outline.pts, q))
                 {
-                    gen.warnings.push_back("district " + gen.districts.back() + " reaches past the settlement's outline; it is laid as given");
+                    gen.warnings.push_back("district " + gen.districts.back() + " reaches past the settlement's outline and is laid as given");
                     break;
                 }
         if (poly.pts.empty())
         {
-            gen.warnings.push_back("district " + gen.districts.back() + " lies outside the settlement; skipped");
+            gen.warnings.push_back("district " + gen.districts.back() + " lies outside the settlement and was skipped");
             continue;
         }
         // The district's own streets replace what the settlement grew there; main roads through it stay.

@@ -472,7 +472,7 @@ std::vector<float> squaredDistances(const std::vector<uint8_t>& set, int w, int 
 
 const std::vector<std::string>& stampModeNames()
 {
-    static const std::vector<std::string> n = {"flatten", "carve", "raise", "blend", "plinth", "terraced", "stilts"};
+    static const std::vector<std::string> n = {"flatten", "carve", "raise", "blend", "plinth", "terraced", "stilts", "mask"};
     return n;
 }
 
@@ -884,7 +884,8 @@ StampResult applyStamp(Heightfield& h, const Stamp& s, const Footprint& f)
             lo = glm::min(lo, p);
             hi = glm::max(hi, p);
         }
-    if (s.skirtGrade > 0.0 && s.edge != StampEdge::Wall && s.falloff > 0.0 && s.mode != StampMode::Plinth && s.mode != StampMode::Stilts)
+    if (s.skirtGrade > 0.0 && s.edge != StampEdge::Wall && s.falloff > 0.0 && s.mode != StampMode::Plinth && s.mode != StampMode::Stilts &&
+        s.mode != StampMode::Mask)
     {
         Stamp widened = s;
         widened.skirtGrade = 0.0;
@@ -976,7 +977,7 @@ StampResult applyStamp(Heightfield& h, const Stamp& s, const Footprint& f)
     std::vector<float> dist;
     if (skirt)
         dist = distanceTransform(core, r.w(), r.d());
-    const bool moves = s.mode != StampMode::Plinth && s.mode != StampMode::Stilts;
+    const bool moves = s.mode != StampMode::Plinth && s.mode != StampMode::Stilts && s.mode != StampMode::Mask;
     std::vector<std::vector<float>*> masks;
     for (const std::string& m : s.masks)
         if (!m.empty())

@@ -493,7 +493,7 @@ CustomTubeShapePtr makeCustomTubeShape(const std::string& name, const std::vecto
         lu = std::numeric_limits<float>::max(), hu = -lu, lv = lu, hv = -lu;
         for (const SectionPoint& p : dense) lu = std::min(lu, p.u), hu = std::max(hu, p.u), lv = std::min(lv, p.v), hv = std::max(hv, p.v);
         if (!(hu - lu > 1e-3f * size) || !(hv - lv > 1e-3f * size)) {
-            throw std::invalid_argument("tube shape '" + name + "': the points lie on a line; give the outline width and height");
+            throw std::invalid_argument("tube shape '" + name + "': the points lie on a line. Give the outline width and height");
         }
         const float cu = 0.5f * (lu + hu), cv = 0.5f * (lv + hv), su = 2.0f / (hu - lu), sv = 2.0f / (hv - lv);
         for (SectionPoint& p : pts) p = {(p.u - cu) * su, (p.v - cv) * sv};
@@ -502,11 +502,11 @@ CustomTubeShapePtr makeCustomTubeShape(const std::string& name, const std::vecto
     if (signedArea2(denseCurve(pts, smooth, per)) < 0.0f) std::reverse(pts.begin(), pts.end());  // counter-clockwise
     dense = denseCurve(pts, smooth, per);
     if (!simplePolygon(dense)) {
-        throw std::invalid_argument("tube shape '" + name + "': the outline crosses itself; move the points so its edges don't cross");
+        throw std::invalid_argument("tube shape '" + name + "': the outline crosses itself. Move the points so its edges don't cross");
     }
     if (polygonDistance(dense, 0.0f, 0.0f) < 0.02f) {
         throw std::invalid_argument("tube shape '" + name +
-                                    "': the outline must enclose its center (the guide runs through it); keep the middle of "
+                                    "': the outline must enclose its center (the guide runs through it). Keep the middle of "
                                     "the square inside the shape");
     }
     auto shape = std::make_shared<CustomTubeShape>();

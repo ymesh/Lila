@@ -279,6 +279,41 @@ TEST_CASE("masonry: stone meshes are closed, outward and fill their box")
     }
 }
 
+TEST_CASE("masonry: rounded stones are closed, soft, inside their box, and take rounded bites for chips")
+{
+    for (uint32_t seed = 0; seed < 16; ++seed)
+        for (const double round : {0.3, 1.0})
+        {
+            StoneShape s;
+            s.seed = seed;
+            s.roundness = round;
+            s.chips = seed % 2 ? 1.0 : 0.0;
+            s.chipSize = seed % 4 == 1 ? 0.6 : 0.0;
+            const geo::Mesh m = stoneMesh(s);
+            CAPTURE(seed);
+            CAPTURE(round);
+            CHECK(closedManifold(m));
+            const double box = s.size.x * s.size.y * s.size.z;
+            CHECK(signedVolume(m) > box * 0.5);
+            CHECK(signedVolume(m) <= box + 1e-6);
+            const geo::Bounds b = m.bounds();
+            CHECK(b.max.x <= s.size.x * 0.5 + 1e-6);
+            CHECK(b.max.y <= s.size.y * 0.5 + 1e-6);
+            CHECK(b.max.z <= s.size.z * 0.5 + 1e-6);
+            // Far more faces than the 26 of a chamfered stone, and the fillets are soft; bites leave creases at their rims.
+            CHECK(m.numFaces() > 100);
+            const std::span<const bool> hard = m.edgeAttrs().get<bool>(geo::attr::kHard);
+            REQUIRE(!hard.empty());
+            CHECK(std::count(hard.begin(), hard.end(), true) < std::ptrdiff_t(hard.size() / (s.chips > 0.0 ? 2 : 4)));
+        }
+    // The clean level standing in for a rounded stone has a wider chamfer than the plain one.
+    StoneShape plain;
+    plain.detail = Detail::Clean;
+    StoneShape round = plain;
+    round.roundness = 1.0;
+    CHECK(signedVolume(stoneMesh(round)) < signedVolume(stoneMesh(plain)));
+}
+
 TEST_CASE("masonry: the core is closed and recessed behind the faces")
 {
     WallParams p;
@@ -420,9 +455,12 @@ TEST_CASE("masonry: the ship plan places every stone once, chunk by chunk, in Un
         if (g["key"] == "abc:core")
         {
             CHECK(g["mode"] == "actors");
+            CHECK_FALSE(g.value("small", false));
             continue;
         }
         CHECK(g["mode"] == "hism");
+        // Single stones are flagged so the send can leave them out of Lumen's distance fields and indirect lighting.
+        CHECK(g.value("small", false));
         CHECK(g["key"].get<std::string>().rfind("abc:", 0) == 0);
         const int asset = g["asset"].get<int>();
         for (const json& p : g["placements"])

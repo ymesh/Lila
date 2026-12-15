@@ -26,7 +26,7 @@ def open_api(symbol=""):
 
 
 def update():
-    """Download the latest docs for this version in the background; the result shows in the status line."""
+    """Download the latest docs for this version in the background. The result shows in the status line."""
     ops.docsUpdate()
 
 

@@ -6,6 +6,7 @@
 #include "scene/SceneCommands.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
+#include "ui/MenuColumns.h"
 #include "ui/TearOff.h"
 #include "ui/TearOffLogic.h"
 #include "ui/ViewportHooks.h"
@@ -22,8 +23,14 @@
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QProxyStyle>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScreen>
 #include <QStyleFactory>
+#include <QWheelEvent>
+
+#include <set>
 
 using namespace lila::ui;
 
@@ -216,6 +223,127 @@ TEST_CASE("clicking a section title tears off only that section")
     QDockWidget* again = window.findChild<QDockWidget*>("tearoff:Mesh/#Combine");
     REQUIRE(again);
     CHECK(row(again, "Separate"));
+}
+
+namespace
+{
+/** Fusion with wrapping menus, as Lila's own style has. */
+class WrappingMenus : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
+    {
+        return hint == SH_Menu_Scrollable ? 0 : QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+};
+} // namespace
+
+TEST_CASE("menu columns break between sections, and inside one only when it is taller than a column")
+{
+    CHECK(menuColumns::pack({{10, 10}, {10, 10}}, 100).empty());
+    CHECK(menuColumns::pack({{10, 10, 10}, {10, 10, 10}, {10, 10}}, 50) == std::vector<int>{3});
+    CHECK(menuColumns::pack({{10, 10}, {10, 10, 10, 10, 10, 10, 10}}, 40) == std::vector<int>{2, 6});
+}
+
+TEST_CASE("a menu too tall for the screen opens below its menu bar in columns that start at sections")
+{
+    QApplication::setStyle(new WrappingMenus(QStyleFactory::create("Fusion")));
+    menuColumns::install();
+    QMainWindow window;
+    window.setCentralWidget(new QWidget);
+    QMenu* display = tearoff::enable(window.menuBar()->addMenu("Display"));
+    std::vector<QAction*> sections;
+    QAction* last = nullptr;
+    int triggered = 0;
+    for (int s = 0; s < 8; ++s)
+    {
+        sections.push_back(display->addSection(QString("Section %1").arg(s)));
+        for (int i = 0; i < 9; ++i)
+            last = display->addAction(QString("Row %1 %2").arg(s).arg(i));
+    }
+    QObject::connect(last, &QAction::triggered, [&] { ++triggered; });
+    window.show();
+    settleBriefly();
+
+    QMenuBar* bar = window.menuBar();
+    const int barBottom = bar->mapToGlobal(bar->actionGeometry(display->menuAction()).bottomLeft()).y() + 1;
+    display->popup(QPoint(bar->mapToGlobal(QPoint(0, 0)).x(), barBottom));
+    settleBriefly();
+    const QRect screen = display->screen()->availableGeometry();
+    CHECK(display->y() >= barBottom);
+    CHECK(display->geometry().bottom() <= screen.bottom());
+
+    std::set<int> columns;
+    for (QAction* a : display->actions())
+        if (!menuColumns::isSpacer(a))
+        {
+            const QRect r = display->actionGeometry(a);
+            columns.insert(r.x());
+            CHECK(display->rect().contains(r.center()));
+        }
+    CHECK(columns.size() > 1);
+    // A section and its rows share a column.
+    for (int s = 0; s < 8; ++s)
+    {
+        const int x = display->actionGeometry(sections[size_t(s)]).x();
+        const QList<QAction*> all = display->actions();
+        const qsizetype at = all.indexOf(sections[size_t(s)]);
+        for (qsizetype k = at + 1; k < all.size() && !all[k]->isSeparator(); ++k)
+            if (!menuColumns::isSpacer(all[k]))
+                CHECK(display->actionGeometry(all[k]).x() == x);
+    }
+
+    const QPoint rowAt = display->actionGeometry(last).center();
+    QMouseEvent move(QEvent::MouseMove, rowAt, display->mapToGlobal(rowAt), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &move);
+    QMouseEvent press(QEvent::MouseButtonPress, rowAt, display->mapToGlobal(rowAt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, rowAt, display->mapToGlobal(rowAt), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &release);
+    settleBriefly();
+    CHECK(triggered == 1);
+    CHECK_FALSE(display->isVisible());
+    for (QAction* a : display->actions())
+        CHECK_FALSE(menuColumns::isSpacer(a));
+
+    display->popup(QPoint(bar->mapToGlobal(QPoint(0, 0)).x(), barBottom));
+    settleBriefly();
+    const QPoint at(display->width() / 2, 3 + display->style()->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, display));
+    QMouseEvent tearPress(QEvent::MouseButtonPress, at, display->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &tearPress);
+    QMouseEvent tearRelease(QEvent::MouseButtonRelease, at, display->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(display, &tearRelease);
+    settleBriefly();
+    QDockWidget* dock = window.findChild<QDockWidget*>("tearoff:Display");
+    REQUIRE(dock);
+    CHECK(screen.contains(dock->geometry()));
+    CHECK(row(dock, "Row 7 8"));
+
+    // Torn off, it keeps the columns: short and wide, each section in one column.
+    auto* panel = qobject_cast<tearoff::TearOffPanel*>(dock->widget());
+    REQUIRE(panel);
+    settleBriefly();
+    CHECK(dock->height() <= 640);
+    CHECK(panel->columnCount() > 1);
+    for (int s = 0; s < 8; ++s)
+    {
+        const int x = row(dock, QString("Row %1 0").arg(s))->mapTo(panel, QPoint()).x();
+        for (int i = 1; i < 9; ++i)
+            CHECK(row(dock, QString("Row %1 %2").arg(s).arg(i))->mapTo(panel, QPoint()).x() == x);
+    }
+    // Narrower than its columns, it keeps as many as fit and scrolls.
+    const int torn = panel->columnCount();
+    dock->resize(dock->width() * (torn - 1) / torn + 4, dock->height());
+    settleBriefly();
+    CHECK(panel->columnCount() == torn - 1);
+    // Docked in a narrow side area, one column that scrolls.
+    dock->setFloating(false);
+    window.resize(1000, 600);
+    window.resizeDocks({dock}, {180}, Qt::Horizontal);
+    settleBriefly();
+    CHECK(panel->columnCount() == 1);
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
 }
 
 TEST_CASE("a dragged Create row creates where it is dropped, as one undo step")

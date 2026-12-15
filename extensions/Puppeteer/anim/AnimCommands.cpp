@@ -220,8 +220,8 @@ Clip& clipboard()
 void checkClip(const Stack& s, const char* cmd)
 {
     if (clipboard().track != (s.track != kNoNode))
-        throw CommandError(std::string(cmd) + (clipboard().track ? ": the copied keys are a control track's; paste them onto a track"
-                                                                 : ": the copied keys are character keys; paste them onto the character keys"));
+        throw CommandError(std::string(cmd) + (clipboard().track ? ": the copied keys are a control track's. Paste them onto a track"
+                                                                 : ": the copied keys are character keys. Paste them onto the character keys"));
 }
 
 const FlagDef kKeysFlag{"keys", "k", T::Any, nullptr, "Key index (0 first) or a list of them, as stackerKeys numbers them."};
@@ -262,10 +262,10 @@ void registerStackerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "stackerNudgeGap",
-        .doc = "Lengthen (by > 0) or shorten the gaps after keys by whole frames, retiming everything after; gaps stay at "
-               "least a frame. Returns the keys.",
+        .doc = "Lengthen (by > 0) or shorten the gaps after keys by whole frames, retiming everything after. Gaps are never less "
+               "than a frame. Returns the keys.",
         .positionalDoc = "a node in the character (default the selection)",
-        .flags = {kKeysFlag, {"by", "b", T::Float, 1.0, "Frames to add; negative shortens."}, kTrackFlag},
+        .flags = {kKeysFlag, {"by", "b", T::Float, 1.0, "Frames to add. Negative shortens."}, kTrackFlag},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             Stack s = stackArg(a, "stackerNudgeGap");
@@ -287,7 +287,7 @@ void registerStackerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "stackerCreateKey",
-        .doc = "Make a key after a key, holding that key's pose, one gap later (the gap before it by default); keys after "
+        .doc = "Make a key after a key, holding that key's pose, one gap later (the gap before it by default). Keys after "
                "it move later by the same gap. Returns the new key's index.",
         .positionalDoc = "a node in the character (default the selection)",
         .flags = {{"index", "i", T::Int, nullptr, "The key to follow. Default: the last key before the loop key."},
@@ -296,10 +296,10 @@ void registerStackerCommands(ext::Context& ctx)
             Graph& g = graph();
             Stack s = stackArg(a, "stackerCreateKey");
             if (s.keys.empty())
-                throw CommandError("stackerCreateKey: the character has no keys yet; set one first");
+                throw CommandError("stackerCreateKey: the character has no keys yet. Set one first");
             const size_t i = a.has("index") ? indexOf(a.flags.at("index"), s, "stackerCreateKey") : s.cycleKeys() - 1;
             if (s.isLoopKey(i))
-                throw CommandError("stackerCreateKey: the loop key ends the cycle; pick the key before it");
+                throw CommandError("stackerCreateKey: the loop key ends the cycle. Pick the key before it");
             const double gap = a.has("gap") ? a.get<double>("gap") / fps() : lastGap(s.keys, i, 10.0 / fps());
             if (!(gap > kTimeEps))
                 throw CommandError("stackerCreateKey: the gap must be longer than zero");
@@ -324,7 +324,7 @@ void registerStackerCommands(ext::Context& ctx)
             const std::vector<size_t> keys = keysArg(a, s, "stackerDeleteKey");
             for (size_t i : keys)
                 if (s.isLoopKey(i))
-                    throw CommandError("stackerDeleteKey: key " + std::to_string(i) + " is the loop key; turn the loop off first");
+                    throw CommandError("stackerDeleteKey: key " + std::to_string(i) + " is the loop key. Turn the loop off first");
             for (auto it = keys.rbegin(); it != keys.rend(); ++it)
             {
                 removeKeysAt(g, s.curves, s.keys[*it]);
@@ -345,7 +345,7 @@ void registerStackerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "stackerMarkKey",
-        .doc = "Mark keys as breakdowns or extremes (or clear the mark); marks move with their keys.",
+        .doc = "Mark keys as breakdowns or extremes (or clear the mark). Marks move with their keys.",
         .positionalDoc = "a node in the character (default the selection)",
         .flags = {kKeysFlag, {"mark", "m", T::String, "breakdown", "breakdown | extreme | none", {"breakdown", "extreme", "none"}}},
         .run = [](const Args& a) -> json {
@@ -406,7 +406,7 @@ void registerStackerCommands(ext::Context& ctx)
             Graph& g = graph();
             Stack s = stackArg(a, "stackerPasteKeys");
             if (clipboard().keys.empty())
-                throw CommandError("stackerPasteKeys: nothing copied; run stackerCopyKeys first");
+                throw CommandError("stackerPasteKeys: nothing copied. Run stackerCopyKeys first");
             checkClip(s, "stackerPasteKeys");
             const std::vector<size_t> keys = keysArg(a, s, "stackerPasteKeys");
             KeyWriter w(g, scopeOf(g, s));
@@ -427,13 +427,13 @@ void registerStackerCommands(ext::Context& ctx)
             Stack s = stackArg(a, "stackerInsertKeys");
             const Clip& c = clipboard();
             if (c.keys.empty())
-                throw CommandError("stackerInsertKeys: nothing copied; run stackerCopyKeys first");
+                throw CommandError("stackerInsertKeys: nothing copied. Run stackerCopyKeys first");
             checkClip(s, "stackerInsertKeys");
             if (s.keys.empty())
                 throw CommandError("stackerInsertKeys: the character has no keys yet");
             const size_t i = a.has("index") ? indexOf(a.flags.at("index"), s, "stackerInsertKeys") : s.cycleKeys() - 1;
             if (s.isLoopKey(i))
-                throw CommandError("stackerInsertKeys: the loop key ends the cycle; pick the key before it");
+                throw CommandError("stackerInsertKeys: the loop key ends the cycle. Pick the key before it");
             std::vector<double> at;
             double t = s.keys[i] + lastGap(s.keys, i, 10.0 / fps());
             for (size_t k = 0; k < c.keys.size(); ++k)
@@ -496,7 +496,7 @@ void registerStackerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "stackerResetKeys",
         .doc = "Reset keys to the character's bind or ref pose (any library pose), optionally only some channels. "
-               "Animated channels are keyed; others just take the value. Returns the channel keys set.",
+               "Animated channels are keyed and others take the value. Returns the channel keys set.",
         .positionalDoc = "a node in the character (default the selection)",
         .flags = {kKeysFlag,
                   {"pose", "p", T::String, "bind", "Library pose: bind, ref or any other.", {}},
@@ -629,7 +629,7 @@ void registerCycleCommands(ext::Context& ctx)
             }
             Stack s = stackOf(g, joints.front(), "cycleSide");
             if (!s.looping())
-                throw CommandError("cycleSide: turn the loop key on first; the cycle ends at it");
+                throw CommandError("cycleSide: turn the loop key on first, because the cycle ends at it");
             const size_t n = s.cycleKeys();
             const std::vector<size_t> src = guarded("cycleSide", [&] { return cycleSideMap(n); });
             std::vector<json> poses;
@@ -644,14 +644,14 @@ void registerCycleCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "walkCycle",
-        .doc = "Generate a looping walk or run for a character whose joints carry semantic labels (from its rig "
+        .doc = "Generate a looping walk or run for a character whose joints have semantic labels (from its rig "
                "template, or UE5-style names: pelvis, spine_01, thigh_l, calf_l, foot_l, ball_l, upperarm_l ...). Keys "
                "one cycle into a new take, in place, from frame 0 to the loop key. Returns the take, frames and joints.",
         .positionalDoc = "a node in the character (default the selection)",
         .flags = {
             {"run", "r", T::Bool, false, "A run: shorter contact, a flight phase, the bounce inverted."},
             {"stride", "sl", T::Float, 50.0, "cm each foot travels under the body while planted.", {}, {}, 0.0},
-            {"speed", "sp", T::Float, 0.0, "cm/s; above zero it sets the cycle length from the stride.", {}, {}, 0.0},
+            {"speed", "sp", T::Float, 0.0, "cm/s. Above zero it sets the cycle length from the stride.", {}, {}, 0.0},
             {"cycleLength", "cl", T::Float, 32.0, "Frames per cycle (two steps) when speed is zero.", {}, {}, 4.0},
             {"bounce", "bo", T::Float, 3.0, "cm the pelvis rises and falls.", {}, {}, 0.0},
             {"stepHeight", "sh", T::Float, 10.0, "cm the swinging foot lifts.", {}, {}, 0.0},
@@ -742,8 +742,8 @@ void registerBankCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "exportTake",
-        .doc = "Write a take (its settings and curves) to a .lilatake JSON file. Layer blend chains are not written; "
-               "merge layers first. Returns the file, the curves written and the channels skipped.",
+        .doc = "Write a take (its settings and curves) to a .lilatake JSON file. Layer blend chains are not written, "
+               "so merge layers first. Returns the file, the curves written and the channels skipped.",
         .positionalDoc = "take",
         .flags = {{"path", "p", T::String, nullptr, "File to write."}},
         .undoable = false,
@@ -895,7 +895,7 @@ void registerBankCommands(ext::Context& ctx)
 bool registerMarksType(ext::Context& ctx)
 {
     NodeType t{.name = kMarksType,
-               .doc = "Puppeteer's breakdown and extreme marks for one character's keys, kept by key time.",
+               .doc = "Puppeteer's breakdown and extreme marks for one character's keys, by key time.",
                .icon = "bookmark",
                .create = [] { return std::make_unique<Node>(); }};
     const uint32_t stored = AttrInput | AttrStorable;

@@ -18,6 +18,7 @@
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "scene/Components.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 
@@ -171,7 +172,7 @@ json curveOp(const std::string& type, const Args& a, bool rpoDefault, const std:
         else
         {
             g.connect({c->id(), CurveShape::kWorldSpace, -1}, {op->id(), inA, -1});
-            result = g.createNode(*types::find("curve"), a.get<std::string>("name", c->name()), kNoNode, true);
+            result = g.createNode(*types::find("curve"), a.get<std::string>("name", duplicate::ownName(*c)), kNoNode, true);
             g.connect({op->id(), outA, -1}, {result->id(), CurveShape::kCreate, -1});
         }
         if (!ch)
@@ -463,7 +464,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "loft",
-        .doc = "Loft a quad mesh through section curves, in order, with live history; rails= steers it with one or two rail curves. "
+        .doc = "Loft a quad mesh through section curves, in order, with live history. Use rails= to steer it with one or two rail curves. "
                "Returns [mesh, curveLoft].",
         .positionalDoc = "sections",
         .flags = withFlags(attrFlags("curveLoft"), {nodeFlag({"rails", "", T::List, nullptr, "One or two rail curves."}, "curve"),
@@ -489,7 +490,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "patchFill",
-        .doc = "Fill four boundary curves (in any order and direction, end to end) with a Coons patch of quads, live. Returns [mesh, curvePatch].",
+        .doc = "Fill four boundary curves (in any order and direction, with their ends meeting) with a Coons patch of quads, live. Returns [mesh, curvePatch].",
         .positionalDoc = "curves",
         .flags = withFlags(attrFlags("curvePatch"), {chFlag(), {"name", "n", T::String, nullptr, "Mesh name; made unique."}}),
         .run = [](const Args& a) -> json {
@@ -517,7 +518,7 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "offsetCurve",
-        .doc = "Offset curves within their plane by distance, trimming loops; makes new curves. Returns them.",
+        .doc = "Offset curves within their plane by distance, trimming loops. Makes new curves and returns them.",
         .positionalDoc = "curves",
         .flags = opFlags("offsetCurve", false),
         .run = [](const Args& a) -> json { return curveOp("offsetCurve", a, false); },
@@ -560,7 +561,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "attachCurve",
         .doc = "Join the second curve onto the first at their nearest ends (merged when they meet, else by a straight or blended span). "
-               "The first curve takes the result; the second is deleted unless keepOriginal. Returns the first.",
+               "The first curve becomes the result, and the second is deleted unless keepOriginal. Returns the first.",
         .positionalDoc = "curve curve",
         .flags = {{"blend", "bl", T::Bool, false, "Join with a smooth span rather than a straight one."},
                   {"keepOriginal", "kp", T::Bool, false, "Keep the second curve."}},
@@ -731,7 +732,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deleteCurvePoints",
-        .doc = "Delete the selected curve points (vertex mode); a spline left too short is removed.",
+        .doc = "Delete the selected curve points (vertex mode). A spline left too short is removed.",
         .run = [](const Args&) -> json {
             Graph& g = graph();
             std::vector<NodeId> nodes;

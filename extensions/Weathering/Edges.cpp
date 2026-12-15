@@ -267,8 +267,8 @@ bool registerEdgeNodes(ext::Context& ctx)
         NodeType t;
         t.name = kChipType;
         t.icon = "hammer";
-        t.doc = "Edge Chip: breaks a mesh's convex edges with chips cut out by a boolean, from noisy realistic breaks to clean faceted "
-                "chunks, keeping the mesh closed. Cut faces get uvs projected in world space. Live: rebuilt whenever the mesh changes.";
+        t.doc = "Edge Chip breaks a mesh's convex edges with chips cut out by a boolean, from noisy realistic breaks to clean faceted "
+                "chunks, keeping the mesh closed. Cut faces get uvs projected in world space. It rebuilds whenever the mesh changes.";
         t.ownAttrs = {
             {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
             param("enabled", PlugType::Bool, true, "Turn the chips off without removing them."),
@@ -281,7 +281,7 @@ bool registerEdgeNodes(ext::Context& ctx)
             param("bevel", PlugType::Float, 0.0, "Bevel the sharp edges first, cm; 0 for none.", 0.0),
             param("uvScale", PlugType::Float, 100.0, "cm per uv unit on the cut faces.", 0.001),
             {.name = "material", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-             .doc = "Material slot of the cut faces; empty uses the slot of the face each chip breaks."},
+             .doc = "Material slot of the cut faces. Empty uses the slot of the face each chip breaks."},
             param("seed", PlugType::Int, int64_t(1), "Another seed chips other places."),
             {.name = "uvSpace", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrStorable | AttrHidden,
              .doc = "Object to world, as the cut faces' uvs are projected (the host's world matrix when the chips were made)."},
@@ -436,7 +436,7 @@ struct SheetChoice
 SheetChoice loadSheet(const Args& a, Style style, const char* cmd)
 {
     if (!ops::registry().find("trimSheetInfo"))
-        throw CommandError(std::string(cmd) + ": decal strips map trim or decal sheets, which need the Trim Sheets extension; turn it on, "
+        throw CommandError(std::string(cmd) + ": decal strips map trim or decal sheets, which need the Trim Sheets extension. Turn it on, "
                                               "or sweep your own meshes with mode='mesh'");
     SheetChoice c;
     std::string sheet = a.has("sheet") ? a.get<std::string>("sheet") : std::string();
@@ -593,15 +593,15 @@ void registerEdgeCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "edgeDecals",
-        .doc = "Lay decal strips along meshes' sharp edges: chipped paint and worn corners on convex edges, dirt, cracks and moss in "
-               "concave ones. Edges count when their faces meet at more than angle degrees; Blockwork tool faces (nodraw, clip, skip), "
-               "hidden faces and edges where blocks touch are skipped. Runs of edges follow curved loops until they turn by more than "
-               "splitAngle. Each run is cut into pieces, each mapped onto a strip picked at random from the sheet (tags chips, worn, "
-               "crack for convex edges, dirt, moss, crack for concave ones), with gaps (coverage) and runs narrowing away at their "
-               "ends (fade). The sheet is any trim or decal sheet, your own painted ones included; without one the placeholder sheet "
-               "for the style is used. mode='mesh' sweeps your own meshes along the edges instead (stylized trims, toon outlines, "
-               "moss lips): X along the edge, +Y out of the surface. Live: strips rebuild when a mesh changes (Blockwork extend, "
-               "clip, carve). trimDecalSend sends the strips to Unreal as mesh decals on M_LilaDecal (MF_LilaDecal). Returns group, "
+        .doc = "Lay decal strips along meshes' sharp edges. Convex edges get chipped paint and worn corners, and concave ones get dirt, "
+               "cracks and moss. Edges count when their faces meet at more than angle degrees. Blockwork tool faces (nodraw, clip, "
+               "skip), hidden faces and edges where blocks touch are skipped. Runs of edges follow curved loops until they turn by "
+               "more than splitAngle. Each run is cut into pieces, and each piece is mapped onto a strip picked at random from the "
+               "sheet (tags chips, worn, crack for convex edges, dirt, moss, crack for concave ones). There are gaps (coverage), and "
+               "runs narrow away at their ends (fade). The sheet is any trim or decal sheet, your own painted ones included. Without one "
+               "the placeholder sheet for the style is used. mode='mesh' sweeps your own meshes along the edges instead (stylized "
+               "trims, toon outlines, moss lips), with X along the edge and +Y out of the surface. Strips rebuild when a mesh "
+               "changes (Blockwork extend, clip, carve). trimDecalSend sends the strips to Unreal as mesh decals on M_LilaDecal (MF_LilaDecal). Returns group, "
                "meshes, nodes, sheet, material, stats and notes.",
         .positionalDoc = "meshes or groups (default the selection)",
         .flags = {{"mode", "m", T::String, "decal", "decal (strips from a sheet) or mesh (your meshes swept along).", {"decal", "mesh"}},
@@ -614,12 +614,12 @@ void registerEdgeCommands(ext::Context& ctx)
                   {"coverage", "cv", T::Float, 0.8, "Share of the edge length covered, 0 to 1.", {}, {}, 0.0, 1.0},
                   {"fade", "fd", T::Float, 6.0, "cm over which a run narrows away at its ends.", {}, {}, 0.0},
                   {"jitter", "j", T::Float, 0.25, "Each piece's width varies by up to this fraction.", {}, {}, 0.0, 0.95},
-                  {"sheet", "sh", T::String, nullptr, "Trim or decal sheet (.lilatrim or its name); the style's placeholder sheet when not given."},
+                  {"sheet", "sh", T::String, nullptr, "Trim or decal sheet (.lilatrim or its name). Uses the style's placeholder sheet when not given."},
                   {"trims", "tr", T::List, nullptr, "Only these strips of the sheet (names or indices), for both edge kinds."},
                   {"convexTags", "cxt", T::List, json::array({"chips", "worn", "crack"}), "Strip tags for convex edges."},
                   {"concaveTags", "cct", T::List, json::array({"dirt", "moss", "crack"}), "Strip tags for concave edges."},
-                  piecesFlag("pieces", "pc", "mode='mesh': meshes to sweep (scene meshes, groups, sets, library ids, tag:<word>, weighted); the "
-                                             "style's placeholder edge trims when not given."),
+                  piecesFlag("pieces", "pc", "mode='mesh': meshes to sweep (scene meshes, groups, sets, library ids, tag:<word>, weighted). "
+                                             "Uses the style's placeholder edge trims when not given."),
                   {"pieceScale", "ps", T::Float, 1.0, "mode='mesh': scale of the pieces across the edge.", {}, {}, 0.0001},
                   {"seed", "s", T::Int, int64_t(1), "Another seed gives other gaps and other strips."},
                   styleFlag(),
@@ -717,13 +717,13 @@ void registerEdgeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "edgeChip",
-        .doc = "Chip meshes' convex edges with a live Edge Chip modifier: chunks broken out along every edge sharper than angle, "
+        .doc = "Chip meshes' convex edges with a live Edge Chip modifier. Chunks are broken out along every edge sharper than angle, "
                "size cm long and up to depth cm deep, on amount of the edge. shape runs from noisy realistic breaks (0) to clean "
-               "faceted toon chunks (1); the style picks one when shape isn't given. cutters= uses your own meshes as chip shapes "
-               "(fitted to size along X and to depth around it). The mesh stays closed; cut faces get uvs projected in world space "
+               "faceted toon chunks (1). The style picks one when shape isn't given. cutters= uses your own meshes as chip shapes "
+               "(fitted to size along X and to depth around it). The mesh stays closed. Cut faces get uvs projected in world space "
                "and the material of the face they break (or material=). Blockwork tool faces, hidden faces and edges where blocks "
-               "touch never chip. Live: the chips rebuild when a block is extended, clipped or carved. Running it again on a chipped "
-               "mesh changes its modifier. Returns modifiers, chips per mesh and group (empty: chips live on the meshes).",
+               "touch never chip. The chips rebuild when a block is extended, clipped or carved. Running it again on a chipped mesh "
+               "changes its modifier. Returns modifiers, chips per mesh and group (empty, because chips are part of the meshes).",
         .positionalDoc = "meshes or groups (default the selection)",
         .flags = {{"angle", "a", T::Float, 40.0, "Faces must meet at more than this many degrees for their edge to chip.", {}, {}, 0.0, 180.0},
                   {"size", "sz", T::Float, 8.0, "Chunk size along the edge, cm.", {}, {}, 0.01},
@@ -733,7 +733,7 @@ void registerEdgeCommands(ext::Context& ctx)
                    {}, {}, 0.0, 1.0},
                   {"bevel", "bv", T::Float, 0.0, "Bevel the chipped edges first, cm; 0 for none.", {}, {}, 0.0},
                   {"uvScale", "uv", T::Float, 100.0, "cm per uv unit on the cut faces.", {}, {}, 0.001},
-                  {"material", "mt", T::String, nullptr, "Material slot for the cut faces; the broken face's own when not given."},
+                  {"material", "mt", T::String, nullptr, "Material slot for the cut faces. Uses the broken face's own when not given."},
                   piecesFlag("cutters", "ct", "Your own chip shapes (closed meshes, sets, library ids, tag:<word>), fitted to each chip."),
                   {"seed", "s", T::Int, int64_t(1), "Another seed chips other places."},
                   styleFlag()},
@@ -791,9 +791,9 @@ void registerEdgeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "edgeDecalSheets",
-        .doc = "Write the placeholder edge decal sheets (realistic and hand-painted toon: chipped paint, worn corners, cracks, dirt and "
-               "moss strips), which edgeDecals uses when no sheet is given. Built on first use; force=True rewrites them. Returns dir, "
-               "built and the two sheet files.",
+        .doc = "Write the placeholder edge decal sheets, one realistic and one hand-painted toon. They have strips of chipped paint, worn "
+               "corners, cracks, dirt and moss. edgeDecals uses them when no sheet is given. They are created on first use. "
+               "force=True rewrites them. Returns dir, built and the two sheet files.",
         .flags = {{"force", "f", T::Bool, false, "Rewrite even when they are up to date."}},
         .undoable = false,
         .run = [](const Args& a) -> json { return edges::writeEdgeSheets(a.get<bool>("force", false)); },

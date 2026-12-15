@@ -290,23 +290,23 @@ bool registerGeneratorNodes(lila::ext::Context& ctx)
          .label = "Roofing",
          .category = "Weathering",
          .doc = "Lays the linked pieces (sheets, planks, tiles) in overlapping rows over a host's roof faces, from the eave up, with "
-                "ridge caps along ridges, then ages them: missing pieces, lifted corners, a sagging middle. Pieces are fitted by "
-                "their bounds: Y out of the roof, the longer horizontal side down the slope. Instances carry slot (0 cover, 1 cap), "
+                "ridge caps along ridges. It ages them with missing pieces, lifted corners and a sagging middle. Pieces are fitted by "
+                "their bounds, with Y out of the roof and the longer horizontal side down the slope. Instances have slot (0 cover, 1 cap), "
                 "row, lifted and random.",
          .sockets = {.inputs = {geo("host", "The roof (world space): a building, a Blockwork block, a roof mesh.", true),
                                 geo("pieces", "The cover pieces laid in rows.", true),
-                                geo("caps", "Ridge caps; none links leaves ridges bare.", true),
+                                geo("caps", "Ridge caps. With no links, ridges are left bare.", true),
                                 in("weights", Socket::String, "", weightsDoc("pieces")),
                                 in("capWeights", Socket::String, "", weightsDoc("caps")),
-                                in("faces", Socket::String, "", "Face indices of the host to cover, comma separated; empty covers every face within maxSlope of up."),
+                                in("faces", Socket::String, "", "Face indices of the host to cover, comma separated. Empty covers every face within maxSlope of up."),
                                 in("overlap", Socket::Float, 0.15, "How much of a piece's length the next row covers.", 0.0, 0.9),
                                 in("sideOverlap", Socket::Float, 0.08, "How much of a piece's width its neighbour covers.", 0.0, 0.9),
                                 in("overhang", Socket::Float, 5.0, "How far the first row reaches past the eave, cm.", 0.0),
                                 in("scale", Socket::Float, 1.0, "Scale of every piece.", 0.01),
                                 in("damage", Socket::Float, 0.3, "0 to 1: missing pieces, lifted corners and how far they lift.", 0.0, 1.0),
-                                in("missing", Socket::Float, -1.0, "Share of pieces left out; negative takes it from damage."),
-                                in("lifted", Socket::Float, -1.0, "Share of pieces with a lifted corner; negative takes it from damage."),
-                                in("liftAngle", Socket::Float, 0.0, "How far corners lift, degrees; 0 takes it from damage.", 0.0, 90.0),
+                                in("missing", Socket::Float, -1.0, "Share of pieces left out. Negative takes it from damage."),
+                                in("lifted", Socket::Float, -1.0, "Share of pieces with a lifted corner. Negative takes it from damage."),
+                                in("liftAngle", Socket::Float, 0.0, "How far corners lift, degrees. 0 takes it from damage.", 0.0, 90.0),
                                 in("sag", Socket::Float, 0.0, "How far the middle of each face dips below its edges, cm.", 0.0),
                                 in("neatness", Socket::Float, 0.3, "0 a messy roof, 1 neat regular rows.", 0.0, 1.0),
                                 in("stagger", Socket::Float, 0.5, "Neat rows: how far alternate rows shift, of a piece's width.", 0.0, 1.0),
@@ -319,9 +319,9 @@ bool registerGeneratorNodes(lila::ext::Context& ctx)
         {.type = "WeatheringWindows",
          .label = "Windows",
          .category = "Weathering",
-         .doc = "Finds the openings in the linked walls (Blockwork carves, Masonry openings, holes in any wall) and fits each with a "
-                "frame along its sides, a sill, glass (intact, cracked, broken, boarded or mixed) and an interior behind it (a "
-                "generated room, a card or a linked mesh). Pieces are fitted by their bounds. Instances carry slot (0 frame, 1 sill, "
+         .doc = "Finds the openings in the linked walls (Blockwork carves, Masonry openings, holes in any wall). Each gets a "
+                "frame along its sides, a sill and glass. The glass is intact, cracked, broken, boarded or mixed. It also gets an interior behind it (a "
+                "generated room, a card or a linked mesh). Pieces are fitted by their bounds. Instances have slot (0 frame, 1 sill, "
                 "2 pane, 3 cracked, 4 broken, 5 board, 6 interior mesh, 7 room, 8 card), window and random.",
          .sockets = {.inputs = {geo("walls", "The walls (world space).", true),
                                 geo("frames", "Frame members, along X.", true),
@@ -364,8 +364,8 @@ bool registerGeneratorNodes(lila::ext::Context& ctx)
          .label = "Rooftop",
          .category = "Weathering",
          .doc = "The flat tops of the linked buildings (upward faces nothing stands over), with railings along some of their edges "
-                "and a tower on some. tops is a gridded surface with the point float rooftopFree (0 near edges and towers), the mask "
-                "Scatter Props takes to place vents, AC units and pipes on it.",
+                "and a tower on some. tops is a gridded surface with the point float rooftopFree (0 near edges and towers). It is the "
+                "mask Scatter Props takes to place vents, AC units and pipes on it.",
          .sockets = {.inputs = {geo("hosts", "The buildings (world space).", true),
                                 geo("railings", "Railing segments along X.", true),
                                 geo("towers", "Towers, standing Y up.", true),
@@ -390,11 +390,11 @@ bool registerGeneratorNodes(lila::ext::Context& ctx)
          .sockets = {.inputs = {geo("curve", "Curves or loose edges."),
                                 in("chords", Socket::Int, 4, "Chords round the section.", 3.0, 12.0),
                                 in("width", Socket::Float, 60.0, "Side of the section at the start, cm.", 0.1),
-                                in("endWidth", Socket::Float, -1.0, "Side at the end, cm; negative keeps width."),
+                                in("endWidth", Socket::Float, -1.0, "Side at the end, cm. Negative keeps width."),
                                 in("member", Socket::Float, 4.0, "Side of each member, cm.", 0.05),
                                 in("segment", Socket::Float, 80.0, "Distance between levels, cm.", 1.0),
                                 in("rings", Socket::Bool, true, "Members round every level, not only the ends."),
-                                in("unite", Socket::Bool, true, "One closed mesh; off leaves overlapping beams (faster).")},
+                                in("unite", Socket::Bool, true, "One closed mesh. Off leaves overlapping beams (faster).")},
                      .outputs = {geo("geometry", "The truss.")}},
          .exec = trussExec});
     for (lila::gn::NodeDecl& d : decls)

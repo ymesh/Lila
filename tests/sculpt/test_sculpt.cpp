@@ -745,7 +745,7 @@ std::pair<FitResult, FitResult> sculptAndFit(geo::Mesh cage, const std::vector<j
         return r;
     };
     auto out = std::pair{fit(sculpt::FitOptions{}.maxMoveRatio), fit(0.0)};
-    ops::execute("sculptCancel", json::object());
+    ops::execute("sculptExit", json::object());
     return out;
 }
 
@@ -835,17 +835,19 @@ TEST_CASE("sculpt commands undo as single steps")
     CHECK(inMesh("undoCube").numFaces() == 6 * 16);
     CHECK(sculpt::storedLevels(*scene::Graph::current().find("undoCube")));
 
-    // Undo exit: back in sculpt mode with the sculpt intact, mesh and levels as before.
+    // Undo exit: back in sculpt mode with the sculpt intact, and still in the mesh.
     REQUIRE(u.undo());
     REQUIRE(sculpt::active() == s);
-    CHECK(maxDiff(before, inMesh("undoCube")) == 0.0);
+    CHECK(inMesh("undoCube").numFaces() == 6 * 16);
     CHECK(std::vector<glm::dvec3>(s->sculpt.mesh().positions().begin(), s->sculpt.mesh().positions().end()) == sculpted);
-    CHECK_FALSE(sculpt::storedLevels(*scene::Graph::current().find("undoCube")));
-    // Undo the stroke, then the enter.
+    CHECK(sculpt::storedLevels(*scene::Graph::current().find("undoCube")));
+    // Undo the stroke, then the enter: the mesh and its levels are as before.
     REQUIRE(u.undo());
     CHECK(std::vector<glm::dvec3>(s->sculpt.mesh().positions().begin(), s->sculpt.mesh().positions().end()) == start);
     REQUIRE(u.undo());
     CHECK_FALSE(sculpt::active());
+    CHECK(maxDiff(before, inMesh("undoCube")) == 0.0);
+    CHECK_FALSE(sculpt::storedLevels(*scene::Graph::current().find("undoCube")));
     // Redo all three.
     REQUIRE(u.redo());
     CHECK(sculpt::active() == s);
@@ -860,7 +862,7 @@ TEST_CASE("sculpt commands undo as single steps")
     REQUIRE(sculpt::active());
     CHECK(r2["level"].get<int>() == 2);
     CHECK(r2["levels"].get<int>() == 2);
-    ops::execute("sculptCancel", json::object());
+    ops::execute("sculptExit", json::object());
     CHECK_FALSE(sculpt::active());
 }
 

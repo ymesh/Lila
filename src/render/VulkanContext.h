@@ -26,6 +26,9 @@ namespace lila::render
 class LILA_UI_API VulkanContext
 {
 public:
+    /** General pref choosing the renderer: "auto", or "basic" to use Basic always. Read at init. */
+    static constexpr const char* kRendererPref = "/viewport/rendererQuality";
+
     bool init(bool validation);
     void shutdown();
     /** Writes the pipeline cache to disk, so the next launch skips compiling the pipelines built so far. */
@@ -48,6 +51,8 @@ public:
     std::atomic<bool> pipelineCreationFailed{false};
     /** Off when this GPU's cache file has crashed the driver, so the cache lives in memory only. */
     bool diskPipelineCache = true;
+    /** The size last written; an unchanged size means no new pipelines, so the save is skipped. */
+    size_t savedPipelineCacheSize = 0;
     VkPhysicalDeviceProperties properties{};
     VkSampleCountFlagBits msaa = VK_SAMPLE_COUNT_4_BIT; // what the viewport targets and pipelines use right now
     VkSampleCountFlags msaaSupported = VK_SAMPLE_COUNT_1_BIT;
@@ -56,6 +61,13 @@ public:
     bool wideLines = false;   // without it lines draw 1 pixel wide
     bool largePoints = false; // without it points draw 1 pixel wide
     std::string deviceName;
+    /**
+     * The Basic renderer: shaded meshes, wires, grid and overlays, without ray tracing, AO, temporal AA, post effects,
+     * reflections, volumes or bindless materials. LILA_VK_BASIC, the pref or a driver crash building the viewport selects it.
+     */
+    bool basic = false;
+    /** basic was selected by a driver crash rather than asked for. */
+    bool basicFromCrash = false;
 
     // Optional features, each enabled only when the device supports it.
     /** VK_KHR_acceleration_structure, VK_KHR_ray_query and VK_KHR_deferred_host_operations. */

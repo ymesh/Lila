@@ -239,7 +239,8 @@ std::vector<Candidate> findRecoverable(const std::vector<Session>& sessions)
             bool saved = !sc.scene.empty() && fs::is_regular_file(sc.scene, ec);
             auto savedAt = saved ? fs::last_write_time(sc.scene, ec) : fs::file_time_type::min();
             for (const fs::path& folder : foldersFor(sc))
-                for (auto [tag, kind] : {std::pair{"autosave", history::Kind::Autosave}, std::pair{"emergency", history::Kind::Emergency}})
+                for (auto [tag, kind] : {std::pair{"autosave", history::Kind::Autosave}, std::pair{"emergency", history::Kind::Emergency},
+                                         std::pair{"unsaved", history::Kind::Unsaved}})
                     for (const fs::path& f : history::entries(folder, stem, tag))
                     {
                         auto at = fs::last_write_time(f, ec);
@@ -293,7 +294,8 @@ std::optional<Recovered> readKept(const fs::path& sidecar, json* doc = nullptr)
         Recovered r;
         r.file = fs::path(sidecar).replace_extension();
         r.scene = fs::path(std::u8string(reinterpret_cast<const char8_t*>(j.value("scene", std::string()).c_str())));
-        r.kind = j.value("kind", std::string()) == "emergency" ? history::Kind::Emergency : history::Kind::Autosave;
+        const std::string kind = j.value("kind", std::string());
+        r.kind = kind == "emergency" ? history::Kind::Emergency : kind == "unsaved" ? history::Kind::Unsaved : history::Kind::Autosave;
         r.time = j.value("time", int64_t(0));
         if (doc)
             *doc = std::move(j);
@@ -346,7 +348,7 @@ std::vector<Recovered> keep(const std::vector<Candidate>& candidates, const fs::
         std::string source = utf8(c.file);
         if (std::find(kept.begin(), kept.end(), std::pair{source, c.fileTime}) != kept.end())
             continue;
-        const char* tag = c.kind == history::Kind::Emergency ? "emergency" : "autosave";
+        const char* tag = history::kindName(c.kind);
         std::string stamp = history::timestamp(std::chrono::system_clock::time_point(std::chrono::seconds(c.fileTime)));
         fs::path target = history::uniqueName(dir, history::stemFor(c.scene), stamp, tag);
         if (!fs::copy_file(c.file, target, ec) || ec)
@@ -424,7 +426,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "openRecoveredScene",
-        .doc = "Open a recovered scene (a path from recoveredScenes) as a new untitled scene with unsaved changes; its "
+        .doc = "Open a recovered scene (a path from recoveredScenes) as a new untitled scene with unsaved changes. Its "
                "references resolve against the scene it came from. Saving asks for a file, so the original is never "
                "overwritten by accident. Not undoable.",
         .positionalDoc = "path",
@@ -434,7 +436,7 @@ void registerCommands()
             if (a.positional.size() != 1 || !a.positional[0].is_string())
                 throw CommandError("openRecoveredScene: give one path");
             if (io::modified() && !a.get<bool>("force"))
-                throw CommandError("openRecoveredScene: the scene has unsaved changes; save it or pass force=True");
+                throw CommandError("openRecoveredScene: the scene has unsaved changes. Save it or pass force=True");
             const std::string& arg = a.positional[0].get_ref<const std::string&>();
             fs::path file(std::u8string(arg.begin(), arg.end()));
             std::optional<Recovered> r = readKept(sidecarOf(file));

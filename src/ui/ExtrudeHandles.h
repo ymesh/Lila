@@ -39,6 +39,8 @@ public:
     void warped(QPointF offset) { mDrag.warp += offset; }
     void end();
     void cancel();
+    /** Ends adjusting a live polyExtrude, keeping its result: the handles and the adjust-last-op panel go away. */
+    bool finish();
     bool dragging() const { return mDrag.handle != Handle::None; }
 
 private:
@@ -49,7 +51,8 @@ private:
         glm::dvec3 side{1, 0, 0}; // in the cap's plane, where the offset handle sits
         double worldPerLocal = 1.0; // world length of one cm of thickness
     };
-    bool frame(Frame& f) const;
+    /** With a view, faces that cancel out (a ring) frame on the one turned most to it. */
+    bool frame(Frame& f, const ViewInfo* view = nullptr) const;
     bool modifierFrame(uint64_t modifier, Frame& f) const;
     /** Screen points of the handles: thickness arrow base and tip, offset square. */
     bool layout(const Frame& f, const ViewInfo& view, QPointF& base, QPointF& tip, QPointF& offset) const;

@@ -14,6 +14,7 @@
 #include "ui/Animation.h"
 #include "ui/GraphEditor.h"
 #include "ui/Hotkeys.h"
+#include "ui/NodeCanvas.h"
 #include "ui/NodeEditor.h"
 #include "ui/ThemeModel.h"
 #include "core/PrefStore.h"
@@ -185,7 +186,7 @@ void key(QWidget* w, QEvent::Type type, Qt::Key k)
     pump();
 }
 
-void mouse(QGraphicsView* view, QEvent::Type type, QPointF scenePos, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = Qt::NoModifier)
+void sceneMouse(QGraphicsView* view, QEvent::Type type, QPointF scenePos, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = Qt::NoModifier)
 {
     QPoint p = view->mapFromScene(scenePos);
     QMouseEvent e(type, QPointF(p), QPointF(view->viewport()->mapToGlobal(p)), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, mods);
@@ -195,10 +196,10 @@ void mouse(QGraphicsView* view, QEvent::Type type, QPointF scenePos, Qt::MouseBu
 
 void dragInView(QGraphicsView* view, QPointF from, QPointF to, Qt::KeyboardModifiers mods = Qt::NoModifier)
 {
-    mouse(view, QEvent::MouseButtonPress, from, Qt::LeftButton, mods);
+    sceneMouse(view, QEvent::MouseButtonPress, from, Qt::LeftButton, mods);
     for (int i = 1; i <= 4; ++i)
-        mouse(view, QEvent::MouseMove, from + (to - from) * (i / 4.0), Qt::LeftButton, mods);
-    mouse(view, QEvent::MouseButtonRelease, to, Qt::NoButton, mods);
+        sceneMouse(view, QEvent::MouseMove, from + (to - from) * (i / 4.0), Qt::LeftButton, mods);
+    sceneMouse(view, QEvent::MouseButtonRelease, to, Qt::NoButton, mods);
 }
 } // namespace
 
@@ -247,18 +248,18 @@ TEST_CASE("holding T and dragging across wires ties them, and the tie drags")
     const double px = 1.0 / view->transform().m11(); // scene units per screen pixel
     const QPointF down = at + QPointF(3, 100) * px;
     auto turn = [&] {
-        mouse(view, QEvent::MouseMove, at, Qt::NoButton);
+        sceneMouse(view, QEvent::MouseMove, at, Qt::NoButton);
         press(view, Qt::Key_E);
-        mouse(view, QEvent::MouseMove, at + QPointF(100, 0) * px, Qt::NoButton);
-        mouse(view, QEvent::MouseMove, down, Qt::NoButton);
+        sceneMouse(view, QEvent::MouseMove, at + QPointF(100, 0) * px, Qt::NoButton);
+        sceneMouse(view, QEvent::MouseMove, down, Qt::NoButton);
     };
     turn();
     CHECK(editor->shownTies().size() == 1);
     press(view, Qt::Key_Escape);
     CHECK(gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G")).ties[0].angle == doctest::Approx(0.0));
     turn();
-    mouse(view, QEvent::MouseButtonPress, down, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, down, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, down, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, down, Qt::NoButton);
     g = gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G"));
     CHECK(std::fmod(g.ties[0].angle, 15.0) == doctest::Approx(0.0));
     REQUIRE(g.ties[0].angle != doctest::Approx(0.0));
@@ -267,12 +268,12 @@ TEST_CASE("holding T and dragging across wires ties them, and the tie drags")
     CHECK(gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G")).ties[0].angle == doctest::Approx(0.0));
 
     // E away from any tie waits: pressing a tie then turns it while dragged, and letting go places it.
-    mouse(view, QEvent::MouseMove, at + QPointF(0, -400) * px, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, at + QPointF(0, -400) * px, Qt::NoButton);
     press(view, Qt::Key_E);
-    mouse(view, QEvent::MouseButtonPress, at, Qt::LeftButton);
-    mouse(view, QEvent::MouseMove, at + QPointF(100, 0) * px, Qt::LeftButton);
-    mouse(view, QEvent::MouseMove, down, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, down, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, at, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseMove, at + QPointF(100, 0) * px, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseMove, down, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, down, Qt::NoButton);
     REQUIRE(gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G")).ties.size() == 1);
     CHECK(gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G")).ties[0].angle != doctest::Approx(0.0));
     run("undo");
@@ -330,10 +331,10 @@ TEST_CASE("double-clicking a wire adds a reroute, and selecting it lights its wi
     std::vector<QGraphicsPathItem*> before = wires(view);
     REQUIRE(before.size() == 1);
     QPointF mid = before[0]->path().pointAtPercent(0.5);
-    mouse(view, QEvent::MouseButtonPress, mid, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, mid, Qt::NoButton);
-    mouse(view, QEvent::MouseButtonDblClick, mid, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, mid, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, mid, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, mid, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonDblClick, mid, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, mid, Qt::NoButton);
     pump();
     gn::Group g = gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G"));
     REQUIRE(g.nodes.size() == 3);
@@ -471,10 +472,10 @@ TEST_CASE("the flow highlight dims what the selection doesn't touch; double-clic
     // A double-click by the start of A -> B lands on B.
     view->scene()->clearSelection();
     QPointF nearA(170 + 12, 34);
-    mouse(view, QEvent::MouseButtonPress, nearA, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, nearA, Qt::NoButton);
-    mouse(view, QEvent::MouseButtonDblClick, nearA, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, nearA, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, nearA, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, nearA, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonDblClick, nearA, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, nearA, Qt::NoButton);
     QList<QGraphicsItem*> sel = view->scene()->selectedItems();
     REQUIRE(sel.size() == 1);
     CHECK(sel[0]->pos() == QPointF(300, 0));
@@ -528,8 +529,8 @@ TEST_CASE("frames gather the selection, carry their nodes, take dropped ones in 
 
     // Collapsing hides the members; wires to the outside still show.
     QPointF arrow(at.x + 10, at.y + 10);
-    mouse(view, QEvent::MouseButtonPress, arrow, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, arrow, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, arrow, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, arrow, Qt::NoButton);
     pump();
     CHECK(read().frames[0].collapsed);
     CHECK_FALSE(itemAt(view, {0, 0})->isVisible());
@@ -913,9 +914,9 @@ TEST_CASE("W grabs the selection to the cursor and R scales its spacing; Esc put
 
     // The selection follows the cursor's travel; X locks it to the horizontal and is not Delete.
     press(view, Qt::Key_W);
-    mouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
     const QPointF a1 = a->pos();
-    mouse(view, QEvent::MouseMove, {160, 130}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {160, 130}, Qt::NoButton);
     CHECK(a->pos().x() - a1.x() == doctest::Approx(60).epsilon(0.02));
     CHECK(a->pos().y() - a1.y() == doctest::Approx(30).epsilon(0.02));
     CHECK(b->pos() - a->pos() == QPointF(400, 0));
@@ -928,11 +929,11 @@ TEST_CASE("W grabs the selection to the cursor and R scales its spacing; Esc put
 
     // A click places it as one undo step.
     press(view, Qt::Key_W);
-    mouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
-    mouse(view, QEvent::MouseMove, {150, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {150, 100}, Qt::NoButton);
     const double moved = a->pos().x();
-    mouse(view, QEvent::MouseButtonPress, {150, 100}, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, {150, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, {150, 100}, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, {150, 100}, Qt::NoButton);
     CHECK(read().node("A")->position.x == doctest::Approx(moved));
     CHECK(read().node("B")->position.x == doctest::Approx(moved + 400));
     run("undo");
@@ -950,8 +951,8 @@ TEST_CASE("W grabs the selection to the cursor and R scales its spacing; Esc put
     };
     reselect();
     press(view, Qt::Key_W);
-    mouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
-    mouse(view, QEvent::MouseMove, {130, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {130, 100}, Qt::NoButton);
     press(view, Qt::Key_W);
     CHECK(read().node("A")->position.x != doctest::Approx(0));
     CHECK(read().node("B")->position.x - read().node("A")->position.x == doctest::Approx(400));
@@ -959,12 +960,12 @@ TEST_CASE("W grabs the selection to the cursor and R scales its spacing; Esc put
     pump();
     reselect();
     key(view, QEvent::KeyPress, Qt::Key_W);
-    mouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {100, 100}, Qt::NoButton);
     QElapsedTimer held;
     held.start();
     while (held.elapsed() < 300)
         pump();
-    mouse(view, QEvent::MouseMove, {120, 100}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {120, 100}, Qt::NoButton);
     key(view, QEvent::KeyRelease, Qt::Key_W);
     CHECK(read().node("A")->position.x != doctest::Approx(0));
     run("undo");
@@ -973,11 +974,11 @@ TEST_CASE("W grabs the selection to the cursor and R scales its spacing; Esc put
 
     // R: further from the centre spreads the pair apart, never pulls them into each other.
     press(view, Qt::Key_R);
-    mouse(view, QEvent::MouseMove, {700, 0}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {700, 0}, Qt::NoButton);
     const double wide = b->pos().x() - a->pos().x();
-    mouse(view, QEvent::MouseMove, {1200, 0}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {1200, 0}, Qt::NoButton);
     CHECK(b->pos().x() - a->pos().x() > wide);
-    mouse(view, QEvent::MouseMove, {285, 0}, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseMove, {285, 0}, Qt::NoButton);
     CHECK(b->pos().x() - a->pos().x() >= 170.0 + 8.0 - 0.01);
     press(view, Qt::Key_Escape);
     CHECK(a->pos() == QPointF(0, 0));
@@ -1069,18 +1070,18 @@ TEST_CASE("a number on a node scrubs in one undo step, Ctrl scrubs finer, and a 
     pump();
     CHECK(value() == doctest::Approx(1.0));
 
-    mouse(view, QEvent::MouseButtonPress, a, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonPress, a, Qt::LeftButton);
     for (int i = 1; i <= 4; ++i)
-        mouse(view, QEvent::MouseMove, a + QPointF(25.0 * i, 0) * px, Qt::LeftButton, Qt::ControlModifier);
-    mouse(view, QEvent::MouseButtonRelease, a + QPointF(100, 0) * px, Qt::NoButton, Qt::ControlModifier);
+        sceneMouse(view, QEvent::MouseMove, a + QPointF(25.0 * i, 0) * px, Qt::LeftButton, Qt::ControlModifier);
+    sceneMouse(view, QEvent::MouseButtonRelease, a + QPointF(100, 0) * px, Qt::NoButton, Qt::ControlModifier);
     CHECK(value() - 1.0 == doctest::Approx((scrubbed - 1.0) * 0.1).epsilon(0.05));
     run("undo");
     pump();
 
-    mouse(view, QEvent::MouseButtonPress, a, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, a, Qt::NoButton);
-    mouse(view, QEvent::MouseButtonDblClick, a, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, a, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, a, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, a, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonDblClick, a, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, a, Qt::NoButton);
     auto* edit = view->viewport()->findChild<QLineEdit*>();
     REQUIRE(edit);
     edit->setText("3.5");
@@ -1141,10 +1142,10 @@ TEST_CASE("F2 and a double-click on the title rename a node; Enter keeps, Esc ca
     REQUIRE(gn::readGroup(*gn::findGroupNode(scene::Graph::current(), "G")).node("M"));
 
     QPointF title(60, 12);
-    mouse(view, QEvent::MouseButtonPress, title, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, title, Qt::NoButton);
-    mouse(view, QEvent::MouseButtonDblClick, title, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, title, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, title, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, title, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonDblClick, title, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, title, Qt::NoButton);
     edit = qobject_cast<QLineEdit*>(editor->inPlaceEditor());
     REQUIRE(edit);
     CHECK(edit->text() == "Height Scale");
@@ -1203,10 +1204,10 @@ TEST_CASE("notes: Add Note types one in place, the Add menu finds it as a sticky
 
     // A double-click on its text opens it again; Ctrl+Enter keeps the edit, one undo step each.
     QPointF body(note.position.x + 40, note.position.y + 32);
-    mouse(view, QEvent::MouseButtonPress, body, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, body, Qt::NoButton);
-    mouse(view, QEvent::MouseButtonDblClick, body, Qt::LeftButton);
-    mouse(view, QEvent::MouseButtonRelease, body, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonPress, body, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, body, Qt::NoButton);
+    sceneMouse(view, QEvent::MouseButtonDblClick, body, Qt::LeftButton);
+    sceneMouse(view, QEvent::MouseButtonRelease, body, Qt::NoButton);
     text = qobject_cast<QPlainTextEdit*>(editor->inPlaceEditor());
     REQUIRE(text);
     CHECK(text->toPlainText() == "Seed drives the scatter.\nKeep it under 100.");
@@ -1340,8 +1341,8 @@ TEST_CASE("notes and empty frames select by their title, and copy, paste, duplic
 
         // A click on the title selects the note (and only it); copy and paste give a second one.
         const QPointF title(-100, -590);
-        mouse(view, QEvent::MouseButtonPress, title, Qt::LeftButton);
-        mouse(view, QEvent::MouseButtonRelease, title, Qt::NoButton);
+        sceneMouse(view, QEvent::MouseButtonPress, title, Qt::LeftButton);
+        sceneMouse(view, QEvent::MouseButtonRelease, title, Qt::NoButton);
         ui::actions::run(json("nodeEditor.copy"));
         CHECK(QApplication::clipboard()->text().contains("Keep it under 100."));
         ui::actions::run(json("nodeEditor.paste"));
@@ -1374,8 +1375,8 @@ TEST_CASE("notes and empty frames select by their title, and copy, paste, duplic
     ui::NodeEditor* editor = openOn(win, "G");
     auto* view = editor->findChild<QGraphicsView*>();
     selectNode(view, "V");
-    mouse(view, QEvent::MouseButtonPress, {-100, -590}, Qt::LeftButton, Qt::ShiftModifier);
-    mouse(view, QEvent::MouseButtonRelease, {-100, -590}, Qt::NoButton, Qt::ShiftModifier);
+    sceneMouse(view, QEvent::MouseButtonPress, {-100, -590}, Qt::LeftButton, Qt::ShiftModifier);
+    sceneMouse(view, QEvent::MouseButtonRelease, {-100, -590}, Qt::NoButton, Qt::ShiftModifier);
     ui::actions::run(json("nodeEditor.copy"));
     const QString text = QApplication::clipboard()->text();
     CHECK(text.contains(gn::kClipboardFormat));
@@ -1411,8 +1412,8 @@ TEST_CASE("Shift extends the selection, Shift+right-drag adds reroutes, and a no
         return n;
     };
     auto click = [&](QPointF at, Qt::KeyboardModifiers mods) {
-        mouse(view, QEvent::MouseButtonPress, at, Qt::LeftButton, mods);
-        mouse(view, QEvent::MouseButtonRelease, at, Qt::NoButton, mods);
+        sceneMouse(view, QEvent::MouseButtonPress, at, Qt::LeftButton, mods);
+        sceneMouse(view, QEvent::MouseButtonRelease, at, Qt::NoButton, mods);
     };
     click(QPointF(85, 300 + 12), Qt::NoModifier);
     CHECK(selectedCount() == 1);
@@ -1477,4 +1478,42 @@ TEST_CASE("geometry node groups rename with their users and delete only when unu
     run("gnCreateGroup", {{"args", {"Spare"}}});
     run("gnDeleteGroup", {{"args", {"Spare"}}});
     CHECK_FALSE(gn::findGroupNode(scene::Graph::current(), "Spare"));
+}
+
+TEST_CASE("a graph image covers the graph at the picked scale and leaves the selection alone")
+{
+    run("newScene");
+    run("gnCreateGroup", {{"args", {"G"}}});
+    run("gnMoveNodes", {{"args", {"G"}}, {"positions", {{"GroupOutput", {400, 0}}, {"GroupInput", {-300, 0}}}}});
+    QMainWindow win;
+    ui::NodeEditor* editor = openOn(win, "G");
+    auto* canvas = dynamic_cast<ui::NodeCanvas*>(editor->findChild<QGraphicsView*>());
+    REQUIRE(canvas);
+    using Area = ui::NodeCanvas::ImageArea;
+    CHECK(canvas->imageRect(Area::Selection).isEmpty());
+    const QRectF all = canvas->imageRect(Area::Graph);
+    REQUIRE(all.width() > 700.0);
+
+    QGraphicsItem* picked = nullptr;
+    for (QGraphicsItem* i : canvas->scene()->items())
+        if (!picked && (i->flags() & QGraphicsItem::ItemIsSelectable))
+            picked = i;
+    REQUIRE(picked);
+    picked->setSelected(true);
+    const QRectF part = canvas->imageRect(Area::Selection);
+    CHECK(!part.isEmpty());
+    CHECK(part.width() < all.width());
+
+    const QImage canvasImage = canvas->renderImage(all, 2.0, false);
+    CHECK(canvasImage.width() == int(std::ceil(all.width() * 2.0)));
+    CHECK(canvasImage.height() == int(std::ceil(all.height() * 2.0)));
+    CHECK(qAlpha(canvasImage.pixel(1, 1)) == 255);
+    const QImage clear = canvas->renderImage(all, 1.0, true);
+    CHECK(qAlpha(clear.pixel(1, 1)) == 0);
+    int drawn = 0;
+    for (int y = 0; y < clear.height(); y += 4)
+        for (int x = 0; x < clear.width(); x += 4)
+            drawn += qAlpha(clear.pixel(x, y)) > 0;
+    CHECK(drawn > 100);
+    CHECK(picked->isSelected());
 }

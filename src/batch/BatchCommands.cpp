@@ -153,7 +153,7 @@ std::vector<FlagDef> runFlags()
     using T = ArgType;
     return {
         {"script", "s", T::String, nullptr, "Python source to run in every file. ctx (lila.batch.BatchContext) is in its globals."},
-        {"scriptFile", "sf", T::String, nullptr, "A .py file to run instead; tracebacks point into it."},
+        {"scriptFile", "sf", T::String, nullptr, "A .py file to run instead. Tracebacks point into it."},
         {"sceneScript", "ss", T::String, nullptr, "Run a script saved in the open scene, by name."},
         {"recursive", "r", T::Bool, nullptr, "Walk folders all the way down. Default: only the folder itself."},
         {"depth", "d", T::Int, nullptr, "How many folder levels to walk below each input folder; -1 for all.", {}, {}, -1.0},
@@ -164,13 +164,13 @@ std::vector<FlagDef> runFlags()
         {"excludeSuffix", "xs", T::String, nullptr, "Leave out files whose name (without extension) ends with this."},
         {"excludeContains", "xc", T::String, nullptr, "Leave out files whose name contains this."},
         {"fileList", "fl", T::String, nullptr, "Add the files of a saved file list (batchRunFileList)."},
-        {"save", "sv", T::String, nullptr, "none (default), overwrite (in place; other formats save as .lila beside them) or saveAs.",
+        {"save", "sv", T::String, nullptr, "none (default), overwrite (in place, other formats save as .lila beside them) or saveAs.",
          {"none", "overwrite", "saveAs"}},
         {"outputDir", "o", T::String, nullptr, "saveAs: the folder to write to. Default: beside each source."},
         {"suffix", "sx", T::String, nullptr, "saveAs: added to each file name (\"_fixed\")."},
         {"format", "fmt", T::String, nullptr, "saveAs: lila or lilaa. Default: the source's, .lila for other formats.", {"", "lila", "lilaa"}},
         {"keepTree", "kt", T::Bool, nullptr, "saveAs: mirror the folders below each input folder under outputDir. Default on."},
-        {"checkout", "co", T::String, nullptr, "auto (default) checks read-only files out through source control; never leaves them.",
+        {"checkout", "co", T::String, nullptr, "auto (default) checks read-only files out through source control. never leaves them.",
          {"auto", "never"}},
         {"makeWritable", "mw", T::Bool, nullptr, "Clear the read-only flag of files source control does not take."},
         {"workers", "w", T::Int, nullptr, "Files processed at once, each in its own lilabatch. Default 0: half the cores, at most 8.", {}, {}, 0.0},
@@ -179,7 +179,7 @@ std::vector<FlagDef> runFlags()
         {"dryRun", "dry", T::Bool, nullptr, "Only report the plan: each file, where it saves and whether it can be written."},
         {"scriptArgs", "sa", T::Any, nullptr, "A dict handed to the script as ctx.args."},
         {"csv", "", T::String, nullptr, "Write the summary table here when the run finishes."},
-        {"preset", "p", T::String, nullptr, "Start from a saved preset (batchRunPreset); flags given here override it."},
+        {"preset", "p", T::String, nullptr, "Start from a saved preset (batchRunPreset). Flags given here override it."},
         {"wait", "", T::Bool, nullptr, "Block until the run finishes. Default: wait in batch mode, return at once with a UI."},
     };
 }
@@ -274,8 +274,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "batchRunPreset",
-        .doc = "Saved batch run settings, in the batchRun prefs. With no name, every preset; with spec, saves it under name "
-               "(batchRun's flags as a dict, plus inputs); with delete, removes it; else returns it.",
+        .doc = "Saved batch run settings, in the batchRun prefs. With no name, returns every preset. With spec, saves it under "
+               "name (batchRun's flags as a dict, plus inputs). With delete, removes it. Else returns it.",
         .positionalDoc = "[name]",
         .flags = {{"spec", "s", T::Any, nullptr, "The settings to save."}, {"delete", "del", T::Bool, false, "Remove the preset."}},
         .undoable = false,
@@ -288,8 +288,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "batchRunFileList",
-        .doc = "Saved lists of files, folders and globs for batchRun's fileList flag. With no name, every list; with files, "
-               "saves them under name; with delete, removes it; else returns it.",
+        .doc = "Saved lists of files, folders and globs for batchRun's fileList flag. With no name, returns every list. "
+               "With files, saves them under name. With delete, removes it. Else returns it.",
         .positionalDoc = "[name]",
         .flags = {{"files", "f", T::List, nullptr, "The files, folders and globs to save."},
                   {"delete", "del", T::Bool, false, "Remove the list."}},

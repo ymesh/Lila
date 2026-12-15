@@ -234,12 +234,12 @@ void registerQuery()
         .doc = "Per-vertex values of the selected (or given) components, one column per value: skin weights per influence, "
                "position, colour. Returns {rows: [[mesh, id], ...], columns: [{id, label, kind, ...}], values: [[...per column] per row]}; "
                "a value is None where the row's mesh has no such column.\n\n"
-               "Weight columns carry joint, held (the influence's lockWeights), total (summed over the rows) and links (the "
+               "Weight columns have joint, held (the influence's lockWeights), total (summed over the rows) and links (the "
                "skinInfluence nodes, one per mesh). With the weights filter only influences with weight on the rows appear, "
                "heaviest first.",
         .positionalDoc = "[meshes]",
         .flags = {
-            {"vertices", "v", T::List, nullptr, "Point ids for every mesh, or [mesh, id] pairs; defaults to the selected components' points."},
+            {"vertices", "v", T::List, nullptr, "Point ids for every mesh, or [mesh, id] pairs. Defaults to the selected components' points."},
             {"columns", "c", T::List, json::array({"weights", "position"}),
              "Which columns: weights (influences touching the rows), allWeights, position, color, or single ones: a joint, "
              "position.x, color.r."},
@@ -408,13 +408,13 @@ void registerSet()
         .name = "setComponentValues",
         .doc = "Set columns of the selected (or given) vertices, as the Component Spreadsheet does: a joint's weight, position.x, "
                "color.r. Setting weights rescales the point's other unheld influences so it still sums to 1, unless "
-               "normalize=False; held (lockWeights) influences can't be set. Returns how many values changed.",
+               "normalize=False. Held (lockWeights) influences can't be set. Returns how many values changed.",
         .positionalDoc = "[meshes]",
         .flags = {
             {"column", "col", T::String, nullptr, "One column: a joint, position.x/y/z or color.r/g/b/a."},
-            {"columns", "cols", T::List, nullptr, "Several columns; then each vertex's entry in values is a list, one per column."},
+            {"columns", "cols", T::List, nullptr, "Several columns. Then each vertex's entry in values is a list, one per column."},
             {"values", "val", T::Any, nullptr, "One number for all, one per vertex, or per vertex a list per column."},
-            {"vertices", "v", T::List, nullptr, "Point ids for every mesh, or [mesh, id] pairs; defaults to the selected components' points."},
+            {"vertices", "v", T::List, nullptr, "Point ids for every mesh, or [mesh, id] pairs. Defaults to the selected components' points."},
             {"normalize", "nrm", T::Bool, true, "Rescale the other unheld influences so each point sums to 1."},
             {"relative", "r", T::Bool, false, "Add the values to what is there."},
         },
@@ -471,7 +471,7 @@ void registerSet()
                     if (const skin::Influence* i = influenceFor(g, data[m], cols[c].id))
                     {
                         if (i->locked)
-                            throw CommandError("setComponentValues: " + i->name + " is held; release it to change its weights");
+                            throw CommandError("setComponentValues: " + i->name + " is held. Release it to change its weights");
                         idx[c] = i->index;
                         found = true;
                     }

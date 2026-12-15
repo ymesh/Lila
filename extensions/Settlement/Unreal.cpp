@@ -105,8 +105,8 @@ std::shared_ptr<link::RpcClient> client(const char* cmd, std::initializer_list<c
         {
             if (std::string_view(f) == "settlement")
                 throw CommandError(std::string(cmd) + ": enable the LilaLinkSettlement plugin in the Unreal project (copy Lila's "
-                                                      "ue/LilaLinkSettlement next to LilaLink); it brings PCG and ZoneGraph");
-            throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates '" + f + "'; rebuild it from Lila's ue/LilaLink");
+                                                      "ue/LilaLinkSettlement next to LilaLink). It enables PCG and ZoneGraph");
+            throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates '" + f + "'. Update it with File > Install LilaLink in Project...");
         }
     return c;
 }
@@ -1110,8 +1110,8 @@ json sendToUnreal(const Args& a)
     if (!ignored.empty())
         out["resentAll"] = ignored + "; everything sent again";
     else if (!level.level.empty() && level.guid.empty())
-        out["levelUnchecked"] = "this LilaLink doesn't report level GUIDs, so a level made again under the same path is taken to hold the last send; "
-                                "rebuild the plugin, or send with resend=True";
+        out["levelUnchecked"] = "this LilaLink doesn't report level GUIDs, so a level made again under the same path is assumed to have the last send. "
+                                "Rebuild the plugin, or send with resend=True";
     if (a.get<bool>("dryRun", false))
     {
         out["dryRun"] = true;
@@ -1143,7 +1143,7 @@ json sendToUnreal(const Args& a)
     {
         const json have = link::Link::get().status().value("features", json::array());
         if (!have.is_array() || std::ranges::find(have, json("settlementCells")) == have.end())
-            throw CommandError(std::string(cmd) + ": the LilaLinkSettlement plugin in Unreal predates PCG cells; rebuild it from Lila's "
+            throw CommandError(std::string(cmd) + ": the LilaLinkSettlement plugin in Unreal predates PCG cells. Rebuild it from Lila's "
                                                   "ue/LilaLinkSettlement, or send with partition=False");
     }
 
@@ -1215,8 +1215,8 @@ json sendToUnreal(const Args& a)
         {
             json params = zoneData(r, net);
             if (const int access = params.value("accessLines", 0); access > 0)
-                warnings.push_back(std::format("{} roads carry Access lanes Mass traffic stays off: cars could drive in but never back out "
-                                               "(one-way dead ends, one-way roads carrying on from two-way ones)", access));
+                warnings.push_back(std::format("{} roads have Access lanes that Mass traffic avoids because cars could drive in but never back out "
+                                               "(one-way dead ends, one-way roads continuing from two-way ones)", access));
             params["id"] = key;
             params["label"] = label + "_Lanes";
             params["folder"] = folder;
@@ -1374,8 +1374,8 @@ json sendToUnreal(const Args& a)
     if (!missingAssets.empty())
     {
         out["missingAssets"] = missingAssets;
-        warnings.push_back(std::format("placements of {} assets not sent: the project has no static mesh at those paths (missingAssets); "
-                                       "name the project's assets with settlementFurniture(engineAssets=...) or add them, then send again",
+        warnings.push_back(std::format("placements of {} assets were not sent because the project has no static mesh at those paths (missingAssets). "
+                                       "Name the project's assets with settlementFurniture(engineAssets=...) or add them, then send again",
                                        missingAssets.size()));
     }
     if (!warnings.empty())
@@ -1392,24 +1392,25 @@ void registerUnrealCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "settlementSendToUnreal",
-        .doc = "Sends a settlement to the connected Unreal editor and keeps it in sync: each send compares what it would make "
-               "with what the last send to that project made (a manifest keyed by stable ids: streets, lots, envelopes, "
-               "junctions, placements) and sends only the objects whose contents changed, removing those that are gone. "
-               "The manifest names the level it was written for by its GUID: a level deleted and made again under the same "
-               "path gets everything again (resentAll says why). "
+        .doc = "Sends a settlement to the connected Unreal editor and keeps it in sync. Each send compares what it would make "
+               "with what the last send to that project made. The manifest is keyed by stable ids (streets, lots, envelopes, "
+               "junctions, placements). It sends only the objects whose contents changed and removes those that "
+               "are gone. The manifest names the level it was written for by its GUID, so a level deleted and made again under "
+               "the same path gets everything again (resentAll says why). "
                "Everything spatial is cut into World Partition cells of side cell, one actor per cell, so the level streams "
-               "it. Roads go as landscape splines (roads='landscape', joined at junctions, shaping the landscape and painting "
-               "roadLayer over the carriageways and shoulderLayer over sidewalks and verges, layers added when the landscape "
-               "lacks them and taken off it again once no spline paints them; changing roadLayer, shoulderLayer or "
-               "deformTerrain resends the roads alone; landscape regions World Partition had unloaded are loaded for the "
-               "redraw), as spline "
-               "actors (roads='splines', with spline meshes of roadMesh along them), as ribbon meshes per cell "
-               "(roads='meshes') or not at all; paths on the walkable mesh go as a spline actor. massing=True sends each "
-               "cell's envelopes as a static mesh. pcg=True writes PCG data: per cell (partition=True) a data asset and a cell "
-               "actor whose PCG component runs pcgGraph with the asset as its SettlementData parameter, else one data asset "
-               "for the whole settlement. Pins: Lots (polygons: Key, Use, Area, Frontages, Corner, FrontClass, Seed), "
-               "Envelopes (footprints: MaxHeight, Floors, FloorHeight, Base, Ground, Use, Roof, Era, Style, Seed), "
-               "EnvelopePoints, Roads (splines: Key, Class, Profile, Width, Lanes), Intersections and ParkingSpots. "
+               "it. With roads='landscape', roads go as landscape splines that join at junctions and shape the landscape. They "
+               "paint roadLayer over the carriageways and shoulderLayer over sidewalks and verges. Layers the landscape lacks "
+               "are added, and are taken off it again once no spline paints them. Changing roadLayer, shoulderLayer or "
+               "deformTerrain resends the roads alone. Landscape regions World Partition had unloaded are loaded for the "
+               "redraw. With roads='splines' roads go as spline "
+               "actors with spline meshes of roadMesh along them, and with roads='meshes' as ribbon meshes per cell. They can also "
+               "be left out. Paths on the walkable mesh go as a spline actor. With massing=True each "
+               "cell's envelopes go as a static mesh. With pcg=True it writes PCG data. With partition=True each cell gets a data "
+               "asset and a cell actor whose PCG component runs pcgGraph with the asset as its SettlementData parameter. Otherwise "
+               "there is one data asset for the whole settlement. The Lots pin has polygons (Key, Use, Area, Frontages, "
+               "Corner, FrontClass, Seed). The Envelopes pin has footprints (MaxHeight, Floors, FloorHeight, Base, Ground, Use, "
+               "Roof, Era, Style, Seed). The Roads pin has splines (Key, Class, Profile, Width, Lanes). The other pins are "
+               "EnvelopePoints, Intersections and ParkingSpots. "
                "zoneGraph=True writes ZoneGraph lane shapes and rebuilds the ZoneGraph. The settlement's placements (library "
                "buildings, furniture, and the placements flag) go as HISM instances per cell and asset. dryRun=True only "
                "returns the cells and the diff. Returns the diff, what Unreal made and removed, and any errors.",
@@ -1418,14 +1419,14 @@ void registerUnrealCommands(ext::Context& ctx)
                   {"roadMesh", "rm", Arg::String, nullptr, "Static mesh asset laid along road splines, such as /Game/Roads/SM_Road."},
                   {"landscape", "ls", Arg::String, nullptr, "roads='landscape': the landscape's label (default the first one)."},
                   {"deformTerrain", "dt", Arg::Bool, true, "roads='landscape': the splines shape the landscape."},
-                  {"roadLayer", "rl", Arg::String, "roadSurface", "roads='landscape': landscape paint layer of the carriageways; empty paints none."},
-                  {"shoulderLayer", "sl", Arg::String, "roadVerge", "roads='landscape': landscape paint layer of the sidewalks and verges; empty paints none."},
+                  {"roadLayer", "rl", Arg::String, "roadSurface", "roads='landscape': landscape paint layer of the carriageways. Empty paints none."},
+                  {"shoulderLayer", "sl", Arg::String, "roadVerge", "roads='landscape': landscape paint layer of the sidewalks and verges. Empty paints none."},
                   {"cell", "ce", Arg::Float, 12800.0, "World Partition cell side, cm: road meshes, massing, PCG data and placements are cut by it.",
                    {}, {}, 1000.0},
                   {"massing", "ma", Arg::Bool, true, "Envelopes as a static mesh per cell."},
                   {"pcg", "pc", Arg::Bool, true, "Lots, envelopes and roads as PCG data."},
-                  {"partition", "pt", Arg::Bool, true, "PCG data per cell (a data asset and a cell actor each); off for one asset."},
-                  {"pcgGraph", "pg", Arg::String, nullptr, "PCG graph each cell actor runs; it reads the cell's data asset from its SettlementData parameter."},
+                  {"partition", "pt", Arg::Bool, true, "PCG data per cell (a data asset and a cell actor each). Turn off for one asset."},
+                  {"pcgGraph", "pg", Arg::String, nullptr, "PCG graph each cell actor runs. It reads the cell's data asset from its SettlementData parameter."},
                   {"makeGraph", "mg", Arg::Bool, false, "Make pcgGraph when the project has none: an empty PCG graph with the SettlementData parameter, ready for its nodes."},
                   {"zoneGraph", "zg", Arg::Bool, true, "Lanes as ZoneGraph shapes, for Mass traffic and crowds."},
                   {"placeMode", "pm", Arg::String, "hism", "How placements go.", {"hism", "ism", "actors"}},
@@ -1443,13 +1444,13 @@ void registerUnrealCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementRemoveFromUnreal",
-        .doc = "Removes everything a settlement sent to the open Unreal level: its placements and mesh cells (with their "
-               "meshes), road, path and level splines, PCG cells with their data assets, its ZoneGraph lanes and Mass traffic "
-               "data. Give the settlement, or key= for one already deleted in Lila (the Unreal key its sends used, the "
+        .doc = "Removes everything a settlement sent to the open Unreal level. That is its placements and mesh cells (with their "
+               "meshes), splines for roads, paths and levels, and PCG cells with their data assets. Its ZoneGraph lanes and Mass "
+               "traffic data are removed too. Give the settlement, or key= for one already deleted in Lila (the Unreal key its sends used, the "
                "settlement mesh's name). Its sync manifest is deleted, so a later send sends everything again. Returns what "
-               "Unreal removed per kind and any errors; laneProfilesRemoved lists the Lila_ lane profiles taken out of "
-               "the project ini because no level's settlement uses them any more (configBackup: the ini as it was); "
-               "paintLayersRemoved lists the landscape paint layers Lila had added for the roads and took out with them, and "
+               "Unreal removed per kind and any errors. In it, laneProfilesRemoved lists the Lila_ lane profiles taken out of "
+               "the project ini because no level's settlement uses them any more, and configBackup is the ini as it was. In it, "
+               "paintLayersRemoved lists the landscape paint layers Lila had added for the roads and took out with them. Any "
                "warnings name any such layer kept because someone painted it by hand.",
         .positionalDoc = "settlement mesh or its modifier (or key=)",
         .flags = {{"key", "k", Arg::String, nullptr, "Unreal key of a settlement no longer in the scene (its mesh's name)."},
@@ -1461,8 +1462,8 @@ void registerUnrealCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementRoadProfileToUnreal",
-        .doc = "Writes a road profile to Unreal as a road shape grammar: a PCG data asset with a ModulesInfo pin (Symbol, Size, "
-               "Scalable per slot: Verge, Sidewalk, Parking, Lane, Median) and a Grammar pin holding the grammar string, ready "
+        .doc = "Writes a road profile to Unreal as a road shape grammar, which is a PCG data asset. Its ModulesInfo pin has Symbol, "
+               "Size and Scalable per slot (Verge, Sidewalk, Parking, Lane, Median). Its Grammar pin has the grammar string, ready "
                "for Subdivide Segment and Duplicate Cross Sections on road splines. The profile is a built-in one, or one of "
                "the settlement's own when a settlement is given. Returns the asset, slots and grammar.",
         .positionalDoc = "settlement mesh (optional, for its own road profiles)",
@@ -1517,10 +1518,10 @@ void registerUnrealCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementRoadProfileFromUnreal",
-        .doc = "Reads a road definition in Unreal (a PCG data asset with ModulesInfo, or any asset holding slots with a name and "
-               "a size, such as a City Sample shape grammar definition) and adds it to the settlement as a road profile, so "
-               "streets laid with it match the road kit exactly. Slots are placed by their names (lane, median, parking, "
-               "sidewalk or curb, verge); others count as verge and are listed. Returns the profile and the slots read.",
+        .doc = "Reads a road definition in Unreal and adds it to the settlement as a road profile, so streets laid with it match the "
+               "road kit exactly. The definition is a PCG data asset with ModulesInfo, or any asset with slots that have a name and "
+               "a size, such as a City Sample shape grammar definition. Slots are placed by their names (lane, median, parking, "
+               "sidewalk or curb, verge). Others count as verge and are listed. Returns the profile and the slots read.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"asset", "as", Arg::String, nullptr, "Content path of the definition."},
                   {"name", "n", Arg::String, nullptr, "Profile name (default the asset's name)."}},

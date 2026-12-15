@@ -7,7 +7,11 @@ import { handleIssues } from "./issues.js";
 import { handleRoadmap } from "./roadmap.js";
 
 const POSTHOG_BATCH = "https://eu.i.posthog.com/batch/";
-const EVENTS = new Set(["session_start", "session_end", "onboarding"]);
+// Every event src/ui/Telemetry.h names; the rest are dropped.
+const EVENTS = new Set([
+  "session_start", "session_end", "onboarding", "welcome_disabled",
+  "lesson_offered", "lesson_started", "lesson_chapter_done", "lesson_finished", "lesson_setup_skipped",
+]);
 const MAX_BYTES = 512 * 1024;
 const MAX_EVENTS = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

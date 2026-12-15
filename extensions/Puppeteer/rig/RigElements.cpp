@@ -632,18 +632,18 @@ bool registerRigElements(ext::Context& ctx)
     if (!registerLegacyTypes(ctx))
         return false;
     using T = ArgType;
-    const FlagDef parent = nodeFlag({"parent", "p", T::String, nullptr, "Node to put it under; default the joint's character."}, "transform");
+    const FlagDef parent = nodeFlag({"parent", "p", T::String, nullptr, "Node to put it under. Defaults to the joint's character."}, "transform");
 
     ctx.registerCommand({
         .name = "puppeteerIkChain",
         .doc = "Make an IK chain (ikChain) from a start joint to an end effector, under the joint's character. Grabbing its "
-               "controller poses the joints' rotations; there is no IK/FK switch. Returns the chain.",
+               "controller poses the joints' rotations. There is no IK/FK switch. Returns the chain.",
         .positionalDoc = "startJoint endJoint (default the selection)",
         .flags = {
             nodeFlag({"startJoint", "sj", T::String, nullptr, "First joint."}, "joint"),
             nodeFlag({"endJoint", "ej", T::String, nullptr, "End effector."}, "joint"),
-            {"solver", "sol", T::String, nullptr, "IK solver; default ik2BoneSolver for three joints, else FABRIK."},
-            {"name", "n", T::String, nullptr, "Chain name; default <effector>_ik."},
+            {"solver", "sol", T::String, nullptr, "IK solver. Defaults to ik2BoneSolver for three joints, else FABRIK."},
+            {"name", "n", T::String, nullptr, "Chain name. Defaults to <effector>_ik."},
             parent,
         },
         .run = createIkChain,
@@ -651,14 +651,14 @@ bool registerRigElements(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerReverseFoot",
-        .doc = "Make a reverse foot (reverseFoot) on an IK chain's ankle, with Puppeteer's foot limits: a control on the sole "
-               "that poses the leg and rolls the foot over heel, ball and toe, swivels on the ball and tips over its edges.",
+        .doc = "Make a reverse foot (reverseFoot) on an IK chain's ankle, with Puppeteer's foot limits. It is a control on "
+               "the sole that poses the leg and rolls the foot over heel, ball and toe. It also swivels on the ball and tips over its edges.",
         .positionalDoc = "ankle or its IK chain (default the selection)",
         .flags = {
             {"ankle", "an", T::String, nullptr, "The ankle."},
-            nodeFlag({"ball", "b", T::String, nullptr, "Ball joint; default the ankle's first child joint."}, "joint"),
-            nodeFlag({"toe", "to", T::String, nullptr, "Toe joint; default the ball's first child joint."}, "joint"),
-            {"name", "n", T::String, nullptr, "Name; default <ankle>_reverseFoot."},
+            nodeFlag({"ball", "b", T::String, nullptr, "Ball joint. Defaults to the ankle's first child joint."}, "joint"),
+            nodeFlag({"toe", "to", T::String, nullptr, "Toe joint. Defaults to the ball's first child joint."}, "joint"),
+            {"name", "n", T::String, nullptr, "Name. Default <ankle>_reverseFoot."},
             parent,
         },
         .run = createReverseFoot,
@@ -683,9 +683,9 @@ bool registerRigElements(ext::Context& ctx)
         .flags = {
             {"aimAxis", "aa", T::String, "x", "Joint axis that aims."},
             {"upAxis", "ua", T::String, "y", "Joint axis leaned toward upVector."},
-            {"upVector", "uv", T::Vec3, nullptr, "World up; default +Y."},
+            {"upVector", "uv", T::Vec3, nullptr, "World up. Default +Y."},
             {"distance", "d", T::Float, 50.0, "How far in front of the joint the looker starts, cm.", {}, {}, 0.0},
-            {"name", "n", T::String, nullptr, "Name; default <joint>_looker."},
+            {"name", "n", T::String, nullptr, "Name. Default <joint>_looker."},
             parent,
         },
         .run = [](const Args& a) -> json {
@@ -712,7 +712,7 @@ bool registerRigElements(ext::Context& ctx)
         .positionalDoc = "joint (default the selection)",
         .flags = {
             {"space", "sp", T::Any, nullptr, "'parent', a space's name, or its index (0 = parent)."},
-            {"time", "t", T::Float, nullptr, "Seconds; default the current time."},
+            {"time", "t", T::Float, nullptr, "Seconds. Defaults to the current time."},
         },
         .run = switchSpace,
     });

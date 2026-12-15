@@ -108,7 +108,7 @@ gn::NodeDecl hotspotDecl()
                "Faces get the sheet's material slot and a face int 'trim' (index + 1). Re-runs whenever the input changes, so a "
                "blockout stays trimmed while it is edited.",
         .sockets = {.inputs = {geoSocket("geometry", "The mesh to map."),
-                               in("sheet", T::String, "", "The .lilatrim; the current sheet when empty."),
+                               in("sheet", T::String, "", "The .lilatrim. Leave empty for the current sheet."),
                                in("splitAngle", T::Float, 30.0, "Faces meeting sharper than this, degrees, become separate islands.", 0.0, 180.0),
                                in("orient", T::String, "worldUp", "worldUp, longestU or asIs."),
                                in("tag", T::String, "", "Only trims with this tag."),
@@ -116,7 +116,7 @@ gn::NodeDecl hotspotDecl()
                                in("randomOffset", T::Bool, true, "Slide islands along tiling strips."),
                                in("randomFlip", T::Bool, false, "Turn islands 180 degrees at random."),
                                in("uvSet", T::String, "uv0", "UV set to write."),
-                               in("palette", T::String, "", "Palette the faces use; the sheet's default when empty.")},
+                               in("palette", T::String, "", "Palette the faces use. Leave empty for the sheet's default.")},
                     .outputs = {geoSocket("geometry", "The mesh with its uvs on the sheet.")}},
         .exec = hotspotExec,
     };
@@ -142,7 +142,7 @@ gn::NodeDecl generatorDecl()
         .category = "Trim Sheets",
         .doc = "The high and low poly a trim sheet bakes from: each trim's profile swept across its rectangle (strips along U, "
                "rectangles as framed panels, round trims as domes) with its details, on the XZ plane facing +Y.",
-        .sockets = {.inputs = {in("sheet", T::String, "", "The .lilatrim; the current sheet when empty."),
+        .sockets = {.inputs = {in("sheet", T::String, "", "The .lilatrim. Leave empty for the current sheet."),
                                in("tile", T::Bool, false, "Repeat tiling strips one sheet width to each side, as the bake does.")},
                     .outputs = {geoSocket("high", "Bevelled trims with corner colour per trim."), geoSocket("low", "The flat plane, uv0 over the sheet.")}},
         .exec = generatorExec,
@@ -215,17 +215,17 @@ bool registerLiveHotspot(ext::Context& ctx)
     NodeType t;
     t.name = kLiveModifier;
     t.icon = "stack-2";
-    t.doc = "Keeps a mesh hotspotted onto a trim sheet: whenever the mesh under it changes (a blockout edited, a generator's "
-            "parameters, a modifier lower in the stack) its islands are split, measured and mapped onto the trims again, faces "
-            "on the sheet's material and their trim recorded.";
-    AttrDef orient = liveParam("orient", PlugType::Enum, int64_t(0), "worldUp keeps world up running up the trim; longestU lays the long side along it.");
+    t.doc = "Keeps a mesh hotspotted onto a trim sheet. Whenever the mesh under it changes (a blockout edit, a generator's "
+            "parameters, a modifier lower in the stack) its islands are split, measured and mapped onto the trims again. The faces "
+            "get the sheet's material and their trim is recorded.";
+    AttrDef orient = liveParam("orient", PlugType::Enum, int64_t(0), "worldUp keeps world up running up the trim. longestU lays the long side along it.");
     orient.enumNames = {"worldUp", "longestU", "asIs"};
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         liveParam("enabled", PlugType::Bool, true, "Turn the modifier off without removing it."),
         {.name = "exportEnabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable, .doc = "Apply the modifier when exporting."},
         {.name = "sheet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "The .lilatrim, relative to the workspace or the scene; the current sheet when empty."},
+         .doc = "The .lilatrim, relative to the workspace or the scene. Leave empty for the current sheet."},
         liveParam("splitAngle", PlugType::Float, 30.0, "Faces meeting sharper than this, degrees, become separate islands.", 0.0, 180.0),
         orient,
         {.name = "tag", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable, .doc = "Only trims with this tag."},
@@ -234,7 +234,7 @@ bool registerLiveHotspot(ext::Context& ctx)
         liveParam("randomFlip", PlugType::Bool, false, "Turn islands 180 degrees at random where the trim allows."),
         liveParam("sliceOversized", PlugType::Bool, true, "Cut islands taller than every strip into courses."),
         {.name = "palette", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Palette the faces use; the sheet's default when empty."},
+         .doc = "Palette the faces use. Leave empty for the sheet's default."},
         {.name = "uvSet", .type = PlugType::String, .defaultValue = std::string("uv0"), .flags = AttrInput | AttrStorable, .doc = "UV set to write."},
         {.name = "sheetRevision", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrInput | AttrHidden,
          .doc = "Raised when the sheet file changes, so the mapping follows it."},

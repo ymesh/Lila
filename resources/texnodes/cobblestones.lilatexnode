@@ -4,7 +4,7 @@
   "type": "cobblestones",
   "label": "Cobblestones",
   "category": "Pattern",
-  "doc": "Rounded stones packed in irregular cells with gaps between: cobbles, flagstones, pebble paving. Height is each stone's rounded top; Mask fills the stones.",
+  "doc": "Rounded stones packed in irregular cells with gaps between: cobbles, flagstones, pebble paving. Height is each stone's rounded top. Mask fills the stones.",
   "keywords": [
     "cobblestone",
     "pavement",

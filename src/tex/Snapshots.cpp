@@ -227,7 +227,7 @@ void registerCommands()
         .flags = {{"name", "n", T::String, nullptr, "Its name; Snapshot N when left out. An existing snapshot of that name is replaced."},
                   presetFlag({"resolution", "r", T::Int, 1024, "Largest side of each tile's images; 0 keeps the tiles' own sizes.", {}, {}, 0.0, 16384.0},
                              kTextureSizePresets),
-                  {"backend", "", T::String, nullptr, "gpu or cpu; the GPU when left out and the renderer can run.", {"gpu", "cpu"}}},
+                  {"backend", "", T::String, nullptr, "gpu or cpu. The GPU when left out and the renderer can run.", {"gpu", "cpu"}}},
         .undoable = false,
         .run = [setArg](const Args& a) -> json {
             scene::Node& set = setArg(a, "texSnapshot");

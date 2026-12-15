@@ -179,7 +179,7 @@ public:
         autoPaint->setToolTip("Auto Paint: paint the offsets every ray needs to start outside the high and meet it, and set the group's Frontal and Rear, in one undo step");
         more->addWidget(autoPaint);
         live = new QCheckBox("Live preview", this);
-        live->setToolTip("Rebake a low resolution preview of the group as you paint; missed rays glow red. Nothing is written.");
+        live->setToolTip("Rebake a low resolution preview of the group as you paint. Missed rays glow red. Nothing is written.");
         live->setChecked(bakeCage::livePreview());
         more->addWidget(live);
         col->addLayout(more);
@@ -862,8 +862,8 @@ void registerBakePaintUi()
                   .label = "Paint Bake Cage",
                   .category = "Bake",
                   .run = [] { startBakePaint(); },
-                  .doc = "Paint a low's bake cage: bakeOffset scales how far the auto cage pushes out per point, bakeSkew tilts rays "
-                         "toward the face normal. Add, subtract, smooth, set and flood, with symmetry; each stroke is one undo step.",
+                  .doc = "Paint a low's bake cage. bakeOffset scales how far the auto cage pushes out per point and bakeSkew tilts rays "
+                         "toward the face normal. You can add, subtract, smooth, set and flood, with symmetry. Each stroke is one undo step.",
                   .python = "lila.ui.run_action(\"bake.paintCage\")"});
     actions::add({.id = "bake.createCage",
                   .label = "Create Editable Cage",
@@ -892,13 +892,13 @@ void registerBakePaintUi()
     actions::add({.id = "bake.resetCage",
                   .label = "Reset Cage to Auto",
                   .category = "Bake",
-                  .doc = "The selected group goes back to the auto cage; its cage mesh stays in the scene.",
+                  .doc = "The selected group goes back to the auto cage. Its cage mesh stays in the scene.",
                   .command = "bakeCage",
                   .call = {{"reset", true}}});
     actions::add({.id = "bake.arrange",
                   .label = "Arrange Bake Groups",
                   .category = "Bake",
-                  .doc = "Toggles drawing the project's groups side by side; scene meshes never move and bakes run where they are.",
+                  .doc = "Toggles drawing the project's groups side by side. Scene meshes never move and bakes run where they are.",
                   .command = "bakeArrange",
                   .call = json::object()});
 }

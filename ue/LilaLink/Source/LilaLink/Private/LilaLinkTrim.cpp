@@ -212,7 +212,7 @@ void BuildFunction(UMaterialFunction* Function, TArray<FString>& OutCreated)
 	Texture(TEXT("SheetHeightMap"), Height, SAMPLERTYPE_LinearGrayscale, TEXT("Sheet"), TEXT("The sheet's baked height, for parallax."));
 	Texture(TEXT("DetailBaseColorMap"), Grey, SAMPLERTYPE_Color, TEXT("Detail"), TEXT("Tiling detail colour, 0.5 neutral."));
 	Texture(TEXT("DetailNormalMap"), Flat, SAMPLERTYPE_Normal, TEXT("Detail"), TEXT("Tiling detail normal."));
-	Texture(TEXT("DetailORMMap"), Grey, SAMPLERTYPE_Masks, TEXT("Detail"), TEXT("Tiling detail ORM; roughness in G, 0.5 neutral."));
+	Texture(TEXT("DetailORMMap"), Grey, SAMPLERTYPE_Masks, TEXT("Detail"), TEXT("Tiling detail ORM. Roughness in G, 0.5 neutral."));
 	Texture(TEXT("SheetBaseColorMap"), Grey, SAMPLERTYPE_Color, TEXT("Painted"), TEXT("The sheet's painted base colour, with UsePaintedMaps."));
 	Texture(TEXT("SheetORMMap"), Grey, SAMPLERTYPE_Masks, TEXT("Painted"), TEXT("The sheet's painted ORM, with UsePaintedMaps."));
 
@@ -664,7 +664,7 @@ UMaterial* DecalMaster(bool bRegenerate, bool& bOutBuilt, TArray<FString>& OutCr
 		{
 			if (FCString::Atoi(*C->Description.RightChop(FCString::Strlen(DecalVersionTag))) < DecalVersion)
 			{
-				OutWarnings.Add(FString::Printf(TEXT("%s is older than this plugin's; it is kept as edited (regenerate rebuilds it)"), DecalMasterName));
+				OutWarnings.Add(FString::Printf(TEXT("%s is older than this plugin's. It is kept as edited (regenerate rebuilds it)"), DecalMasterName));
 			}
 			break;
 		}
@@ -949,7 +949,7 @@ UMaterial* LilaLink::TrimMaster(bool bRegenerate, bool& bOutBuilt, int32& OutVer
 	OutVersion = VersionOf(Pair.Function);
 	if (OutVersion < MasterVersion)
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s is version %d, older than this plugin's %d; it is kept as edited (regenerate rebuilds it)"),
+		OutWarnings.Add(FString::Printf(TEXT("%s is version %d, older than this plugin's %d. It is kept as edited (regenerate rebuilds it)"),
 			MasterName, OutVersion, MasterVersion));
 	}
 	return Pair.Material;

@@ -491,8 +491,8 @@ void registerCommands()
                "them). Lila still draws selection, gizmos and the HUD over another renderer's image. With no renderer, only returns the "
                "viewport's current one.",
         .positionalDoc = "renderer id",
-        .flags = {{.name = "panel", .shortName = "p", .type = ArgType::Int, .doc = "The viewport, numbered in the order they were made; "
-                                                                                  "default the active one.",
+        .flags = {{.name = "panel", .shortName = "p", .type = ArgType::Int, .doc = "The viewport, numbered in the order they were made. "
+                                                                                  "Defaults to the active one.",
                    .example = "viewportRenderer(\"lila\", panel=1)"}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -518,10 +518,10 @@ void registerCommands()
     ops::registerCommand({
         .name = "viewportRendererSetting",
         .doc = "Read or change a setting of the renderer a viewport draws with (a Hydra delegate's render settings). With no key, returns "
-               "them all as [{key, name, value}]; with a key, its value; with a key and a value, sets it. A set value is saved and "
+               "them all as [{key, name, value}]. With a key, returns its value. With a key and a value, sets it. A set value is saved and "
                "given to every viewport using that renderer, now and whenever it starts.",
         .positionalDoc = "key, value",
-        .flags = {{.name = "panel", .shortName = "p", .type = ArgType::Int, .doc = "The viewport; default the active one."}},
+        .flags = {{.name = "panel", .shortName = "p", .type = ArgType::Int, .doc = "The viewport. Defaults to the active one."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const int panel = a.has("panel") ? a.get<int>("panel") : activePanel();

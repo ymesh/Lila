@@ -445,6 +445,12 @@ json nodeJson(const Graph& g, const Edges& e, NodeId id, bool hierarchy)
             }
             if (d.flags & AttrArray)
                 s["multi"] = true;
+            if (d.flags & AttrCode)
+                s["editor"] = type.registered().name == "pythonExpression" ? "expression" : "code";
+            else if (d.flags & AttrMultiline)
+                s["editor"] = "multiline";
+            else if (d.flags & AttrFont)
+                s["editor"] = "font";
             ins.push_back(std::move(s));
             if (components)
                 for (int c = 0; c < 3; ++c)
@@ -1122,6 +1128,9 @@ Copied copyNodes(const std::string& view, const std::vector<std::string>& names,
     for (const auto& [dst, src] : g.connections())
         if (copied.contains(dst.node) && copied.contains(src.node))
             links.push_back(json::array({clipName[src.node], plugPart(g, src), clipName[dst.node], plugPart(g, dst)}));
+        else if (copied.contains(dst.node) && (g.attr(dst).flags & AttrInherits))
+            // A parent that isn't copied along (a material instance's) stays the copy's parent too.
+            links.push_back(json::array({"", g.fullPlugName(src), clipName[dst.node], plugPart(g, dst)}));
     for (const std::string& group : allGroups)
     {
         json rec = {{"name", group}};
@@ -1330,7 +1339,11 @@ Pasted pasteNodes(const std::string& view, const json& clip, glm::dvec2 at, bool
                 });
         for (const json& l : clip.value("links", json::array()))
             rethrown([&] {
-                PlugRef s = g.plug(g.path(made.at(l[0].get<std::string>())) + "." + l[1].get<std::string>());
+                const std::string from = l[0].get<std::string>();
+                const std::string outside = l[1].get<std::string>();
+                if (from.empty() && !findQuiet(g, outside.substr(0, outside.find('.'))))
+                    return 0;
+                PlugRef s = g.plug(from.empty() ? outside : g.path(made.at(from)) + "." + outside);
                 PlugRef d = g.plug(g.path(made.at(l[2].get<std::string>())) + "." + l[3].get<std::string>());
                 g.connect(s, d, true);
                 return 0;
@@ -1468,7 +1481,7 @@ json collectIntoGroup(const std::string& view, const std::vector<std::string>& n
         if (std::string sub = groupOfName(member); !sub.empty())
         {
             if (std::find(outer.begin(), outer.end(), sub) != outer.end())
-                throw CommandError(std::string(cmd) + ": " + sub + " holds this group; it can't go inside it");
+                throw CommandError(std::string(cmd) + ": " + sub + " contains this group, so it can't go inside it");
             objectAt(layout, "groups")[sub]["parent"] = name;
         }
         else
@@ -1657,8 +1670,8 @@ void registerCommands()
                "Views: Selection (the selection and what is wired straight into and out of it), History (each selected mesh's whole "
                "modifier stack and its source), Hierarchy (the selection's parents "
                "and children), Upstream and Downstream (depth steps from the selection). Views look through anim curves and unit "
-               "conversions unless all is on. A node group shows as one node wherever its members show; given a group's name instead "
-               "of a view, the group's members with the nodes wired to them.",
+               "conversions unless all is on. A node group shows as one node wherever its members show. Given a group's name instead "
+               "of a view, returns the group's members with the nodes wired to them.",
         .positionalDoc = "view",
         .flags = {{"depth", "", T::Int, 2, "Steps Upstream and Downstream follow from the selection.", {}, {}, 1.0},
                   {"all", "", T::Bool, false, "Also show anim curves and unit conversions."}},
@@ -1690,7 +1703,7 @@ void registerCommands()
         .positionalDoc = "view type",
         .flags = {{"position", "", T::List, nullptr, "[x, y] on the canvas."},
                   {"name", "", T::String, nullptr, "Wanted name; made unique."},
-                  {"insert", "", T::Bool, true, "Put a modifier into the selected mesh's stack; off leaves it unlinked."}},
+                  {"insert", "", T::Bool, true, "Put a modifier into the selected mesh's stack. When off, it is left unlinked."}},
         .run = [](const Args& a) -> json {
             const char* cmd = "sceneGraphAddNode";
             std::string view = viewArg(a, cmd);
@@ -1731,7 +1744,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphDeleteNode",
-        .doc = "Delete scene nodes from the node editor, with their connections (and, for objects, their children); a node group's "
+        .doc = "Delete scene nodes from the node editor, with their connections (and, for objects, their children). Deleting a node group's "
                "node deletes the group with every node in it.",
         .positionalDoc = "view nodes...",
         .run = [](const Args& a) -> json {
@@ -1807,8 +1820,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphDisconnect",
-        .doc = "Break the connection into an input from the node editor; on an array input, every element's, or only the ones `source` "
-               "drives. In the Hierarchy view, 'B.@parent' unparents B. Returns how many connections went.",
+        .doc = "Break the connection into an input from the node editor. On an array input it breaks every element's, or only the ones "
+               "`source` drives. In the Hierarchy view, 'B.@parent' unparents B. Returns how many connections went.",
         .positionalDoc = "view to",
         .flags = {{"source", "", T::String, nullptr, "node.socket of the one link to remove."}},
         .run = [](const Args& a) -> json {
@@ -1857,7 +1870,7 @@ void registerCommands()
         .name = "sceneGraphInsertNode",
         .doc = "Drop an unlinked modifier into a link of a mesh's stack from the node editor: sceneGraphInsertNode(view, 'bevel1', "
                "'polyCube1.outMesh', 'Cube.inMesh') wires it in as addModifier does. Returns False, changing nothing, for any other "
-               "node or link; the editor then wires the node through its matching sockets.",
+               "node or link. The editor then wires the node through its matching sockets.",
         .positionalDoc = "view node from to",
         .run = [](const Args& a) -> json {
             const char* cmd = "sceneGraphInsertNode";
@@ -1931,7 +1944,7 @@ void registerCommands()
             PlugRef p = plugArg(path);
             AttrDef def = g.attr(p);
             if ((def.flags & AttrArray) && p.element < 0)
-                throw CommandError(std::string(cmd) + ": " + g.plugName(p) + " is an array; set it with setAttr");
+                throw CommandError(std::string(cmd) + ": " + g.plugName(p) + " is an array. Set it with setAttr");
             if (p.component >= 0)
                 def.type = PlugType::Float;
             rethrown([&] {
@@ -2038,8 +2051,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphPasteNodes",
-        .doc = "Create scene nodes from text made by sceneGraphCopyNodes, centred at position, with their connections and node groups; "
-               "names are made unique. Returns the new nodes as the view shows them. Bad text fails with every problem listed and "
+        .doc = "Create scene nodes from text made by sceneGraphCopyNodes, centred at position, with their connections and node groups. "
+               "Names are made unique. Returns the new nodes as the view shows them. Bad text fails with every problem listed and "
                "changes nothing.",
         .positionalDoc = "view text",
         .flags = {{"position", "", T::List, json::array({0, 0}), "[x, y] canvas centre for the pasted nodes."}},
@@ -2054,7 +2067,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphDuplicateNodes",
-        .doc = "Copy shown nodes in place with the connections among them; copies join their originals' frames. Returns the new nodes as "
+        .doc = "Copy shown nodes in place with the connections among them. Copies join their originals' frames. Returns the new nodes as "
                "the view shows them.",
         .positionalDoc = "view nodes...",
         .flags = {{"offset", "", T::List, json::array({40, 40}), "[x, y] shift for the copies."},
@@ -2083,10 +2096,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphGroupNodes",
-        .doc = "Gather shown nodes into a node group, drawn as one node in their place: sceneGraphGroupNodes(view, 'L_arm', 'L_hand', "
-               "name='Arm'). Scene nodes are untouched; links crossing the group become its node's sockets. Returns {group, node}.",
+        .doc = "Gather shown nodes into a node group that shows as one node in their place: sceneGraphGroupNodes(view, 'L_arm', 'L_hand', "
+               "name='Arm'). Scene nodes are untouched. Links crossing the group become its node's sockets. Returns {group, node}.",
         .positionalDoc = "view nodes...",
-        .flags = {{"name", "", T::String, "NodeGroup", "Name for the new group; made unique."},
+        .flags = {{"name", "", T::String, "NodeGroup", "Name for the new group, made unique."},
                   {"depth", "", T::Int, 2, "As sceneGraphInfo takes it, for where the nodes show.", {}, {}, 1.0},
                   {"all", "", T::Bool, false, "As sceneGraphInfo takes it."}},
         .run = [](const Args& a) -> json {
@@ -2099,7 +2112,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphUngroup",
-        .doc = "Remove the node group a group node stands for, showing its nodes in its place; the scene nodes are untouched. Returns "
+        .doc = "Remove the node group a group node stands for, showing its nodes in its place. The scene nodes are untouched. Returns "
                "them as the view shows them.",
         .positionalDoc = "view node",
         .run = [](const Args& a) -> json {
@@ -2111,8 +2124,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "sceneGraphRenameNode",
-        .doc = "Rename a scene node from the node editor, as rename does, keeping its place, flags, frames, ties and node groups in every view: "
-               "sceneGraphRenameNode(view, 'pCube1', 'Crate'). Returns its new path.",
+        .doc = "Rename a scene node from the node editor, as rename does: sceneGraphRenameNode(view, 'pCube1', 'Crate'). "
+               "It keeps its place, flags, frames, ties and node groups in every view. Returns its new path.",
         .positionalDoc = "view node name",
         .run = [](const Args& a) -> json {
             const char* cmd = "sceneGraphRenameNode";
@@ -2184,8 +2197,8 @@ void registerCommands()
                "with neither shows every plug. Kept with the scene.",
         .positionalDoc = "view nodes...",
         .flags = {{"collapsed", "", T::Bool, nullptr, "Only the header."},
-                  {"hideUnused", "", T::Bool, nullptr, "Only the connected plugs and meshes; on for every node but modifiers until turned off."},
-                  {"muted", "", T::Bool, nullptr, "Accepted for the editor's mute key; scene nodes don't mute."}},
+                  {"hideUnused", "", T::Bool, nullptr, "Only the connected plugs and meshes. On for every node but modifiers until turned off."},
+                  {"muted", "", T::Bool, nullptr, "Accepted for the editor's mute key. Scene nodes don't mute."}},
         .run = [](const Args& a) -> json {
             const char* cmd = "sceneGraphSetNodeFlags";
             viewArg(a, cmd);

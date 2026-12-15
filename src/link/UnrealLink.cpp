@@ -12,6 +12,7 @@
 #include "io/SceneFile.h"
 #include "link/Exporters.h"
 #include "link/SplineSend.h"
+#include "link/SplatSend.h"
 #include "link/TextureSetSend.h"
 #include "ops/Command.h"
 #include "ops/Undo.h"
@@ -20,6 +21,7 @@
 #include "scene/Diagnostics.h"
 #include "scene/Graph.h"
 #include "scene/LodGroup.h"
+#include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "scene/ObjectSets.h"
@@ -53,7 +55,7 @@ constexpr int kImportIdleTimeoutMs = 60 * 1000;
 const char* const kOptionKeys[] = {
     "skeleton", "importMaterials", "importTextures", "combineMeshes", "autoCollision", "collision", "generateLightmapUVs",
     "normals",  "lodGroup",        "existing",       "nanite",        "importAnimations", "reapplyOptions", "save",
-    "materialFolder", "keepMaterials", "lodScreenSizes", "materialCurves", "facing", "lodForCollision",
+    "materialFolder", "keepMaterials", "lodScreenSizes", "materialCurves", "facing", "lodForCollision", "lumenCards",
 };
 
 std::string lower(std::string s)
@@ -314,7 +316,7 @@ json socketParams(scene::Graph& g, const scene::Node& prop, const json& list)
             return out;
         }
     }
-    log::warn("Unreal sync: {} attaches to {}, but no skeletal mapping sends its skeleton; map the character to make the socket",
+    log::warn("Unreal sync: {} attaches to {}, but no skeletal mapping sends its skeleton. Map the character to make the socket",
               prop.path(), joint);
     return nullptr;
 }
@@ -498,6 +500,58 @@ std::vector<fs::path> configuredProjects()
     return out;
 }
 
+namespace
+{
+std::vector<int> versionParts(const std::string& v)
+{
+    std::vector<int> out;
+    int n = -1;
+    for (char ch : v)
+    {
+        if (ch >= '0' && ch <= '9')
+            n = (n < 0 ? 0 : n * 10) + (ch - '0');
+        else if (ch == '.' && n >= 0)
+        {
+            out.push_back(n);
+            n = -1;
+        }
+        else
+            break;
+    }
+    if (n >= 0)
+        out.push_back(n);
+    return out;
+}
+} // namespace
+
+bool pluginOlderThan(const std::string& version, const std::string& needed)
+{
+    const std::vector<int> have = versionParts(version), want = versionParts(needed);
+    if (have.empty())
+        return true;
+    for (size_t i = 0; i < std::max(have.size(), want.size()); ++i)
+    {
+        const int a = i < have.size() ? have[i] : 0, b = i < want.size() ? want[i] : 0;
+        if (a != b)
+            return a < b;
+    }
+    return false;
+}
+
+bool addConfiguredProject(const fs::path& dir)
+{
+    const fs::path normal = dir.lexically_normal();
+    for (const fs::path& p : configuredProjects())
+        if (p == normal)
+            return false;
+    json list = PrefStore::get().value(kUnrealPrefFile, "/projects", json::array());
+    if (!list.is_array())
+        list = json::array();
+    list.push_back(normal.generic_string());
+    PrefStore::get().set(kUnrealPrefFile, "/projects", list);
+    return true;
+}
+
 std::vector<Instance> discover(bool probe, const std::string& host)
 {
     LILA_ZONE();
@@ -597,7 +651,7 @@ void adoptWorkspaceMappings()
     if (adopted > 0)
     {
         io::markModified();
-        log::info("Unreal: {} mapping(s) moved from the workspace into this scene; save to keep them", adopted);
+        log::info("Unreal: {} mapping(s) moved from the workspace into this scene. Save to keep them", adopted);
     }
 }
 
@@ -646,7 +700,10 @@ json importParams(const fs::path& file, const json& mapping, const json& materia
                    {"kind", kind},
                    {"options", options}};
     if (materials.is_array())
+    {
         params["materials"] = materials;
+        noteMaterialParents(materials);
+    }
     if (mapping.contains("components") && mapping["components"].is_array())
         params["components"] = mapping["components"];
     return params;
@@ -682,6 +739,36 @@ json materialParams(scene::Graph& g, const std::vector<scene::NodeId>& roots)
     return out;
 }
 
+namespace
+{
+/** What materialInputs says about a material besides its values. */
+void addRelations(scene::Graph& g, const scene::Node& mat, json& m)
+{
+    using namespace scene::material;
+    if (const std::string& id = mat.as<std::string>(kMaterialId);
+        !id.empty() && std::ranges::count_if(scene::materials::all(g), [&](const scene::Node* o) { return o->as<std::string>(kMaterialId) == id; }) == 1)
+        m["id"] = id;
+    const std::string set = scene::materials::textureSet(mat);
+    const std::map<std::string, std::string> picks = scene::materials::textureSetMaps(mat);
+    json setMaps = json::array();
+    for (const auto& [channel, attr] : scene::materials::textureChannels())
+        if (channel != "stroke" && (!set.empty() || picks.contains(channel)))
+            setMaps.push_back(mat.type().attrs[size_t(attr)].name);
+    if (!setMaps.empty())
+        m["setMaps"] = std::move(setMaps);
+    const bool hasInstances = !scene::materials::instancesOf(g, mat).empty();
+    if (hasInstances)
+        m["hasInstances"] = true;
+    if (const scene::Node* parent = scene::materials::parentOf(g, mat))
+    {
+        m["overrides"] = scene::materials::overrides(g, mat);
+        m["parent"] = materialInputs(g, parent->name());
+    }
+    else if (const std::string pref = PrefStore::get().value<std::string>(kUnrealPrefFile, "/materialParent", ""); hasInstances && !pref.empty())
+        m["unrealParent"] = pref;
+}
+} // namespace
+
 json materialInputs(scene::Graph& g, const std::string& slot)
 {
     json m = {{"name", slot}};
@@ -709,8 +796,44 @@ json materialInputs(scene::Graph& g, const std::string& slot)
             else
                 m[d.name] = scene::toJson(mat->value(i));
         }
+        addRelations(g, *mat, m);
     }
     return m;
+}
+
+json relatedMaterials(scene::Graph& g, const std::vector<std::string>& names)
+{
+    json out = json::object();
+    for (const std::string& name : names)
+        if (const scene::Node* m = scene::materials::find(g, name);
+            m && (scene::materials::parentOf(g, *m) || !scene::materials::instancesOf(g, *m).empty()))
+            out[name] = materialInputs(g, name);
+    return out;
+}
+
+void noteMaterialParents(const json& materials)
+{
+    if (!Link::get().connected())
+        return;
+    const json status = Link::get().status();
+    const json features = status.value("features", json::array());
+    if (features.is_array() && std::ranges::find(features, json(kMaterialParentsFeature)) != features.end())
+        return;
+    static std::mutex mutex;
+    static std::set<std::string> told;
+    std::string names;
+    {
+        std::scoped_lock lock(mutex);
+        for (const json& m : materials)
+            if (m.is_object() && m.contains("parent") && told.insert(std::to_string(status.value("pid", int64_t(0))) + m.value("name", std::string())).second)
+                names += (names.empty() ? "" : ", ") + m.value("name", std::string());
+    }
+    if (!names.empty())
+        mainq::post([names, version = status.value("pluginVersion", std::string("unknown version"))] {
+            log::warn("Unreal: the LilaLink plugin in this editor ({}) predates material instances, so {} arrive as plain materials that "
+                      "don't follow their parent. Update it with File > Install LilaLink in Project...",
+                      version, names);
+        });
 }
 
 CallOptions importCallOptions()
@@ -810,10 +933,6 @@ json Link::connect(const ConnectOptions& opts)
             if (matchesProject(i, opts.project) || i.source == "probe")
                 candidates.push_back(i);
     }
-    if (candidates.empty())
-        throw std::runtime_error("no Unreal editor with LilaLink found (add its project dir to the \"projects\" list in "
-                                 "the unreal prefs, or pass a port)");
-
     std::string lastError = "no Unreal editor answered";
     for (const Instance& i : candidates)
     {
@@ -840,16 +959,19 @@ json Link::connect(const ConnectOptions& opts)
             continue;
         }
 
-        json features = hello.result.value("features", json::array());
-        if (!features.is_array() || std::ranges::find(features, json("progress")) == features.end())
-            log::warn("The LilaLink plugin in {} is out of date ({}); rebuild it from Lila's ue/LilaLink so imports "
-                      "report progress and cannot hang the editor",
-                      named.project, hello.result.value("pluginVersion", std::string("unknown version")));
+        const std::string version = hello.result.value("pluginVersion", std::string());
+        const bool outOfDate = pluginOlderThan(version, kMinPluginVersion);
+        if (outOfDate)
+            log::warn("The LilaLink plugin in {} is {}. This Lila needs {} or newer, so update it with "
+                      "File > Install LilaLink in Project...",
+                      named.project, version.empty() ? std::string("an unknown version") : version, kMinPluginVersion);
 
         uint16_t port = i.port;
         client->onDisconnected([port] { mainq::post([port] { log::warn("Unreal editor on port {} disconnected", port); }); });
         json h = hello.result;
         h["port"] = port;
+        h["pluginVersionNeeded"] = kMinPluginVersion;
+        h["pluginOutOfDate"] = outOfDate;
         {
             std::scoped_lock lock(mMutex);
             mClient = client;
@@ -860,6 +982,10 @@ json Link::connect(const ConnectOptions& opts)
                   h.contains("engine") ? h["engine"].value("string", std::string()) : std::string(), port);
         return h;
     }
+    if (candidates.empty())
+        throw std::runtime_error("no Unreal editor with LilaLink found. Open the project in Unreal with LilaLink installed (File > "
+                                 "Install LilaLink in Project...). If it still isn't found, add the project folder in Preferences > "
+                                 "Unreal > Projects");
     throw std::runtime_error(lastError);
 }
 
@@ -1074,6 +1200,11 @@ int syncMappings(bool force, const std::vector<std::string>& only, bool unrealCh
         const std::string kind = m.value("kind", std::string("static"));
         if (!n || (kind != "spline" && m.value("contentPath", std::string()).empty()))
             continue;
+        if (kind == "gaussianSplat")
+        {
+            resendSplatIfChanged(m, force);
+            continue;
+        }
         if (kind == "spline")
         {
             try
@@ -1218,7 +1349,7 @@ int syncMappings(bool force, const std::vector<std::string>& only, bool unrealCh
                 scope.setStatus("Unreal: sending spline " + node);
                 json features = Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json(kSplineFeature)) == features.end())
-                    mainq::post([node] { log::error("Unreal sync: {} not sent: the LilaLink plugin predates splines; rebuild it from Lila's ue/LilaLink", node); });
+                    mainq::post([node] { log::error("Unreal sync: {} not sent: the LilaLink plugin predates splines. Update it with File > Install LilaLink in Project...", node); });
                 else
                 {
                     RpcResult r = client->call("setSpline", job.spline, importCallOptions());

@@ -170,8 +170,9 @@ gn::NodeDecl readVdbNode()
         .category = "Volume",
         .doc = "A float or vector grid from an OpenVDB file (.vdb, from Houdini, Blender or EmberGen) as a volume: level sets as signed "
                "distances, fog volumes as densities, vec3 grids such as velocity as vectors. Read whole over the grid's active voxels.",
-        .sockets = {.inputs = {{.id = "path", .type = T::String, .defaultValue = "", .doc = "The .vdb file; relative paths are against the scene."},
-                               {.id = "grid", .type = T::String, .defaultValue = "", .doc = "Grid name, such as density; empty reads the first float grid, else the first vector grid."}},
+        .sockets = {.inputs = {{.id = "path", .type = T::String, .defaultValue = "", .doc = "The .vdb file. Relative paths are against the scene. #### or $F4 becomes the frame."},
+                               {.id = "frame", .type = T::Int, .defaultValue = 1, .doc = "Frame of a file sequence. Wire Scene Time's frame here to play it."},
+                               {.id = "grid", .type = T::String, .defaultValue = "", .doc = "Grid name, such as density. Empty reads the first float grid, else the first vector grid."}},
                     .outputs = {{.id = "volume", .type = T::Geometry}}},
         .exec =
             [](gn::ExecContext& c) {
@@ -184,7 +185,7 @@ gn::NodeDecl readVdbNode()
                 try
                 {
                     gn::Geometry g;
-                    g.volume = readVdb(paths::resolvePath(path), c.s("grid"));
+                    g.volume = readVdb(paths::resolvePath(framePath(path, int64_t(c.i("frame")))), c.s("grid"));
                     c.out("volume", gn::makeGeometry(std::move(g)));
                 }
                 catch (const std::exception& e)
@@ -201,8 +202,8 @@ void registerVdbCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "exportVDB",
         .doc = "Write the volume a mesh's geometry nodes make (or a geometry-nodes modifier's), or the fill of a mesh with a volume "
-               "material, to an OpenVDB file: a sparse grid, a level set for signed distances, a fog volume for densities and a vec3 grid "
-               "for vectors, for Unreal's sparse volume textures, Houdini or Blender. Returns the file written.",
+               "material, to an OpenVDB file. The grid is sparse: a level set for signed distances, a fog volume for densities or a vec3 "
+               "grid for vectors. Use it for Unreal's sparse volume textures, Houdini or Blender. Returns the file written.",
         .positionalDoc = "target path",
         .undoable = false,
         .run = [](const Args& a) -> json {

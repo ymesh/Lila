@@ -37,6 +37,7 @@ std::vector<Sample> list(const fs::path& dir)
         s.name = j.value("name", s.id);
         s.archive = j.value("archive", s.id);
         s.description = j.value("description", "");
+        s.category = j.value("category", "scenes");
         s.url = j.value("url", "");
         for (const json& f : j.value("files", json::array()))
             if (f.is_object() && f.contains("url") && f.contains("path"))
@@ -119,13 +120,36 @@ fs::path stampPath(const Sample& s)
     return p += ".setup";
 }
 
-/** "<converter> <version>" of the importer that would set the sample up now; empty when it has none. */
+/** FNV-1a of the sample's setup.py, so a changed script sets the sample up again; empty without one. */
+std::string setupHash(const Sample& s)
+{
+    std::ifstream f(s.folder / "setup.py", std::ios::binary);
+    if (!f)
+        return {};
+    uint64_t h = 14695981039346656037ull;
+    for (char c; f.get(c);)
+        if (c != '\r') // the same script checked out with either line ending
+            h = (h ^ uint8_t(c)) * 1099511628211ull;
+    return std::format("{:016x}", h);
+}
+
+/**
+ * What would set the sample up now: "<converter> <version>" of its importer and its setup script's hash. Empty for a
+ * bundled sample or one with neither.
+ */
 std::string currentStamp(const Sample& s)
 {
-    if (s.converter.empty())
+    if (bundled(s))
         return {};
-    auto it = converterVersions().find(s.converter);
-    return s.converter + " " + (it == converterVersions().end() ? std::string("0") : it->second);
+    std::string out;
+    if (!s.converter.empty())
+    {
+        auto it = converterVersions().find(s.converter);
+        out = s.converter + " " + (it == converterVersions().end() ? std::string("0") : it->second);
+    }
+    if (const std::string h = setupHash(s); !h.empty())
+        out += (out.empty() ? "setup " : " setup ") + h;
+    return out;
 }
 
 bool installed(const Sample& s)
@@ -202,13 +226,13 @@ void registerCommands()
             if (a.positional.size() != 1 || !a.positional[0].is_string())
                 throw CommandError("openSample: give one name");
             if (io::modified() && !a.get<bool>("force"))
-                throw CommandError("openSample: the scene has unsaved changes; save it or pass force=True");
+                throw CommandError("openSample: the scene has unsaved changes. Save it or pass force=True");
             const std::vector<Sample> all = list();
             const Sample* s = find(all, a.positional[0].get<std::string>());
             if (!s)
                 throw CommandError("openSample: no sample named " + a.positional[0].get<std::string>());
             if (!installed(*s))
-                throw CommandError("openSample: " + s->name + " is not downloaded; get it from the Welcome screen's Sample Scenes");
+                throw CommandError("openSample: " + s->name + " is not downloaded. Get it from the Welcome screen's Sample Scenes");
             try
             {
                 open(*s);

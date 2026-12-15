@@ -659,7 +659,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "field",
-        .doc = "Create a falloff field with a first shape layer, placed and sized on the given or selected meshes (or at the "
+        .doc = "Create a falloff field with a first shape layer. It is placed and sized on the given or selected meshes (or at the "
                "origin). Deformers among the objects get the field connected. Returns the field.",
         .positionalDoc = "meshes or deformers",
         .flags = {{"shape", "", T::String, "sphere", "First layer's shape, or none for an empty stack.", [] {
@@ -711,7 +711,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "addFieldLayer",
         .doc = "Add a layer to a field (on top unless index= is given) and return its index. Components layers take points=, "
-               "set= or the selected components; proximity layers take mesh=.",
+               "set= or the selected components. Proximity layers take mesh=.",
         .positionalDoc = "field",
         .flags = {{"type", "", T::String, "shape", "The layer type.", kTypeChoices},
                   {"shape", "", T::String, nullptr, "Shape layers: the shape.", kShapeChoices},
@@ -756,7 +756,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setFieldLayer",
-        .doc = "Change a field layer's settings: params= {key: value} with any of the keys fieldLayers lists (type, shape, "
+        .doc = "Change a field layer's settings. params= is {key: value} with any of the keys fieldLayers lists (type, shape, "
                "blend, opacity, invert, inMin, inMax, curve, translate, rotate, scale, softness, points, values, ...).",
         .positionalDoc = "field",
         .flags = {{"index", "", T::Int, nullptr, "The layer, 0 the bottom. Default: the top.", {}, {}, 0.0},

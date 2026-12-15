@@ -541,14 +541,14 @@ void registerPipeTool()
                   .label = "Pipe Tool",
                   .category = "Curves",
                   .run = [] { viewportTools::activate("curve.pipeTool"); },
-                  .doc = "Draws a pipe: click and drag a path (on surfaces too), set the radius with B-drag or Ctrl+scroll and the sides with "
-                         "+/-, Enter builds it. Starts from a selected face or loop; with nothing drawn, Enter pipes the selected curves.",
+                  .doc = "Draws a pipe. Click and drag a path (on surfaces too), set the radius with B-drag or Ctrl+scroll and the sides with "
+                         "+/-, then Enter builds it. Starts from a selected face or loop. With nothing drawn, Enter pipes the selected curves.",
                   .python = "lila.ui.run_action(\"curve.pipeTool\")"});
     std::string py = ops::toPython("pipe", json::object());
     actions::add({.id = "curve.pipe",
                   .label = "Pipe from Curves",
                   .category = "Curves",
-                  .doc = "Turns the selected curves into pipes with live history: radius, wall, bends, couplings, bolts and corrugation in the "
+                  .doc = "Turns the selected curves into pipes with live history. Set radius, wall, bends and the couplings, bolts and corrugation in the "
                          "option box and the attribute editor.",
                   .python = py,
                   .command = "pipe",

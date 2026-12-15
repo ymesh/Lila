@@ -556,7 +556,7 @@ Plan plan(geo::Mesh& mesh, std::span<const Index> faceIds, const HoseOptions& op
         ao.visibility = opts.visibility;
         ao.keepSeams = true;
         autoSeams(mesh, other, ao);
-        log::warn("hose: {} faces are not tubes or flat ends; they got auto seams and a plain unwrap", other.size());
+        log::warn("hose: {} faces are not tubes or flat ends, so they got auto seams and a plain unwrap", other.size());
     }
     return p;
 }

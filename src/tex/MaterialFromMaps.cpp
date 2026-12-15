@@ -3,6 +3,7 @@
 #include "core/Paths.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "tex/GraphLayout.h"
 #include "tex/Layers.h"
 #include "tex/Library.h"
 
@@ -210,11 +211,10 @@ std::vector<MapMaterial> group(const std::vector<fs::path>& files)
 Graph buildGraph(const MapMaterial& m)
 {
     Graph g = Graph::makeMaterial(m.name);
-    double y = -300.0;
     int k = 0;
     auto add = [&](const std::string& type, json values) -> std::string {
         const std::string name = type + std::to_string(++k);
-        g.nodes.push_back({name, type, {-500.0, y}, std::move(values)});
+        g.nodes.push_back({name, type, {}, std::move(values)});
         return name;
     };
     auto link = [&](const std::string& from, const std::string& socket, const std::string& to, const std::string& input) {
@@ -250,8 +250,8 @@ Graph buildGraph(const MapMaterial& m)
         }
         else
             link(img, "out", "Output", role.channel);
-        y += 160.0;
     }
+    layout::arrange(g);
     return g;
 }
 
@@ -354,10 +354,10 @@ void registerCommands()
 {
     ops::registerCommand({
         .name = "texMaterialFromMaps",
-        .doc = "Make materials from texture maps: each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, "
-               "nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA), files differing only "
+        .doc = "Make materials from texture maps. Each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, "
+               "nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA). Files differing only "
                "by that token make one material, and a size in the name (200cm, 2m) sets its scale. Packed maps are split, DirectX "
-               "normals flipped, gloss inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= "
+               "normals are flipped and gloss is inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= "
                "adds each as a material layer. Returns one entry per material with its maps and warnings.",
         .positionalDoc = "[file...]",
         .flags = {{"folder", "", ArgType::String, nullptr, "A folder of maps (searched recursively unless recursive=False)."},

@@ -12,6 +12,7 @@
 #include "core/Registry.h"
 #include "curve/CurveNodes.h"
 #include "geo/Mesh.h"
+#include "geo/Primitives.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "scene/Simulation.h"
@@ -170,6 +171,39 @@ std::shared_ptr<const CurveSet> curvesOf(const scene::PlugValue& v)
     return set;
 }
 
+/**
+ * Particles set to show as spheres (Particle Display) as instances of one small sphere, scaled by pscale and coloured by
+ * Cd, for the viewport's instanced drawing. The result itself stays a point cloud.
+ */
+GeometryPtr particleSpheres(const GeometryPtr& result)
+{
+    const std::vector<double>& mode = result->detailValue("display.mode");
+    if (!result->points || result->points->numPoints() == 0 || mode.empty() || std::abs(mode[0] - 1.0) > 0.5)
+        return result;
+    static const GeometryPtr sphere = meshGeometry(geo::makeSphere({1.0, 12, 6, false, 1.0}));
+    const geo::Mesh& pts = *result->points;
+    std::span<const float> scale = pts.pointAttrs().get<float>("pscale");
+    std::span<const glm::vec3> cd = pts.pointAttrs().get<glm::vec3>("Cd");
+    auto inst = std::make_shared<Instances>();
+    inst->references.push_back(sphere);
+    inst->transforms.resize(size_t(pts.numPoints()));
+    inst->reference.assign(inst->transforms.size(), 0);
+    inst->attrs.resize(inst->transforms.size());
+    std::span<glm::vec3> color = cd.empty() ? std::span<glm::vec3>{} : inst->attrs.getOrAdd<glm::vec3>(kInstanceColorAttr);
+    for (size_t k = 0; k < inst->transforms.size(); ++k)
+    {
+        const double r = k < scale.size() ? double(scale[k]) : 1.0;
+        glm::dmat4 m(r);
+        m[3] = glm::dvec4(pts.position(geo::Index(k)), 1.0);
+        inst->transforms[k] = m;
+        if (!color.empty())
+            color[k] = cd[k];
+    }
+    Geometry g = *result;
+    g.instances = std::move(inst);
+    return makeGeometry(std::move(g));
+}
+
 /** A modifier running a node group. compute() reads only its own plugs: the definition arrives by connection. */
 class GnModifierNode final : public scene::ModifierNode
 {
@@ -271,7 +305,7 @@ public:
             setModifierGizmos(id(), std::move(gizmos));
             setOutputGeometry(id(), result);
             scene::MeshPtr out = outputMesh(*result);
-            if (InstanceViewPtr view = makeInstanceView(*result, out))
+            if (InstanceViewPtr view = makeInstanceView(*particleSpheres(result), out))
                 setInstanceView(id(), std::move(view));
             else
                 clearInstanceView(id());
@@ -744,7 +778,7 @@ const scene::NodeType& ensureType(const Group& g)
     scene::NodeType t;
     t.name = name;
     t.icon = "topology-complex";
-    t.doc = "Runs the " + g.name + " geometry-nodes group on the mesh. Edit the group in the Node Editor; its group inputs "
+    t.doc = "Runs the " + g.name + " geometry-nodes group on the mesh. Edit the group in the Node Editor. Its group inputs "
             "show here as parameters.";
     t.timeDependent = iface.usesTime;
     auto layout = std::make_shared<TypeLayout>();

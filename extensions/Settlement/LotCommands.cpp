@@ -172,7 +172,7 @@ json& entryFor(json& list, const char* key, uint64_t id)
 void lotNeedCommand(const char* name, const char* extension, const char* cmd)
 {
     if (!ops::find(name))
-        throw CommandError(std::string(cmd) + ": " + name + " is not available; load the " + extension + " extension");
+        throw CommandError(std::string(cmd) + ": " + name + " is not available. Load the " + extension + " extension");
 }
 
 std::string objectName(const Envelope& env) { return env.landmark.empty() ? "lot_" + std::to_string(env.lot) : env.landmark; }
@@ -241,7 +241,7 @@ json placeLibrary(const std::vector<const Envelope*>& envs, const Args& a, std::
     return {{"placed", placed},
             {"unfitted", unfitted},
             {"candidates", assets.size()},
-            {"note", unfitted.empty() ? "" : "no library asset fits these lots' footprints; add assets or give them route massing"}};
+            {"note", unfitted.empty() ? "" : "no library asset fits these lots' footprints. Add assets or give them route massing"}};
 }
 
 /** A Masonry building per envelope: walls round the footprint on the ground, a door at the main entrance, windows on the street. */
@@ -372,9 +372,9 @@ void registerLotCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementBlocks",
-        .doc = "A settlement's blocks: stable id, type (perimeter, courtyard, open, row, superblock, park, plaza, market, "
-               "churchyard, field), lot method, area, centre, courtyards and why special blocks are what they are, with counts "
-               "of block types, lot methods, uses and the lot area distribution.",
+        .doc = "Returns a settlement's blocks with their stable id, type, lot method, area, centre, courtyards and why special "
+               "blocks are what they are. The types are perimeter, courtyard, open, row, superblock, park, plaza, market, "
+               "churchyard and field. Also returns counts of block types, lot methods, uses and the lot area distribution.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"type", "t", LotT::String, nullptr, "Only blocks of this type.", types},
                   {"limit", "l", LotT::Int, int64_t(0), "At most this many; 0 for all.", {}, {}, 0.0}},
@@ -403,11 +403,11 @@ void registerLotCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementSubdivide",
-        .doc = "Set a block's type or lot method by its stable id (or the block under at=), kept in the settlement's edits so "
-               "it holds across re-runs while the block's streets stay. Methods: frontage, obb (recursive oriented-box splits), "
-               "skeleton (straight-skeleton strips off each street), burgage (narrow deep plots behind the main street), voronoi "
-               "(irregular cells), strips (farm strips), whole (one lot). Every method leaves each lot on a street; lots that "
-               "would reach none join a neighbour. clear=True drops the block's override. Returns the blocks as rebuilt.",
+        .doc = "Set a block's type or lot method by its stable id (or the block under at=). It is stored in the settlement's "
+               "edits, so it applies on re-runs as long as the block has the same streets. Methods: frontage, obb (recursive "
+               "oriented-box splits), skeleton (straight-skeleton strips off each street), burgage (narrow deep plots behind the "
+               "main street), voronoi (irregular cells), strips (farm strips), whole (one lot). Every method leaves each lot on a "
+               "street, and lots that would reach none join a neighbour. clear=True drops the block's override. Returns the blocks as rebuilt.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"block", "b", LotT::Any, nullptr, "Block id, or a list of them (settlementBlocks lists them)."},
                   {"at", "", LotT::List, nullptr, "Or the block under this point, [x, z]."},
@@ -499,11 +499,11 @@ void registerLotCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementLandUse",
-        .doc = "Land use: what each use covers and the rules behind it, or (lot= or at= with use=) set a lot's use by its stable "
-               "id, kept in the edits. Uses come from rules: street access (integration and betweenness), distance to the "
-               "centre and the water, flood ground and slope (parks), the prevailing wind and the river's flow (industry "
-               "downwind and downstream), fields outside pre-modern towns, a market facing the square, commerce on the most "
-               "central streets and residential wealth tiers by land value. clear=True drops the lot's use override.",
+        .doc = "Returns what each land use covers and the rules behind it, or (lot= or at= with use=) sets a lot's use by its "
+               "stable id and stores it in the edits. The rules weigh street access (integration and betweenness) and distance to "
+               "the centre and the water. Parks go on flood ground and slopes, and industry goes downwind and downstream by the "
+               "prevailing wind and the river's flow. Pre-modern towns have fields outside and a market faces the square. "
+               "Commerce goes on the most central streets and residential wealth tiers follow land value. clear=True drops the lot's use override.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"lot", "lt", LotT::Any, nullptr, "Lot id, or a list of them."},
                   {"at", "", LotT::List, nullptr, "Or the lot under this point, [x, z], or the nearest one (returned as snapped)."},
@@ -566,10 +566,11 @@ void registerLotCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementPlaceLandmark",
-        .doc = "Reserve a lot as a landmark under a name (a footprint to fill from the library or Masonry), by stable id or the "
-               "lot under at= (or the nearest within 100 m, returned as snapped), kept in the edits; use= changes its use too. remove=True takes the name off again. Generated "
-               "landmarks (market_square, church, town_hall, castle or temple on high ground, axis_end_N, park_N, cemetery) "
-               "carry the reasons they are where they are; settlementLots(landmarks=True) lists them all.",
+        .doc = "Reserve a lot as a landmark under a name (a footprint to fill from the library or Masonry). Give its stable id or "
+               "at= for the lot there (or the nearest within 100 m, returned as snapped). It is stored in the edits, and use= "
+               "changes its use too. remove=True takes the name off again. The generated landmarks are market_square, church, "
+               "town_hall, castle or temple on high ground, axis_end_N, park_N and cemetery. They include the reasons they are "
+               "where they are, and settlementLots(landmarks=True) lists them all.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"lot", "lt", LotT::Any, nullptr, "Lot id."},
                   {"at", "", LotT::List, nullptr, "Or the lot under this point, [x, z], or the nearest one."},
@@ -618,10 +619,10 @@ void registerLotCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementEnvelopes",
-        .doc = "Building envelopes in the published envelope schema: footprint and sides (street, party, open) with the lot "
-               "across each party wall, setbacks, tiers, floors and heights, roof kind, ridge and height, entrances on the "
-               "street, ground-floor use, corner treatment, foundation depth and its source (terrainRegionStats or the "
-               "ground sampled under the footprint), landmark, era, wealth and building route. Filter by lot, use or landmarks.",
+        .doc = "Returns building envelopes in the published envelope schema. Each has its footprint and sides (street, party, "
+               "open) with the lot across each party wall, setbacks, tiers, floors and heights. It has the roof kind, ridge and "
+               "height, entrances on the street, ground-floor use and corner treatment. It also has the foundation depth and its "
+               "source (terrainRegionStats or the ground sampled under the footprint), landmark, era, wealth and building route. Filter by lot, use or landmarks.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"lot", "lt", LotT::Any, nullptr, "Only these lot ids."},
                   {"use", "u", LotT::String, nullptr, "Only this use.", uses},
@@ -655,7 +656,7 @@ void registerLotCommands(ext::Context& ctx)
                            {"partyWallSides", stats["partyWallSides"]},
                            {"foundationSources", sources}};
             if (!r.ground.isPlane() && !sources.contains("terrainRegionStats"))
-                result["warning"] = "foundations come from the ground sampled under each footprint; on a Terrain, settlementFoundations "
+                result["warning"] = "foundations come from the ground sampled under each footprint. On a Terrain, settlementFoundations "
                                     "measures them with terrainRegionStats";
             return result;
         },
@@ -665,11 +666,11 @@ void registerLotCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "settlementFoundations",
         .doc = "Measure each envelope's foundation on a Terrain with terrainRegionStats (the lowest and highest ground under its "
-               "footprint) and keep the numbers in the settlement's edits by lot id, so envelopes take their base and "
-               "foundation depth from them. terrain= defaults to the settlement's ground. clear=True drops them, going back to "
-               "the ground sampled under each footprint.",
+               "footprint). The numbers are stored in the settlement's edits by lot id, and envelopes take their base and "
+               "foundation depth from them. The terrain= flag defaults to the settlement's ground. clear=True drops them and goes "
+               "back to the ground sampled under each footprint.",
         .positionalDoc = "settlement mesh or its modifier",
-        .flags = {{"terrain", "t", LotT::String, nullptr, "The Terrain mesh; default the settlement's ground."},
+        .flags = {{"terrain", "t", LotT::String, nullptr, "The Terrain mesh. Defaults to the settlement's ground."},
                   {"clear", "cl", LotT::Bool, false, "Drop the measured foundations."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -685,7 +686,7 @@ void registerLotCommands(ext::Context& ctx)
             }
             const std::string terrain = a.get<std::string>("terrain", r.values.value("ground", std::string()));
             if (terrain.empty())
-                throw CommandError(std::string(cmd) + ": the settlement stands on flat ground; give terrain=");
+                throw CommandError(std::string(cmd) + ": the settlement stands on flat ground. Give terrain=");
             lotNeedCommand("terrainRegionStats", "Terrain", cmd);
             json found = json::object();
             double deepest = 0.0;
@@ -719,22 +720,23 @@ void registerLotCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementBuildings",
-        .doc = "Choose how buildings are made, for the whole settlement or (polygon=) a district, kept in the edits, and build "
-               "them. outline: footprint curves and envelope volumes only. massing: greybox blocks with tiers and roofs in the "
-               "settlement's buildings output. library: Stagehand library assets fitted to each lot by footprint, era and use "
-               "tags, turned to face the street (lots nothing fits are listed). masonry: Masonry stone buildings, landmark lots "
-               "only unless landmarksOnly=False. unreal: envelopes go as PCG data with settlementSendToUnreal (send=True sends "
-               "now). buildings: procedural buildings through the Buildings extension (style= forces one style, else each "
-               "envelope's style guess and program pick it), live meshes per World Partition cell with every window, door and "
-               "sign a slot. via= is another name for route=. contacts=True adds Seamwork contact skirts, strips or scatter where placed buildings meet the ground. "
-               "Placed objects are grouped under <settlement>_<route> and replaced when the route is built again.",
+        .doc = "Choose how buildings are made for the settlement or (polygon=) a district, store that in the edits, and build "
+               "them. The outline route makes footprint curves and envelope volumes only. The massing route makes greybox blocks "
+               "with tiers and roofs in the settlement's buildings output. The library route fits Stagehand library assets to each "
+               "lot by footprint, era and use tags and turns them to face the street (lots nothing fits are listed). The masonry "
+               "route makes Masonry stone buildings, on landmark lots only unless landmarksOnly=False. The unreal route sends "
+               "envelopes as PCG data with settlementSendToUnreal (send=True sends now). The buildings route makes procedural "
+               "buildings through the Buildings extension, as live meshes per World Partition cell with every window, door and "
+               "sign a slot (style= forces one style, else each envelope's style guess and program pick it). The flag via= is "
+               "another name for route=. contacts=True adds Seamwork contact skirts, strips or scatter where placed buildings "
+               "meet the ground. Placed objects are grouped under <settlement>_<route> and replaced when the route is built again.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"route", "r", LotT::String, "outline", "How buildings are made.", routes},
                   {"via", "v", LotT::String, nullptr, "Same as route.", routes},
                   {"style", "sy", LotT::String, nullptr, "buildings: one Buildings style for every building (buildingStyles lists them)."},
                   {"cell", "ce", LotT::Float, 6400.0, "buildings: cell size, cm (one live mesh per cell, four per World Partition cell).", {}, {}, 0.0},
                   {"polygon", "pg", LotT::List, nullptr, "A district, [[x, z], ...]: the route applies to lots whose centre is inside."},
-                  {"name", "n", LotT::String, nullptr, "The district's name; the same name replaces its route."},
+                  {"name", "n", LotT::String, nullptr, "The district's name. The same name replaces its route."},
                   {"build", "bd", LotT::Bool, true, "Place the library or Masonry buildings now."},
                   {"tags", "tg", LotT::List, nullptr, "Library tags every asset must have (default ['building'])."},
                   {"collection", "co", LotT::String, nullptr, "Only assets in this library collection."},

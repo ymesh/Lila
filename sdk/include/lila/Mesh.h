@@ -10,5 +10,6 @@
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
 #include "scene/Instancing.h"
+#include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"

@@ -7,6 +7,7 @@
 #include "scene/Components.h"
 #include "scene/Isolation.h"
 #include "scene/MeshNodes.h"
+#include "scene/MeshPaging.h"
 #include "scene/SceneIndex.h"
 #include "scene/Transform.h"
 
@@ -283,6 +284,24 @@ PolyStats polyStats(Graph& g, std::string_view uvSet, const std::function<bool(N
         if (isLattice->second)
             continue;
         const NodeId id = n->id();
+        if (paging::pagedOut(*n, MeshNode::kOutMesh))
+        {
+            // A mesh still on disk counts by what was stored with it.
+            const paging::PagedPtr rec = paging::record(*n, MeshNode::kOutMesh);
+            if (!rec || !hierarchy.visible(id) || (shown && !shown(id)))
+                continue;
+            const auto uvs = rec->uvCounts.find(std::string(uvSet));
+            const PolyCount c{rec->vertices, rec->edges, rec->faces, rec->triangles, uvs != rec->uvCounts.end() ? uvs->second : 0};
+            out.scene += c;
+            if (counted.insert(reinterpret_cast<const geo::Mesh*>(rec.get())).second)
+                out.uniqueTris += c.tris;
+            if (selected.contains(id))
+            {
+                out.objects += c;
+                out.uniqueObjectTris += c.tris;
+            }
+            continue;
+        }
         const MeshPtr& mesh = n->as<MeshPtr>(MeshNode::kOutMesh);
         if (!mesh || !hierarchy.visible(id) || (shown && !shown(id)))
             continue;

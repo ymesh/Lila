@@ -96,14 +96,14 @@ TSharedRef<SWidget> BuildMenu()
 		AppIcon(TEXT("ClassIcon.StaticMesh")), Action(&LilaLinkActions::SetUpSelectedMeshesForVat, &LilaLinkActions::HasSelectedMeshes));
 	Menu.AddMenuEntry(LOCTEXT("VatTextures", "Set Up Selected Textures As VAT Data"),
 		LOCTEXT("VatTexturesTip",
-			"Data texture settings on the selected textures: no sRGB, nearest filtering, no mips, never streamed, clamped. Position textures get "
-			"HDR compression from EXR or 16-bit sources and vector displacement from 8-bit ones; names containing nrm or normal are treated as "
+			"Sets the selected textures up as data textures. sRGB, mips and streaming are off, filtering is nearest and they clamp. Position "
+			"textures get HDR compression from EXR or 16-bit sources and vector displacement from 8-bit ones. Names containing nrm or normal are treated as "
 			"normal textures."),
 		AppIcon(TEXT("ClassIcon.Texture2D")), Action(&LilaLinkActions::SetUpSelectedTexturesAsVatData, &LilaLinkActions::HasSelectedTextures));
 	Menu.AddMenuEntry(LOCTEXT("NiagaraMeshes", "Fill Niagara Mesh Renderer From Selected Meshes"),
 		LOCTEXT("NiagaraMeshesTip",
 			"Puts the selected static meshes, in name order, into every mesh renderer of a Niagara system for a mesh index flipbook. Uses the "
-			"Niagara system in the selection, or asks for one. Pivot, scale and rotation on the renderer's first mesh carry over to all."),
+			"Niagara system in the selection, or asks for one. Pivot, scale and rotation on the renderer's first mesh apply to all."),
 		AppIcon(TEXT("ClassIcon.ParticleSystem")), Action(&LilaLinkActions::FillNiagaraFromSelectedMeshes, &LilaLinkActions::HasSelectedMeshes));
 	Menu.EndSection();
 
@@ -125,9 +125,9 @@ TSharedRef<SWidget> BuildMenu()
 	Menu.BeginSection(TEXT("LilaMaterials"), LOCTEXT("MaterialsSection", "Materials"));
 	Menu.AddMenuEntry(LOCTEXT("TrimMaster", "Generate Trim Master Material"),
 		LOCTEXT("TrimMasterTip",
-			"Builds M_LilaTrim, the master Lila's trim sheets use: baked sheet maps turned into worn edges, cavity dirt, a tiling detail layer and "
-			"a vertex colour blend, with Detail, VertexBlend and Parallax as static switches. The logic is in MF_LilaTrim, which your own "
-			"materials can call. Rebuilds both in place when they exist, discarding edits to them; instances keep their values."),
+			"Builds M_LilaTrim, the master Lila's trim sheets use. It turns baked sheet maps into worn edges, cavity dirt, a tiling detail layer and "
+			"a vertex colour blend. Detail, VertexBlend and Parallax are static switches. The logic is in MF_LilaTrim, which your own "
+			"materials can call. Rebuilds both in place when they exist, discarding edits to them, but instances keep their values."),
 		AppIcon(TEXT("ClassIcon.Material")), Action(&LilaLinkActions::GenerateTrimMaster));
 	Menu.EndSection();
 

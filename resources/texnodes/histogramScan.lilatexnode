@@ -4,7 +4,7 @@
   "type": "histogramScan",
   "label": "Histogram Scan",
   "category": "Filter",
-  "doc": "Slides a threshold through the values: position 0 is all black, 1 all white; contrast sharpens the edge. Good for growing masks from noise.",
+  "doc": "Slides a threshold through the values: position 0 is all black, 1 all white. Contrast sharpens the edge. Good for growing masks from noise.",
   "inputs": [
     {
       "id": "input",

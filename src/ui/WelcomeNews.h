@@ -63,8 +63,8 @@ struct Release
     std::vector<std::string> changes;
 };
 
-/** The first release section of changelog markdown, with links, emphasis and code marks stripped; empty when there is none. */
-LILA_UI_API Release latestRelease(std::string_view markdown);
+/** The first count release sections of changelog markdown, newest first, with links, emphasis and code marks stripped. */
+LILA_UI_API std::vector<Release> latestReleases(std::string_view markdown, size_t count);
 
 /** The ids in the seen pref. */
 LILA_UI_API std::vector<std::string> seenIds();

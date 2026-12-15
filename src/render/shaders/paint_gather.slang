@@ -7,7 +7,7 @@ static const uint kPage = 128;
 struct GatherPush
 {
     uint64_t* table; // per page (row major), its RGBA16F texels' address or 0 where nothing is painted
-    uint2* dst;      // float4 texels as two pairs
+    uint2* dst;      // float4 texels as two pairs, or half4
     int x0;          // the rectangle's first texel, in level texels
     int y0;
     uint width;      // the rectangle
@@ -19,7 +19,7 @@ struct GatherPush
     uint pagesX;
     uint dstStride;
     uint groupsX;
-    uint pad;
+    uint half; // dst takes half4 texels, one pair each
 };
 
 [[vk::push_constant]] GatherPush gp;
@@ -59,6 +59,11 @@ void paintGatherCS(uint3 gid: SV_GroupID, uint3 local: SV_GroupThreadID)
         v /= float(n.x * n.y);
     }
     uint o = y * gp.dstStride + x;
+    if (gp.half != 0)
+    {
+        gp.dst[o] = uint2(f32tof16(v.x) | (f32tof16(v.y) << 16), f32tof16(v.z) | (f32tof16(v.w) << 16));
+        return;
+    }
     gp.dst[2 * o] = asuint(v.xy);
     gp.dst[2 * o + 1] = asuint(v.zw);
 }

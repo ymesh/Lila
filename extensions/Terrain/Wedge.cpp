@@ -438,7 +438,7 @@ json runWedge(const Args& a)
             throw CommandError(cmd + ": give spec=, preset= or one terrain to wedge from");
         base = readTerrainSpec(objects[0])["spec"];
         if (base.contains("graph"))
-            throw CommandError(cmd + ": " + objects[0] + " was not built from a spec (or changed since); wedge a spec instead");
+            throw CommandError(cmd + ": " + objects[0] + " was not built from a spec (or changed since). Wedge a spec instead");
     }
     if (a.has("overrides"))
         base = mergeSpec(base, a.flags["overrides"]);
@@ -541,7 +541,7 @@ json runWedge(const Args& a)
                 if (!ended)
                     r = {{"ok", false}, {"error", "timed out after " + std::to_string(int(timeout)) + " s"}};
                 else if (r.is_null())
-                    r = {{"ok", false}, {"error", "the worker ended without a result; see " + (folder / ("variant" + std::to_string(k) + ".log")).generic_string()}};
+                    r = {{"ok", false}, {"error", "the worker ended without a result. See " + (folder / ("variant" + std::to_string(k) + ".log")).generic_string()}};
                 r["seconds"] = now() - started[k];
                 results[k] = r;
             }
@@ -642,7 +642,7 @@ void registerWedge(ext::Context& ctx)
                "from the north-west, water blue and roads dark. For a look at the shape without a viewport. Returns the file, "
                "its size in pixels and the revision.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"file", "f", T::String, nullptr, "PNG to write; default <temp>/lila_terrain_map/<terrain>.png."},
+        .flags = {{"file", "f", T::String, nullptr, "PNG to write. Defaults to <temp>/lila_terrain_map/<terrain>.png."},
                   {"resolution", "r", T::Int, int64_t(512), "Width in pixels.", {}, {}, 16.0, 8192.0},
                   {"shade", "sh", T::Float, 0.8, "0 to 1: how much hill shading.", {}, {}, 0.0, 1.0},
                   {"water", "wa", T::Bool, true, "Draw water from the water, sea, riverBed and lakeBed masks."},
@@ -666,13 +666,13 @@ void registerWedge(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainWedge",
-        .doc = "Try variants of a terrain spec side by side: each variant is the spec with the vary settings changed, built in "
-               "its own lilabatch process (several at once, headless), mapped from above (terrainMap) and laid out in a labelled "
-               "contact sheet PNG. vary is {key: [values]} with dotted keys for nested settings ('erosion.age', "
-               "'erosion.preset', 'source.ridged'); each variant takes the next value of every key (count variants), or "
+        .doc = "Try variants of a terrain spec side by side. Each variant is the spec with the vary settings changed. It is built in "
+               "its own lilabatch process (several at once, headless), then mapped from above (terrainMap) and laid out in a labelled "
+               "contact sheet PNG. The vary flag is {key: [values]} with dotted keys for nested settings ('erosion.age', "
+               "'erosion.preset', 'source.ridged'). Each variant takes the next value of every key (count variants), or "
                "grid=True builds every combination. Without vary, count seeds from the spec's.\n\n"
-               "Returns the sheet, mode (parallel, or inProcess with a note saying why when lilabatch can't be run or "
-               "parallel=False), and per variant its settings, ok, revision, stats, check, map image, time and any error; the "
+               "Returns the sheet and the mode (parallel, or inProcess with a note saying why when lilabatch can't be run or "
+               "parallel=False). Each variant has settings, ok, revision, stats, check, map image, time and any error. The "
                "same goes to <folder>/<name>_wedge.json. Nothing is added to the scene. Build the one you like with "
                "terrainSpec(spec=..., overrides=variant['vary']).",
         .positionalDoc = "[terrain built from a spec, to wedge its spec]",
@@ -684,11 +684,11 @@ void registerWedge(ext::Context& ctx)
                   {"grid", "g", T::Bool, false, "Every combination of the vary values."},
                   {"resolution", "r", T::Int, nullptr, "Build every variant at this resolution (257 is quick).", {}, {}, 17.0, 8193.0},
                   {"parallel", "pl", T::Bool, true, "Build in lilabatch processes; False builds here one after another."},
-                  {"workers", "w", T::Int, nullptr, "Processes at once; default half the cores, at most 8.", {}, {}, 1.0, 32.0},
+                  {"workers", "w", T::Int, nullptr, "Processes at once. Defaults to half the cores, at most 8.", {}, {}, 1.0, 32.0},
                   {"tile", "t", T::Int, int64_t(256), "Map size per variant in the sheet, pixels.", {}, {}, 64.0, 2048.0},
                   {"timeout", "to", T::Float, 900.0, "Seconds a variant may take before its process is ended.", {}, {}, 10.0},
-                  {"folder", "f", T::String, nullptr, "Where the maps, logs and json go; default <temp>/lila_terrain_wedge/<name>."},
-                  {"file", "fi", T::String, nullptr, "The sheet's path; default <folder>/<name>_wedge.png."}},
+                  {"folder", "f", T::String, nullptr, "Where the maps, logs and json go. Defaults to <temp>/lila_terrain_wedge/<name>."},
+                  {"file", "fi", T::String, nullptr, "The sheet's path. Defaults to <folder>/<name>_wedge.png."}},
         .undoable = false,
         .run = [](const Args& a) { return runWedge(a); },
         .examples = {"w = terrainWedge(preset='alpineValley', vary={'seed': [1, 2, 3, 4]}, resolution=257)\nw['sheet'], [v['stats']['heightRange'] for v in w['variants']]",

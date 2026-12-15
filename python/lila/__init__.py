@@ -19,7 +19,7 @@ from . import ops, debug_draw, docs, events, math, nodes, prefs, scene_data, tas
 from .nodes import Node, exists, group, locator, node, selected
 from .tasks import run_in_background
 
-__all__ = ["ops", "debug_draw", "docs", "events", "math", "nodes", "prefs", "scene_data", "tasks", "ui", "CommandError", "Progress", "version", "build_id", "workspace", "undo_chunk",
+__all__ = ["ops", "debug_draw", "docs", "events", "math", "nodes", "prefs", "scene_data", "tasks", "ui", "CommandError", "Progress", "version", "build_id", "workspace", "set_workspace", "undo_chunk",
            "Node", "node", "selected", "exists", "locator", "group", "run_in_background", "info", "warning", "error"]
 
 
@@ -38,7 +38,7 @@ def warning(message):
 
 
 def error(message):
-    """Writes an error to the log without raising; raise an exception to stop the script."""
+    """Writes an error to the log without raising. Raise an exception to stop the script."""
     import _lila
 
     _lila.write(_lila.LOG_ERROR, str(message))
@@ -65,9 +65,16 @@ def workspace():
     return _lila.workspace()
 
 
+def set_workspace(path):
+    """Opens the folder as the workspace, as File > Open Folder does; None closes it. The scene stays open."""
+    import _lila
+
+    _lila.set_workspace(path)
+
+
 @contextmanager
 def undo_chunk(name="chunk"):
-    """Groups every edit made inside into one undo step. Chunks nest; only the outermost becomes a step.
+    """Groups every edit made inside into one undo step. Chunks nest, and only the outermost becomes a step.
 
         with lila.undo_chunk("Build arm"):
             ...

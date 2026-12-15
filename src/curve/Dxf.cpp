@@ -874,7 +874,7 @@ private:
             if (knots.size() == s.points.size() + size_t(s.degree) + 1)
                 s.knots = std::move(knots);
             else if (!knots.empty())
-                doc.warnings.push_back("a SPLINE's knots didn't match its control points; it came in with uniform knots");
+                doc.warnings.push_back("a SPLINE's knots didn't match its control points, so it came in with uniform knots");
             if (weights.size() == s.points.size() && std::ranges::any_of(weights, [](double w) { return std::abs(w - 1.0) > 1e-12; }))
                 s.weights = std::move(weights);
             if (!isValid(s))

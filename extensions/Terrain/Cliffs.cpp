@@ -1238,8 +1238,8 @@ CliffMesh buildFromRegion(const Heightfield& ground, const std::vector<std::vect
     out.stats.hidden = interior ? double(hidden) / double(interior) : 0.0;
     if (p.mode == Mode::Proud && out.stats.hidden > 0.1)
         out.stats.warnings.push_back(std::to_string(int(std::round(out.stats.hidden * 100.0))) +
-                                     "% of the cliff sits behind the ground: the heightfield is too coarse to set back this steep; "
-                                     "raise the terrain's resolution or use mode='inset'");
+                                     "% of the cliff is behind the ground, because the heightfield is too coarse to set back this steep. "
+                                     "Raise the terrain's resolution or use mode='inset'");
     (void)border;
     out.stats.vertices = m.p.size();
     out.stats.triangles = m.t.size();

@@ -121,11 +121,13 @@ ruin(w['mesh'], left=0.75, rubble=0.8)
 
 ## Age
 
-`age(mesh, age=0.8, moss=0.6)` gives every stone age, wet (near the ground, exposed tops) and moss (wet and exposed); damage comes from the ruin. `plaster=` leaves a render coat that peels high up and where damaged; `ivy=` climbs from the ground (`ivyHeight`, `leaf`). Plaster and ivy are their own mesh. Returns `stones`, `mossy`, `meanAge`, `meanMoss`, `meanWet`.
+`age(mesh, age=0.8, moss=0.6)` gives every stone age, wet (near the ground, exposed tops) and moss (wet and exposed); damage comes from the ruin. `plaster=` leaves one render coat across stones and joints that peels high up and where damaged, with a thick rounded broken edge (`plasterThickness`, `plasterPatch` for patch size); `ivy=` climbs from the ground (`ivyHeight`, `leaf`). Plaster and ivy are their own mesh. Returns `stones`, `mossy`, `meanAge`, `meanMoss`, `meanWet`.
 
 ## Look and speed
 
 - Machine-laid look: raise `jitter`, `wear`, `protrude`, `chips`. `variants` sets how many worn copies of each stone exist; `seed` re-rolls wander and wear, `ruinSeed` the break.
+- Stylised, hand-sculpted look: `roundness=1` (rounded clay-soft stones, chips become rounded bites), bigger `chipSize`, chunky stones, `jitter` and `protrude` up, then `age(mesh, plaster=0.5, plasterThickness=4)`.
+- Modular kit for hand placement: `masonryKit(mesh, panels=4, bricks=3, slabs=2)` makes panels (stones with a broken outline plus mortar, merged), loose stones and plaster slabs in the wall's look, in a row under a group. `ship=True` imports them to Unreal as static meshes (3 LODs, box UCX, Lumen cards 6 for panels, 2 for the rest), unplaced.
 - `setAttr('<modifier>.detail', 2)` builds plain boxes while iterating; set it back to 0 for the final look.
 - Stones are instances with attributes `role` (0 stretcher, 1 header, 2 bat, 3 closer, 4 filler, 5 voussoir, 6 keystone, 7 lintel, 8 sill, 9 jamb, 10 column, 11 step, 12 band, 13 slab, 14 rubble, 15 paving), `region`, `course`, `age`, `damage`, `wet`, `moss`, `loose` for nodes added after the Masonry node.
 
@@ -155,6 +157,7 @@ masonryShip('Tower', wait=True)['unreal']          # {'imported', 'placed', 'err
 - Lila materials named `MasonryStone` and `MasonryMortar` set the instances' Tint, BaseRoughness and tiling textures.
 - Per-stone custom data on HISM and ISM: 0 random, 1 height up the wall, 2 age, 3 damage, 4 wet, 5 moss. Merged meshes: random, height, moss, wet in vertex colour RGBA, age and damage in uv2.
 - `textures=True` (default) bakes a shared atlas (normal, AO, curvature) into uv0 of every LOD; the tiling projection is in uv1. `textureSize`, `backend='gpu'|'cpu'`; `bakeBackend` in the result says which ran.
+- Lumen: instanced stones are sent with Affect Distance Field Lighting and Affect Dynamic Indirect Lighting off (the core carries it; `stoneLighting=True` turns them on). Max Lumen Mesh Cards are 2 for stone meshes and 6 for the rest (`lumenCards=` sets one value). `lumenUnset` in the result means the editor's LilaLink is too old.
 - Errors from the editor come back in `['unreal']['errors']` with `wait=True`, else in Lila's log as `masonryShip <wall>: ...`.
 - `makeDestructible(mesh, strength=30, impact=[x, y, z], blast=1500)` hands the stones to the Destruction extension's solver instead.
 

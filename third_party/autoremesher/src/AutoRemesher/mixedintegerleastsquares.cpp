@@ -453,6 +453,16 @@ bool MixedIntegerLeastSquares::solveIteration()
     if (m_values.empty()) {
         m_values.assign(m_kernelSize, 0.0);
         m_fixed.assign(m_kernelSize, false);
+    } else if (m_roundingFraction > 0.0) {
+        std::vector<std::pair<double, size_t>> open;
+        for (size_t i = 0; i < m_kernelSize; ++i)
+            if (!m_fixed[i] && m_period[i] > 0)
+                open.push_back({ std::fabs(m_values[i] / m_period[i] - std::round(m_values[i] / m_period[i])), i });
+        std::sort(open.begin(), open.end());
+        const size_t batch = std::max<size_t>(1, size_t(std::ceil(m_roundingFraction * double(open.size()))));
+        for (size_t k = 0; k < open.size(); ++k)
+            if (k < batch || open[k].first < .02)
+                m_fixed[open[k].second] = true;
     } else {
         double threshold = 1e20;
         for (size_t i = 0; i < m_kernelSize; ++i)

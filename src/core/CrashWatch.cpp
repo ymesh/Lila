@@ -64,7 +64,7 @@ Result run(const Options& o)
         haveDump = writeMinidump(o.process, pid, tid, reinterpret_cast<EXCEPTION_POINTERS*>(shared->exceptionPointers), TRUE, dump,
                                  o.fullDump, &dumpError);
         addException(r, record, tid, capture);
-        r.section("crash").set("detected.by", "Lila's crash handler; captured by the lilacrash watchdog");
+        r.section("crash").set("detected.by", "Lila's crash handler, captured by the lilacrash watchdog");
         SetEvent(o.doneEvent);
         // Lila still runs its emergency save, then lets the exception end it.
         if (WaitForSingleObject(o.process, o.fullDump ? 600000 : 180000) == WAIT_TIMEOUT)
@@ -114,7 +114,7 @@ Result run(const Options& o)
             crash.set("exception.code", hex(exitCode, 8));
             crash.set("exception.name", exceptionName(exitCode));
             crash.set("exception.description", exceptionDescription(exitCode));
-            crash.set("detected.by", "the process exit code (no handler ran and the WER helper did not report; no stack)");
+            crash.set("detected.by", "the process exit code (no stack, because no handler ran and the WER helper did not report)");
         }
     }
     else

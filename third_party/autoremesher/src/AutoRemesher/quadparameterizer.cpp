@@ -107,6 +107,7 @@ namespace {
         const std::vector<double>* faceScaling;
         double scale;
         const std::vector<size_t>* pinnedVertices;
+        double roundingFraction;
     };
 
     void initializeFieldAndNormals(const SurfaceMesh& mesh, const std::vector<Vector3>* guidance,
@@ -601,11 +602,12 @@ namespace {
             }
         report(0.2f, "Eliminating cover constraints");
         s.finalizeConstraints();
+        s.setRoundingFraction(ctx.roundingFraction);
         // Rounding usually converges after a couple of passes, well short of the
         // cap, so spread the fraction over the passes it is expected to take and
         // clamp instead of pacing it against the cap and barely moving.
-        const size_t maximumIterations = 100;
-        const size_t expectedIterations = 4;
+        const size_t maximumIterations = ctx.roundingFraction > 0.0 ? 400 : 100;
+        const size_t expectedIterations = ctx.roundingFraction > 0.0 ? 40 : 4;
         for (size_t iteration = 0; iteration < maximumIterations; ++iteration) {
             report(0.3f + 0.65f * std::min(1.0f, (float)iteration / expectedIterations),
                 "Rounding cover to integers");
@@ -713,7 +715,7 @@ bool QuadParameterizer::parameterize(const std::vector<Vector3>& vertices,
 
     const CoverContext ctx { mesh, result->field, normals, rotation, seam, cornerConstraints,
         activeScalingU, activeScalingV, faceScaling, scale,
-        constraints ? constraints->pinnedVertices : nullptr };
+        constraints ? constraints->pinnedVertices : nullptr, constraints ? constraints->roundingFraction : 0.0 };
 
     // The cover solve reports on its own 0..1, so remap it into the tail of this
     // function's range and keep the fractions monotonic end to end.

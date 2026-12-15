@@ -380,7 +380,13 @@ void placeOsmBuildings(Layout& l, const Site& site, const Ground& g, const Optio
             Lot lot;
             lot.id = int(l.lots.size());
             lot.block = int(b);
-            lot.outline = f.poly;
+            // Inside its block: the data sometimes draws a building out over the sidewalk or into the street.
+            lot.outline = largestInside(f.poly, block.outline);
+            if (lot.outline.size() < 3 || area(lot.outline) < 0.5 * f.area)
+            {
+                ++gen.osmOutside;
+                continue;
+            }
             lot.outline.tag.assign(lot.outline.size(), -1);
             const double reach = std::max(800.0, 0.25 * p.lotDepth);
             for (size_t s = 0; s < lot.outline.size(); ++s)
@@ -409,7 +415,7 @@ void placeOsmBuildings(Layout& l, const Site& site, const Ground& g, const Optio
                 }
             }
             lot.key = lila::names::textKey("osm|" + f.b->id) & kOsmKey52;
-            lot.area = f.area / kM2;
+            lot.area = area(lot.outline) / kM2;
             lot.random = float(unitRandom(hash64(lot.key) ^ hash64(o.seed)));
             finishOsmLot(lot, l);
             lot.use = osmUseOf(f.b->program, f.b->kind);

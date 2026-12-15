@@ -229,7 +229,7 @@ TEST_CASE("a clone drag on faces extrudes them, and the swap pref moves cloning 
     for (const bool swapped : {false, true})
     {
         CAPTURE(swapped);
-        PrefStore::get().set("general", "/manipulator/swapCloneShift", swapped);
+        PrefStore::get().set("general", "/manipulator/shiftClones", swapped);
         const Qt::KeyboardModifiers cloneMods = swapped ? Qt::ShiftModifier : Qt::NoModifier;
         const Qt::KeyboardModifiers fineMods = swapped ? Qt::NoModifier : Qt::ShiftModifier;
         // This view draws world +Y down the screen; the first drag event only starts the drag.
@@ -265,7 +265,7 @@ TEST_CASE("a clone drag on faces extrudes them, and the swap pref moves cloning 
         CHECK(faces(c) == 6);
         CHECK(meshOf(c).bounds().max.y == doctest::Approx(top + 2.0).epsilon(1e-6));
     }
-    PrefStore::get().set("general", "/manipulator/swapCloneShift", false);
+    PrefStore::get().set("general", "/manipulator/shiftClones", true);
     scene::components::setMode(scene::ComponentMode::Object);
 }
 
@@ -275,7 +275,6 @@ TEST_CASE("a clone drag on the manipulator moves copies and leaves the originals
     std::string c = run("polyCube", {{"name", "Crate"}})[0];
     run("select", {{"args", {c}}});
     ui::tools::setCurrent(ui::Tool::Move);
-    ui::tools::setCloneDrag(true);
     // Looking down -Z, 1 px per cm, the world origin at pixel (50, 50).
     ui::ViewInfo view;
     view.proj = glm::ortho(-50.0, 50.0, -50.0, 50.0, -100.0, 100.0);
@@ -285,10 +284,9 @@ TEST_CASE("a clone drag on the manipulator moves copies and leaves the originals
     ui::Manipulator m;
     m.setView(view);
     REQUIRE(m.visible());
-    REQUIRE(m.press({50, 50}, Qt::LeftButton, Qt::NoModifier));
-    m.drag({80, 50}, Qt::NoModifier);
+    REQUIRE(m.press({50, 50}, Qt::LeftButton, Qt::ShiftModifier));
+    m.drag({80, 50}, Qt::ShiftModifier);
     m.release();
-    ui::tools::setCloneDrag(false);
 
     CHECK(count("mesh") == 2);
     CHECK(get(c + ".tx") == doctest::Approx(0));

@@ -4,7 +4,7 @@
   "type": "weave",
   "label": "Weave",
   "category": "Pattern",
-  "doc": "Plain over-under weave of rounded threads: a height, a thread mask and which thread is on top (0 warp, running along v; 1 weft). The count rounds up to even so it tiles.",
+  "doc": "Plain over-under weave of rounded threads: a height, a thread mask and which thread is on top (0 warp, running along v. 1 weft). The count rounds up to even so it tiles.",
   "inputs": [],
   "outputs": [
     {

@@ -317,7 +317,7 @@ bool setUp(const Sample& s, const fs::path& source, std::string& why)
     std::error_code ec;
     if (!python::run(code, "<sample setup>").ok || !fs::is_regular_file(io::samples::scenePath(s), ec))
     {
-        why = "setting up the scene failed; the Script Output has the details";
+        why = "setting up the scene failed. The Script Output has the details";
         return false;
     }
     return true;

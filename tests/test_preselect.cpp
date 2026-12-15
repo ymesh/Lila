@@ -268,6 +268,26 @@ TEST_CASE("selection masks gate object kinds")
         sm::setEnabled(k, true);
 }
 
+TEST_CASE("collision meshes are their own show and select kind")
+{
+    namespace sm = lila::scene::selectionMask;
+    Graph& g = Graph::current();
+    Node* body = g.createNode(*types::find("mesh"), "crate");
+    Node* ucx = g.createNode(*types::find("mesh"), "UCX_crate_01");
+    Node* ubx = g.createNode(*types::find("mesh"), "UBX_crate");
+    CHECK(sm::kindOf(*body) == sm::Kind::Mesh);
+    CHECK(sm::kindOf(*ucx) == sm::Kind::Collision);
+    CHECK(sm::kindOf(*ubx) == sm::Kind::Collision);
+    CHECK_FALSE(sm::isCollisionName("ucx_crate"));
+    sm::setShown(sm::Kind::Collision, false);
+    CHECK_FALSE(sm::shown(*ucx));
+    CHECK_FALSE(sm::pickable(*ucx));
+    CHECK(sm::shown(*body));
+    CHECK(sm::pickable(*body));
+    sm::setShown(sm::Kind::Collision, true);
+    CHECK(sm::pickable(*ucx));
+}
+
 TEST_CASE("preselect: the triangles of a primitive call out through the pick data")
 {
     geo::Mesh cone = geo::makeCone();

@@ -94,7 +94,7 @@ FLilaLinkCall::~FLilaLinkCall()
 {
 	if (!bReplied)
 	{
-		Reply(nullptr, TEXT("The editor dropped this request without answering; see LogLilaLink in its log"));
+		Reply(nullptr, TEXT("The editor dropped this request without answering. See LogLilaLink in its log"));
 	}
 }
 
@@ -119,7 +119,7 @@ void FLilaLinkCall::Reply(const TSharedPtr<FJsonValue>& Result, const FString& E
 
 	if (bReplied.exchange(true))
 	{
-		UE_LOG(LogLilaLink, Warning, TEXT("%s answered twice; the second reply is dropped"), *Describe());
+		UE_LOG(LogLilaLink, Warning, TEXT("%s answered twice, so the second reply is dropped"), *Describe());
 		return;
 	}
 	TSharedPtr<FJsonValue> Value = Result;

@@ -18,7 +18,13 @@ attributes, and decorate a function with @panel to get a dockable window.
 
 import _lila
 
+API_VERSION = (1, 1)
+"""The version of this module's extension UI API, (major, minor). The minor number goes up when something is added; the
+major one when something an extension may use changes or goes away, which the release notes then list under Extension API changes."""
+
 __all__ = [
+    "API_VERSION",
+    "panel_widget",
     "run_action",
     "actions",
     "set_tool",
@@ -202,7 +208,7 @@ class Button(_Node):
 
 
 class _Bound(_Node):
-    """A widget bound to "node.attr": edits run setAttr (undoable, echoed); scene changes flow back."""
+    """A widget bound to "node.attr". Edits run setAttr (undoable, echoed), and scene changes update the widget."""
 
     def __init__(self, plug=None, on_change=None, label=None):
         self.plug, self.on_change, self.label = plug, on_change, label
@@ -338,7 +344,7 @@ class Choice(_Bound):
 
 
 def panel(name, area="right"):
-    """Decorator: the function returns a layout (or a QWidget); show_panel(name) docks it in the main window."""
+    """Decorator for a function that returns a layout (or a QWidget). show_panel(name) docks it in the main window."""
 
     def wrap(fn):
         _panels[name] = (fn, area)
@@ -428,12 +434,23 @@ def _call(op, fns=(), **args):
     return json.loads(_lila_sdk.call(op, json.dumps(args), tuple(_wrap(f) for f in fns)))
 
 
-def add_action(id, fn, label=None, category="Python", doc="", owner=None, icon="", checked=None):
-    """Register fn as the UI action `id`, so menus, hotkeys, marking menus and shelves can run it. `icon` is a Tabler icon name for menu rows.
-    checked makes it a toggle: a function returning whether it is on, shown as a check in menus and icon bars. For a choice
-    of several, add an action per option, each checked when its option is the current one."""
-    return _call("action.add", [lambda: fn(), checked], id=id, label=label or id, category=category,
-                 doc=doc or (fn.__doc__ or "").strip(), owner=_owner(owner), icon=icon)
+def add_action(id, fn=None, label=None, category="Python", doc="", owner=None, icon="", checked=None, command="", args=None):
+    """Register fn as the UI action `id`, so menus, hotkeys, marking menus and shelves can run it. `icon` is a Tabler icon name or an .svg or .png path, for menu rows.
+    Pass checked to make it a toggle. It is a function returning whether it is on, shown as a check in menus and icon bars. For a choice
+    of several, add an action per option, each checked when its option is the current one.
+
+    Instead of fn, pass command (a command's name, yours from extension.register_command or a built-in one) and args (the flags
+    it always gets). The action then runs that command, and its menu rows get an option box for the command's other flags,
+    which remembers what the user set:
+
+        add_action("studio.export", command="studioExport", args={"preset": "game"}, label="Export")
+    """
+    if fn is None and not command:
+        raise ValueError("add_action needs fn or command")
+    run = (lambda: fn()) if fn is not None else None
+    return _call("action.add", [run, checked], id=id, label=label or id, category=category,
+                 doc=doc or ((fn.__doc__ or "").strip() if fn is not None else ""), owner=_owner(owner), icon=icon,
+                 command=command, args=args or {})
 
 
 def remove_action(id):
@@ -448,22 +465,25 @@ def add_menu(id, title=None, area="menuBar", before="", docs="", sets=None, owne
 
 
 def add_menu_item(menu, action=None, label=None, kind=None, id="", after="", before="", owner=None):
-    """Add a row to a menu path: a menu's id as add_menu was given it, then any submenu labels ("Mesh", "Mesh/Symmetry",
-    "my.menu/Sync"). A path naming no menu logs a warning. kind: "action" (default with an action), "separator",
-    "section" (a separator titled by label) or "submenu" (label names it; its rows use the path "<menu>/<label>"). Returns the item's id."""
+    """Add a row to a menu path. The path is a menu's id as add_menu was given it, then any submenu labels ("Mesh",
+    "Mesh/Symmetry", "my.menu/Sync"). A path naming no menu logs a warning. kind is "action" (default with an action), "separator",
+    "section" (a separator titled by label) or "submenu" (label names it and its rows use the path "<menu>/<label>"). Returns the item's id."""
     kind = kind or ("action" if action else "submenu" if label else "separator")
     return _call("menu.addItem", menu=menu, action=action or "", label=label or "", kind=kind, id=id, after=after, before=before,
                  owner=_owner(owner))
 
 
-def add_bar_item(bar="toolBox", action=None, icon="", label="", kind=None, actions=None, id="", after="", before="", owner=None):
-    """Add a button to an icon bar: "toolBox" (the left edge of the window), "outliner", or a bar of your own. kind:
-    "action" (a button running action), "menu" (a dropdown of the action ids in actions, "" for a separator, "#Title" for
-    a section; with an action too, a click runs it and holding opens the menu) or "separator". icon is a Tabler icon name.
-    Returns the item's id."""
+def add_bar_item(bar="toolBox", action=None, icon="", label="", kind=None, actions=None, id="", after="", before="", owner=None, icon_size=0):
+    """Add a button to an icon bar. The bars are "toolBox" (the left edge of the window), "outliner", "topBar" (the right of
+    the menu bar, before the command search), "statusBar" (the right end of the status bar) or a bar of your own. The item
+    comes back when Lila rebuilds its bar for a layout or mode change, and goes when its extension unloads. kind is "action" (a button running action), "menu" (a
+    dropdown of the action ids in actions) or "separator". In actions, "" is a separator and "#Title" a section. A menu given an
+    action too runs it on a click and opens its menu from the corner mark, when held or on a right-click. The icon is a Tabler icon name or the path of
+    an .svg or .png file. icon_size sets the icon's size in pixels; 0 keeps the bar's own (16 on the top bar and status
+    bar). Returns the item's id."""
     kind = kind or ("menu" if actions else "action" if action else "separator")
     return _call("iconBar.addItem", bar=bar, action=action or "", icon=icon, label=label, kind=kind, actions=list(actions or []), id=id,
-                 after=after, before=before, owner=_owner(owner))
+                 after=after, before=before, owner=_owner(owner), iconSize=int(icon_size))
 
 
 def remove_bar_item(id):
@@ -489,7 +509,7 @@ def remove_menu_item(id):
 
 
 def add_panel(id, build, title=None, area="right", icon="", open=True, docs="", owner=None):
-    """A dockable panel. build() returns a QWidget or a Column/Row; it is called when the dock is made. A
+    """A dockable panel. build() returns a QWidget or a Column/Row and is called when the dock is made. A
     window.<id> action toggles it. docs names a docs page ("topology", "curves?id=pipes-and-hoses") that a help button
     in the panel's title bar opens."""
     QtCore, QtWidgets = _qt()
@@ -503,14 +523,24 @@ def add_panel(id, build, title=None, area="right", icon="", open=True, docs="", 
     return _call("panel.add", [fill], id=id, title=title or id, area=area, icon=icon, open=open, docs=docs, owner=_owner(owner))
 
 
+def panel_widget(id):
+    """The widget inside the panel `id` (one of yours from add_panel, or one of Lila's), or None while it has no dock.
+    Look it up each time you need it rather than keeping it: Lila owns the widgets of its own panels and may rebuild
+    what is inside them, which leaves a kept PySide object pointing at a deleted widget."""
+    _, QtWidgets = _qt()
+    mw = main_window()
+    dock = mw.findChild(QtWidgets.QDockWidget, id) if mw is not None else None
+    return dock.widget() if dock is not None else None
+
+
 def remove_panel(id, owner=None):
     return _call("panel.remove", id=id, owner=_owner(owner))
 
 
 def add_mode(id, label=None, doc="", layout="", hotkeys=None, marking_menu_set="", shelf="", gizmo_provider="",
              selection_handler="", on_enter=None, on_exit=None, icon="", owner=None):
-    """A mode: entering it applies its layout, hotkey layer, marking-menu set and shelf, then calls on_enter().
-    hotkeys is shaped like the hotkeys prefs' "contexts"; naming only "press" or only "hold" for a key keeps its
+    """A mode. Entering it applies its layout, hotkey layer, marking-menu set and shelf, then calls on_enter().
+    The hotkeys dict is shaped like the hotkeys prefs' "contexts". Naming only "press" or only "hold" for a key keeps its
     other slots, so {"viewport": {"Space": {"press": "my.action"}}} rebinds Space's tap and keeps the hotbox."""
     return _call("mode.add", [on_enter, on_exit], id=id, label=label or id, doc=doc, layout=layout, hotkeys=hotkeys or {},
                  markingMenuSet=marking_menu_set, shelf=shelf, gizmoProvider=gizmo_provider, selectionHandler=selection_handler,
@@ -537,7 +567,15 @@ def modes():
 
 
 def add_layout(name, layout, owner=None):
-    """A read-only layout (shaped like a saved one, or {"preset": {...}}), with a layout.apply.<name> action."""
+    """A read-only layout (shaped like a saved one, or {"preset": {...}}), with a layout.apply.<name> action. layout may
+    also be the path of a .json file, such as one Layouts > Save Layout wrote and a studio keeps in its own repository."""
+    import os
+
+    if isinstance(layout, (str, os.PathLike)):
+        import json
+
+        with open(layout, encoding="utf-8") as f:
+            layout = json.load(f)
     return _call("layout.add", name=name, layout=layout, owner=_owner(owner))
 
 
@@ -591,9 +629,9 @@ def remove_shelf(name):
 
 
 def add_preferences_page(id, title, rows, file="general", build=None, owner=None):
-    """A Preferences tab whose rows the search finds. rows: {"section": "Title"} or {"type": "toggle" | "number" |
-    "choice" | "text" | "color", "label", "key", "default", ...} ("number" takes min, max, step, decimals; "choice"
-    takes options [[text, value]]). build() may return one more QWidget for anything the rows can't express."""
+    """A Preferences tab whose rows the search finds. Each row is {"section": "Title"} or {"type": "toggle" | "number" |
+    "choice" | "text" | "color", "label", "key", "default", ...}. A "number" row takes min, max, step and decimals. A "choice" row
+    takes options [[text, value]]. build() may return one more QWidget for anything the rows can't express."""
     fill = None
     if build is not None:
         QtCore, QtWidgets = _qt()

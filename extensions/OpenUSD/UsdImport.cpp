@@ -247,7 +247,7 @@ MeshBuild convertMesh(Importer& im, const UsdGeomMesh& usdMesh, UsdTimeCode t)
         const size_t n = size_t(std::max(0, counts[f]));
         if (start + n > indices.size())
         {
-            im.r.warnings.push_back(std::format("{}: faceVertexIndices is shorter than its counts; the rest is skipped", where));
+            im.r.warnings.push_back(std::format("{}: faceVertexIndices is shorter than its counts, so the rest is skipped", where));
             break;
         }
         if (holeSet.count(int(f)))
@@ -310,7 +310,7 @@ MeshBuild convertMesh(Importer& im, const UsdGeomMesh& usdMesh, UsdTimeCode t)
     if (!normals.empty())
     {
         if (normals.size() < nInterp.needed(counts.size(), indices.size(), points.size()))
-            im.r.warnings.push_back(std::format("{}: normals don't match the mesh ({} for {} interpolation); computed instead", where,
+            im.r.warnings.push_back(std::format("{}: normals don't match the mesh ({} for {} interpolation), so they are computed", where,
                                                 normals.size(), nInterp.how.GetString()));
         else
         {
@@ -337,7 +337,7 @@ MeshBuild convertMesh(Importer& im, const UsdGeomMesh& usdMesh, UsdTimeCode t)
         const Interp in{pv.GetInterpolation()};
         if (values.size() < in.needed(counts.size(), indices.size(), points.size()))
         {
-            im.r.warnings.push_back(std::format("{}: UV set {} has too few values; skipped", where, pv.GetPrimvarName().GetString()));
+            im.r.warnings.push_back(std::format("{}: UV set {} has too few values and was skipped", where, pv.GetPrimvarName().GetString()));
             continue;
         }
         std::span<glm::vec2> out = m.cornerAttrs().getOrAdd<glm::vec2>(geo::attr::uvName(set));
@@ -357,7 +357,7 @@ MeshBuild convertMesh(Importer& im, const UsdGeomMesh& usdMesh, UsdTimeCode t)
         const size_t need = ci.needed(counts.size(), indices.size(), points.size());
         if (rgb && rgba.size() < need && c3.size() < need)
         {
-            im.r.warnings.push_back(std::format("{}: color {} has too few values; skipped", where, name));
+            im.r.warnings.push_back(std::format("{}: color {} has too few values and was skipped", where, name));
             return;
         }
         if (!a.empty() && a.size() < ai.needed(counts.size(), indices.size(), points.size()))
@@ -697,12 +697,12 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             s.kind = curve::Kind::Bezier;
             if (!periodic && (cv.size() < 4 || (cv.size() - 1) % 3 != 0))
             {
-                im.r.warnings.push_back(std::format("{}: bezier curve {} has {} points (not 3n+1); skipped", where, c, cv.size()));
+                im.r.warnings.push_back(std::format("{}: bezier curve {} has {} points (not 3n+1) and was skipped", where, c, cv.size()));
                 continue;
             }
             if (periodic && (cv.size() < 3 || cv.size() % 3 != 0))
             {
-                im.r.warnings.push_back(std::format("{}: periodic bezier curve {} has {} points (not 3n); skipped", where, c, cv.size()));
+                im.r.warnings.push_back(std::format("{}: periodic bezier curve {} has {} points (not 3n) and was skipped", where, c, cv.size()));
                 continue;
             }
             const size_t anchors = periodic ? cv.size() / 3 : (cv.size() - 1) / 3 + 1;
@@ -741,7 +741,7 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             const size_t m = cv.size();
             if (m < (periodic ? 3u : 4u))
             {
-                im.r.warnings.push_back(std::format("{}: catmullRom curve {} is too short; skipped", where, c));
+                im.r.warnings.push_back(std::format("{}: catmullRom curve {} is too short and was skipped", where, c));
                 continue;
             }
             s.kind = curve::Kind::Bezier;
@@ -1109,7 +1109,7 @@ struct Builder
         LocalChannels c;
         if (resets)
         {
-            im.r.warnings.push_back(std::format("{}: resets the transform stack; placed by its world transform", prim.GetPath().GetString()));
+            im.r.warnings.push_back(std::format("{}: resets the transform stack, so it was placed by its world transform", prim.GetPath().GetString()));
             im.g.evaluate();
             const glm::dmat4 parentWorld = parent != kNoNode ? im.g.node(parent)->as<glm::dmat4>(scene::Transform::kWorldMatrix) : glm::dmat4(1.0);
             const Importer::Frame f = im.frames.count(node) ? im.frames.at(node) : Importer::Frame{};
@@ -1280,7 +1280,7 @@ struct Builder
         for (const UsdAttribute& a : {usdMesh.GetFaceVertexCountsAttr(), usdMesh.GetFaceVertexIndicesAttr()})
             if (a.GetNumTimeSamples() > 1)
             {
-                im.r.warnings.push_back(std::format("{}: the topology changes over time; the animated points are kept at the rest frame", where));
+                im.r.warnings.push_back(std::format("{}: the topology changes over time, so the animated points are kept at the rest frame", where));
                 return;
             }
         // Instances of one prototype share its mesh, and so its samples.
@@ -1295,7 +1295,7 @@ struct Builder
             usdMesh.GetPointsAttr().Get(&p, UsdTimeCode(t));
             if (p.size() != pointOf.size())
             {
-                im.r.warnings.push_back(std::format("{}: the point count changes over time ({} at time {}, {} at rest); the animated points are "
+                im.r.warnings.push_back(std::format("{}: the point count changes over time ({} at time {}, {} at rest), so the animated points are "
                                                     "kept at the rest frame",
                                                     where, p.size(), t, pointOf.size()));
                 return;

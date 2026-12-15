@@ -337,7 +337,7 @@ TEST_CASE("batch runs stop on error, time out, cancel and dry-run")
 
     Spec slow = fakeSpec(d, {"x_hang.lila", "y.lila"});
     slow.workers = 1;
-    slow.timeout = 0.2;
+    slow.timeout = 2.0;
     auto r2 = startRun(slow, nullptr, fake);
     REQUIRE(r2->wait(30));
     CHECK(r2->result(0).status == Status::Failed);
@@ -477,6 +477,17 @@ TEST_CASE("lilabatch passes the arguments after its script to the script")
     host::Options s = host::parse(4, const_cast<char**>(scene));
     CHECK(s.path == "scene.lila");
     CHECK(s.scriptArgs.empty());
+}
+
+TEST_CASE("--workspace takes a folder and keeps the scene argument")
+{
+    const char* argv[] = {"lila", "--workspace", "D:/proj", "D:/elsewhere/a.lila"};
+    host::Options o = host::parse(4, const_cast<char**>(argv));
+    CHECK(o.error.empty());
+    CHECK(o.workspace == "D:/proj");
+    CHECK(o.path == "D:/elsewhere/a.lila");
+    const char* bad[] = {"lila", "--workspace"};
+    CHECK_FALSE(host::parse(2, const_cast<char**>(bad)).error.empty());
 }
 
 TEST_CASE("lilabatch --export, --export-args, --quiet and --help")

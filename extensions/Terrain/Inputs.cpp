@@ -897,12 +897,12 @@ Heightfield demToHeightfield(const Dem& d, const DemOptions& o)
         my *= metresPerDegreeLat(lat);
     }
     if (!(mx > 0.0 && my > 0.0))
-        throw std::runtime_error("the elevation data has no sample spacing; give one");
+        throw std::runtime_error("the elevation data has no sample spacing, so give one");
     const double cell = o.cell > 0.0 ? o.cell : std::min(mx, my) * 100.0;
     const double ex = double(d.width - 1) * mx * 100.0, ez = double(d.height - 1) * my * 100.0;
     const int64_t nx = std::max<int64_t>(2, std::llround(ex / cell) + 1), nz = std::max<int64_t>(2, std::llround(ez / cell) + 1);
     if (uint64_t(nx) * uint64_t(nz) > kMaxSamples)
-        throw std::runtime_error("that is " + std::to_string(nx) + " x " + std::to_string(nz) + " samples; give a larger cell size");
+        throw std::runtime_error("that is " + std::to_string(nx) + " x " + std::to_string(nz) + " samples, so give a larger cell size");
     Heightfield h = geo::makeHeightfield(int(nx), int(nz), cell, o.center);
     h.origin = o.center - h.extent() * 0.5;
 

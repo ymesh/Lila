@@ -28,11 +28,12 @@ def _filter(types, attrs, under, full, live=False, world=False, evaluated=False)
 def subscribe(fn, types=None, attrs=None, under=None, full=False, live=False, world=False, evaluated=False, owner=None):
     """Call fn(message) for each change message. Returns an id for unsubscribe.
 
-    types: node type names (subtypes match). attrs: attribute long names. under: full paths; the node and everything
-    below it. full: whole meshes and large data instead of summaries. live: "live" messages with interim values while
-    a drag is still going. world: "world" changes with the evaluated world matrix of each moved transform and those
-    under it. evaluated: "evaluated" changes with each output (and each connection-driven input) whose evaluated value
-    changed, a mesh's outMesh say. What time moves arrives in "frame" messages, with world or evaluated.
+    Filter with types (node type names, subtypes match), attrs (attribute long names) and under (full paths of nodes,
+    each with its descendants). With full, you get whole meshes and large data instead of summaries. With live, you get
+    "live" messages with interim values while a drag is still going. With world, you get "world" changes with the
+    evaluated world matrix of each moved transform and those under it. With evaluated, you get "evaluated" changes with
+    each output (and each connection-driven input) whose evaluated value changed, such as a mesh's outMesh. What time
+    moves arrives in "frame" messages, with world or evaluated.
     """
     from .extension import _owner, _registries
 

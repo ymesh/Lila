@@ -1,7 +1,9 @@
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
+#include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "geo/Coplanar.h"
 #include "geo/Knife.h"
 #include "geo/LoopTools.h"
 #include "geo/Mesh.h"
@@ -167,7 +169,7 @@ void registerMeshEditComponentCommands()
                "Connected faces extrude as regions unless individual=True.",
         .flags = {{"thickness", "", T::Float, 0.0, "Distance along the normals, cm."},
                   {"offset", "", T::Float, 0.0,
-                   "Faces: inward distance of the extruded border, cm; negative grows them. Edges: outward distance from their faces, cm."},
+                   "For faces, inward distance of the extruded border, cm. Negative grows them. For edges, outward distance from their faces, cm."},
                   {"individual", "", T::Bool, false, "Each face separately."},
                   {"keepBack", "", T::Bool, true,
                    "Faces: where the extruded faces only border open edges, as a whole open shell, keep a copy facing back at the base."},
@@ -247,32 +249,83 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "deleteComponents",
-        .doc = "Delete the selected vertices or faces (with whatever depends on them), or the selected edges, joining their faces and keeping every vertex.",
+        .doc = "Delete the selected faces, or the selected edges, joining the faces around them into one. Selected vertices go "
+               "only where two edges meet, joining those edges; Dissolve (polyDissolve) removes the others. Deleted edges keep their "
+               "vertices unless Preferences > Tools > Delete removes edge vertices is on.",
         .run = [](const Args&) -> json {
             K kind = components::mode();
-            return editSelected("Delete Components", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
+            size_t kept = 0, leftWinged = 0;
+            const bool removeVertices = PrefStore::get().value<bool>("general", components::kDeleteEdgeVerticesPref, false);
+            json out = editSelected("Delete Components", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 if (kind == K::Vertex)
-                    geo::deletePoints(m, sel, s);
+                {
+                    // Deleting a vertex where more edges meet would merge its faces into one; that is Dissolve's job.
+                    Ids winged;
+                    for (geo::Index p : withMirror(m, s, sel, K::Vertex))
+                        if (m.pointValid(p) && m.pointValence(p) <= 2)
+                            winged.push_back(p);
+                        else
+                            ++kept;
+                    geo::dissolvePoints(m, winged);
+                }
                 else if (kind == K::Edge)
-                    geo::dissolveEdges(m, withMirror(m, s, sel, K::Edge), false);
+                {
+                    const Ids edges = withMirror(m, s, sel, K::Edge);
+                    if (removeVertices)
+                        geo::dissolveEdges(m, edges, true);
+                    else
+                    {
+                        std::set<geo::Index> ends;
+                        for (geo::Index e : edges)
+                            if (m.edgeValid(e))
+                                ends.insert({m.edgePoint(e, 0), m.edgePoint(e, 1)});
+                        geo::dissolveEdges(m, edges, false);
+                        for (geo::Index p : ends)
+                            if (m.pointValid(p) && m.pointValence(p) == 2)
+                                ++leftWinged;
+                    }
+                }
                 else
                     geo::deleteFaces(m, sel, s);
                 return EditResult{};
             });
+            if (kept)
+                log::warn("Delete: {} vertices left in place, where more than two edges meet. Use Model > Dissolve to remove them and join their faces",
+                          kept);
+            if (leftWinged && PrefStore::get().value<bool>("general", components::kDeleteEdgeHintPref, true))
+                log::info("Delete: kept {} vertices joining only two edges, which pinch when subdivided. Ctrl+Delete removes them too, "
+                          "or turn on Preferences > Tools > Delete removes edge vertices",
+                          leftWinged);
+            return out;
         },
     });
 
     ops::registerCommand({
         .name = "polyInsertLoop",
-        .doc = "Insert edge loops across the ring of the first selected edge. Several loops are centred on fraction, spacing apart.",
-        .flags = {{"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1; with several loops, where their middle goes.", {}, {}, 0.0, 1.0},
+        .doc = "Insert edge loops across the ring of the first selected edge. Several loops are centred on fraction, spacing apart. "
+               "From the menu, the relative and equalDistance modes start a tool instead: drag along any edge to place one loop.",
+        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "With edge: the mesh it is on. Default: the selected or hilited mesh."}, "mesh"),
+                  {"edge", "", T::Int, -1, "Use this edge's ring instead of the first selected edge.", {}, {}, -1.0},
+                  {"mode", "", T::String, "selected",
+                   "selected adds count loops on the selected edge's ring. relative adds one loop at the same fraction of every ring edge. "
+                   "equalDistance adds one loop the same distance from one side on every ring edge.",
+                   {"selected", "relative", "equalDistance"}},
+                  {"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1. With several loops, where their middle goes.", {}, {}, 0.0, 1.0},
                   {"count", "", T::Int, 1, "Number of loops.", {}, {}, 1.0},
-                  {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0}},
+                  {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0},
+                  {"distance", "", T::Float, 1.0, "equalDistance: how far from the edge's first point, in cm.", {}, {}, 0.0},
+                  {"fromEnd", "", T::Bool, false, "equalDistance: measure from the edge's second point instead."}},
         .run = [](const Args& a) -> json {
+            std::map<NodeId, Ids> given;
+            if (const int edge = a.get<int>("edge"); edge >= 0)
+                given[meshFlag(a, "polyInsertLoop").id()] = {Index(edge)};
             return editSelected("Insert Edge Loop", K::Edge, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
                 if (sel.empty())
                     return edges({});
-                geo::EdgeLoopOptions o{a.get<double>("fraction"), std::max(1, a.get<int>("count")), a.get<double>("spacing")};
+                const std::string mode = a.get<std::string>("mode");
+                if (mode == "equalDistance")
+                    return edges(geo::knifeApply(m, geo::knifeLoopPlanAtDistance(m, sel.front(), a.get<double>("distance"), a.get<bool>("fromEnd"), s, editSpace())));
+                geo::EdgeLoopOptions o{a.get<double>("fraction"), mode == "relative" ? 1 : std::max(1, a.get<int>("count")), a.get<double>("spacing")};
                 if (!s)
                     return edges(geo::insertEdgeLoop(m, sel.front(), o));
                 // One plan for every loop and its images, so a ring that is its own image gets each mirrored spot once.
@@ -280,16 +333,18 @@ void registerMeshEditComponentCommands()
                 for (double t : geo::edgeLoopFractions(o))
                     std::ranges::copy(geo::knifeLoopPlan(m, sel.front(), t, s).segments, std::back_inserter(plan.segments));
                 return edges(geo::knifeApply(m, plan));
-            });
+            }, false, nullptr, given.empty() ? nullptr : &given);
         },
     });
 
     ops::registerCommand({
         .name = "polySplitRings",
-        .doc = "Subdivide one way: insert loops across every ring through the selected edges, or across the selected faces in one "
+        .doc = "Subdivide one way: insert loops beside or across the selected edges, or across the selected faces in one "
                "direction, without the perpendicular cuts a full subdivide adds. Returns the new edges.",
         .flags = {{"count", "", T::Int, 1, "Loops per ring, evenly spaced.", {}, {}, 1.0, 32.0},
-                  {"direction", "", T::String, "along", "Faces: across adds lines across the selection's short way, along the long way.",
+                  {"direction", "", T::String, "along",
+                   "Edges: along adds loops parallel to them in the faces either side, across cuts every ring through "
+                   "them. Faces: across adds lines across the selection's short way, along the long way.",
                    {"across", "along"}},
                   {"edgeFlow", "", T::Bool, true, "Curve the new loops to follow the surrounding surface rather than lie flat."}},
         .run = [](const Args& a) -> json {
@@ -305,7 +360,7 @@ void registerMeshEditComponentCommands()
                     for (Index f = 0; f < m.faceCapacity(); ++f)
                         if (m.faceValid(f))
                             sel.push_back(f);
-                const Ids ringEdges = kind == K::Face ? geo::regionRingEdges(m, sel, across) : sel;
+                const Ids ringEdges = kind == K::Face ? geo::regionRingEdges(m, sel, across) : across ? sel : geo::edgeSideRingEdges(m, sel);
                 const Ids made = geo::splitRings(m, ringEdges, count, s);
                 if (flow && !made.empty())
                     for (const geo::PointMove& mv : geo::editEdgeFlow(m, made, {}))
@@ -361,6 +416,29 @@ void registerMeshEditComponentCommands()
     });
 
     ops::registerCommand({
+        .name = "meshSeparateCoplanar",
+        .doc = "Move apart the parts of a mesh whose faces lie on top of each other, facing the same way (they flicker in a "
+               "renderer): the smaller part of each such pair moves offset cm out along that face's normal, until none are "
+               "left. Works on the editable mesh, under its modifiers. meshCheck counts them. Returns how many parts moved.",
+        .positionalDoc = "[mesh...]",
+        .flags = {{"offset", "", T::Float, 0.1, "How far a part moves, cm.", {}, {}, 0.0}},
+        .run = [](const Args& a) -> json {
+            std::map<NodeId, Ids> given;
+            for (const std::string& name : a.objects())
+                given[meshArg(name, "meshSeparateCoplanar").id()] = {};
+            int moved = 0;
+            editSelected(
+                "Separate Coplanar", K::Face,
+                [&](geo::Mesh& m, const Ids&, const geo::SymmetryMap*) {
+                    moved += geo::separateCoplanar(m, a.get<double>("offset"));
+                    return EditResult{};
+                },
+                true, nullptr, given.empty() ? nullptr : &given);
+            return {{"moved", moved}};
+        },
+    });
+
+    ops::registerCommand({
         .name = "polyMergeCenter",
         .doc = "Weld the selected vertices into one at their centre.",
         .run = [](const Args&) -> json {
@@ -377,9 +455,9 @@ void registerMeshEditComponentCommands()
     ops::registerCommand({
         .name = "polyTargetWeld",
         .doc = "Target weld: merge one vertex into another, which keeps its place (or both meet halfway with center=), or an "
-               "edge into another, end to nearest end. Follows the mesh's symmetry; a weld across the symmetry plane meets on it. "
+               "edge into another, end to nearest end. Follows the mesh's symmetry. A weld across the symmetry plane meets on it. "
                "Returns the welded vertices.",
-        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Mesh to weld; default: the selected or hilited mesh."}, "mesh"),
+        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Mesh to weld. Defaults to the selected or hilited mesh."}, "mesh"),
                   {"source", "", T::Int, -1, "Vertex (or edge) that moves.", {}, {}, -1.0},
                   {"target", "", T::Int, -1, "Vertex (or edge) it merges into.", {}, {}, -1.0},
                   {"edge", "", T::Bool, false, "source and target are edges."},
@@ -478,8 +556,8 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "polyBridge",
-        .doc = "Join selected border loops or chains with faces. Several pairs bridge at once; a single border round a slot or sliver bridges "
-               "its two long sides; borders of different lengths pair by arc length. Selected faces are deleted and the holes bridged.",
+        .doc = "Join selected border loops or chains with faces. Several pairs bridge at once. A single border round a slot or sliver bridges "
+               "its two long sides. Borders of different lengths pair by arc length. Selected faces are deleted and the holes bridged.",
         .flags = {{"divisions", "", T::Int, -1, "Rows between the borders; -1 picks them from the gap, the faces around it and the open ends.", {}, {}, -1.0, 256.0},
                   {"curveType", "", T::String, "auto", "How the rows run between the borders.", {"linear", "blend", "path", "auto"}},
                   {"smoothness", "", T::Float, 1.0, "0 straightens the curve, 1 is the full curve.", {}, {}, 0.0, 1.0},
@@ -573,7 +651,7 @@ void registerMeshEditComponentCommands()
             for (const std::string& w : total.warnings)
                 log::warn("polyBridge: {}", w);
             if (total.pairsBridged == 0)
-                log::warn("polyBridge: nothing to bridge; select two borders, or one border round a slot");
+                log::warn("polyBridge: nothing to bridge. Select two borders, or one border round a slot");
             else if (total.unwelded > 0)
                 log::warn("polyBridge: {} end border points fell between rows and stay as corners of the end faces", total.unwelded);
             return out;
@@ -615,8 +693,8 @@ void registerMeshEditComponentCommands()
         .doc = "Rebuild triangle fans and other patches as a quad grid inside a ring of quads: select the fans' centre vertices "
                "or the faces. With edges selected, fills the holes they border the same way.",
         .flags = {{"style", "", T::String, "grid",
-                   "grid: one ring of quads round a grid. radial: rings following the border inward to a pole of kite quads, dense rings halving "
-                   "their spokes as they shrink. Borders under 6 points take grid.",
+                   "grid is one ring of quads round a grid. radial is rings following the border inward to a pole of kite quads. Dense rings "
+                   "halve their spokes as they shrink. Borders under 6 points use grid.",
                    {"grid", "radial"}},
                   {"gridSize", "", T::Float, 0.4, "The grid's size against the hole; 1 grids right to the border with no ring. With radial, the pole's size: smaller adds rings.", {}, {}, 0.05, 1.0},
                   {"rotate", "", T::Int, 0, "Steps the grid's corners round the border."}},
@@ -654,7 +732,7 @@ void registerMeshEditComponentCommands()
 
     ops::registerCommand({
         .name = "polyConform",
-        .doc = "Make face winding consistent; closed parts face outward.",
+        .doc = "Make face winding consistent. Closed parts face outward.",
         .run = [](const Args&) -> json {
             return editSelected("Conform", K::Face, [](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap*) {
                 geo::conformNormals(m, sel);
@@ -666,8 +744,8 @@ void registerMeshEditComponentCommands()
     ops::registerCommand({
         .name = "polyTriangulate",
         .doc = "Triangulate the selected faces (the whole mesh in object mode), deterministically, as Unreal will. Concave and "
-               "non-planar faces, collinear points and faces touching themselves split without overlaps or slivers, and no "
-               "diagonal doubles an edge another face already has. With symmetry on, the mirrored faces split the mirrored way. "
+               "non-planar faces, collinear points and faces touching themselves split without overlaps or slivers. A "
+               "diagonal never doubles an edge another face already has. With symmetry on, the mirrored faces split the mirrored way. "
                "A whole mesh with modifiers gets a triangulate modifier on top instead, so the result is triangulated rather "
                "than the cage.",
         .flags = {{"beauty", "", T::Bool, true, "Flip n-gon diagonals toward the largest smallest angle (what display and export use)."},
@@ -695,7 +773,8 @@ void registerMeshEditComponentCommands()
                     for (Index f = 0; f < m.faceCapacity(); ++f)
                         if (m.faceValid(f))
                             all.push_back(f);
-                return faces(geo::triangulateFaces(m, all, o));
+                Ids made = geo::triangulateFaces(m, all, o);
+                return sel.empty() ? EditResult{} : faces(std::move(made));
             }, true, onStack);
         },
     });

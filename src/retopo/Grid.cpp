@@ -65,7 +65,7 @@ std::string sheetOf(const geo::Mesh& m, Sheet& s)
     s.normal = glm::normalize(s.normal);
     for (Index f = 0; f < m.faceCapacity(); ++f)
         if (m.faceValid(f) && m.faceArea(f) > 1e-9 * area && glm::dot(m.faceNormal(f), s.normal) < 0.1)
-            return "the sheet turns back on itself; the grid needs one seen without overlap from one side";
+            return "the sheet turns back on itself. The grid needs one seen without overlap from one side";
     for (Index e = 0; e < m.edgeCapacity(); ++e)
         if (m.edgeValid(e) && m.isBoundaryEdge(e))
             s.border.push_back({m.position(m.edgePoint(e, 0)), m.position(m.edgePoint(e, 1))});

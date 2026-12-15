@@ -113,7 +113,7 @@ void bindDebugDraw(nb::module_& top)
         [](const Vector& position, float size, const LinearColor& color, std::optional<double> duration, bool persistent,
            const std::optional<Channel>& channel) { debugDraw::point(position, size, style(color, duration, 0.0f, true, persistent, channel)); },
         "position"_a, "size"_a = 8.0f, "color"_a = white, "duration"_a = nb::none(), nb::kw_only(), "persistent"_a = false,
-        "channel"_a = nb::none(), "A square dot size pixels wide, drawn over every surface.");
+        "channel"_a = nb::none(), "A square dot size pixels wide that shows through every surface.");
     m.def(
         "draw_debug_line", [](const Vector& start, const Vector& end, LILA_STYLE_PARAMS) { debugDraw::line(start, end, LILA_STYLE_ARGS); },
         "start"_a, "end"_a, LILA_STYLE_KW(white), "A line from start to end. thickness is in pixels; 0 is a hairline.");
@@ -150,7 +150,7 @@ void bindDebugDraw(nb::module_& top)
             debugDraw::box(center, extent, rotation(rot), LILA_STYLE_ARGS);
         },
         "center"_a, "extent"_a, LILA_STYLE_KW(white), "rotation"_a = nb::none(),
-        "A wire box; extent is half its size. rotation is a Rotator, a Quat or (pitch, yaw, roll).");
+        "A wire box. extent is half its size. rotation is a Rotator, a Quat or (pitch, yaw, roll).");
     m.def(
         "draw_debug_solid_box",
         [](const Vector& center, const Vector& extent, LILA_STYLE_PARAMS, nb::handle rot) {
@@ -205,7 +205,7 @@ void bindDebugDraw(nb::module_& top)
             debugDraw::frustum(transform, fov, aspect, nearDist, farDist, LILA_STYLE_ARGS);
         },
         "transform"_a, "fov"_a = 90.0, "aspect"_a = 16.0 / 9.0, "near"_a = 10.0, "far"_a = 1000.0, LILA_STYLE_KW(white),
-        "A camera's view volume. transform places the camera looking along its forward vector; fov is horizontal, in degrees.");
+        "A camera's view volume. transform places the camera looking along its forward vector. fov is horizontal, in degrees.");
     m.def(
         "draw_debug_plane",
         [](const math::Plane& plane, const Vector& location, double size, LILA_STYLE_PARAMS) {

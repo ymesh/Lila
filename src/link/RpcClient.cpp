@@ -318,7 +318,7 @@ void RpcClient::expire()
             }
             else if (p.idle.count() > 0 && now - p.lastHeard >= p.idle)
             {
-                why = std::format("Unreal stopped responding to {} ({} without a reply or progress); the editor is "
+                why = std::format("Unreal stopped responding to {} ({} without a reply or progress). The editor is "
                                   "busy, waiting in a dialog, or hung. Check LogLilaLink in its log",
                                   p.method, progress::formatElapsed(secondsSince(p.lastHeard)));
             }

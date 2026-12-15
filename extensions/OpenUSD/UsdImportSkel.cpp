@@ -153,7 +153,7 @@ void Importer::bindAll()
         const bool kept = keptShape.count(meshId) > 0;
         if (!skel)
         {
-            r.warnings.push_back(std::format("{}: skinned but bound to no skeleton; imported unskinned", where));
+            r.warnings.push_back(std::format("{}: skinned but bound to no skeleton, so it was imported unskinned", where));
             continue;
         }
         auto found = skeletons.find(skel.GetPath());
@@ -161,7 +161,7 @@ void Importer::bindAll()
         {
             // Built alone, its skeleton's joints were left as they are, and so is the skin they drive.
             if (!existing)
-                r.warnings.push_back(std::format("{}: its skeleton {} was not imported; imported unskinned", where, skel.GetPath().GetString()));
+                r.warnings.push_back(std::format("{}: its skeleton {} was not imported, so it was imported unskinned", where, skel.GetPath().GetString()));
             continue;
         }
         const Skel& s = found->second;
@@ -233,7 +233,7 @@ void Importer::bindAll()
             skel.GetBindTransformsAttr().Get(&bind, restTime);
             if (bind.size() != skelJoints.size())
             {
-                r.warnings.push_back(std::format("{}: skeleton {} has no bind pose; its rest pose stands in", where, skel.GetPath().GetString()));
+                r.warnings.push_back(std::format("{}: skeleton {} has no bind pose, so its rest pose is used", where, skel.GetPath().GetString()));
                 bind.assign(skelJoints.size(), GfMatrix4d(1.0));
                 const UsdSkelTopology topo(skelJoints);
                 const VtMatrix4dArray rest = restLocals(skel, topo, skelJoints.size(), restTime);
@@ -330,7 +330,7 @@ void Importer::bindAll()
             removeFromStack(g, oldMorph);
         }
         if (shapeNames.size() != shapeTargets.size())
-            r.warnings.push_back(std::format("{}: {} blend shape names for {} targets; the extra ones are left out", where, shapeNames.size(),
+            r.warnings.push_back(std::format("{}: {} blend shape names for {} targets, so the extra ones are left out", where, shapeNames.size(),
                                              shapeTargets.size()));
         const glm::dmat3 lin = glm::dmat3(toMesh) * glm::dmat3(axes.toLila);
         auto deltasOf = [&](const VtVec3fArray& offsets, const VtIntArray& indices) {
@@ -378,7 +378,7 @@ void Importer::bindAll()
                     continue;
                 if (w <= 0.0f || w >= 1.0f)
                 {
-                    r.warnings.push_back(std::format("{}: in-between of {} at weight {} is outside 0 to 1; left out", where, shapeNames[i].GetString(), w));
+                    r.warnings.push_back(std::format("{}: in-between of {} at weight {} is outside 0 to 1 and was left out", where, shapeNames[i].GetString(), w));
                     continue;
                 }
                 scene::morphs::setInBetween(g, target, double(w), deltasOf(ibOffsets, indices));

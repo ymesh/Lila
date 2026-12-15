@@ -336,7 +336,7 @@ void openOptions(QWidget* parent, const std::vector<std::string>& meshes)
     auto* scale = numberBox(dialog, 0.0001, 10000.0, 4, s.value("scale", 1.0));
     form->addRow("Scale", scale);
     auto* folder = new QLineEdit(QString::fromStdString(s.value("folder", std::string())), dialog);
-    folder->setToolTip("Output folder for files; a relative one is under the workspace.");
+    folder->setToolTip("Output folder for files. A relative one is under the workspace.");
     form->addRow("Folder", folder);
     auto* contentPath = new QLineEdit(dialog);
     form->addRow("Content path", contentPath);

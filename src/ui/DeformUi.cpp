@@ -17,7 +17,7 @@ void registerDeformActions()
     registerMorphUi();
     registerDeformFoundationUi();
     addDeformCommand("deform.lattice", "Lattice", "lattice", nlohmann::json::object(), "lattice()",
-        "Wraps the selected meshes in a lattice; edit its points in vertex mode to reshape them.");
+        "Wraps the selected meshes in a lattice. Edit its points in vertex mode to reshape them.");
     for (const char* kind : {"bend", "twist", "taper", "squash", "sine", "wave"})
     {
         std::string k = kind;
@@ -42,10 +42,10 @@ void registerDeformActions()
     addDeformCommand("deform.rigidify", "Rigidify", "rigidify", {{"regions", "selection"}}, "rigidify(regions=\"selection\")",
         "Select components: each connected patch keeps its shape and moves rigidly with the deformation under it.");
     addDeformCommand("deform.rigidBind", "Rigid Bind", "rigidBind", nlohmann::json::object(), "rigidBind()",
-        "Select the piece meshes, then the driver last: each piece rides the surface without bending, and pieces push apart instead of "
+        "Select the piece meshes, then the driver last. Each piece moves with the surface without bending, and pieces push apart instead of "
         "passing through each other.");
     addDeformCommand("deform.rigidBindToSkin", "Rigid Bind to Skin Weights", "rigidBindToSkin", nlohmann::json::object(), "rigidBindToSkin()",
-        "Replaces the selected rigid binds with skin weights copied from the skinned driver under each piece: no extra joints, no bake.");
+        "Replaces the selected rigid binds with skin weights copied from the skinned driver under each piece. It doesn't add joints or bake.");
     addDeformCommand("deform.skinSlide", "Skin Slide", "skinSlide", nlohmann::json::object(), "skinSlide()",
         "Makes the deformation below slide along the rest surface instead of stretching it.");
     addDeformCommand("deform.uvPin", "UV Pin", "surfacePin", {{"mode", "uv"}}, "surfacePin(mode=\"uv\")",
@@ -59,7 +59,7 @@ void registerDeformActions()
     addDeformCommand("deform.rebind", "Rebind Deformer", "rebindDeformer", nlohmann::json::object(), "rebindDeformer()",
         "Makes the selected deformers' current state their rest state.");
     addDeformCommand("deform.jiggle", "Jiggle", "jiggle", nlohmann::json::object(), "jiggle()",
-        "Makes the selected meshes' points trail their motion on springs and settle; scrubbing matches playback.");
+        "Makes the selected meshes' points trail their motion on springs and settle. Scrubbing matches playback.");
     addDeformCommand("deform.bakeSkinWeights", "Bake to Skin Weights", "bakeSkinWeights", nlohmann::json::object(), "bakeSkinWeights()",
         "Fits linear skin weights to everything the selected skinned mesh's stack does over a range of motion, then turns the replaced "
         "deformers off: what Unreal will run.");
@@ -91,7 +91,7 @@ void registerDeformActions()
     addDeformCommand("deform.addHandle", "Add Handle", "addDeformHandle", nlohmann::json::object(), "addDeformHandle()",
         "Select vertices of a mesh with an ARAP or Laplacian deformer: they get their own handle.");
     addDeformCommand("deform.setAnchors", "Set Anchors", "setDeformAnchors", nlohmann::json::object(), "setDeformAnchors()",
-        "Select vertices of a mesh with an ARAP or Laplacian deformer: they stay put.");
+        "Select vertices of a mesh with an ARAP or Laplacian deformer to keep them from moving.");
     addDeformCommand("deform.bbw", "Point Handles", "bbw", nlohmann::json::object(), "bbw()",
         "Select the meshes and the locators or joints to use as handles: bounded biharmonic weights blend them smoothly.");
     addDeformCommand("deform.bbwSkinWeights", "BBW Skin Weights", "bbwSkinWeights", nlohmann::json::object(), "bbwSkinWeights()",
@@ -108,7 +108,7 @@ void registerDeformActions()
     addDeformCommand("deform.tension", "Tension", "tension", nlohmann::json::object(), "tension()",
         "Writes stretch and compression as a colour set and a point attribute, for wrinkle maps.");
     addDeformCommand("deform.textureDeformer", "Texture Displace", "textureDeformer", nlohmann::json::object(), "textureDeformer()",
-        "Displaces the selected meshes by an image or a texture set's channel read through their uvs; set image or textureSet on it.");
+        "Displaces the selected meshes by an image or a texture set's channel read through their uvs. Set image or textureSet on it.");
     addDeformCommand("deform.bakeTension", "Bake Tension Mask", "bakeTension", nlohmann::json::object(), "bakeTension()",
         "Bakes the selected tension deformer (or mesh's) over the playback range into a tensionMask colour set: red stretch, green "
         "compression.");

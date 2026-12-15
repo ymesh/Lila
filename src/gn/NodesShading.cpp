@@ -170,9 +170,9 @@ void setMeshNormal()
                     s.inputs.push_back(fin("faceSharpness", T::Bool, false, Implicit::None, "Faces to shade flat."));
                 }
                 else if (mode == "smoothByAngle")
-                    s.inputs.push_back(bounded(fin("angle", T::Float, 30.0, Implicit::None, "Degrees; edges sharper than this stay hard."), 0.0, 180.0));
+                    s.inputs.push_back(bounded(fin("angle", T::Float, 30.0, Implicit::None, "Degrees. Edges sharper than this stay hard."), 0.0, 180.0));
                 else
-                    s.inputs.push_back(fin("customNormal", T::Vector, nullptr, Implicit::Normal, "The normal; normalized. Defaults to the current normal."));
+                    s.inputs.push_back(fin("customNormal", T::Vector, nullptr, Implicit::Normal, "The normal, normalized. Defaults to the current normal."));
                 return s;
             },
         .exec =

@@ -1,4 +1,8 @@
 #include "ui/VolumeDisplay.h"
+#include "scene/MeshPaging.h"
+#include "ui/MaterialDraw.h"
+
+#include <tuple>
 
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -12,6 +16,8 @@
 #include "scene/Transform.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
 #include <map>
@@ -48,31 +54,9 @@ struct Grid
 Grid reduce(const gn::Volume& v)
 {
     Grid out;
-    const int longest = std::max({v.dims.x, v.dims.y, v.dims.z});
-    const int step = std::max(1, (longest + kMaxCells - 1) / kMaxCells);
-    out.dims = (v.dims + step - 1) / step;
-    auto values = std::make_shared<std::vector<float>>(size_t(out.dims.x) * out.dims.y * out.dims.z, 0.0f);
-    for (int k = 0; k < out.dims.z; ++k)
-        for (int j = 0; j < out.dims.y; ++j)
-            for (int i = 0; i < out.dims.x; ++i)
-            {
-                double sum = 0.0;
-                int count = 0;
-                for (int c = 0; c < step; ++c)
-                    for (int b = 0; b < step; ++b)
-                        for (int a = 0; a < step; ++a)
-                            if (v.inside(i * step + a, j * step + b, k * step + c))
-                            {
-                                sum += std::max(v.at(i * step + a, j * step + b, k * step + c), 0.0f);
-                                ++count;
-                            }
-                const float d = count ? float(sum / count) : 0.0f;
-                (*values)[size_t(i) + size_t(out.dims.x) * (size_t(j) + size_t(out.dims.y) * k)] = d;
-                out.peak = std::max(out.peak, d);
-            }
-    // Averaged voxel (i, j, k) is centred between the first and last source voxels it covers.
-    const double offset = 0.5 * double(step - 1);
-    out.indexToWorld = v.indexToWorld * glm::translate(glm::dmat4(1.0), glm::dvec3(offset)) * glm::scale(glm::dmat4(1.0), glm::dvec3(step));
+    out.indexToWorld = v.indexToWorld;
+    auto values = std::make_shared<std::vector<float>>();
+    out.dims = reduceGrid(v.dims, v.values.data(), nullptr, out.indexToWorld, *values, nullptr, out.peak);
     out.values = std::move(values);
     return out;
 }
@@ -92,6 +76,59 @@ Grid gridOf(const std::shared_ptr<const gn::Volume>& v)
     return g;
 }
 } // namespace
+
+glm::ivec3 reduceGrid(const glm::ivec3& dims, const float* values, const float* heat, glm::dmat4& indexToWorld,
+                      std::vector<float>& outValues, std::vector<float>* outHeat, float& peak)
+{
+    peak = 0.0f;
+    const int longest = std::max({dims.x, dims.y, dims.z});
+    const int step = std::max(1, (longest + kMaxCells - 1) / kMaxCells);
+    const glm::ivec3 rd = (dims + step - 1) / step;
+    const size_t count = size_t(rd.x) * rd.y * rd.z;
+    outValues.assign(count, 0.0f);
+    if (outHeat)
+        outHeat->assign(heat ? count : 0, 0.0f);
+    std::vector<float> peaks(size_t(rd.z), 0.0f);
+    tbb::parallel_for(0, rd.z, [&](int k) {
+        for (int j = 0; j < rd.y; ++j)
+            for (int i = 0; i < rd.x; ++i)
+            {
+                double sum = 0.0, heatSum = 0.0;
+                int n = 0;
+                for (int c = 0; c < step; ++c)
+                    for (int b = 0; b < step; ++b)
+                        for (int a = 0; a < step; ++a)
+                        {
+                            const int x = i * step + a, y = j * step + b, z = k * step + c;
+                            if (x >= dims.x || y >= dims.y || z >= dims.z)
+                                continue;
+                            const size_t src = size_t(x) + size_t(dims.x) * (size_t(y) + size_t(dims.y) * z);
+                            sum += std::max(values[src], 0.0f);
+                            if (heat)
+                                heatSum += std::max(heat[src], 0.0f);
+                            ++n;
+                        }
+                const size_t dst = size_t(i) + size_t(rd.x) * (size_t(j) + size_t(rd.y) * k);
+                const float d = n ? float(sum / n) : 0.0f;
+                outValues[dst] = d;
+                if (outHeat && heat)
+                    (*outHeat)[dst] = n ? float(heatSum / n) : 0.0f;
+                peaks[size_t(k)] = std::max(peaks[size_t(k)], d);
+            }
+    });
+    for (float p : peaks)
+        peak = std::max(peak, p);
+    // Averaged voxel (i, j, k) is centred between the first and last source voxels it covers.
+    const double offset = 0.5 * double(step - 1);
+    indexToWorld = indexToWorld * glm::translate(glm::dmat4(1.0), glm::dvec3(offset)) * glm::scale(glm::dmat4(1.0), glm::dvec3(step));
+    return rd;
+}
+
+Registry<Provider>& providers()
+{
+    static Registry<Provider> r;
+    return r;
+}
 
 bool isVolumeMesh(const geo::Mesh& mesh)
 {
@@ -120,9 +157,27 @@ void apply(render::FrameState& s)
         }
         return nullptr;
     };
-    for (const scene::Node* n : scene::sceneIndex::ofType(g, "mesh"))
+    // The meshes with a volume material, found again only when the scene is edited, a mesh is read in or a
+    // material changes: scanning every mesh each frame costs a busy scene milliseconds.
+    static std::vector<scene::NodeId> candidates;
+    static std::tuple<const scene::Graph*, uint64_t, uint64_t, uint64_t> scannedAt{};
+    if (const auto key = std::tuple{&g, g.editVersion(), scene::paging::version(), materialsEpoch()}; key != scannedAt)
     {
-        if (!hierarchy.visible(n->id()))
+        scannedAt = key;
+        candidates.clear();
+        for (const scene::Node* n : scene::sceneIndex::ofType(g, "mesh"))
+        {
+            // A mesh still on disk shows its volume once the viewport has read it in.
+            if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
+                continue;
+            if (const scene::MeshPtr& mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh); mesh && volumeOf(*mesh))
+                candidates.push_back(n->id());
+        }
+    }
+    for (scene::NodeId id : candidates)
+    {
+        const scene::Node* n = g.node(id);
+        if (!n || !hierarchy.visible(id) || scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
             continue;
         const scene::MeshPtr mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
         const scene::Node* material = mesh ? volumeOf(*mesh) : nullptr;
@@ -151,6 +206,24 @@ void apply(render::FrameState& s)
         d.emission = glm::vec3(material->as<glm::dvec3>(kVolumeEmissionColor)) * float(material->as<double>(kVolumeEmissionStrength));
         d.node = uint64_t(n->id());
         s.volumes.push_back(std::move(d));
+    }
+    for (Provider* p : providers().allInOrder())
+    {
+        if (!p->collect)
+            continue;
+        try
+        {
+            p->collect(s.volumes);
+        }
+        catch (const std::exception& e)
+        {
+            log::error("volume: {}", e.what());
+        }
+    }
+    if (s.volumes.size() > render::kMaxVolumes)
+    {
+        log::warn("volume: only the first {} volumes draw", render::kMaxVolumes);
+        s.volumes.resize(render::kMaxVolumes);
     }
 }
 } // namespace lila::ui::volumeDisplay

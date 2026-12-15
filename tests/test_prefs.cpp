@@ -1,10 +1,14 @@
 #include <doctest/doctest.h>
 
+#include "core/FileBytes.h"
+#include "core/Events.h"
 #include "core/MainQueue.h"
 #include "core/PrefStore.h"
+#include "core/Workspace.h"
 #include "ops/Command.h"
 #include "ops/StudioRestrictions.h"
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <thread>
@@ -72,7 +76,7 @@ TEST_CASE("studio prefs are defaults, locked keys win, and an offline share uses
     CHECK(p.studioFiles("shelves/") == std::vector<std::string>{"shelves/Studio Tools"});
 
     // The share goes offline: the cached copy keeps the values and the lock.
-    fs::rename(studio, moved);
+    REQUIRE_FALSE(renameRetrying(studio, moved));
     p.setStudioDirs({studio});
     CHECK(p.isLocked("test_studio", "/b/c"));
     CHECK(p.value<int>("test_studio", "/b/c", 0) == 2);
@@ -118,4 +122,46 @@ TEST_CASE("studio restrictions: registered prefs list with their lock state, and
     CHECK_FALSE(restrictions::registry().contains("testBaker.cloud"));
     p.setStudioDirs({});
     fs::remove_all(studio);
+}
+
+TEST_CASE("prefChanged and workspaceChanged events name what changed")
+{
+    PrefStore& p = PrefStore::get();
+    p.start();
+    std::vector<std::pair<std::string, std::string>> prefs;
+    const events::SubscriptionId ps = events::subscribe(events::Event::PrefChanged, [&](const events::EventData& e) { prefs.emplace_back(e.name, e.key); });
+    p.set("test_prefs_event", "/x/y", 3);
+    mainq::drain();
+    CHECK(std::ranges::count(prefs, std::pair<std::string, std::string>{"test_prefs_event", "/x/y"}) == 1);
+    events::unsubscribe(ps);
+    p.remove("test_prefs_event", "/x/y");
+
+    namespace fs = std::filesystem;
+    const fs::path a = fs::temp_directory_path() / "lila_ws_event_a", b = fs::temp_directory_path() / "lila_ws_event_b";
+    fs::create_directories(a);
+    fs::create_directories(b);
+    Workspace::get().close();
+    std::vector<std::pair<fs::path, fs::path>> moves;
+    const events::SubscriptionId ws = events::subscribe(events::Event::WorkspaceChanged, [&](const events::EventData& e) {
+        moves.emplace_back(e.paths.empty() ? fs::path() : e.paths[0], e.path);
+    });
+    Workspace::get().open(a);
+    Workspace::get().open(b);
+    Workspace::get().close();
+    events::unsubscribe(ws);
+    REQUIRE(moves.size() == 3);
+    CHECK(moves[0].first.empty());
+    CHECK(moves[0].second == fs::weakly_canonical(a));
+    CHECK(moves[1].first == fs::weakly_canonical(a));
+    CHECK(moves[1].second == fs::weakly_canonical(b));
+    CHECK(moves[2].first == fs::weakly_canonical(b));
+    CHECK(moves[2].second.empty());
+}
+
+TEST_CASE("undoInfo reports its limit and memory budget")
+{
+    json info = ops::execute("undoInfo", {{"limit", 25}, {"memoryBudget", 64.0}});
+    CHECK(info["limit"] == 25);
+    CHECK(info["memoryBudget"].get<double>() == doctest::Approx(64.0));
+    ops::execute("undoInfo", {{"limit", 0}, {"memoryBudget", 0.0}});
 }

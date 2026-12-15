@@ -253,7 +253,7 @@ json driveStart(const std::string& character, const std::string& style, bool syn
 {
     Graph& g = graph();
     if (session())
-        throw std::invalid_argument("a drive is running; stop it first");
+        throw std::invalid_argument("a drive is running. Stop it first");
     mo::Engine* engine = mo::Engine::shared();
     if (!engine)
         throw std::invalid_argument(mo::Engine::status().message);
@@ -697,14 +697,14 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "the character, to start",
         .flags = {
             {"start", "s", T::Bool, false, "Start driving the character."},
-            {"move", "m", T::Vec3, nullptr, "Ground direction [x, 0, z] scaled 0..1 of the gait's speed; zero stands."},
+            {"move", "m", T::Vec3, nullptr, "Ground direction [x, 0, z] scaled 0..1 of the gait's speed. Zero stands."},
             {"style", "st", T::String, nullptr, "walk, run, crouch, strafeLeft, strafeRight, backward."},
             {"facing", "f", T::Vec3, nullptr, "Keep facing this way while moving (strafing); [0, 0, 0] faces the way it moves."},
             {"step", "n", T::Int, nullptr, "Frames to advance now (30 fps).", {}, {}, 1.0, 3600.0},
             {"sync", "sy", T::Bool, true, "With start from a script: generate on this thread, so stepped frames never wait."},
             {"stop", "x", T::Bool, false, "Stop driving."},
             {"keep", "k", T::Bool, true, "With stop: key what was shown into the take (false discards it)."},
-            {"take", "t", T::String, "Drive", "The take a stopped drive keys into; one of that name is replaced."},
+            {"take", "t", T::String, "Drive", "The take a stopped drive keys into. One of that name is replaced."},
         },
         .undoable = true,
         .run = [](const Args& a) -> json {
@@ -721,7 +721,7 @@ void registerCommands(ext::Context& ctx)
                     session()->take = a.get<std::string>("take", "Drive");
                 }
                 if (!session())
-                    throw std::invalid_argument("no drive is running; start one");
+                    throw std::invalid_argument("no drive is running. Start one");
                 if (a.has("move"))
                     session()->input.move = {a.flags["move"][0].get<float>(), a.flags["move"][2].get<float>()};
                 if (a.has("facing"))
@@ -773,7 +773,7 @@ void registerUi(ext::Context& ctx)
     actions::add(ctx, {.id = "puppeteer.motion.fillGap", .label = "Fill Gap", .category = cat,
                        .run = [] { fill({{"time", graph().time()}}); },
                        .doc = "Fill the gap around the current frame with generated motion, from the key before to the key after. "
-                              "Generated keys are marked g in the Stacker; filling again replaces them.",
+                              "Generated keys are marked g in the Stacker. Filling again replaces them.",
                        .command = "motionFill", .icon = "wand", .keywords = {"motion", "inbetween", "tween", "generate", "fill", "motionbricks", "ml"}});
     actions::add(ctx, {.id = "puppeteer.motion.fillAll", .label = "Fill All Gaps", .category = cat,
                        .run = [] { fill({{"all", true}}); },
@@ -789,7 +789,7 @@ void registerUi(ext::Context& ctx)
     for (const auto& [name, iconName] : kStarterSpots)
     {
         const std::string id = "puppeteer.motion.spot." + name;
-        const std::string doc = "Place the " + name + " spot ahead of the character; put it in a path to perform it.";
+        const std::string doc = "Place the " + name + " spot ahead of the character. Put it in a path to perform it.";
         add(id.c_str(), name.c_str(), iconName, doc.c_str(), [n = name] { addSpot(n); }, {"spot", "interaction", "smart primitive"});
     }
     add("puppeteer.motion.spotEmpty", "New Empty Spot", "map-pin", "Place an empty spot to capture your own target poses into.", [] {
@@ -826,7 +826,7 @@ void registerUi(ext::Context& ctx)
                            else
                                viewportTools::activate("puppeteer.motion.driveTool");
                        },
-                       .doc = "Steer the character live with W A S D or a gamepad; the motion generates as it goes and becomes a Drive take.",
+                       .doc = "Steer the character live with W A S D or a gamepad. The motion generates as it goes and becomes a Drive take.",
                        .checked = [] { return viewportTools::activeId() == "puppeteer.motion.driveTool"; }, .icon = "steering-wheel",
                        .keywords = {"motion", "drive", "steer", "live", "gamepad", "record", "locomotion", "motionbricks"}});
     add("puppeteer.motion.status", "Motion Status", "info-circle", "Show where motion generates (GPU or CPU, and why) and the model file.", [] {

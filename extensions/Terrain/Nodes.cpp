@@ -137,7 +137,7 @@ gn::NodeDecl gridDecl()
                "square cells. Lengths are cm.",
         .sockets = {.inputs = {in("sizeX", Socket::Float, 100000.0, "Width along X.", 0.0), in("sizeZ", Socket::Float, 100000.0, "Depth along Z.", 0.0),
                                in("resolution", Socket::Int, 513, "Samples along the longer side (2 to 16385).", 2, 16385),
-                               in("center", Socket::Vector, vec(0, 0, 0), "Centre; its Y is the starting height.")},
+                               in("center", Socket::Vector, vec(0, 0, 0), "Centre. Its Y is the starting height.")},
                     .outputs = {geoOut("heightfield")}},
         .exec =
             [](ExecContext& c) {
@@ -159,7 +159,7 @@ gn::NodeDecl noiseDecl()
         .label = "Terrain Noise",
         .category = kCategory,
         .doc = "Fractal noise over world X and Z, from 0 to amplitude, combined into the heightfield's heights. Ridged turns rolling "
-               "hills into sharp crests with detail gathered on them; warp bends the shapes so they don't line up. Works in world "
+               "hills into sharp crests with the detail on them. Warp bends the shapes so they don't line up. Works in world "
                "space, so neighbouring heightfields with the same settings join without a seam. Lengths are cm.",
         .props = {blendProp("add")},
         .sockets = {.inputs = {geoIn("heightfield"), in("amplitude", Socket::Float, p.amplitude, "Height of the tallest features."),
@@ -234,8 +234,8 @@ gn::NodeDecl setMaskDecl()
         .type = "SetHeightfieldMask",
         .label = "Set Heightfield Mask",
         .category = kCategory,
-        .doc = "Writes a named mask (made when missing) from a field, combined by blend. Masks ride along with the heightfield, "
-               "reach fields as attributes, and become point attributes when it turns into a mesh.",
+        .doc = "Writes a named mask (made when missing) from a field, combined by blend. Masks move with the heightfield, "
+               "are available to fields as attributes, and become point attributes when it turns into a mesh.",
         .props = {blendProp("replace")},
         .sockets = {.inputs = {geoIn("heightfield"), in("name", Socket::String, "mask", "Mask name."),
                                fin("value", Socket::Float, 1.0, Implicit::None, "The value, usually 0 to 1."),
@@ -266,8 +266,8 @@ gn::NodeDecl sampleDecl()
         .label = "Sample Heightfield",
         .category = kCategory,
         .doc = "Reads a heightfield under each element: height, normal and slope at its X and Z, and a mask by name. Positions "
-               "outside the heightfield read its nearest edge; inside says which are over it.",
-        .sockets = {.inputs = {geoIn("heightfield"), fin("position", Socket::Vector, nullptr, Implicit::Position, "Where to read; only X and Z count."),
+               "outside the heightfield read its nearest edge, and inside says which are over it.",
+        .sockets = {.inputs = {geoIn("heightfield"), fin("position", Socket::Vector, nullptr, Implicit::Position, "Where to read. Only X and Z count."),
                                in("mask", Socket::String, "", "Mask to read into the mask output.")},
                     .outputs = {fout("height", Socket::Float), fout("normal", Socket::Vector), fout("slope", Socket::Float, "Degrees from flat."),
                                 fout("mask", Socket::Float), fout("inside", Socket::Bool)}},
@@ -476,8 +476,8 @@ gn::NodeDecl readDecl()
         .doc = "Loads a heightfield file. A .lilahf (what terrainBake writes) comes back exactly, masks and placement included. An "
                "image (png, exr, tif, psd, tga) is read as height from its red channel: 0 to 1 maps to low..high, or float EXR and "
                "TIFF values are taken as heights when raw is on. Images are width wide along X with square cells, centred on "
-               "center; the top row is the -Z edge as seen from above.",
-        .sockets = {.inputs = {in("file", Socket::String, "", "Path; relative paths are under the workspace."),
+               "center. The top row is the -Z edge as seen from above.",
+        .sockets = {.inputs = {in("file", Socket::String, "", "Path. Relative paths are under the workspace."),
                                in("width", Socket::Float, 100000.0, "Images: width along X, cm.", 0.0), in("low", Socket::Float, 0.0, "Images: height of black, cm."),
                                in("high", Socket::Float, 50000.0, "Images: height of white, cm."),
                                in("raw", Socket::Bool, false, "Float images: values are heights, cm."), in("center", Socket::Vector, vec(0, 0, 0), "Images: centre.")},
@@ -514,9 +514,9 @@ gn::NodeDecl textureGraphDecl()
                "top row on the -Z edge, so every texture node is a terrain node. Runs on the GPU when there is one unless backend "
                "says cpu.",
         .props = {blendProp("replace"), prop("backend", {"auto", "cpu", "gpu"}, "auto", "Where the graph runs.")},
-        .sockets = {.inputs = {geoIn("heightfield"), in("file", Socket::String, "", "The .lilamat; relative paths are under the workspace."),
+        .sockets = {.inputs = {geoIn("heightfield"), in("file", Socket::String, "", "The .lilamat. Relative paths are under the workspace."),
                                in("channel", Socket::String, "height", "Channel to read: height, roughness, ao, baseColor (its red) ..."),
-                               in("target", Socket::String, "", "Mask to write; empty writes the height."),
+                               in("target", Socket::String, "", "Mask to write. Leave empty to write the height."),
                                in("low", Socket::Float, 0.0, "What 0 becomes."), in("high", Socket::Float, 10000.0, "What 1 becomes."),
                                fin("factor", Socket::Float, 1.0, Implicit::None, "0 to 1 per sample: how much of the change is applied.", 0.0, 1.0)},
                     .outputs = {geoOut("heightfield")}},
@@ -598,17 +598,17 @@ gn::NodeDecl erodeDecl()
         .type = "ErodeTerrain",
         .label = "Erode Terrain",
         .category = kCategory,
-        .doc = "Rivers cut valleys: stream-power erosion on the drainage network, with optional uplift building the land as it "
-               "wears, and slopes over the talus angle shedding downhill. Every valley drains to the edge, which stays put. "
-               "Writes masks flow (drainage), wear (removed), deposit (laid down) and lakes. Iterations is age: more is older and "
-               "more carved. Lengths are cm. Device gpu runs it on the graphics card (in the app), within float tolerance of cpu, "
-               "which is exact and the same everywhere; auto takes the GPU when there is one.",
+        .doc = "Rivers cut valleys using stream-power erosion on the drainage network. Optional uplift raises the land while it "
+               "erodes, and slopes over the talus angle shed downhill. Every valley drains to the edge, which does not move. "
+               "Writes masks flow (drainage), wear (removed), deposit (laid down) and lakes. More iterations make an older and "
+               "more carved landscape. Lengths are cm. Device gpu runs it on the graphics card (in the app), within float tolerance "
+               "of cpu, which is exact and the same everywhere. auto uses the GPU when there is one.",
         .props = {prop("device", {"cpu", "gpu", "auto"}, "cpu", "Where it runs.")},
-        .sockets = {.inputs = {geoIn("heightfield"), in("iterations", Socket::Int, p.iterations, "Steps; more is an older landscape.", 0, 10000),
+        .sockets = {.inputs = {geoIn("heightfield"), in("iterations", Socket::Int, p.iterations, "Steps. More makes an older landscape.", 0, 10000),
                                in("strength", Socket::Float, p.strength, "How fast rivers cut.", 0.0),
                                in("areaExponent", Socket::Float, p.areaExponent, "How much bigger rivers cut faster (0.3 to 0.7).", 0.1, 1.0),
                                in("uplift", Socket::Float, p.uplift, "Rise per step, cm."),
-                               in("upliftMask", Socket::String, "", "Mask scaling uplift; empty is uniform."),
+                               in("upliftMask", Socket::String, "", "Mask scaling uplift. Leave empty for uniform."),
                                in("hardnessMask", Socket::String, "", "Mask of hard rock (1) that erodes slower."),
                                in("talusAngle", Socket::Float, p.talusAngle, "Slopes steeper than this shed material, degrees.", 1.0, 89.0),
                                in("thermalIterations", Socket::Int, p.thermalIterations, "Thermal steps per erosion step.", 0, 100)},
@@ -659,8 +659,8 @@ gn::NodeDecl flowDecl()
         .type = "HeightfieldFlow",
         .label = "Heightfield Flow",
         .category = kCategory,
-        .doc = "Where water would go, without changing the ground: writes masks flow (0 to 1, how much drains through each "
-               "sample, on a log scale: rivers are near 1) and lakes (how deep the pits are that water would fill). Fill Pits "
+        .doc = "Finds where water would go without changing the ground. The mask flow is how much drains through each "
+               "sample, 0 to 1 on a log scale with rivers near 1. The mask lakes is how deep the pits are that water would fill. Fill Pits "
                "also raises the heights to those lake levels, so everything drains.",
         .sockets = {.inputs = {geoIn("heightfield"), in("fillPits", Socket::Bool, false, "Raise pits to their spill level.")}, .outputs = {geoOut("heightfield")}},
         .exec =
@@ -714,18 +714,18 @@ gn::NodeDecl elevationDecl()
         .category = kCategory,
         .doc = "Loads real-world elevation: GeoTIFF (DEM tiles such as Copernicus GLO-30, national lidar), SRTM .hgt, ESRI ASCII "
                "grid (.asc), XYZ points, or Terrarium and Terrain-RGB PNG map tiles. Heights become cm, centred on center with "
-               "north toward -Z; data in degrees is flattened around its middle. Voids are filled from the data around them and "
+               "north toward -Z. Data in degrees is flattened around its middle. Voids are filled from the data around them and "
                "marked in the mask voids. Data without spacing (PNG tiles, bare XYZ) uses spacing. Projection utm or enu "
                "reprojects data in degrees to UTM metres or a tangent plane at its centre (with the earth's curvature).",
-        .props = {prop("format", demFormatNames(), "auto", "File type; auto goes by extension, and .png is Terrarium."),
-                  prop("projection", projectionNames(), "local", "local flattens degrees around the middle; utm and enu reproject.")},
-        .sockets = {.inputs = {in("file", Socket::String, "", "Path; relative paths are under the workspace."),
+        .props = {prop("format", demFormatNames(), "auto", "File type. auto goes by extension, and .png is Terrarium."),
+                  prop("projection", projectionNames(), "local", "local flattens degrees around the middle. utm and enu reproject.")},
+        .sockets = {.inputs = {in("file", Socket::String, "", "Path. Relative paths are under the workspace."),
                                in("center", Socket::Vector, vec(0, 0, 0), "Centre of the area."),
-                               in("cellSize", Socket::Float, o.cell, "Grid spacing, cm; 0 keeps the data's own.", 0.0),
+                               in("cellSize", Socket::Float, o.cell, "Grid spacing, cm. 0 keeps the data's own.", 0.0),
                                in("spacing", Socket::Float, o.spacing, "Sample spacing, metres, for files that don't carry one.", 0.0),
                                in("exaggeration", Socket::Float, o.exaggeration, "Multiplies heights.", 0.0),
                                in("fromLowest", Socket::Bool, o.fromLowest, "Lowest point at 0 instead of sea level."),
-                               in("fillVoids", Socket::Bool, true, "Fill voids; off leaves them at 0."),
+                               in("fillVoids", Socket::Bool, true, "Fill voids. When off, they are left at 0."),
                                in("zone", Socket::Int, int64_t(0), "UTM zone; 0 picks the data's.", 0.0, 60.0)},
                     .outputs = {geoOut("heightfield")}},
         .exec =
@@ -771,13 +771,13 @@ gn::NodeDecl imageDecl()
         .label = "Import Terrain Image",
         .category = kCategory,
         .doc = "Turns a painted height image (png, psd, tif, exr, tga from Photoshop, Krita or GIMP) into terrain. Mode guide keeps "
-               "the painting's big shapes and lets erosion add natural detail; height takes it literally; uplift reads brightness "
-               "as how fast the land rises, so ranges grow where it is bright and rivers carve them; mask leaves flat ground and "
-               "puts the image in a mask; sketch reads red strokes as ridges, green as valleys, blue as rivers and yellow as flat "
-               "ground over a grey base, and erosion keeps them. The image is width wide along X, its top row on the -Z edge. "
+               "the painting's big shapes and erosion adds natural detail. Mode height uses brightness as the height. Mode uplift "
+               "reads brightness as how fast the land rises, so ranges grow where it is bright and rivers carve them. Mode mask "
+               "leaves flat ground and puts the image in a mask. Mode sketch reads red strokes as ridges, green as valleys, blue as "
+               "rivers and yellow as flat ground over a grey base, and erosion keeps them. The image is width wide along X, its top row on the -Z edge. "
                "Erosion is slow on big grids: seconds at 1K.",
         .props = {prop("mode", imageModeNames(), "guide", "How brightness is read.")},
-        .sockets = {.inputs = {in("file", Socket::String, "", "Path; relative paths are under the workspace."),
+        .sockets = {.inputs = {in("file", Socket::String, "", "Path. Relative paths are under the workspace."),
                                in("width", Socket::Float, 100000.0, "Width along X, cm.", 0.0), in("low", Socket::Float, o.low, "Height of black, cm."),
                                in("high", Socket::Float, o.high, "Height of white, cm."), in("center", Socket::Vector, vec(0, 0, 0), "Centre."),
                                in("smooth", Socket::Float, o.smooth, "Blur radius, samples: removes 8-bit steps and brush noise.", 0.0, 64.0),
@@ -855,11 +855,11 @@ gn::NodeDecl stampsDecl()
         .type = "TerrainStamps",
         .label = "Terrain Stamps",
         .category = kCategory,
-        .doc = "Footprint stamps: building pads and plazas, parks and yards flattened, carved, raised, blended, terraced or left on "
-               "plinths and stilts, each with a skirt back to the ground, and their coverage written to masks such as cityFootprint. "
-               "Each stamp's footprint is a polygon or follows a mesh or curve through an Object Info node in this group, so moving "
-               "that object moves the stamp. terrainStampPad and terrainStampRegion write the list; put this after Erode Terrain so "
-               "erosion never re-cuts a pad.",
+        .doc = "Stamps building pads and plazas, parks and yards into the ground. A stamp can flatten, carve, raise, blend or terrace it, "
+               "or leave it on plinths and stilts. Each has a skirt back to the ground. Coverage is written to masks such as "
+               "cityFootprint. A stamp's footprint is a polygon, or follows a mesh or curve through an Object Info node in this group. "
+               "Moving that object moves the stamp. terrainStampPad and terrainStampRegion write the list. Put this after Erode "
+               "Terrain so erosion never re-cuts a pad.",
         .props = {prop("stamps", {}, "[]", "The stamps, a JSON list in the heightfield's own space (see terrainStampPad).")},
         .sockets = {.inputs = {geoIn("heightfield")}, .outputs = {geoOut("heightfield")}},
         .exec =
@@ -908,9 +908,9 @@ gn::NodeDecl sculptDecl()
         .type = "TerrainSculpt",
         .label = "Terrain Sculpt",
         .category = kCategory,
-        .doc = "Sculpt strokes replayed on the heightfield in order: raise, lower, smooth, flatten and noise, at points or along "
-               "paths, with a radius and strength. terrainSculpt adds strokes; before Erode Terrain they are shaped by erosion, "
-               "after it they stay as drawn.",
+        .doc = "Replays sculpt strokes on the heightfield in order. Strokes raise, lower, smooth or flatten the ground, or add "
+               "noise to it. They are at points or along paths, with a radius and strength. terrainSculpt adds strokes. Before "
+               "Erode Terrain they are shaped by erosion. After it they are left as drawn.",
         .props = {prop("strokes", {}, "[]", "The strokes, a JSON list in the heightfield's own space (see terrainSculpt).")},
         .sockets = {.inputs = {geoIn("heightfield")}, .outputs = {geoOut("heightfield")}},
         .exec =
@@ -1013,7 +1013,7 @@ gn::NodeDecl fieldDecl()
                "basinId, streamOrder, wet, hand, floodRisk, distanceToWater, nearestWaterId, waterDepth, rockHardness, soilDepth, "
                "excavationCost, slopeClass, buildability, prominence, viewshedScore, solar or windExposure (see terrainField). "
                "Sample Heightfield reads it back per point.",
-        .props = {prop("field", Analysis::fieldNames(), "buildability", "Which field."), prop("mask", {}, "", "Mask to write; empty is the field's name.")},
+        .props = {prop("field", Analysis::fieldNames(), "buildability", "Which field."), prop("mask", {}, "", "Mask to write. Leave empty for the field's name.")},
         .sockets = {.inputs = inputs, .outputs = {geoOut("heightfield")}},
         .exec =
             [](ExecContext& c) {
@@ -1040,9 +1040,9 @@ gn::NodeDecl waterDecl()
         .type = "TerrainWater",
         .label = "Terrain Water",
         .category = kCategory,
-        .doc = "The water on a heightfield as geometry: rivers as curves with width, depth, waterLevel, bedHeight, discharge and "
-               "flowSpeed per point and streamOrder per curve; lake and sea shorelines as closed curves with waterLevel; and the "
-               "sites (springs, fords, bridge sites, confluences, rapids, waterfalls) as points with a score. See terrainWaterInfo.",
+        .doc = "The water on a heightfield as geometry. Rivers are curves with width, depth, waterLevel, bedHeight, discharge and "
+               "flowSpeed per point and streamOrder per curve. Lake and sea shorelines are closed curves with waterLevel. The "
+               "sites (springs, fords, bridge sites, confluences, rapids, waterfalls) are points with a score. See terrainWaterInfo.",
         .sockets = {.inputs = inputs, .outputs = {geoOut("rivers"), geoOut("shorelines"), geoOut("sites")}},
         .exec =
             [](ExecContext& c) {
@@ -1090,7 +1090,7 @@ gn::NodeDecl buildableDecl()
         .label = "Buildable Regions",
         .category = kCategory,
         .doc = "Outlines of contiguous buildable land (see terrainBuildable) as closed curves, with area (m2), meanSlope and "
-               "meanBuildability per curve; holes are their own curves with hole = 1.",
+               "meanBuildability per curve. Holes are their own curves with hole = 1.",
         .sockets = {.inputs = inputs, .outputs = {geoOut("regions")}},
         .exec =
             [](ExecContext& c) {

@@ -233,7 +233,7 @@ json checkBuildings(const std::vector<uint64_t>& modifiers, double tol, const js
                     for (const Module& o : r.modules)
                         steps = steps || (o.kind == "steps" && o.path.rfind(bay, 0) == 0);
                     if (gap > 45.0 + tol && !steps)
-                        addIssue(issues, counts, "doorNotReachingGround", s.id, "door sill " + std::to_string(int(gap)) + " cm above the ground, no steps", m.origin, slot);
+                        addIssue(issues, counts, "doorNotReachingGround", s.id, "door sill " + std::to_string(int(gap)) + " cm above the ground without steps", m.origin, slot);
                     else if (gap < -30.0 - tol)
                         addIssue(issues, counts, "doorNotReachingGround", s.id, "door sill " + std::to_string(int(-gap)) + " cm below the ground", m.origin, slot);
                 }
@@ -336,13 +336,14 @@ void registerCheck(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "buildingCheck",
-        .doc = "Check buildings: modules intersecting (instanced parts meeting where they shouldn't), doors not reaching the ground "
-               "(sill above it without steps, or buried), buildings overlapping their neighbours (party walls only touch), slots "
-               "floating off their building, real names on signs or buildings (against imported real names and the brand "
-               "blocklist), and for enterable buildings: rooms the entry can't reach, doors whose wall the room meshes close, stairs "
-               "steeper or lower than the character profile, doors narrower or lower than the character, no exterior door into a "
-               "room, and enterable buildings with no interior. height=, radius=, maxStep=, maxSlope= override the scene's profile "
-               "(buildingCharacterProfile) for this check. Returns ok, counts by kind and issues (kind, building, what, at, slot).",
+        .doc = "Check buildings for problems. It finds modules that intersect (instanced parts meeting where they shouldn't) and doors "
+               "that don't reach the ground (sill above it without steps, or buried). It finds buildings that overlap their "
+               "neighbours (party walls only touch) and slots floating off their building. It also finds real names on signs or "
+               "buildings, using imported real names and the brand blocklist. In enterable buildings it finds rooms the entry can't "
+               "reach and doors whose wall the room meshes close. It finds stairs steeper or lower than the character profile and doors "
+               "narrower or lower than the character. It also reports when no exterior door leads into a room or there is no interior. "
+               "height=, radius=, maxStep=, maxSlope= override the scene's profile (buildingCharacterProfile) "
+               "for this check. Returns ok, counts by kind and issues (kind, building, what, at, slot).",
         .positionalDoc = "building meshes (default every one)",
         .flags = {{"tolerance", "tl", T::Float, 1.0, "cm of slack on every test.", {}, {}, 0.0},
                   {"height", "h", T::Float, nullptr, "Character height, cm.", {}, {}, 30.0, 1000.0},

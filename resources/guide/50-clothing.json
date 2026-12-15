@@ -1,0 +1,21 @@
+{
+  "goals": [
+    {"id": "clothing.garment", "area": "clothing", "title": "Make a garment", "summary": "Sew clothes from pattern pieces and drape them on a body.", "keywords": ["cloth", "clothes", "clothing", "garment", "shirt", "jacket", "dress", "marvelous", "pattern", "tailor"], "panel": "tailorToolkit", "docs": "tailor", "extension": "Tailor",
+     "steps": [
+       {"action": "tailor.mannequin", "why": "Use a body to fit the garment on, or pick your own character."},
+       {"action": "tailor.createBlock", "why": "Start from a ready-made pattern such as a shirt or trousers."},
+       {"action": "tailor.drawPanel", "why": "Or draw your own pattern pieces on the body."},
+       {"action": "tailor.autoSew", "why": "Sew the matching edges together."},
+       {"action": "tailor.setFabric", "why": "Choose the fabric, which sets how it folds and stretches."},
+       {"action": "tailor.simulate", "why": "Drape the garment on the body."}
+     ]},
+    {"id": "clothing.finish", "area": "clothing", "title": "Finish a garment for the game", "summary": "Shape the draped cloth by hand, then bake it to a game mesh.", "keywords": ["cloth", "bake", "game mesh", "stitching", "unreal", "export"], "panel": "tailorToolkit", "docs": "tailor", "extension": "Tailor",
+     "steps": [
+       {"action": "tailor.live", "why": "Keep the cloth simulating while you work on it."},
+       {"action": "tailor.grab", "why": "Pull folds and drape into place by hand."},
+       {"action": "tailor.addStitching", "why": "Add stitch lines along the seams."},
+       {"action": "tailor.bake", "why": "Bake the garment to a game mesh with UVs."},
+       {"action": "tailor.sendToUnreal", "why": "Send it to Unreal."}
+     ]}
+  ]
+}

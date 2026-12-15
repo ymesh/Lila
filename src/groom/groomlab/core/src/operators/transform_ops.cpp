@@ -96,8 +96,8 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             {"space", std::string("strand"),
-             "strand: each strand about its own root, in its root's frame (x along the scalp's U, y its normal, z "
-             "across); world: the whole set about the pivot, in world axes", "", {"strand", "world"}},
+             "strand is each strand about its own root, in its root's frame (x along the scalp's U, y its normal, z "
+             "across). world is the whole set about the pivot, in world axes", "", {"strand", "world"}},
             ParamSpec{"translate", Vec3f{0.0f, 0.0f, 0.0f}, "Move, scene units: along the root's frame (strand) or world axes "
                                                    "(world)", "length"},
             {"rotate", Vec3f{0.0f, 0.0f, 0.0f}, "Turn, degrees about x, then y, then z: the root's frame's axes (strand) or "
@@ -168,9 +168,9 @@ public:
     std::vector<std::string> externalInputs() const override { return {"scalp"}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"angle", 30.0, "Degrees the strands bend between start and end (mappable), never past the direction; "
-                                     "positive toward it (with the normal: away from the scalp), negative away from it "
-                                     "(down onto the scalp); 180 with start and end 0 points them along it",
+            ParamSpec{"angle", 30.0, "Degrees the strands bend between start and end (mappable), never past the direction. "
+                                     "Positive is toward it (with the normal, away from the scalp). Negative is away from it "
+                                     "(down onto the scalp). At 180 with start and end 0 they point along it",
                       "angle"}
                 .soft(-180, 180),
             ParamSpec{"start", 0.0, "Where the bend starts along the length, 0 root to 1 tip", "fraction"}.range(0, 1),
@@ -178,11 +178,11 @@ public:
                       "fraction"}
                 .range(0, 1),
             {"along", std::string("normal"),
-             "normal: the scalp's normal at the root (never below the scalp's tangent plane); tangent: the scalp's U "
-             "direction (its UVs; without them the direction below); direction: the direction below, laid onto the "
-             "scalp at the root (as a comb lays hair)", "",
+             "normal: the scalp's normal at the root (never below the scalp's tangent plane). tangent: the scalp's "
+             "U direction from its UVs, or the direction below when it has none. direction: the direction below, "
+             "laid onto the scalp at the root (as a comb lays hair)", "",
              {"normal", "tangent", "direction"}},
-            ParamSpec{"direction", Vec3f{1.0f, 0.0f, 0.0f}, "The way strands bend (world space; or an expression giving a "
+            ParamSpec{"direction", Vec3f{1.0f, 0.0f, 0.0f}, "The way strands bend (world space, or an expression giving a "
                                                             "vector per strand)"}
                 .world()
                 .vectorExpr()
@@ -244,9 +244,9 @@ public:
                       "fraction"}
                 .soft(0, 1),
             ParamSpec{"along", std::string("direction"),
-                      "Where roll 0 points: direction: the direction below, laid onto the scalp (no seams); tangent: the "
-                      "scalp's U direction (its UVs, so a UV seam draws a line through the hair; without UVs the "
-                      "direction below)", "", {"tangent", "direction"}}
+                      "Where roll 0 points. direction is the direction below, flat on the scalp (no seams). tangent is the "
+                      "scalp's U direction from its UVs, so a UV seam draws a line through the hair. Without UVs it is the "
+                      "direction below", "", {"tangent", "direction"}}
                 .formerDefault(2, std::string("tangent")),
             ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Where roll 0 points (world space), laid onto the scalp at each root"}
                 .world(),
@@ -308,7 +308,7 @@ void registerTransformOperator(OperatorRegistry& registry) {
 void registerBendOperator(OperatorRegistry& registry) {
     registry.registerType(op::kBend,
                           {"deform",
-                           "Bends strands toward or away from the scalp, or combs them toward a direction, between a start and an end; start and end 0 stand them up at the root.",
+                           "Bends strands toward or away from the scalp, or combs them toward a direction, between a start and an end. Start and end 0 stand them up at the root.",
                            "comb curve lift lay"},
                           [] { return std::make_unique<BendOp>(); });
 }

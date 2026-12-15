@@ -17,14 +17,6 @@ struct StorePush
 };
 static_assert(sizeof(StorePush) == 128);
 
-struct UvPush
-{
-    VkDeviceAddress dst;
-    uint32_t width, height;
-    float u0, v0;
-    uint32_t half, pad;
-};
-
 struct BlurPush
 {
     VkDeviceAddress src;
@@ -67,19 +59,26 @@ bool Evaluator::State::recordLoads(VulkanContext& vk, VkCommandBuffer cmd, std::
     const double maxTexels = std::max(1.0, budgetMs) * loadRate;
     double sliceTexels = 0.0;
     bool deferred = false;
+    // Buffers reading one shared image upload it once and copy from the same staging buffer.
+    std::map<std::pair<const image::Image*, bool>, std::pair<VkBuffer, size_t>> staged;
     auto upload = [&](const image::Image& img, size_t b) {
-        std::vector<uint16_t> halves;
-        if (cur->half[b])
+        auto [at, fresh] = staged.try_emplace({&img, bool(cur->half[b])});
+        if (fresh)
         {
-            halves.resize(img.rgba.size());
-            for (size_t i = 0; i < halves.size(); ++i)
-                halves[i] = tex::paint::floatToHalf(img.rgba[i]);
+            std::vector<uint16_t> halves;
+            if (cur->half[b])
+            {
+                halves.resize(img.rgba.size());
+                for (size_t i = 0; i < halves.size(); ++i)
+                    halves[i] = tex::paint::floatToHalf(img.rgba[i]);
+            }
+            const size_t bytes = cur->half[b] ? halves.size() * sizeof(uint16_t) : img.rgba.size() * sizeof(float);
+            compute::Buffer staging = compute::hostBuffer(vk, cur->half[b] ? static_cast<const void*>(halves.data()) : img.rgba.data(), bytes);
+            temps.push_back(staging);
+            at->second = {staging.buffer, bytes};
         }
-        const size_t bytes = cur->half[b] ? halves.size() * sizeof(uint16_t) : img.rgba.size() * sizeof(float);
-        compute::Buffer staging = compute::hostBuffer(vk, cur->half[b] ? static_cast<const void*>(halves.data()) : img.rgba.data(), bytes);
-        temps.push_back(staging);
-        VkBufferCopy region{0, offset[b] * kTexel, bytes};
-        vkCmdCopyBuffer(cmd, staging.buffer, arena.buffer, 1, &region);
+        VkBufferCopy region{0, offset[b] * kTexel, at->second.second};
+        vkCmdCopyBuffer(cmd, at->second.first, arena.buffer, 1, &region);
     };
     if (loadedImage.size() != loadedVersion.size())
         loadedImage.assign(loadedVersion.size(), {0, 0});
@@ -87,7 +86,7 @@ bool Evaluator::State::recordLoads(VulkanContext& vk, VkCommandBuffer cmd, std::
         VkPipelineLayout layout;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, kernel(vk, "tex_uvfill.spv", "texUvFillCS", sizeof(UvPush), layout));
         const auto [w, h] = cur->sizes[b];
-        UvPush push{arena.address + offset[b] * kTexel, uint32_t(w), uint32_t(h), cur->inputs.uvOffset[0], cur->inputs.uvOffset[1], cur->half[b], 0};
+        UvPush push{arena.address + offset[b] * kTexel, uint32_t(w), uint32_t(h), cur->inputs.uvOffset[0], cur->inputs.uvOffset[1], cur->half[b], uint32_t(w), uint32_t(h), 0};
         vkCmdPushConstants(cmd, layout, kCompute, 0, sizeof(push), &push);
         vkCmdDispatch(cmd, uint32_t((w + 7) / 8), uint32_t((h + 7) / 8), 1);
         loadedVersion[b] = 0;
@@ -164,9 +163,9 @@ bool Evaluator::State::recordLoads(VulkanContext& vk, VkCommandBuffer cmd, std::
             rawBytes += (bytes + 255) & ~VkDeviceSize(255);
             gpuLoads.push_back(std::move(l));
         }
-        else if (auto c = in.cpuExternals.find(d.name); c != in.cpuExternals.end() && c->second.width > 0)
+        else if (auto c = in.cpuExternals.find(d.name); c != in.cpuExternals.end() && c->second && c->second->width > 0)
         {
-            upload(c->second, b);
+            upload(*c->second, b);
             loadedVersion[b] = 0;
             loadedImage[b] = {0, 0};
         }

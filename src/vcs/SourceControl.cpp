@@ -364,7 +364,7 @@ WriteAccess SourceControl::requestWrite(const fs::path& file, std::string* error
     if (!p)
         return fail(WriteAccess::Denied, file.string() + " is read-only and not under source control");
     if (mode == "never")
-        return fail(WriteAccess::Denied, file.string() + " is read-only; check it out first");
+        return fail(WriteAccess::Denied, file.string() + " is read-only. Check it out first");
 
     try
     {

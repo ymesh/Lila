@@ -139,6 +139,17 @@ def target_of(rel):
 NO_UNITY = ("src/groom/groomlab", "tests/groomlab")
 
 
+def load_unity_skip():
+    """Sources listed in cmake/LilaUnitySkip.cmake, which CMake builds outside the unity chunks."""
+    path = os.path.join(ROOT, "cmake", "LilaUnitySkip.cmake")
+    if not os.path.exists(path):
+        return set()
+    return set(re.findall(r"^\s*([\w./-]+\.cpp)\s*$", open(path, encoding="utf-8").read(), re.M))
+
+
+UNITY_SKIP = load_unity_skip()
+
+
 def collect(roots):
     defs = collections.defaultdict(lambda: collections.defaultdict(list))
     for r in roots:
@@ -150,6 +161,8 @@ def collect(roots):
                 if f.endswith(".cpp"):
                     p = os.path.join(d, f)
                     rel = os.path.relpath(p, ROOT).replace("\\", "/")
+                    if rel in UNITY_SKIP:
+                        continue
                     for ns, name, no, text in scan(p):
                         defs[target_of(rel)][(ns, name)].append((rel, no, text))
     return defs

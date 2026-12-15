@@ -1,0 +1,29 @@
+{
+  "lilaKeymap": 1,
+  "name": "Blender",
+  "hotkeys": {
+    "contexts": {
+      "global": {
+        "Ctrl+Shift+Z": "edit.redo",
+        "Shift+D": "edit.duplicateWithTransform",
+        "H": "display.hide",
+        "Alt+H": "display.show"
+      },
+      "viewport": {
+        "G": "tool.move",
+        "R": "tool.rotate",
+        "S": "tool.scale",
+        "1": "select.vertexMode",
+        "2": "select.edgeMode",
+        "3": "select.faceMode",
+        "A": "edit.selectAll",
+        "X": "edit.delete",
+        "E": "mesh.extrude",
+        "I": "mesh.inset",
+        "Ctrl+R": "mesh.insertLoop",
+        "Ctrl+B": "mesh.bevel",
+        "Home": "viewport.frameAll"
+      }
+    }
+  }
+}

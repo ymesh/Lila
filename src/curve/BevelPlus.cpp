@@ -831,10 +831,10 @@ BevelPlusResult bevelPlus(const Splines& curves, const BevelPlusOptions& options
         }
     double extent = std::max(hi.x - lo.x, hi.y - lo.y);
     if (deviation > std::max(0.01, extent * 1e-4))
-        res.warnings.push_back("the curves are not planar (up to " + std::to_string(deviation) + " cm off their plane); they are flattened onto it");
+        res.warnings.push_back("the curves are not planar (up to " + std::to_string(deviation) + " cm off their plane) and are flattened onto it");
     if (loopsCross(loops))
     {
-        res.warnings.push_back("the curves cross; their even-odd union is bevelled");
+        res.warnings.push_back("the curves cross, so their even-odd union is bevelled");
         CurveBooleanOptions bo;
         bo.normal = plane.normal;
         CurveBooleanResult u = curveBoolean({curves}, bo);

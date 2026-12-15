@@ -111,7 +111,7 @@ inline QToolButton* overflow(const std::vector<std::string>& actionIds, QWidget*
     b->setText(QString("%1 more").arg(actionIds.size()));
     b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     b->setPopupMode(QToolButton::InstantPopup);
-    b->setToolTip("More commands; every one is also in the menus and Ctrl+T search");
+    b->setToolTip("More commands. They are also in the menus and Ctrl+T search");
     b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setRole(b, "overflow");
     auto* menu = new QMenu(b);

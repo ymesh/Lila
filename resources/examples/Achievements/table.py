@@ -54,6 +54,8 @@ ACHIEVEMENTS = [
     ("GOING_LIVE", "Going Live", "Turn on Presenter Mode.", False),
     ("ZIP_IT", "Zip It", "Add a zip tie in the node editor.", False),
     ("NOT_YOU", "Not You", "Exclude something from the outliner filter with !.", False),
+    ("FIRST_CHAPTER", "First Chapter", "Finish a chapter of a lesson.", False),
+    ("GRADUATE", "Graduate", "Finish a lesson.", False),
 ]
 
 # Achievements with a progress bar: the Steam stat that counts toward them and the count that unlocks them. The stats

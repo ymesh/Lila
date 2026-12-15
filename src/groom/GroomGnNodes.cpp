@@ -336,7 +336,7 @@ std::optional<gn::NodeDecl> declFor(const std::string& type)
     }
     if (wrapped->readsTime)
     {
-        d.sockets.inputs.push_back(in("seconds", SocketType::Float, 0.0, "Time in seconds; link Scene Time to animate."));
+        d.sockets.inputs.push_back(in("seconds", SocketType::Float, 0.0, "Time in seconds. Link Scene Time to animate."));
         taken.insert("seconds");
     }
     for (const groomlab::ParamSpec& spec : op->paramSpecs())
@@ -392,7 +392,7 @@ std::optional<gn::NodeDecl> declFor(const std::string& type)
         taken.insert(spec.name);
     }
     d.props.push_back(textProp("params", "multiline", "",
-                               "Other params as a groom graph's JSON holds them (ramps, maps); the sockets above win."));
+                               "Other params as a groom graph's JSON holds them (ramps, maps). The sockets above win."));
     for (const groomlab::PortSpec& p : wrapped->outputs)
         d.sockets.outputs.push_back(geoOut(p.name));
 

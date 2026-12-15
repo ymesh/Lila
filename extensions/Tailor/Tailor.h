@@ -3,6 +3,7 @@
 #include "TailorCore.h"
 
 #include <lila/Command.h>
+#include <lila/Deformer.h>
 #include <lila/Graph.h>
 #include <lila/Mesh.h>
 #include <lila/Node.h>
@@ -33,17 +34,54 @@ inline constexpr const char* kBindingType = "tailorBinding";
 /** Garments are solved in metres; the scene is in centimetres. */
 inline constexpr double kCmPerM = 100.0;
 
-/** The world matrix of the first mesh a garment feeds, which places its points. */
-inline glm::dmat4 garmentWorld(lila::scene::Graph& g, lila::scene::NodeId garment)
+/** The garment behind a node: the node itself, or the garment feeding a mesh, under any modifiers on that mesh. */
+inline lila::scene::Node* garmentOf(lila::scene::Graph& g, const lila::scene::Node& n)
+{
+    using namespace lila::scene;
+    if (n.type().isA(kGarmentType))
+        return g.node(n.id());
+    if (!n.type().isA("mesh"))
+        return nullptr;
+    Node* s = g.node(modifiers::stackSource(g, n.id()));
+    return s && s->type().isA(kGarmentType) ? s : nullptr;
+}
+
+/** The first mesh a garment feeds, through any modifiers on it; null when it feeds none. */
+inline lila::scene::Node* garmentMesh(lila::scene::Graph& g, lila::scene::NodeId garment)
 {
     using namespace lila::scene;
     const Node* n = g.node(garment);
     if (!n)
-        return glm::dmat4(1.0);
+        return nullptr;
     for (const PlugRef& d : g.destinations({garment, n->type().attrIndex("outMesh")}))
-        if (const Node* mesh = g.node(d.node))
-            if (const PlugValue v = g.value({mesh->id(), Transform::kWorldMatrix}); const auto* m = std::get_if<glm::dmat4>(&v))
-                return *m;
+        if (Node* m = g.node(d.node))
+        {
+            if (m->type().isA("mesh"))
+                return m;
+            if (modifiers::isModifier(*m))
+                if (Node* mesh = g.node(modifiers::meshOf(g, m->id())))
+                    return mesh;
+        }
+    return nullptr;
+}
+
+/**
+ * Marks a garment's result changed outside an edit (a drape, live or animation step landing). Cached playback keeps what
+ * each frame computed until the scene changes, and a result landing isn't a scene change, so it is dropped here.
+ */
+inline void touchResult(lila::scene::Graph& g, lila::scene::NodeId garment)
+{
+    g.clearPlaybackCache();
+    g.touch(garment);
+}
+
+/** The world matrix of the first mesh a garment feeds, which places its points. */
+inline glm::dmat4 garmentWorld(lila::scene::Graph& g, lila::scene::NodeId garment)
+{
+    using namespace lila::scene;
+    if (const Node* mesh = garmentMesh(g, garment))
+        if (const PlugValue v = g.value({mesh->id(), Transform::kWorldMatrix}); const auto* m = std::get_if<glm::dmat4>(&v))
+            return *m;
     return glm::dmat4(1.0);
 }
 

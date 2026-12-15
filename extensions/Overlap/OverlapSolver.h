@@ -71,8 +71,10 @@ struct Response
     /** Snap on acceleration, fed forward. */
     double accelerationInfluence = 0.0;
     double gravityScale = 0.0;
-    /** Share of the wind (and other external force) this bone feels. */
-    double windScale = 1.0;
+    /** Share of the external force (wind and the like) this bone feels. */
+    double forceScale = 1.0;
+    /** Share of the external torque this bone feels. */
+    double torqueScale = 1.0;
 };
 
 struct Style
@@ -160,6 +162,8 @@ struct Global
     double gravity = 1.0;
     double exaggeration = 1.0;
     double squash = 1.0;
+    double force = 1.0;
+    double torque = 1.0;
 
     BoneSettings apply(const BoneSettings& in) const
     {
@@ -175,6 +179,8 @@ struct Global
         r.style.exaggeration *= exaggeration;
         r.style.weight *= weight;
         r.scale.amount *= squash;
+        r.response.forceScale *= force;
+        r.response.torqueScale *= torque;
         return r;
     }
 };
@@ -350,11 +356,11 @@ inline void integrate(const BoneSettings& b, BoneState& s, const glm::dvec3& tar
 
     const Response& r = b.response;
     // Dragged by the animation: the pseudo-force opposes the target's acceleration.
-    const glm::dvec3 force = ctx.gravity * r.gravityScale + ctx.force * r.windScale - (linearAccel + ctx.carried) * r.inertia;
+    const glm::dvec3 force = ctx.gravity * r.gravityScale + ctx.force * r.forceScale - (linearAccel + ctx.carried) * r.inertia;
     solveSpring(s.offset, s.velocity, force, b.translation.stiffness, b.translation.damping, h);
     clampDeviation(s.offset, s.velocity, std::max(b.translation.maxOffset, 0.0));
 
-    const glm::dvec3 torque = ctx.torque * r.windScale - angularAccel * r.inertia;
+    const glm::dvec3 torque = ctx.torque * r.torqueScale - angularAccel * r.inertia;
     solveSpring(s.rotation, s.angularVelocity, torque, b.rotation.stiffness, b.rotation.damping, h);
     // Also keeps the deviation inside one quaternion cover, so it never wraps into a spin.
     clampDeviation(s.rotation, s.angularVelocity, std::min(std::max(b.rotation.maxAngle, 0.0) * kPi / 180.0, kPi * 0.99));

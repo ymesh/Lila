@@ -58,7 +58,7 @@ public:
         row->addWidget(new QLabel("Theme", this));
         mPick = new QComboBox(this);
         mPick->setMinimumWidth(180);
-        mPick->setToolTip("The interface theme; switches at once");
+        mPick->setToolTip("The interface theme. It switches at once");
         row->addWidget(mPick, 1);
         auto button = [&](const char* iconName, const char* tip, auto fn) {
             auto* b = new QToolButton(this);
@@ -153,7 +153,7 @@ private:
         mRename->setEnabled(!fixed);
         mDelete->setEnabled(!fixed);
         mInfo->setText(fixed ? qs(t->description) + "\nBuilt-in themes are read-only: Duplicate one to edit its colours."
-                             : QString("Saved theme%1, based on %2. Double-click a colour to edit it; right-click to reset it.")
+                             : QString("Saved theme%1, based on %2. Double-click a colour to edit it. Right-click to reset it.")
                                    .arg(t->author.empty() ? QString() : " by " + qs(t->author), t->base == "light" ? "Light" : "Monotone"));
 
         std::map<std::string, bool> open;

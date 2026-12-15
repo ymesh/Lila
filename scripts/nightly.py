@@ -154,6 +154,85 @@ def run_coverage():
     return lines
 
 
+def run_maya_corpus():
+    """The Maya Compatibility harness over the corpus, when the corpus is on this machine, with a drop since last night called out."""
+    root = os.environ.get("LILA_MAYA_CORPUS", "X:/maya-corpus")
+    if not os.path.isdir(root):
+        return [f"maya corpus skipped: {root} missing"]
+    exe = os.path.join(REPO, BUILD_DIR, "bin", CONFIG, "lilabatch.exe")
+    out = os.path.join(OUT, "maya")
+    _, output = shell(f'python scripts\\maya_harness.py --lilabatch "{exe}" --root "{root}" --out "{out}" --jobs 4')
+    lines = [line for line in output.splitlines() if "tools pass" in line] or ["maya corpus: no summary (see the harness output)"]
+    lines = ["maya corpus: " + lines[0].strip()]
+    try:
+        with open(os.path.join(out, "history.json"), encoding="utf-8") as f:
+            past = json.load(f)
+        if len(past) >= 2 and (past[-1]["passed"] < past[-2]["passed"] or past[-1]["stepsPassed"] < past[-2]["stepsPassed"]):
+            lines.append(f"  WARNING: maya corpus fell from {past[-2]['passed']} tools, {past[-2]['stepsPassed']} steps "
+                         f"to {past[-1]['passed']} tools, {past[-1]['stepsPassed']} steps")
+    except (OSError, ValueError, KeyError):
+        pass
+    return lines + run_tool_suites(root) + run_command_fuzz()
+
+
+# Tools' own test suites run against Maya Compatibility: (name, folder under the corpus, pytest arguments).
+TOOL_SUITES = [
+    ("mgear core", "mgear/tests", ["test_mgear/test_core"]),
+    ("mgear rigbits", "mgear/tests", ["test_mgear/test_rigbits"]),
+    ("mgear animbits", "mgear/tests", ["test_mgear/test_animbits"]),
+    ("studiolibrary", "studiolibrary/src", ["mutils/tests", "-o", "pythonpath=mutils/tests"]),
+]
+
+
+def run_tool_suites(root):
+    """How many of each tool's own tests pass, against last night's."""
+    exe = os.path.join(REPO, BUILD_DIR, "bin", CONFIG, "lilabatch.exe")
+    path = os.path.join(OUT, "maya", "tool_tests.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            last = json.load(f)
+    except (OSError, ValueError):
+        last = {}
+    now, lines = {}, []
+    for name, folder, args in TOOL_SUITES:
+        if not os.path.isdir(os.path.join(root, folder)):
+            continue
+        # A config of its own: the tools' tests change preferences (up axis, playback speed) as they would in Maya.
+        config = os.path.join(OUT, "maya", "config", name.replace(" ", "_"))
+        os.makedirs(config, exist_ok=True)
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LILA_CRASH_NO_UI="1", LILA_CONFIG_DIR=config, LILA_NO_TELEMETRY="1",
+                   LILA_NO_UPDATE_CHECK="1", LILA_MAYA_DEPS=os.path.join(root, "_deps"))
+        process = subprocess.run([exe, "-q", "-b", os.path.join("scripts", "maya_tool_tests.py"), os.path.join(root, folder), *args], cwd=REPO,
+                                 env=env, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW, timeout=1800)
+        output = process.stdout + process.stderr
+        found = re.search(r"(\d+) passed", output)
+        now[name] = int(found.group(1)) if found else 0
+        line = f"  {name}: {now[name]} passed"
+        if name in last and now[name] < last[name]:
+            line += f"  WARNING: was {last[name]}"
+        lines.append(line)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(now, f, indent=1)
+    return lines
+
+
+def run_command_fuzz():
+    """Every maya.cmds command and flag on a small scene: Python errors where Maya gives its own, queries that change the scene."""
+    exe = os.path.join(REPO, BUILD_DIR, "bin", CONFIG, "lilabatch.exe")
+    config = os.path.join(OUT, "maya", "config", "command_fuzz")
+    os.makedirs(config, exist_ok=True)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", LILA_CRASH_NO_UI="1", LILA_CONFIG_DIR=config, LILA_NO_TELEMETRY="1", LILA_NO_UPDATE_CHECK="1")
+    try:
+        process = subprocess.run([exe, "-q", "-b", os.path.join("scripts", "maya_command_fuzz.py")], cwd=REPO, env=env, capture_output=True, text=True,
+                                 errors="replace", creationflags=NO_WINDOW, timeout=3600)
+    except subprocess.TimeoutExpired:
+        return ["  command fuzz: WARNING: timed out"]
+    found = [x for x in process.stdout.splitlines() if " | " in x]
+    head = f"  command fuzz: {len(found)} found"
+    return [head + ("  WARNING" if found or process.returncode not in (0, 1) else ""), *(f"    {x[:200]}" for x in found[:10])]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--coverage", action="store_true")
@@ -181,6 +260,7 @@ def main():
             report.append(output.strip().splitlines()[-1] if output.strip() else "no test output")
             report += failed_tests(os.path.join(REPO, BUILD_DIR, "last_test.log"))
             status = "OK" if test_code == 0 else "TESTS FAILED"
+            report += run_maya_corpus()
             if args.coverage or now.weekday() == 6:
                 report += run_coverage() if os.path.exists(OPENCPPCOVERAGE) else [f"coverage skipped: {OPENCPPCOVERAGE} missing"]
 

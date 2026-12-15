@@ -104,3 +104,23 @@ TEST_CASE("locks on referenced nodes are reference edits")
     CHECK(!locked("hero:Tip.rx"));
     CHECK(get("hero:Tip.rx") == doctest::Approx(30));
 }
+
+TEST_CASE("duplicating a referenced node leaves its namespace behind")
+{
+    run("newScene");
+    run("group", {{"empty", true}, {"name", "Body"}});
+    run("spaceLocator", {{"name", "Arm"}});
+    run("parent", {{"args", {"Arm", "Body"}}});
+    run("spaceLocator", {{"name", "Prop3"}});
+    const std::string asset = tempPath("refs", "dup.lilaa");
+    run("saveScene", {{"args", {asset}}});
+    run("newScene");
+    run("createReference", {{"args", {asset}}, {"namespace", "masc"}});
+    CHECK(run("duplicate", {{"args", {"masc:Body"}}}) == json::array({"Body1"}));
+    CHECK(run("listRelatives", {{"args", {"Body1"}}}) == json::array({"Arm"}));
+    CHECK(run("duplicate", {{"args", {"masc:Body"}}}) == json::array({"Body2"}));
+    CHECK(run("duplicate", {{"args", {"masc:Prop3"}}}) == json::array({"Prop4"}));
+    CHECK(run("duplicate", {{"args", {"masc:Body"}}, {"name", "Hero"}}) == json::array({"Hero"}));
+    run("removeReference", {{"args", {"masc"}}});
+    CHECK(run("objExists", {{"args", {"Body1"}}}).get<bool>());
+}

@@ -1,4 +1,4 @@
-"""Values saved in the scene file, for tools and scripts that keep data with a scene. Undoable; saved with the scene.
+"""Values saved in the scene file, for tools and scripts that keep data with a scene. Undoable and saved with the scene.
 
     lila.scene_data.set("myTool.settings", {"radius": 4})
     lila.scene_data.get("myTool.settings", {})

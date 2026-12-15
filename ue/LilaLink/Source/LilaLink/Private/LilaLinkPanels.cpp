@@ -61,9 +61,9 @@ UMaterialExpressionCustom* Custom(LilaLink::FFunctionGraph& G, const FString& De
  */
 void BuildPanelLine(UMaterialFunction* Function)
 {
-	LilaLink::FFunctionGraph G(Function, TEXT("Lila Panel Line: the groove of a Lila panel line decal strip, drawn from the strip's UVs: "
-											  "darkened colour, a normal into the groove and its coverage. Masked, translucent or in your own "
-											  "material over the panels."));
+	LilaLink::FFunctionGraph G(Function, TEXT("Lila Panel Line draws the groove of a Lila panel line decal strip from the strip's UVs. "
+											  "It gives a darkened colour, a normal into the groove and its coverage. Use it masked, translucent or "
+											  "in your own material over the panels."));
 	UMaterialExpression* Tint = G.VectorInput(TEXT("LineColor"), FLinearColor(0.03f, 0.03f, 0.03f), TEXT("Panel Line"),
 		TEXT("Colour at the groove's floor."));
 	UMaterialExpression* Rough = G.ScalarInput(TEXT("LineRoughness"), 0.7f, TEXT("Panel Line"), TEXT("Roughness in the groove."));

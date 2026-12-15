@@ -1142,7 +1142,7 @@ private:
                 st.keys.insert(st.keys.begin(), {"Shift+wheel", s.shape == Shape::Stairs ? "steps" : "sides"});
             break;
         case Step::Profile:
-            st.prompt = "click points; click the first or Enter to close";
+            st.prompt = "click points, then click the first or press Enter to close";
             st.keys.insert(st.keys.begin(), {"Backspace", "remove last point"});
             break;
         case Step::ClipLine: st.prompt = "click the cut line's end"; break;

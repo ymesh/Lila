@@ -341,7 +341,7 @@ void paint(float& w, skin::PaintMode mode, bool invert, float value, float a)
     switch (mode)
     {
     case skin::PaintMode::Add: w = invert ? w - value * a : w + value * a; break;
-    case skin::PaintMode::Replace: w += ((invert ? 1.0f - value : value) - w) * a; break;
+    case skin::PaintMode::Replace: w += ((invert ? skin::invertedTarget(value) : value) - w) * a; break;
     case skin::PaintMode::Scale: w *= 1.0f - a * (1.0f - value); break;
     case skin::PaintMode::Smooth: break;
     }
@@ -482,8 +482,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setDeformerMembership",
-        .doc = "Restrict deformers to some points (Maya's component tags): points outside the membership never move. Takes "
-               "points=, the components of set=, or the selected components. mode replace, add, remove, or clear (every "
+        .doc = "Restrict deformers to some points (Maya's component tags). Points outside the membership never move. Takes "
+               "points=, the components of set=, or the selected components. The mode is replace, add, remove, or clear (every "
                "point again).",
         .positionalDoc = "deformers (or meshes: their top deformer)",
         .flags = {{"mode", "", T::String, "replace", "replace | add | remove | clear", {"replace", "add", "remove", "clear"}},
@@ -506,7 +506,7 @@ void registerCommands()
                 }
                 std::vector<uint32_t> pts = pointsArg(graph, a, modifiers::meshOf(graph, d), "setDeformerMembership");
                 if (pts.empty())
-                    throw CommandError("setDeformerMembership: no points: give points=, set= or select components");
+                    throw CommandError("setDeformerMembership: no points. Give points=, set= or select components");
                 const auto* stored = dynamic_cast<const PointIds*>(std::get<DataPtr>(graph.storedValue(plug)).get());
                 if (mode == "add" && !stored)
                 {
@@ -537,7 +537,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deformerMembership",
-        .doc = "The points a deformer may move; null when it moves every point.",
+        .doc = "The points a deformer may move, or null when it moves every point.",
         .positionalDoc = "deformer",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -555,7 +555,7 @@ void registerCommands()
         .flags = {{"value", "", T::Float, 1.0, "The weight, 0 to 1.", {}, {}, 0.0, 1.0},
                   {"mode", "", T::String, "replace", "add | replace | smooth | scale", {"add", "replace", "smooth", "scale"}},
                   {"strength", "", T::Float, 1.0, "How much of the change applies, 0 to 1.", {}, {}, 0.0, 1.0},
-                  {"points", "", T::List, nullptr, "Point ids; default the selected components, else every point."},
+                  {"points", "", T::List, nullptr, "Point ids. Defaults to the selected components, else every point."},
                   layerFlag, meshFlag},
         .run = [](const Args& a) -> json {
             Graph& graph = g();
@@ -613,7 +613,7 @@ void registerCommands()
                "mesh's symmetry: one side's weights are copied to the matching points on the other.",
         .positionalDoc = "deformer or field",
         .flags = {{"axis", "", T::String, "x", "The plane's normal: x, y or z.", {"x", "y", "z"}},
-                  {"direction", "", T::String, "positive", "positive copies the +axis side to the -axis side; negative the reverse.",
+                  {"direction", "", T::String, "positive", "positive copies the +axis side to the -axis side. negative does the reverse.",
                    {"positive", "negative"}},
                   layerFlag, meshFlag},
         .run = [](const Args& a) -> json {
@@ -632,7 +632,7 @@ void registerCommands()
         .doc = "Copy a weight map from one deformer to others, on the same mesh or another: by point id when the point counts "
                "match, else by closest surface point in world space.",
         .positionalDoc = "source, destinations...",
-        .flags = {{"byId", "", T::Bool, true, "Copy by point id when the counts match; off always uses closest points."}},
+        .flags = {{"byId", "", T::Bool, true, "Copy by point id when the counts match. Off always uses closest points."}},
         .run = [](const Args& a) -> json {
             Graph& graph = g();
             auto objs = a.objects();
@@ -679,7 +679,7 @@ void registerCommands()
                "when the point counts match, else by closest surface point to the exported mesh.",
         .positionalDoc = "deformer or field",
         .flags = {{"file", "f", T::String, nullptr, "The .json file to read."},
-                  {"byId", "", T::Bool, true, "Match by point id when the counts match; off always uses closest points."},
+                  {"byId", "", T::Bool, true, "Match by point id when the counts match. Off always uses closest points."},
                   layerFlag, meshFlag},
         .run = [](const Args& a) -> json {
             if (!a.has("file"))
@@ -708,8 +708,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deformerTiming",
-        .doc = "How long each deformer in a mesh's stack took on its last evaluation, in stack order: [{deformer, type, ms}], "
-               "and the total.",
+        .doc = "How long each deformer in a mesh's stack took on its last evaluation, in stack order. Returns "
+               "[{deformer, type, ms}] and the total.",
         .positionalDoc = "mesh",
         .undoable = false,
         .run = [](const Args& a) -> json {

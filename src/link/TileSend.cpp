@@ -146,9 +146,9 @@ TileSendResult sendTiles(RpcClient& client, const std::vector<TileItem>& items, 
         assets.erase(std::string());
         present = askUnreal(client, assets, groups);
         if (!assets.empty() && !present.assetsKnown)
-            r.warnings.push_back("Unreal didn't list the sent tile assets, so unchanged tiles were skipped without checking they still exist; force=True resends them");
+            r.warnings.push_back("Unreal didn't list the sent tile assets, so unchanged tiles were skipped without checking they still exist. Use force=True to resend them");
         if (!groups.empty() && !present.groupsKnown)
-            r.warnings.push_back("Unreal didn't list placements, so unchanged tiles were not checked for lost actors; force=True places them again");
+            r.warnings.push_back("Unreal didn't list placements, so unchanged tiles were not checked for lost actors. Use force=True to place them again");
     }
 
     int sinceCollect = 0;

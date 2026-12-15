@@ -906,7 +906,7 @@ void install()
                       .python = std::move(python)});
     };
     add("uv.liveMode", "Live UV Mode", [] { setLiveMode(!liveMode()); },
-        "Toggle live mode: dragging uvs steers the solver and the island relaxes around them; cuts, sews and pins re-solve as they happen.");
+        "Toggle live mode. Dragging uvs steers the solver and the island relaxes around them. Cuts, sews and pins re-solve as they happen.");
     add("uv.liveRelax", "Relax UVs (Live)", [] { run(Op::Relax); }, "Relax the selected islands live until they settle (one undo step).",
         ops::toPython("uvLiveRelax", json::object()));
     add("uv.liveFlatten", "Flatten UVs (Live)", [] { run(Op::Flatten); },

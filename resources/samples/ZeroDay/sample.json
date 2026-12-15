@@ -1,6 +1,7 @@
 {
     "name": "Zero-Day: Measure One",
     "description": "Beeple's Zero-Day, Measure One: a sci-fi machine hall, 1.4 million triangles, 7,000 meshes and over 10,000 emissive triangles.",
+    "category": "scenes",
     "url": "https://developer.nvidia.com/downloads/beeple",
     "archive": "ZeroDay",
     "size": 1137877895,

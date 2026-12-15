@@ -167,17 +167,17 @@ bool registerTypes(ext::Context& ctx)
     NodeType t{.name = kCharacterType,
                .base = transform,
                .dag = true,
-               .doc = "A Puppeteer character: names its skeleton root, meshes, rig template and pose library, and holds its "
-                      "rig elements (IK chains, reverse feet, lookers, spaces) as children.",
+               .doc = "A Puppeteer character. It names the skeleton root, meshes, rig template and pose library, and its "
+                      "rig elements (IK chains, reverse feet, lookers, spaces) are its children.",
                .icon = "user",
                .create = transform->create};
     t.ownAttrs = {
         text("root", "The skeleton's root joint."),
         text("meshes", "The character's meshes, space separated."),
-        text("templateId", "The rig template it was built from, when Rig Templates is loaded; empty for none."),
+        text("templateId", "The rig template it was built from, when Rig Templates is loaded. Empty for none."),
         text("poseLibrary", "Pose library group. Empty: the template id, else the root joint's name."),
         text("pins", "Joints full-body moves hold where they are, space separated."),
-        text("strings", "Strings rules set on this character (JSON: contacts, chains); what it leaves out comes from its template."),
+        text("strings", "Strings rules set on this character (JSON: contacts, chains). What it leaves out comes from its template."),
     };
     lila::scene::relocate::registerNeutral(t.name);
     return types::registerType(ctx, std::move(t)) != nullptr;
@@ -192,7 +192,7 @@ void registerCharacterCommands(ext::Context& ctx)
                "from, and groups its rig elements, takes and poses. Returns its name.",
         .positionalDoc = "root joint (default the selection's top joint)",
         .flags = {
-            {"name", "n", T::String, nullptr, "Character name; defaults to the root's name plus _character."},
+            {"name", "n", T::String, nullptr, "Character name. Defaults to the root's name plus _character."},
             nodeFlag({"meshes", "m", T::List, nullptr, "Meshes, instead of those skinned to the skeleton."}, "mesh"),
             {"template", "tp", T::String, nullptr, "Rig template id, instead of the one the skeleton came from."},
             {"poseLibrary", "pl", T::String, nullptr, "Pose library group instead of the template or root name."},

@@ -620,9 +620,9 @@ void waveFunctionCollapse()
         .type = "WaveFunctionCollapse",
         .label = "Wave Function Collapse",
         .category = "Procedural",
-        .doc = "Fills a grid of cells with tiles whose touching sides match, as instances with a \"tile\" index. Labels: each side's "
-               "label comes from the rules text and sides match when the labels are equal. Profiles: sides match where the tiles' points "
-               "on the shared cell face coincide (tiles centred on their cell). Restarts with a new seed on a contradiction; solved is "
+        .doc = "Fills a grid of cells with tiles whose touching sides match, as instances with a \"tile\" index. With Labels, each side's "
+               "label comes from the rules text and sides match when the labels are equal. With Profiles, sides match where the tiles' points "
+               "on the shared cell face coincide (tiles centred on their cell). Restarts with a new seed on a contradiction. solved is "
                "false when every attempt failed.",
         .props = {prop("adjacency", {"labels", "profiles"}, "labels")},
         .sockets = {.inputs = {multiIn("tiles", "One geometry per tile, or one instances input whose instances are the tiles."),
@@ -631,7 +631,7 @@ void waveFunctionCollapse()
                                in("rules", T::String, "", "Labels per tile side, a tile per line or ';': \"0: +x=road -x=road +z=grass\". Missing sides are \"\"."),
                                in("weights", T::String, "", "Relative frequency per tile, comma separated."),
                                in("boundary", T::String, "",
-                                  "Label every outward side on the grid's edge must have; with profiles, any text keeps those sides open. "
+                                  "Label every outward side on the grid's edge must have. With profiles, any text keeps those sides open. "
                                   "Axes one cell thick are left free."),
                                in("rotations", T::Bool, false, "Also try each tile turned 90, 180 and 270 degrees about Y."), in("seed", T::Int, 0),
                                bounded(in("attempts", T::Int, 10), 1, 1000)},
@@ -1135,7 +1135,7 @@ void splitGrammar()
         .doc = "Runs split rules on the mesh's faces (each as its bounding rectangle) or on the box around it. One rule per line or "
                "';': extrude(h) R, split(x|y|z) { 120 : R | ~1 : R }, repeat(x|y|z, size) R, comp(f) { side : R | top : R | bottom : R "
                "| front/back/left/right/all : R }, or another rule's name. On faces y runs up the wall; NIL drops a piece. Names with no "
-               "rule are terminals: the mesh has their pieces with a face \"rule\" index, and points at their centres carry \"rule\", "
+               "rule are terminals. The mesh has their pieces with a face \"rule\" index, and points at their centres carry \"rule\", "
                "\"size\" and \"rotation\" for instancing.",
         .props = {prop("scope", {"faces", "box"}, "faces")},
         .sockets = {.inputs = {geoIn("mesh"),
@@ -1427,7 +1427,7 @@ void spaceColonization()
                "them. For trees, roots, vines and veins. Branch radius follows the pipe model from tipRadius at the tips.",
         .sockets = {.inputs = {geoIn("attractors", "Points the branches grow toward."), geoIn("roots", "Where branches start."),
                                bounded(in("step", T::Float, 10.0, "cm."), 0.001),
-                               bounded(in("influence", T::Float, 200.0, "Attractors farther than this from every branch are ignored until one grows near; 0 for no limit."), 0.0),
+                               bounded(in("influence", T::Float, 200.0, "Attractors farther than this from every branch are ignored until one grows near. 0 for no limit."), 0.0),
                                bounded(in("killDistance", T::Float, 20.0, "Attractors this close to a branch are used up."), 0.0),
                                bounded(in("iterations", T::Int, 200), 1, 100000), bounded(in("tipRadius", T::Float, 0.5, "cm."), 0.0),
                                bounded(in("exponent", T::Float, 2.0, "Pipe model: a parent's radius^e is the sum of its children's."), 1.0, 4.0)},
@@ -1876,8 +1876,8 @@ void splineNetwork()
         .label = "Spline Network",
         .category = "Procedural",
         .doc = "Lays a strip of the given width along each curve, level across and following the curve's height, for roads, paths and "
-               "rails. Where curves cross, or an end meets another curve, the strips stop at a junction patch; ends meeting end to end "
-               "join into one strip. Faces carry a \"junction\" flag; junctions gives a point per meeting of three or more with its "
+               "rails. Where curves cross, or an end meets another curve, the strips stop at a junction patch. Ends that meet head on "
+               "join into one strip. Faces have a \"junction\" flag, and junctions gives a point per meeting of three or more with its "
                "\"degree\".",
         .sockets = {.inputs = {geoIn("curves"), bounded(in("width", T::Float, 400.0, "cm."), 0.001), in("capEnds", T::Bool, false, "Round off loose ends."),
                                bounded(in("capSegments", T::Int, 6), 1, 64),

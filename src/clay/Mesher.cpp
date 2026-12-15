@@ -424,7 +424,7 @@ std::shared_ptr<const geo::Mesh> Mesher::update(const Field& field, const MeshOp
     if (!(h > 0.0))
         throw std::invalid_argument("clay: voxel size must be above 0");
 
-    std::shared_ptr<SampleBackend> backend = options.gpu ? sampleBackend() : nullptr;
+    std::shared_ptr<SampleBackend> backend = options.gpu && !field.cpuOnly() ? sampleBackend() : nullptr;
     // Bricks sampled one way never weld to bricks sampled the other: float and double disagree on signs at the surface.
     const bool sameMeshing = s.field && s.options.voxelSize == h && s.options.projectSteps == options.projectSteps &&
                              s.options.sharp == options.sharp && s.gpu == bool(backend);
@@ -443,7 +443,7 @@ std::shared_ptr<const geo::Mesh> Mesher::update(const Field& field, const MeshOp
         const ivec3 hi(glm::floor(r.max / (kBrick * h)));
         const glm::dvec3 span = glm::dvec3(hi - lo) + 1.0;
         if (span.x * span.y * span.z > double(options.maxBricks))
-            throw std::runtime_error("clay: voxel size too small for the clay's size; raise it");
+            throw std::runtime_error("clay: voxel size too small for the clay's size, raise it");
         for (int z = lo.z; z <= hi.z; ++z)
             for (int y = lo.y; y <= hi.y; ++y)
                 for (int x = lo.x; x <= hi.x; ++x)
@@ -463,7 +463,7 @@ std::shared_ptr<const geo::Mesh> Mesher::update(const Field& field, const MeshOp
     std::sort(todo.begin(), todo.end(), [](const ivec3& a, const ivec3& b) { return pack(a) < pack(b); });
     todo.erase(std::unique(todo.begin(), todo.end()), todo.end());
     if (todo.size() > options.maxBricks)
-        throw std::runtime_error("clay: voxel size too small for the clay's size; raise it");
+        throw std::runtime_error("clay: voxel size too small for the clay's size, raise it");
 
     std::vector<std::optional<Field::Local>> locals(todo.size());
     tbb::parallel_for(size_t(0), todo.size(), [&](size_t n) {
@@ -518,7 +518,7 @@ std::shared_ptr<const geo::Mesh> Mesher::update(const Field& field, const MeshOp
         else
             s.bricks.erase(todo[n]);
     if (s.bricks.size() > options.maxBricks)
-        throw std::runtime_error("clay: voxel size too small for the clay's size; raise it");
+        throw std::runtime_error("clay: voxel size too small for the clay's size, raise it");
 
     s.field = field;
     s.options = options;

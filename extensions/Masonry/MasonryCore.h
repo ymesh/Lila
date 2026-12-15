@@ -224,6 +224,8 @@ struct StoneShape
     Shape shape = Shape::Box;
     double taper = 1.0;
     double chips = 0.0;   // 0 to 1: chips knocked out of the worn level's edges and corners
+    double roundness = 0.0; // 0 to 1: the worn level's edges rounded like soft clay instead of chamfered
+    double chipSize = 0.0;  // 0 to 1: chip size as a share of the stone's smallest side; 0 sizes them by chips
 };
 
 /** A closed stone mesh centred on the origin, in the stone's frame, with uv0 and hard edges. */
@@ -272,6 +274,8 @@ struct BuildOptions
     Detail detail = Detail::Worn;
     double tile = 100.0; // cm of stone per UV unit
     double chips = 0.3;  // 0 to 1: chipped edges on the worn level, more on stones that are older, wetter or damaged
+    double roundness = 0.0; // 0 to 1: rounded, clay-soft stones
+    double chipSize = 0.0;  // 0 to 1: chip size as a share of the smallest side; 0 sizes them by chips
     bool lods = false;   // also make every mesh's LOD chain
 };
 

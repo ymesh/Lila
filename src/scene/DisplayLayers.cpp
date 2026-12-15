@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -67,7 +68,8 @@ std::vector<AttrDef> layerAttrs()
          .doc = "Hide the layer's objects while the animation plays (P)."},
         {.name = "displayType", .shortName = "dt", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored,
          .enumNames = kDisplayTypeNames,
-         .doc = "normal; template: grey wireframe, not pickable in the viewport; reference: drawn as usual, not pickable."},
+         .doc = "normal. template: grey wireframe, not pickable in the viewport. reference: drawn as usual, not "
+                "pickable."},
         {.name = "useColor", .shortName = "uc", .type = PlugType::Bool, .defaultValue = false, .flags = kStored,
          .doc = "Tint the objects' wireframe with color."},
         {.name = "color", .shortName = "c", .type = PlugType::Vec3, .defaultValue = glm::dvec3(0.5), .flags = kStored,
@@ -127,7 +129,7 @@ bool hiddenByOwnLayer(const Graph& g, NodeId id)
     return layer->as<bool>(DisplayLayer::kHideOnPlayback) && anim::playDirection() != 0;
 }
 
-Display display(const Graph& g, NodeId id)
+static Display layerDisplay(const Graph& g, NodeId id)
 {
     for (NodeId n = id; n != kNoNode; n = g.parent(n))
         if (const Node* layer = layerOf(g, n))
@@ -139,6 +141,16 @@ Display display(const Graph& g, NodeId id)
             return d;
         }
     return {};
+}
+
+Display display(const Graph& g, NodeId id)
+{
+    Display d = layerDisplay(g, id);
+    if (objectDisplay::source(g, id, objectDisplay::State::Template) != kNoNode)
+        d.type = DisplayType::Template;
+    else if (d.type == DisplayType::Normal && objectDisplay::source(g, id, objectDisplay::State::Lock) != kNoNode)
+        d.type = DisplayType::Reference;
+    return d;
 }
 
 bool pickable(const Graph& g, NodeId id) { return display(g, id).type == DisplayType::Normal; }
@@ -241,7 +253,7 @@ void registerCommands()
         .doc = "Create a display layer holding the objects (the selection by default), taking them out of any layer they "
                "were in. Returns its name.",
         .positionalDoc = "objects",
-        .flags = {{"name", "n", T::String, "", "Name; layer1 when empty, made unique."},
+        .flags = {{"name", "n", T::String, "", "Name, made unique. layer1 when empty."},
                   {"empty", "e", T::Bool, false, "Make it with no members, whatever is selected."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -296,7 +308,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deleteDisplayLayer",
-        .doc = "Delete display layers; their objects stay, in no layer.",
+        .doc = "Delete display layers. Their objects are kept, in no layer.",
         .positionalDoc = "layers",
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -314,15 +326,15 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "displayLayer",
-        .doc = "Edit a display layer's switches (V, P, display type, colour, name); with no flags, query it. Returns its "
+        .doc = "Edit a display layer's switches (V, P, display type, colour, name). With no flags, query it. Returns its "
                "info: name, visibility, hideOnPlayback, displayType, color (null for none), order and members.",
         .positionalDoc = "layer",
         .flags = {{"visibility", "v", T::Bool, nullptr, "Show or hide its objects."},
                   {"hideOnPlayback", "hpb", T::Bool, nullptr, "Hide its objects while the animation plays."},
                   {"displayType", "dt", T::String, nullptr, "normal, template or reference.", kDisplayTypeNames},
-                  {"color", "c", T::Vec3, nullptr, "Wireframe tint, linear RGB; turns the tint on."},
+                  {"color", "c", T::Vec3, nullptr, "Wireframe tint, linear RGB. Turns the tint on."},
                   {"useColor", "uc", T::Bool, nullptr, "Turn the wireframe tint on or off."},
-                  {"name", "n", T::String, nullptr, "Rename the layer; made unique."}},
+                  {"name", "n", T::String, nullptr, "New name for the layer, made unique."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             if (a.positional.empty() || !a.positional[0].is_string())

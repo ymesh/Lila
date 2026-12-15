@@ -110,7 +110,7 @@ void Tools::install()
         {
             QDir(staging).removeRecursively();
             log::warn("script editor: tool install failed\n{}", output.right(2000).toStdString());
-            setState(State::Failed, "Python tools failed to install; editing works without them");
+            setState(State::Failed, "Python tools failed to install. Editing works without them");
             return;
         }
         QDir(dir()).removeRecursively();

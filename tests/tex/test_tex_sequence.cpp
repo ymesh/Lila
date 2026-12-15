@@ -148,6 +148,7 @@ TEST_CASE("tex sequence: the planner's own parameters stay out of the node's fie
             {
                 CHECK(p["id"] != "next");
                 CHECK(p["id"] != "mix");
+                CHECK(p["id"] != "flow");
             }
     // The stored graph keeps the picked file: frames resolve on the evaluated copy only.
     goTo(3.0);

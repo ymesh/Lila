@@ -4,6 +4,7 @@ lila_module(lila_layout Scene
     Edit.cpp
     Edit.h
     Fit.cpp
+    RandomFill.cpp
     Fit.h
     Layout.cpp
     Layout.h

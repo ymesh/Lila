@@ -15,6 +15,7 @@ class QListWidgetItem;
 class QLabel;
 class QPushButton;
 class QScrollArea;
+class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
@@ -30,7 +31,7 @@ inline constexpr const char* kMaterialEditorDock = "materialEditor";
 
 /**
  * Lists the scene's materials and edits the selected one: sliders, color swatches, texture slots with thumbnails, a
- * fake-shaded preview ball and an assign-to-selection button. Every edit goes through commands, so it is undoable;
+ * rendered preview on a shape of the user's choice and an assign-to-selection button. Every edit goes through commands, so it is undoable;
  * a slider drag is one undo step.
  */
 class LILA_UI_API MaterialEditor : public QWidget
@@ -61,6 +62,9 @@ private:
     void updateValues();
     /** Keeps the body wide enough for its rows, so it never scrolls sideways. */
     void fitWidth();
+    /** Renders the preview shortly, coalescing bursts of edits. */
+    void requestPreview();
+    void renderPreview();
     void setAttr(int attr, const scene::json& value);
     scene::Node* current() const;
     /** The shown material's path, or the default slot while the Default row is current; empty with neither. */
@@ -69,11 +73,16 @@ private:
     QLineEdit* mFilter = nullptr;
     QListWidget* mList = nullptr;
     QLabel* mPreview = nullptr;
+    QTimer* mPreviewTimer = nullptr;
+    /** Drops renders started before the latest. */
+    int mPreviewGen = 0;
+    uint64_t mPreviewEpoch = 0;
     QScrollArea* mScroll = nullptr;
     QWidget* mBody = nullptr;
     QVBoxLayout* mBodyLayout = nullptr;
     QPushButton* mAssign = nullptr;
     QPushButton* mDelete = nullptr;
+    QPushButton* mInstance = nullptr;
     QPushButton* mSelectUsers = nullptr;
     QToolButton* mFilterMenu = nullptr;
     scene::NodeId mNode = scene::kNoNode;
@@ -83,6 +92,7 @@ private:
     bool mQueued = false;
     bool mDragging = false;
     bool mDefaultShown = false; // the read-only Default row is current
+    bool mShownInstance = false; // the panel has an instance's override boxes
     int mShownModel = -1; // shading model whose inputs the panel shows
 };
 

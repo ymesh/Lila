@@ -182,7 +182,8 @@ TEST_CASE("Compute helpers: SPIR-V hashes, layout keys and slicing")
     using render::compute::adaptRate;
     CHECK(adaptRate(100.0, 10.0, 10.0) == doctest::Approx(100.0));
     CHECK(adaptRate(100.0, 10.0, 20.0) == doctest::Approx(75.0));
-    // Moves at most 2.5x either way per slice.
+    // At most 2.5x faster per slice; an overrun is believed at once, so a slow GPU never runs a second slice that long.
     CHECK(adaptRate(100.0, 100.0, 1.0) == doctest::Approx(250.0));
-    CHECK(adaptRate(100.0, 1.0, 100.0) == doctest::Approx(62.5));
+    CHECK(adaptRate(100.0, 1.0, 10.0) == doctest::Approx(10.0));
+    CHECK(adaptRate(100.0, 1.0, 10000.0) == doctest::Approx(1.0));
 }

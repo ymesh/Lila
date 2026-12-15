@@ -547,16 +547,16 @@ StrokeOptions::StrokeOptions(QWidget* parent, SettingsRef settings, std::functio
     };
 
     add(choiceField("radiusUnit", "Radius in", {{"screen", "Screen"}, {"world", "World"}},
-                    "Screen: the radius stays the same size on screen however far the surface is. World: a fixed size on the surface."),
+                    "Screen is the same size on screen however far the surface is. World is a fixed size on the surface."),
         [](const BrushSettings& s) { return json(s.radiusUnit == RadiusUnit::World ? "world" : "screen"); },
         [](BrushSettings& s, const json& v) { s.radiusUnit = v == "world" ? RadiusUnit::World : RadiusUnit::Screen; });
     mWorldRadius = addNumber(numberField("worldRadius", "World radius", false, 0.001, 100000.0, 0.5, "Brush radius on the surface, in scene units", " cm"),
                              &BrushSettings::worldRadius);
-    addNumber(numberField("flow", "Flow", false, 0.0, 1.0, 0.05, "How much each dab adds; strokes that build up do so more slowly below 1"),
+    addNumber(numberField("flow", "Flow", false, 0.0, 1.0, 0.05, "How much each dab adds. Strokes that build up do so more slowly below 1"),
               &BrushSettings::flow);
 
     add(choiceField("mode", "Stroke", {{"freehand", "Freehand"}, {"line", "Line"}, {"curve", "Curve"}, {"airbrush", "Airbrush"}, {"anchored", "Anchored"}, {"dragDot", "Drag Dot"}},
-                    "Line: drag from start to end. Curve: draw freely, smoothed on release. Airbrush: builds up while held. Anchored: drag out one dab's size. Drag Dot: one dab, placed on release"),
+                    "Line drags from start to end. Curve draws freely and smooths on release. Airbrush builds up while held. Anchored drags out one dab's size. Drag Dot places one dab on release"),
         [](const BrushSettings& s) { return json(strokeModeName(s.mode)); },
         [](BrushSettings& s, const json& v) { s.mode = strokeModeFromName(v.is_string() ? v.get<std::string>() : std::string()); });
     addNumber(numberField("airRate", "Air rate", false, 1.0, 200.0, 1.0, "Airbrush: dabs a second while the button is held"), &BrushSettings::airRate);
@@ -591,12 +591,12 @@ StrokeOptions::StrokeOptions(QWidget* parent, SettingsRef settings, std::functio
     addNumber(numberField("angle", "Tip angle", false, -360.0, 360.0, 5.0, "Tip angle, counterclockwise on screen", " deg"), &BrushSettings::angle);
     add(checkField("followStroke", "Follow stroke", "The tip angle turns with the direction of the stroke"),
         [](const BrushSettings& s) { return json(s.followStroke); }, [](BrushSettings& s, const json& v) { s.followStroke = numberOf(v) != 0.0; });
-    addNumber(numberField("roundness", "Roundness", false, 0.01, 1.0, 0.05, "1 is round; lower squeezes the tip into an ellipse across its angle"),
+    addNumber(numberField("roundness", "Roundness", false, 0.01, 1.0, 0.05, "1 is round. Lower squeezes the tip into an ellipse across its angle"),
               &BrushSettings::roundness);
 
     mAlpha = new lila::ui::ImagePicker(alphaLibrary(), "Alpha", mBody);
-    mAlpha->setToolTip("A grayscale image that shapes the tip: white is where the brush acts, black where it doesn't. Lila's "
-                       "alphas, extensions', yours and the project's; type to filter.");
+    mAlpha->setToolTip("A grayscale image that shapes the tip. White is where the brush acts, black where it doesn't. Lists "
+                       "Lila's alphas, extensions', yours and the project's. Type to filter.");
     auto* alphaLabel = new QLabel("Alpha", mBody);
     form->addRow(alphaLabel, mAlpha);
     auto setAlpha = [this](const std::string& path) {
@@ -614,7 +614,7 @@ StrokeOptions::StrokeOptions(QWidget* parent, SettingsRef settings, std::functio
     connect(mAlpha, &lila::ui::ImagePicker::chosen, this, [setAlpha](const QString& v) { setAlpha(v.toStdString()); });
     mSync.push_back([this] { mAlpha->setValue(mSettings().alphaPath); });
 
-    add(numberField("radialCount", "Radial copies", true, 1, 64, 1, "Copies of every dab turned evenly about the object's axis; 1 is off"),
+    add(numberField("radialCount", "Radial copies", true, 1, 64, 1, "Copies of every dab turned evenly about the object's axis. 1 is off"),
         [](const BrushSettings& s) { return json(s.radial.count); },
         [](BrushSettings& s, const json& v) { s.radial.count = int(std::lround(numberOf(v))); });
     add(choiceField("radialAxis", "Radial axis", {{"x", "X"}, {"y", "Y"}, {"z", "Z"}}, "The object axis the copies turn about, through the object's pivot origin"),

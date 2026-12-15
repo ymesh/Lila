@@ -456,7 +456,7 @@ json animProxyFromMesh(const Args& a)
     const NodeId mesh = meshNode.id();
     const NodeId skinId = skin::find(g, mesh);
     if (skinId == kNoNode)
-        throw CommandError("animProxyFromMesh: " + meshNode.path() + " is not skinned; bind it first, or split it with splitMesh and "
+        throw CommandError("animProxyFromMesh: " + meshNode.path() + " is not skinned. Bind it first, or split it with splitMesh and "
                                                                      "add the pieces with addToProxySet");
     std::vector<split::Plane> planes = split::planesFromJson(g, a.flags.value("planes", json()));
     if (planes.empty() || a.get<bool>("suggest", false))
@@ -951,9 +951,9 @@ void registerTypes()
             "Several sets can stand in for one character, one per LOD level. Pieces never export.";
     t.ownAttrs = {
         {.name = "display", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored, .enumNames = kDisplayNames,
-         .doc = "proxy shows the pieces in place of the real meshes; real shows the real meshes."},
+         .doc = "proxy shows the pieces in place of the real meshes. real shows the real meshes."},
         {.name = "lodLevel", .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = kStored,
-         .doc = "The LOD level this set stands in at, among the sets for one character; -1 for any level.", .niceName = "LOD Level",
+         .doc = "The LOD level this set stands in at, among the sets for one character. -1 for any level.", .niceName = "LOD Level",
          .minValue = -1.0, .maxValue = double(lod::kMaxLevels - 1)},
         {.name = "planes", .type = PlugType::String, .defaultValue = std::string(), .flags = kStored | AttrHidden,
          .doc = "The split planes the pieces were cut with, as animProxyFromMesh takes them, for editing and regenerating."},
@@ -1002,12 +1002,12 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "addToProxySet",
-        .doc = "Make meshes pieces of a proxy set: each bound to a joint (the nearest bone by default) and moved under the set. A "
-               "proxy piece is parent constrained to its joint; a true piece is skinned with the real mesh's weights.",
+        .doc = "Make meshes pieces of a proxy set. Each is bound to a joint (the nearest bone by default) and moved under the set. A "
+               "proxy piece is parent constrained to its joint, and a true piece is skinned with the real mesh's weights.",
         .positionalDoc = "set, meshes...",
-        .flags = {nodeFlag({"joint", "j", T::String, nullptr, "The joint the pieces follow; the nearest bone when not given."}, "joint"),
+        .flags = {nodeFlag({"joint", "j", T::String, nullptr, "The joint the pieces follow. Defaults to the nearest bone."}, "joint"),
                   {"kind", "k", T::String, "proxy", "proxy (rigid stand-in) or true (the real surface, skinned).", {"proxy", "true"}},
-                  {"bind", "b", T::Bool, true, "Bind the pieces to their joint; off leaves them as they are."},
+                  {"bind", "b", T::Bool, true, "Bind the pieces to their joint. When off, they are left as they are."},
                   {"parent", "p", T::Bool, true, "Move the pieces under the set."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -1069,11 +1069,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setProxyDisplay",
-        .doc = "Show anim proxies or the real meshes. Targets are proxy sets, or anything they stand in for: a real mesh, a piece, "
-               "or a joint of the character (every set of its skeleton); every set when none are given or selected. Returns the "
+        .doc = "Show anim proxies or the real meshes. Targets are proxy sets, or a real mesh, a piece "
+               "or a joint of the character (every set of its skeleton). With none given or selected, every set is used. Returns the "
                "display set.\n\n"
-               "With piece, only that piece's joint changes: pieceDisplay real shows its true piece (the real head for facial "
-               "animation, say) while the rest stays proxy.",
+               "With piece, only that piece's joint changes. pieceDisplay real shows its true piece (the real head for facial "
+               "animation, say) and the rest still shows the proxy.",
         .positionalDoc = "targets",
         .flags = {{"display", "d", T::String, "toggle", "proxy, real or toggle.", {"proxy", "real", "toggle"}},
                   {"piece", "pc", T::String, nullptr, "A piece, or a joint whose pieces to override."},
@@ -1141,13 +1141,13 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "animProxyFromMesh",
-        .doc = "Make an anim proxy of a skinned mesh in one go: split it along planes (at its joint boundaries when none are given), "
-               "remesh each piece, bind each to the joint that dominates it and register them in a new proxy set. Returns the set.\n\n"
-               "Pieces with remesh none, and those of trueJoints, become true pieces: the real surface, skinned like the mesh, for "
-               "facial animation on the real head while the body stays proxy (setProxyDisplay piece=).",
+        .doc = "Make an anim proxy of a skinned mesh in one go. It is split along planes (at its joint boundaries when none are given). "
+               "Each piece is remeshed, bound to the joint that dominates it and registered in a new proxy set. Returns the set.\n\n"
+               "Pieces with remesh none, and those of trueJoints, become true pieces. These are the real surface, skinned like the "
+               "mesh, for facial animation on the real head while the body is a proxy (setProxyDisplay piece=).",
         .positionalDoc = "mesh",
         .flags = {
-            {"planes", "pl", T::Any, nullptr, "World planes as splitMesh takes them; the joint boundaries when not given."},
+            {"planes", "pl", T::Any, nullptr, "World planes as splitMesh takes them. Defaults to the joint boundaries."},
             {"suggest", "sg", T::Bool, false, "Add the joint-boundary planes to the given ones."},
             {"cap", "c", T::Bool, true, "Close the holes the cuts leave."},
             {"remesh", "rm", T::String, "voxelRemesh", "How each proxy piece is rebuilt.", {"none", "quadRemesh", "voxelRemesh", "decimate"}},

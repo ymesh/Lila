@@ -1,5 +1,5 @@
 # Tailor's GPU solver against the CPU one, on a headless renderer.
-add_executable(lila_tailor_gpu_tests main.cpp test_cloth_gpu.cpp
+add_executable(lila_tailor_gpu_tests main.cpp test_cloth_gpu.cpp test_nedo_gpu.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/ClothSolver.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/ClothGpu.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Tailor/Fabrics.cpp

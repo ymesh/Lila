@@ -428,7 +428,7 @@ void splineNodes()
         .type = "FilletCurve",
         .label = "Fillet Curve",
         .category = "Curve",
-        .doc = "Rounds (arc), cuts (chamfer) or blends (g2) curve corners by radius; a point's cornerRadius attribute wins where set.",
+        .doc = "Rounds (arc), cuts (chamfer) or blends (g2) curve corners by radius. A point's cornerRadius attribute wins where set.",
         .props = {prop("mode", {"arc", "chamfer", "g2"}, "arc")},
         .sockets = {.inputs = {geoIn("curve"), bounded(in("radius", T::Float, 10.0, "cm."), 0.0)}, .outputs = {geoOut("curve")}},
         .exec =
@@ -469,7 +469,7 @@ void alongNodes()
         .type = "DeformAlongCurve",
         .label = "Deform Along Curve",
         .category = "Curve",
-        .doc = "Bends the mesh along the first curve: its forward axis runs along the curve from the start, the cross-section rides the "
+        .doc = "Bends the mesh along the first curve. Its forward axis runs along the curve from the start and its cross-section follows the "
                "curve's frame (tilt and radius included). Stretch fits the mesh to the curve's length.",
         .props = {prop("forwardAxis", kAlongAxes, "+x"), prop("upMode", {"curveFrames", "autoNormals"}, "curveFrames")},
         .sockets = {.inputs = {geoIn("geometry"), geoIn("curve"), in("offset", T::Float, 0.0, "Where the mesh starts along the curve, cm."),
@@ -508,7 +508,7 @@ void alongNodes()
         .props = {prop("fill", {"count", "spacing"}, "count"), prop("forwardAxis", kAlongAxes, "+x"),
                   prop("upMode", {"curveFrames", "autoNormals"}, "curveFrames")},
         .sockets = {.inputs = {geoIn("curve"), geoIn("instance"), bounded(in("count", T::Int, 5), 1, 100000), bounded(in("spacing", T::Float, 0.0, "Step between copies, cm."), 0.0),
-                               in("fitToLength", T::Bool, true, "Spacing: even the step so copies run end to end."),
+                               in("fitToLength", T::Bool, true, "Spacing: even the step so each copy touches the next."),
                                bounded(in("startOffset", T::Float, 0.0, "cm."), 0.0), bounded(in("endOffset", T::Float, 0.0, "cm."), 0.0), in("align", T::Bool, true)},
                     .outputs = {geoOut("instances")}},
         .exec =

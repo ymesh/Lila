@@ -179,7 +179,7 @@ json runBlend(const Args& a)
     Node* cb = mesh ? nullptr : cs[1];
     const Splines& sa = worldSplines(*ca);
     if (sa.empty() || (sa.front().closed && !a.has("parameterA")))
-        throw CommandError("blendCurve: " + ca->path() + " has no open end; give parameterA= for a point along it");
+        throw CommandError("blendCurve: " + ca->path() + " has no open end. Give parameterA= for a point along it");
     int endA = choice(a, "endA", kEnds, cmd, 0), endB = choice(a, "endB", kEnds, cmd, 0);
     int64_t edge = a.get<int>("edge", -1);
     if (mesh)
@@ -214,7 +214,7 @@ json runBlend(const Args& a)
                 throw CommandError("blendCurve: " + cb->path() + " is empty");
             const Spline& B = sb.front();
             if (nodeB < 0 && B.closed)
-                throw CommandError("blendCurve: " + cb->path() + " has no open end; give parameterB=");
+                throw CommandError("blendCurve: " + cb->path() + " has no open end. Give parameterB=");
             if (nodeB < 0)
                 bEnds = {{0, pointAt(B, 0.0)}, {1, pointAt(B, spanCount(B))}};
             else
@@ -685,7 +685,7 @@ json runBorderBlend(const Args& a)
             picked.push_back({node, ch.edges});
     }
     if (picked.size() != 2)
-        throw CommandError("borderBlend: select two edge chains (border loops or edge runs), on one mesh or two; found " + std::to_string(picked.size()));
+        throw CommandError("borderBlend: select two edge chains (border loops or edge runs), on one mesh or two. Found " + std::to_string(picked.size()));
     std::vector<Node*> profiles = namedCurves(a, "profiles", cmd);
     Node* op = g.createNode(*types::find("meshBorderBlend"), {}, kNoNode, true);
     auto attr = [&](const char* name) { return PlugRef{op->id(), op->type().attrIndex(name), -1}; };
@@ -842,7 +842,7 @@ void registerVehicleCommands()
     ops::registerCommand({
         .name = "blendCurve",
         .doc = "Bridge two curves with a blend curve, live: G0 position, G1 tangent, G2 curvature or G3 curvature-rate continuity "
-               "at each end, with bulge. Joins the nearest ends unless endA/endB or parameterA/parameterB say otherwise; mesh= "
+               "at each end, with bulge. Joins the nearest ends unless endA/endB or parameterA/parameterB say otherwise. mesh= "
                "and edge= blend to a mesh border instead of the second curve. Returns [curve, curveBlend].",
         .positionalDoc = "curveA [curveB]",
         .flags = {{"continuityA", "ca", T::String, "g2", "Continuity with the first curve.", kContinuity},
@@ -874,7 +874,7 @@ void registerVehicleCommands()
                    {"nearest", "start", "end", "closest"}},
                   {"targetParameter", "tp", T::Float, nullptr, "Meet the target at this point (spans from its start).", {}, {}, 0.0},
                   {"average", "avg", T::Bool, false, "Both curves move to meet halfway (target ends only)."},
-                  {"preserveOther", "po", T::Bool, true, "Keep the curve's other end exactly; spans are added if the curve is too short."},
+                  {"preserveOther", "po", T::Bool, true, "Keep the curve's other end exactly. Spans are added if the curve is too short."},
                   {"flip", "f", T::Bool, false, "Run on the other way along the target."},
                   nodeFlag({"mesh", "m", T::String, nullptr, "Match to this mesh's border instead of a curve."}, "mesh"),
                   {"edge", "e", T::Int, nullptr, "Border edge of mesh=.", {}, {}, 0.0},
@@ -891,7 +891,7 @@ void registerVehicleCommands()
         .flags = withFlags({{"point", "p", T::Vec3, nullptr, "World point on (or near) the stretch to delete."},
                             {"parameter", "u", T::Float, nullptr, "The stretch to delete, by span parameter.", {}, {}, 0.0},
                             {"spline", "", T::Int, 0, "Which spline of the curve, with parameter.", {}, {}, 0.0},
-                            nodeFlag({"cutters", "", T::List, nullptr, "Curves to trim against; default every other visible curve."}, "curve")},
+                            nodeFlag({"cutters", "", T::List, nullptr, "Curves to trim against. Defaults to every other visible curve."}, "curve")},
                            intersectFlags()),
         .run = runTrim,
     });
@@ -905,7 +905,7 @@ void registerVehicleCommands()
         .flags = withFlags({{"end", "", T::String, "end", "Which end.", {"end", "start", "both"}},
                             {"point", "p", T::Vec3, nullptr, "Extend the end nearest this world point."},
                             {"mode", "m", T::String, "smooth", "How the extension continues.", {"line", "arc", "smooth"}},
-                            nodeFlag({"boundaries", "", T::List, nullptr, "Curves to extend to; default every other visible curve."}, "curve"),
+                            nodeFlag({"boundaries", "", T::List, nullptr, "Curves to extend to. Defaults to every other visible curve."}, "curve"),
                             {"length", "l", T::Float, 0.0, "Extend by this many cm instead of to a boundary.", {}, {}, 0.0},
                             {"maxLength", "", T::Float, 0.0, "Furthest to look for a boundary, cm; 0 is ten times the scene's curves' size.", {}, {}, 0.0}},
                            intersectFlags()),
@@ -922,8 +922,8 @@ void registerVehicleCommands()
 
     ops::registerCommand({
         .name = "fairCurve",
-        .doc = "Fair curves: even out their curvature (a smoother comb) without moving any part further than tolerance. Ends stay; "
-               "end tangents and corners are kept unless turned off. Returns each curve's largest move.",
+        .doc = "Fair curves. Evens out their curvature (a smoother comb) without moving any part further than tolerance. Ends stay, "
+               "and end tangents and corners are kept unless turned off. Returns each curve's largest move.",
         .positionalDoc = "curves",
         .flags = {{"tolerance", "tol", T::Float, 0.1, "Largest move allowed, cm.", {}, {}, 1e-5},
                   {"keepTangents", "kt", T::Bool, true, "Keep the end tangents' directions."},
@@ -934,8 +934,8 @@ void registerVehicleCommands()
 
     ops::registerCommand({
         .name = "curveNetwork",
-        .doc = "Surface a network of crossing curves with quads, live: the curves sort into U and V families (or uCurves/vCurves "
-               "say), become edge loops, and the surface stays smooth across them. Every U curve must cross every V curve; three-sided "
+        .doc = "Surface a network of crossing curves with quads, live. The curves sort into U and V families (or uCurves/vCurves "
+               "say) and become edge loops, and the surface is smooth across them. Every U curve must cross every V curve. Three-sided "
                "patches where one family meets at a point are fine. Returns [mesh, curveNetwork].",
         .positionalDoc = "curves",
         .flags = {{"tolerance", "tol", T::Float, 0.1, "Curves closer than this meet, cm.", {}, {}, 1e-5},
@@ -952,7 +952,7 @@ void registerVehicleCommands()
     ops::registerCommand({
         .name = "borderBlend",
         .doc = "Bridge two mesh border loops or edge chains (the selected edges, on one mesh or two) with a strip of quads tangent "
-               "to the faces on both sides, live; profiles shape its cross-section. merge builds it into the first mesh, splitting "
+               "to the faces on both sides, live. Profiles shape its cross-section. merge builds it into the first mesh, splitting "
                "border edges where the sides' point counts differ. Returns [mesh, meshBorderBlend].",
         .flags = {{"segments", "s", T::Int, 6, "Quads across the strip.", {}, {}, 1.0},
                   {"tensionA", "ta", T::Float, 1.0, "How far the strip runs on from side A before turning.", {}, {}, 0.0, 10.0},

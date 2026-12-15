@@ -16,6 +16,7 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <map>
 
 using namespace lila;
@@ -172,6 +173,73 @@ private:
     Sdf mSdf;
 };
 
+/** The garments, kept up to date by a graph listener: refresh runs after every edit, so it can't look at every node. */
+struct GarmentIndex
+{
+    const Graph* graph = nullptr;
+    bool stale = true;
+    std::vector<NodeId> ids;
+};
+
+GarmentIndex& garmentIndex()
+{
+    static GarmentIndex index;
+    return index;
+}
+
+void scanGarments(Graph& g, std::vector<NodeId>& out)
+{
+    out.clear();
+    for (NodeId id : g.nodes())
+        if (const Node* n = g.node(id); n && n->type().isA(kGarmentType))
+            out.push_back(id);
+    std::sort(out.begin(), out.end());
+}
+
+/** Keeps the index of the graph current at load up to date, removed again when the extension unloads. */
+void watchGarments(ext::Context& ctx)
+{
+    Graph& g = Graph::current();
+    garmentIndex().graph = &g;
+    const int id = g.addListener(
+        [](scene::Change c, NodeId node) {
+            GarmentIndex& x = garmentIndex();
+            if (x.stale)
+                return;
+            if (c == scene::Change::Created)
+            {
+                if (const Node* n = x.graph->node(node); n && n->type().isA(kGarmentType))
+                    x.ids.insert(std::lower_bound(x.ids.begin(), x.ids.end(), node), node);
+            }
+            else if (c == scene::Change::Deleted)
+                std::erase(x.ids, node);
+            else if (c == scene::Change::Cleared || c == scene::Change::Reset)
+                x.stale = true;
+        },
+        true);
+    ctx.track("garment index", [&g, id] {
+        g.removeListener(id);
+        garmentIndex() = {};
+    });
+}
+
+std::vector<NodeId> garments(Graph& g)
+{
+    GarmentIndex& x = garmentIndex();
+    if (x.graph != &g)
+    {
+        std::vector<NodeId> out;
+        scanGarments(g, out);
+        return out;
+    }
+    if (x.stale)
+    {
+        scanGarments(g, x.ids);
+        x.stale = false;
+    }
+    return x.ids;
+}
+
 /** Brings every animated garment to the current frame: cached or nearly cached frames at once, longer runs when idle. */
 void refresh(bool idle)
 {
@@ -179,7 +247,7 @@ void refresh(bool idle)
         return;
     Graph& g = Graph::current();
     bool changed = false;
-    for (NodeId id : sim::simulations(g))
+    for (NodeId id : garments(g))
     {
         const Node* n = g.node(id);
         if (!n || !isAnimated(*n))
@@ -205,7 +273,7 @@ void refresh(bool idle)
         have.positions.resize(count);
         for (size_t i = 0; i < count; ++i)
             have.positions[i] = {float(f->state[3 * i]), float(f->state[3 * i + 1]), float(f->state[3 * i + 2])};
-        g.touch(id);
+        touchResult(g, id);
         changed = true;
     }
     if (changed)
@@ -227,6 +295,7 @@ void registerAnimation(ext::Context& ctx)
     sim::registerSolverType(ctx, {.nodeType = "tailorAnimatedGarment",
                                   .create = [](Graph&, NodeId node) -> std::unique_ptr<sim::Solver> { return std::make_unique<GarmentSim>(node); },
                                   .matches = [](const Node& n) { return isAnimated(n); }});
+    watchGarments(ctx);
     events::subscribe(events::Event::TimeChanged, [](const events::EventData&) { refresh(false); }, ctx.owner());
     events::subscribe(events::Event::AppIdle, [](const events::EventData&) { refresh(true); }, ctx.owner());
     // An edit may change any frame: forget what was shown and ask again.

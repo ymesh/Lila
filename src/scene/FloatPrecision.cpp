@@ -1,4 +1,5 @@
 #include "scene/FloatPrecision.h"
+#include "scene/MeshPaging.h"
 
 #include "ops/Command.h"
 #include "core/MainQueue.h"
@@ -59,12 +60,25 @@ std::string distanceText(double cm) { return cm >= 1.0e5 ? std::format("{:.0f} k
 /** An upper bound on reach from the mesh's bounds alone, so most meshes never walk their points. */
 double reachBound(Graph& g, NodeId id)
 {
-    const MeshPtr mesh = precisionMesh(g, id);
-    if (!mesh)
-        return 0.0;
     PrecisionBounds& cache = precisionWatch().bounds[id];
-    if (cache.mesh != mesh.get())
-        cache = {mesh.get(), mesh->bounds()};
+    // A mesh still on disk is judged by the bounds stored with it, and checked again once it is read in.
+    const Node* n = g.node(id);
+    if (n && paging::pagedOut(*n, MeshNode::kOutMesh))
+    {
+        const paging::PagedPtr rec = paging::record(*n, MeshNode::kOutMesh);
+        const auto stored = rec ? rec->bounds() : std::nullopt;
+        if (!stored)
+            return 0.0;
+        cache = {nullptr, geo::Bounds{stored->first, stored->second}};
+    }
+    else
+    {
+        const MeshPtr mesh = precisionMesh(g, id);
+        if (!mesh)
+            return 0.0;
+        if (cache.mesh != mesh.get())
+            cache = {mesh.get(), mesh->bounds()};
+    }
     if (!cache.bounds.valid())
         return 0.0;
     const glm::dmat3 linear(std::get<glm::dmat4>(g.value({id, Transform::kWorldMatrix, -1})));

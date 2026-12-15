@@ -1,0 +1,126 @@
+{
+  "goals": [
+    {"id": "level.blockout", "area": "level", "title": "Block out a level", "summary": "Block out rooms and corridors from brushes, then send them to the engine.", "keywords": ["blockout", "greybox", "graybox", "brush", "csg", "hammer", "trenchbroom", "layout"], "layout": "Level", "panel": "levelToolkit", "extension": "Blockwork", "docs": "blockwork",
+     "steps": [
+       {"action": "blockwork.block", "why": "Draw blocks on the grid."},
+       {"action": "blockwork.carve", "why": "Cut doors and windows out of them."},
+       {"action": "blockwork.hollow", "why": "Turn a block into a room with walls."},
+       {"action": "blockwork.prefabs", "why": "Reuse rooms and pieces you have built."},
+       {"action": "blockwork.sendEntities", "why": "Send the blockout and its entities to the engine."}
+     ]},
+    {"id": "level.terrain", "area": "level", "title": "Terrain", "summary": "Make a landscape from noise and sculpting. Erode it and send it to Unreal.", "keywords": ["terrain", "landscape", "heightmap", "heightfield", "mountains", "hills", "erosion", "gaea", "world machine"], "layout": "Level", "panel": "levelToolkit", "docs": "terrain", "extension": "Terrain",
+     "steps": [
+       {"action": "terrain.create", "label": "Create Terrain", "why": "Start a terrain from noise."},
+       {"action": "terrain.sculpt", "why": "Raise and lower areas with brushes."},
+       {"action": "terrain.erode", "why": "Erode it so water and weather shape the slopes."},
+       {"action": "terrain.bake", "why": "Bake masks for the slopes and where water flows."},
+       {"action": "terrain.sendToUnreal", "why": "Send it to Unreal as a landscape."}
+     ]},
+    {"id": "level.cliffs", "area": "level", "title": "Cliffs and rock faces", "summary": "Find the steep parts of a terrain and cover them with cliff meshes.", "keywords": ["cliff", "rocks", "rock face", "mountain", "boulder", "scatter"], "layout": "Level", "panel": "levelToolkit", "docs": "terrain-cliffs", "extension": "Terrain",
+     "steps": [
+       {"action": "cliffs.find", "why": "Find where the terrain is too steep for a landscape."},
+       {"action": "cliffs.mesh", "why": "Build cliff meshes there."},
+       {"action": "cliffs.kit", "why": "Make a kit of rock pieces from them."},
+       {"action": "cliffs.scatter", "why": "Scatter the pieces over the cliffs."},
+       {"action": "cliffs.send", "why": "Send the cliffs to Unreal."}
+     ]},
+    {"id": "level.coast", "area": "level", "title": "Coast, rivers and water", "summary": "Shape the seabed and cut channels, then bake masks that shade the shoreline.", "keywords": ["coast", "beach", "ocean", "sea", "river", "lake", "water", "harbour", "harbor", "shore"], "layout": "Level", "panel": "levelToolkit", "docs": "terrain-coast", "extension": "Terrain",
+     "steps": [
+       {"action": "terrain.bathymetry", "why": "Shape the seabed below the waterline."},
+       {"action": "terrain.addChannel", "why": "Cut rivers and channels."},
+       {"action": "terrain.addLane", "why": "Add harbours and shipping lanes."},
+       {"action": "terrain.coastMasks", "why": "Bake masks for wet sand and foam."},
+       {"action": "terrain.waterCheck", "why": "Finds water that leaks or floats."}
+     ]},
+    {"id": "level.town", "area": "level", "title": "Town or city", "summary": "Lay out streets and plots for a settlement and fill them with buildings. You can start from a real map.", "keywords": ["city", "town", "village", "settlement", "streets", "roads", "urban", "osm", "openstreetmap"], "layout": "Level", "panel": "levelToolkit", "docs": "settlement", "extension": "Settlement",
+     "steps": [
+       {"action": "settlement.create", "label": "Create Settlement", "why": "Start a settlement with streets and plots."},
+       {"action": "settlement.fromOsm", "why": "Or take the streets from OpenStreetMap."},
+       {"action": "settlement.region", "why": "Give districts their own style and density."},
+       {"action": "buildings.create", "why": "Fill the plots with buildings.", "docs": "buildings"},
+       {"action": "settlement.export", "why": "Export it for the engine."}
+     ]},
+    {"id": "level.buildings", "area": "level", "title": "Buildings", "summary": "Make buildings from styles. They can have interiors you walk into.", "keywords": ["building", "house", "facade", "architecture", "interior", "rooms"], "layout": "Level", "panel": "levelToolkit", "docs": "buildings", "extension": "Buildings",
+     "steps": [
+       {"action": "buildings.create", "why": "Make a building on a footprint."},
+       {"action": "buildings.style", "why": "Pick its style."},
+       {"action": "buildings.enterable", "why": "Give it interiors you can walk into."},
+       {"action": "buildings.age", "why": "Weather it."},
+       {"action": "buildings.check", "why": "Finds problems before you export."}
+     ]},
+    {"id": "level.ruins", "area": "level", "title": "Ruins and stone walls", "summary": "Build walls from real stones, then break them into ruins.", "keywords": ["ruin", "ruins", "stone", "masonry", "brick", "wall", "castle", "medieval", "rubble"], "layout": "Level", "panel": "levelToolkit", "docs": "masonry", "extension": "Masonry",
+     "steps": [
+       {"action": "masonry.wall", "why": "Build a stone wall along a curve or over a mesh."},
+       {"action": "masonry.ruin", "why": "Break it down into a ruin."},
+       {"action": "masonry.brush", "why": "Knock out or add stones by hand."},
+       {"action": "masonry.age", "why": "Add moss and dirt."},
+       {"action": "masonry.ship", "why": "Send it to Unreal as instanced stones."}
+     ]},
+    {"id": "level.dress", "area": "level", "title": "Set dressing", "summary": "Drop and scatter props with physics so they sit naturally.", "keywords": ["set dressing", "props", "scatter", "clutter", "debris", "physics", "place", "environment"], "layout": "Level", "panel": "levelToolkit", "docs": "stagehand", "extension": "Stagehand",
+     "steps": [
+       {"action": "window.propLibrary", "why": "Pick props from your library."},
+       {"action": "stagehand.tool.drop", "why": "Drop props and let them fall and settle."},
+       {"action": "stagehand.scatterProps", "why": "Scatter props over an area."},
+       {"action": "stagehand.pileProps", "why": "Pile props into a heap."},
+       {"action": "stagehand.tool.push", "why": "Push props around with physics."}
+     ]},
+    {"id": "level.kit", "area": "level", "title": "Modular kit", "summary": "Snap modular pieces together on their snap points.", "keywords": ["modular", "kit", "snap", "tiles", "pieces", "kitbash"], "layout": "Level", "panel": "levelToolkit", "docs": "stagehand", "extension": "Stagehand",
+     "steps": [
+       {"action": "stagehand.addSnapPoint", "why": "Mark where each piece connects."},
+       {"action": "stagehand.tool.kitPlace", "why": "Place pieces that snap to each other."},
+       {"action": "stagehand.alignObjects", "why": "Line up a row of pieces."},
+       {"action": "stagehand.distribute", "why": "Space them evenly."}
+     ]},
+    {"id": "level.weathering", "area": "level", "title": "Age and weather", "summary": "Chip the edges of buildings and props and grow ivy over them.", "keywords": ["weathering", "age", "grunge", "dirt", "ivy", "moss", "wires", "decay", "post-apocalyptic"], "layout": "Level", "panel": "levelToolkit", "docs": "weathering", "extension": "Weathering",
+     "steps": [
+       {"action": "weathering.edgeChip", "why": "Chip the edges."},
+       {"action": "weathering.grungeMask", "why": "Add grunge masks for dirt and stains."},
+       {"action": "weathering.ivy", "why": "Grow ivy over the surfaces."},
+       {"action": "weathering.wires", "why": "Hang wires between buildings."},
+       {"action": "weathering.unreal", "why": "Build the Unreal materials."}
+     ]},
+    {"id": "level.contacts", "area": "level", "title": "Blend meshes into the ground", "summary": "Hide the hard line where rocks and walls meet the terrain.", "keywords": ["blend", "contact", "ground", "seam", "intersection", "skirt", "decal"], "layout": "Level", "panel": "levelToolkit", "docs": "seamwork", "extension": "Seamwork",
+     "steps": [
+       {"action": "seamwork.find", "why": "Find where meshes meet the ground."},
+       {"action": "seamwork.skirt", "why": "Add a skirt that blends into the ground."},
+       {"action": "seamwork.decal", "why": "Lay decal strips along the contact."},
+       {"action": "seamwork.send", "why": "Send them to Unreal."}
+     ]},
+    {"id": "level.pipes", "area": "level", "title": "Pipes, cables and channels", "summary": "Route pipes and cables through a level and cut channels for them.", "keywords": ["pipes", "cables", "wires", "plumbing", "industrial", "conduit"], "layout": "Level", "panel": "levelToolkit", "docs": "curves",
+     "steps": [
+       {"action": "curve.pipeRouteTool", "why": "Route a pipe along walls and around corners."},
+       {"action": "curve.cableTool", "why": "Hang cables between points."},
+       {"action": "curve.pipeSupports", "why": "Add brackets and supports along the pipes."},
+       {"action": "curve.carveChannel", "why": "Cut a channel in the ground for them."}
+     ]},
+    {"id": "level.openWorld", "area": "level", "title": "Open world", "summary": "Paint zones and place sites over a large terrain, then build the world map.", "keywords": ["open world", "zones", "map", "sites", "regions", "large world"], "layout": "Level", "panel": "levelToolkit", "docs": "open-world", "extension": "OpenWorld",
+     "steps": [
+       {"action": "openworld.zoneTool", "why": "Paint zones over the world."},
+       {"action": "window.siteKits", "why": "Place sites such as villages and ports."},
+       {"action": "openworld.worldBuild", "why": "Build the world from the zones and sites."},
+       {"action": "openworld.worldMap", "why": "Make the world map."}
+     ]},
+    {"id": "level.trees", "area": "level", "title": "Trees and foliage", "summary": "Grow trees and grass and export them for the engine.", "keywords": ["trees", "foliage", "vegetation", "grass", "plants", "speedtree", "leaves"], "layout": "Level", "panel": "levelToolkit", "extension": "Foliage", "docs": "trees",
+     "steps": [
+       {"action": "window.treeGenerator", "why": "Open the tree generator and pick a preset."},
+       {"action": "treeGenerator.growTrunk", "why": "Grow the trunk and branches."},
+       {"action": "treeGenerator.scatterLeaves", "why": "Add the leaves."},
+       {"action": "treeGenerator.export", "why": "Export the tree."},
+       {"action": "window.foliageBlades", "why": "Make grass and other blade foliage."}
+     ]},
+    {"id": "level.ground", "area": "level", "title": "Ground textures", "summary": "Make tiling ground textures from your own photos.", "keywords": ["ground", "tiles", "tiling", "dirt", "mud", "gravel", "texture"], "layout": "Level", "panel": "levelToolkit", "extension": "GroundTiles", "docs": "ground-tiles",
+     "steps": [
+       {"action": "window.groundTiles", "why": "Open the Ground Tiles panel."},
+       {"action": "groundTiles.addSources", "why": "Add the sources the tile is made from."},
+       {"action": "groundTiles.generate", "why": "Generate the tile."},
+       {"action": "groundTiles.bakePlane", "why": "Bake it to a plane to check it tiles."}
+     ]},
+    {"id": "level.splat", "area": "level", "title": "Use a Gaussian splat capture", "summary": "Level a scanned splat, add collision and send it to Unreal.", "keywords": ["gaussian splat", "splat", "scan", "capture", "photogrammetry"], "layout": "Level", "docs": "gaussian-splats",
+     "steps": [
+       {"action": "splat.level", "why": "Level the capture so the ground is flat."},
+       {"action": "splat.clipBox", "why": "Clip away what you don't need."},
+       {"action": "splat.collision", "why": "Make collision from it."},
+       {"action": "unreal.sendSplat", "why": "Send it to Unreal."}
+     ]}
+  ]
+}

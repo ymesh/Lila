@@ -22,6 +22,7 @@ enum class Status
     InDevelopment, // usable, with bugs to expect
     NotReady,      // not to be used yet: its extensions stay off until the user turns them on
     Planned,
+    OnHold,        // in Lila but untested and maybe unfinished, with work paused
 };
 
 struct Feature
@@ -35,7 +36,7 @@ struct Feature
     std::vector<std::string> actions; // action ids or their prefixes, "groom."
 };
 
-/** "In development", "Not ready for use"; empty for Ready. The wording of the roadmap page. */
+/** "In development", "Not ready for use", "On hold"; empty for Ready. The wording of the roadmap page. */
 LILA_FOUNDATION_API const char* label(Status s);
 
 LILA_FOUNDATION_API const std::vector<Feature>& all();

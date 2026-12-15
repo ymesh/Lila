@@ -1146,7 +1146,7 @@ void Importer::buildSkins()
             auto it = joints[j] ? nodes.find(joints[j]) : nodes.end();
             if (it == nodes.end() || it->second.id == kNoNode)
             {
-                r.warnings.push_back(std::format("{}: skin joint {} is not in the imported scene; its weights are dropped", meshName, j));
+                r.warnings.push_back(std::format("{}: skin joint {} is not in the imported scene, so its weights are dropped", meshName, j));
                 continue;
             }
             const uint32_t index = skin::addInfluence(graph, skinId, it->second.id);

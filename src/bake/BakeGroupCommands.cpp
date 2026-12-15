@@ -196,7 +196,7 @@ json fromGenerator(const Args& a)
         throw CommandError("createBakeFromGenerator: no target named " + targetName);
     const std::string high = h.value("high", std::string());
     if (high.empty())
-        throw CommandError("createBakeFromGenerator: " + source + " has not been exported yet; export it so the high FBX exists");
+        throw CommandError("createBakeFromGenerator: " + source + " has not been exported yet. Export it so the high FBX exists");
 
     UndoChunk chunk("Create Bake From Generator");
     const std::string base = safeName(shortName(source));
@@ -239,7 +239,7 @@ json fromGenerator(const Args& a)
         {
             const std::string low = h.value("low", std::string());
             if (low.empty())
-                throw CommandError("createBakeFromGenerator: " + source + " has no exported low FBX; export it, or give lows=");
+                throw CommandError("createBakeFromGenerator: " + source + " has no exported low FBX. Export it, or give lows=");
             gs.lows = importLows(g, low, "createBakeFromGenerator");
         }
         // The tree measures how far its high strays out of and into the low per part; the largest 99th percentile, padded.
@@ -297,10 +297,10 @@ void registerGroupCommands()
     ops::registerCommand({
         .name = "bakeCage",
         .doc = "A bake group's editable cage. create=True duplicates the low pushed out by the auto cage (frontal x cageOffset x "
-               "the painted bakeOffset) as a mesh the group then uses; edit its points freely, its topology must stay the low's. "
-               "fromPaint=True moves an existing cage to the auto cage as painted now. reset=True goes back to the auto cage "
+               "the painted bakeOffset) as a mesh the group then uses. Edit its points freely, but its topology must stay the low's. "
+               "Setting fromPaint=True moves an existing cage to the auto cage as painted now. Setting reset=True goes back to the auto cage "
                "(delete=True also removes the cage mesh). With no flag, reports the cage and whether it matches the low.",
-        .positionalDoc = "group (or its low; default the selection)",
+        .positionalDoc = "group (or its low, default the selection)",
         .flags = {{"create", "c", T::Bool, false, "Create an editable cage from the auto cage."},
                   {"name", "n", T::String, nullptr, "Name of the created cage; <low>_cage by default."},
                   {"fromPaint", "fp", T::Bool, false, "Move the cage's points to the painted auto cage."},
@@ -353,17 +353,17 @@ void registerGroupCommands()
 
     ops::registerCommand({
         .name = "bakePaint",
-        .doc = "Paint a low's bake cage attributes: offset (bakeOffset, scales the auto cage push per point, 1 unpainted) or skew "
-               "(bakeSkew, added to the group's skew, tilts rays toward the face normal). op add, subtract, smooth or set, at "
-               "points=, within radius of center= (world space), or flood=True everywhere (the component selection in component "
-               "mode). symmetry mirrors across an axis. One undo step. Returns the attribute's min, max and mean.",
+        .doc = "Paint a low's bake cage attributes, offset or skew. Offset (bakeOffset) scales the auto cage push per point and is "
+               "1 unpainted. Skew (bakeSkew) is added to the group's skew and tilts rays toward the face normal. The op is add, subtract, "
+               "smooth or set. It applies at points=, within radius of center= (world space), or with flood=True everywhere (the "
+               "component selection in component mode). The symmetry flag mirrors across an axis. One undo step. Returns the attribute's min, max and mean.",
         .positionalDoc = "mesh (default the selection)",
         .flags = {{"attr", "at", T::String, "offset", "offset or skew.", {"offset", "skew"}},
                   {"op", "o", T::String, "set", "add, subtract, smooth or set.", {"add", "subtract", "smooth", "set"}},
                   {"value", "v", T::Float, 1.0, "The amount to add or subtract, or the value to set."},
                   {"strength", "st", T::Float, 1.0, "0 to 1: how far each dab moves toward its result.", {}, {}, 0.0, 1.0},
                   {"points", "pt", T::List, nullptr, "Point ids to paint at full weight."},
-                  {"center", "ce", T::Vec3, nullptr, "World-space brush centre; points within radius get a smooth falloff."},
+                  {"center", "ce", T::Vec3, nullptr, "World-space brush centre. Points within radius get a smooth falloff."},
                   {"radius", "r", T::Float, nullptr, "World-space brush radius, cm.", {}, {}, 0.0},
                   {"flood", "fl", T::Bool, false, "Apply to every point (or the selected components)."},
                   {"reset", "rs", T::Bool, false, "Set every point back to unpainted (offset 1, skew 0), whatever is selected."},
@@ -436,14 +436,15 @@ void registerGroupCommands()
 
     ops::registerCommand({
         .name = "bakeLint",
-        .doc = "Check a bake project before baking: hard edges off UV seams, overlapping UVs (also across groups writing one "
-               "texture), missing or collapsed UVs, islands off their mesh's texel density, mirrored islands against tangent signs, "
-               "lows with no high in range, highs outside the cage, cage topology and lows shown without a modifier their export "
-               "runs, where the viewport reads texels baked elsewhere (previewMesh); non-planar faces whose triangulation depends "
-               "on the exporter only when checks names triangulation. Problems too small to show in the map are left out. bake runs it first and lists its warnings. Returns {issues: [{check, severity, group, mesh, message, "
+        .doc = "Check a bake project before baking. It finds hard edges off UV seams, overlapping UVs (also across groups writing one "
+               "texture) and missing or collapsed UVs. It finds islands off their mesh's texel density and mirrored islands against "
+               "tangent signs. It finds lows with no high in range, highs outside the cage, and cage topology problems. It also finds lows "
+               "shown without a modifier their export runs, where the viewport reads texels baked elsewhere (previewMesh). It finds "
+               "non-planar faces whose triangulation depends on the exporter only when checks names triangulation. "
+               "Problems too small to show in the map are left out. bake runs it first and lists its warnings. Returns {issues: [{check, severity, group, mesh, message, "
                "data}], warnings, checks, distances: [{group, frontal, rear, frontalAuto, rearAuto, measured}]} (Auto distances are "
                "measured against the highs when highs is on).",
-        .flags = {{"project", "pj", T::String, nullptr, "The bake project; defaults to the scene's only one."},
+        .flags = {{"project", "pj", T::String, nullptr, "The bake project. Default is the scene's only one."},
                   {"groups", "g", T::List, nullptr, "Lint only these groups."},
                   {"checks", "c", T::List, nullptr, "Run only these checks (the names in checks of the result)."},
                   {"highs", "hi", T::Bool, true, "Load the highs for the range and cage checks (False is quick: low checks only)."},
@@ -503,12 +504,12 @@ void registerGroupCommands()
 
     ops::registerCommand({
         .name = "bakeGroupPerMesh",
-        .doc = "One bake group per mesh: each given (or selected) mesh becomes the low of its own group, so meshes that overlap "
-               "or share a UV sheet still bake in isolation. Highs come from _high/_hi/_HP names matching the mesh's base name; a "
+        .doc = "Make one bake group per mesh. Each given (or selected) mesh becomes the low of its own group, so meshes that overlap "
+               "or share a UV sheet still bake in isolation. Highs come from _high/_hi/_HP names matching the mesh's base name. A "
                "mesh without one bakes onto itself (self) through preset= (e.g. Smooth x2). A mesh already a low of a group of "
                "the project keeps that group. Returns the groups.",
         .positionalDoc = "[meshes]",
-        .flags = {{"project", "pj", T::String, nullptr, "The bake project; created when the scene has none."},
+        .flags = {{"project", "pj", T::String, nullptr, "The bake project. Created when the scene has none."},
                   {"preset", "ps", T::String, nullptr, "Bake modifier preset for self highs (Smooth x2, Auto Bevel + Smooth)."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -567,12 +568,12 @@ void registerGroupCommands()
 
     ops::registerCommand({
         .name = "bakeArrange",
-        .doc = "Toggle the Arrange display: a project's groups drawn side by side along X (by their bounds) for inspection, "
-               "each group's lows, highs and cage moved together. View only: scene meshes never move, the scene file doesn't "
-               "change and bakes always run where the meshes are. on= sets it instead of toggling; reset=True turns it off. "
+        .doc = "Toggle the Arrange display. It draws a project's groups side by side along X (by their bounds) for inspection, "
+               "with each group's lows, highs and cage moved together. It only changes the view, so scene meshes never move, the scene "
+               "file doesn't change and bakes run where the meshes are. on= sets it instead of toggling. reset=True turns it off. "
                "Returns {arranged, offsets: {group: [x, y, z]}}.",
-        .flags = {{"project", "pj", T::String, nullptr, "The bake project; defaults to the scene's only one."},
-                  {"on", "on", T::Bool, nullptr, "Arranged (True) or not (False); toggles when left out."},
+        .flags = {{"project", "pj", T::String, nullptr, "The bake project. Default is the scene's only one."},
+                  {"on", "on", T::Bool, nullptr, "Arranged (True) or not (False). Toggles when left out."},
                   {"spacing", "sp", T::Float, nullptr, "Gap between groups, cm; 10% of the largest group by default.", {}, {}, 0.0},
                   {"reset", "rs", T::Bool, false, "Turn it off: everything back where the meshes are."}},
         .undoable = false,
@@ -620,10 +621,10 @@ void registerGroupCommands()
 
     ops::registerCommand({
         .name = "createBakeFromGenerator",
-        .doc = "Make a bake project from a Ground Tiles group or a Foliage tree in one call, from their exported files: "
-               "the high streams from its FBX at bake time (never loaded into the scene), the low is the ground tile's bake plane or "
-               "the tree's exported low, frontal and rear come from the generator's measurements, the ID map uses its palette and "
-               "the height map its measured range, with the Substance Painter target's maps and names. Returns {project, group, "
+        .doc = "Make a bake project from a Ground Tiles group or a Foliage tree in one call, from their exported files. "
+               "The high streams from its FBX at bake time (never loaded into the scene). The low is the ground tile's bake plane or "
+               "the tree's exported low. Frontal and rear come from the generator's measurements. The ID map uses its palette and "
+               "the height map its measured range. Maps and names are the Substance Painter target's. Returns {project, group, "
                "kind, target, handoff}.",
         .positionalDoc = "ground tile group or tree (default the selection)",
         .flags = {{"kind", "k", T::String, "auto", "groundTile, tree or auto.", {"auto", "groundTile", "tree"}},

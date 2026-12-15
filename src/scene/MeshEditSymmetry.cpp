@@ -122,8 +122,8 @@ void registerMeshEditSymmetryCommands()
     };
 
     const std::vector<FlagDef> radialFlags = {
-        {"count", "", T::Int, nullptr, "Radial: how many wedges repeat round the axis, 2 to 64; default: the mesh's own.", {}, {}, 2.0, double(geo::kMaxRadialCount)},
-        {"radialAxis", "", T::String, nullptr, "Radial: the axis, x, y, z or custom (direction=); default: the mesh's own.", {"x", "y", "z", "custom"}},
+        {"count", "", T::Int, nullptr, "Radial: how many wedges repeat round the axis, 2 to 64. Defaults to the mesh's own.", {}, {}, 2.0, double(geo::kMaxRadialCount)},
+        {"radialAxis", "", T::String, nullptr, "Radial: the axis, x, y, z or custom (direction=). Default: the mesh's own.", {"x", "y", "z", "custom"}},
         {"direction", "", T::Vec3, nullptr, "Radial: a custom axis direction, object space."},
         {"mirror", "", T::Bool, nullptr, "Radial: also mirror each wedge across a plane through the axis (dihedral symmetry)."},
         {"phase", "", T::Float, nullptr, "Radial: degrees the wedge boundaries and mirror planes turn about the axis."}};
@@ -132,8 +132,8 @@ void registerMeshEditSymmetryCommands()
     setSymmetryFlags.insert(setSymmetryFlags.end(), radialFlags.begin(), radialFlags.end());
     ops::registerCommand({
         .name = "setSymmetry",
-        .doc = "Object-space symmetry for component edits on meshes: 'off', a mirror plane 'x', 'y' or 'z', or 'radial': count "
-               "wedges repeated round radialAxis (with mirror=True also mirrored within each wedge), every edit applied to all of them.",
+        .doc = "Object-space symmetry for component edits on meshes. It is 'off', a mirror plane 'x', 'y' or 'z', or 'radial'. Radial has "
+               "count wedges repeated round radialAxis (with mirror=True also mirrored within each wedge). Edits apply to all of them.",
         .positionalDoc = "objects",
         .flags = setSymmetryFlags,
         .run = [warnIfAsymmetric, applyRadialFlags](const Args& a) -> json {
@@ -160,8 +160,8 @@ void registerMeshEditSymmetryCommands()
 
     ops::registerCommand({
         .name = "setSymmetryPlane",
-        .doc = "Set where meshes' symmetry plane lies: through the selected edges or vertices (which must lie flat across an "
-               "axis; that axis becomes the symmetry axis), or back through the pivot with pivot=True. With radial symmetry the "
+        .doc = "Set where meshes' symmetry plane lies. It goes through the selected edges or vertices (which must lie flat across an "
+               "axis, and that axis becomes the symmetry axis), or back through the pivot with pivot=True. With radial symmetry the "
                "radial axis passes through the selection's centre instead. Returns the plane per mesh as [axis, offset], or "
                "['radial', centre].",
         .positionalDoc = "objects",
@@ -257,7 +257,7 @@ void registerMeshEditSymmetryCommands()
         .name = "toggleSymmetry",
         .doc = "Symmetry off on the meshes if every one already has it on (on axis=, when given), else on for all of them. Non-meshes are skipped. Returns the axis set, or 'off'.",
         .positionalDoc = "objects",
-        .flags = {{"axis", "", T::String, nullptr, "x, y, z or radial to turn on with; default: the axis already in use, else the last one picked."}},
+        .flags = {{"axis", "", T::String, nullptr, "x, y, z or radial to turn on with. Defaults to the axis already in use, else the last one picked."}},
         .run = [warnIfAsymmetric](const Args& a) -> json {
             std::vector<NodeId> ids;
             for (const std::string& name : a.objects())
@@ -309,10 +309,10 @@ void registerMeshEditSymmetryCommands()
 
     ops::registerCommand({
         .name = "symmetryCheck",
-        .doc = "Report how symmetric meshes are across their symmetry plane (or round their radial axis): the largest distance "
+        .doc = "Report how symmetric meshes are across their symmetry plane (or round their radial axis). It gives the largest distance "
                "between a point and its partner's reflection (or its orbit's image), and the points without a partner. For "
                "radial symmetry also the unmatched point ids and the count the mesh fits best. For a mirror, planeTilt is how far "
-               "(degrees) the plane sits off the world axes under the object's transform; a tilted one is warned about. Changes nothing.",
+               "(degrees) the plane is off the world axes under the object's transform, and you get a warning if it is tilted. Changes nothing.",
         .positionalDoc = "objects",
         .run = [symmetricMesh, symmetryTargets](const Args& a) -> json {
             Graph& g = graph();
@@ -460,14 +460,14 @@ void registerMeshEditSymmetryCommands()
 
     ops::registerCommand({
         .name = "symmetryRebuild",
-        .doc = "Rebuild meshes symmetric: the kept side is mirrored across the plane through the object's pivot, replacing the other side, "
-               "welded on the plane, and the symmetry pairs are stored again. A mesh with radial symmetry is rebuilt from its kept "
+        .doc = "Rebuild meshes symmetric. The kept side is mirrored across the plane through the object's pivot, replacing the other side "
+               "and welded on the plane. The symmetry pairs are stored again. A mesh with radial symmetry is rebuilt from its kept "
                "wedge instead (see symmetrizeRadial). With pairsOnly, the geometry is left alone and only "
-               "the stored pairs are matched again, by position or, for meshes that are no longer symmetric, by topology outward "
-               "from the selected edge (which must lie on the plane; any edge for radial symmetry). Returns the points left unmatched per mesh.",
+               "the stored pairs are matched again. They match by position or, for meshes that are no longer symmetric, by topology "
+               "outward from the selected edge. The edge must lie on the plane, or can be any edge for radial symmetry. Returns the points left unmatched per mesh.",
         .positionalDoc = "objects",
-        .flags = {{"axis", "", T::String, nullptr, "x, y or z; default: the mesh's symmetry axis, else x."},
-                  {"side", "", T::String, "auto", "The side that is kept; auto: the side of the selected components, else the side holding nearly all of the "
+        .flags = {{"axis", "", T::String, nullptr, "x, y or z. Defaults to the mesh's symmetry axis, else x."},
+                  {"side", "", T::String, "auto", "The side that is kept. auto is the side of the selected components, else the side with nearly all of the "
                    "mesh, else positive.",
                    {"auto", "positive", "negative"}},
                   {"wedge", "", T::Int, -1, "Radial: the wedge that is kept; -1: the one most of the selected components are in, else the one holding most of the mesh.", {}, {}, -1.0},
@@ -567,10 +567,10 @@ void registerMeshEditSymmetryCommands()
     symmetrizeRadialFlags.push_back({"tolerance", "", T::Float, 0.0, "Weld distance along the seams and the axis, cm (0: scaled to the mesh).", {}, {}, 0.0});
     ops::registerCommand({
         .name = "symmetrizeRadial",
-        .doc = "Rebuild meshes exactly radially symmetric: the kept wedge is repeated round the axis (and mirrored within each wedge with "
-               "mirror=True), replacing the rest, and welded along the seams and the axis; then the mesh's symmetry is set to radial with "
-               "these settings, so every edit after keeps it. Settings default to the mesh's own radial symmetry. Model one wedge and run "
-               "this to get the whole. Returns the faces per mesh.",
+        .doc = "Rebuild meshes exactly radially symmetric. The kept wedge is repeated round the axis (and mirrored within each wedge with "
+               "mirror=True), replacing the rest, and welded along the seams and the axis. Then the mesh's symmetry is set to radial with "
+               "these settings, so later edits keep it. Settings default to the mesh's own radial symmetry. Model one wedge and run "
+               "this to get the rest. Returns the faces per mesh.",
         .positionalDoc = "objects",
         .flags = symmetrizeRadialFlags,
         .run = [symmetryTargets, applyRadialFlags, keepWedge](const Args& a) -> json {

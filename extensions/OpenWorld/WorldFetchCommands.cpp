@@ -265,23 +265,23 @@ void registerFetchCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "worldFetch",
-        .doc = "Download a world spec's missing real data straight to the paths it names (relative to the spec file): every remix "
+        .doc = "Download a world spec's missing real data straight to the paths it names (relative to the spec file). It gets every remix "
                "source's elevation (Copernicus), OSM (Overpass), land cover (WorldCover) and bathymetry (GEBCO through "
-               "OpenTopography, with your API key), and the coast's bathymetry grid (its bbox, the bathymetry source's, or all "
-               "sources' together). Files already there are left alone. estimate=True only lists each file with its size; a "
+               "OpenTopography, with your API key). It also gets the coast's bathymetry grid (its bbox, the bathymetry source's, or all "
+               "sources' together). Files already there are left alone. estimate=True only lists each file with its size. A "
                "total over 25 MB, or any download on a metered connection, needs consent=True. Downloads retry and are written "
-               "whole, so a run stopped by a failure resumes where it stopped; tiles and areas are kept in the workspace's "
+               "whole, so a run stopped by a failure resumes where it stopped. Tiles and areas are kept in the workspace's "
                "terrain/dem_cache (offline=True uses only that). Progress shows per item (bytes, percent, rate, retries) in "
-               "Script Output and on the progress card, which can abort it; a table of the items and their status is logged "
+               "Script Output and on the progress card, which can abort it. A table of the items and their status is logged "
                "before and after. A placeholder apiKey (empty, '<...>', 'your...') is refused, and a saved placeholder counts as "
                "no key. Returns every item fetched or present, bytes and the ATTRIBUTION.txt files written. "
                "worldBuild(fetch=True) runs this first.",
         .flags = {{"spec", "s", T::Any, nullptr, "The world spec, a dict."},
-                  {"file", "f", T::String, nullptr, "A world spec JSON file; relative paths in it are from its folder."},
+                  {"file", "f", T::String, nullptr, "A world spec JSON file. Relative paths in it are from its folder."},
                   {"estimate", "es", T::Bool, false, "Only list what is missing and how big the downloads are."},
                   {"consent", "cn", T::Bool, false, "Allow more than 25 MB, or downloads on a metered connection."},
                   {"offline", "off", T::Bool, false, "Use the download cache only."},
-                  {"apiKey", "ak", T::String, "", "OpenTopography API key (for GEBCO); default the saved one. Never logged."},
+                  {"apiKey", "ak", T::String, "", "OpenTopography API key (for GEBCO). Defaults to the saved one. Never logged."},
                   {"saveKey", "sk", T::Bool, false, "Save apiKey for later fetches."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

@@ -234,9 +234,9 @@ void registerSoundCueTypes()
         num("minStrength", 0.0, "Weaker events are silent: a break's impulse in N s, a contact's speed change in cm/s.", 0.0),
         num("fullStrength", 1000.0, "Events this strong or stronger play at full volume.", 0.0),
         {.name = "targets", .type = PlugType::String, .defaultValue = std::string(), .flags = kCueStored,
-         .doc = "Nodes or object sets whose events it answers, space separated; empty for all."},
+         .doc = "Nodes or object sets whose events it answers, space separated. Empty for all."},
         {.name = "sounds", .type = PlugType::String, .defaultValue = std::string(), .flags = kCueStored | scene::AttrMultiline,
-         .doc = "Sound files, one per line; each event picks one at random."},
+         .doc = "Sound files, one per line. Each event picks one at random."},
         num("volume", 1.0, "Loudest volume.", 0.0, 4.0),
         num("minVolume", 0.2, "Volume of the weakest event that plays, as a fraction of volume.", 0.0, 1.0),
         num("minInterval", 0.05, "Seconds an object stays quiet after a sound, so a rattle doesn't fire every frame.", 0.0),
@@ -259,10 +259,10 @@ void registerSoundCueCommands()
                "strength, for the targets given. Returns its name.",
         .positionalDoc = "soundCue to edit (omit to create one)",
         .flags = {{"eventType", "et", T::String, nullptr, "any, contact or break.", kEventTypeNames},
-                  {"minStrength", "min", T::Float, nullptr, "Weaker events are silent (break: N s; contact: cm/s).", {}, {}, 0.0},
+                  {"minStrength", "min", T::Float, nullptr, "Weaker events are silent (N s for break, cm/s for contact).", {}, {}, 0.0},
                   {"fullStrength", "full", T::Float, nullptr, "Strength that plays at full volume.", {}, {}, 0.0},
-                  {"targets", "tg", T::String, nullptr, "Nodes or object sets, space separated; empty for all."},
-                  {"sounds", "snd", T::List, nullptr, "Sound files; one is picked per event."},
+                  {"targets", "tg", T::String, nullptr, "Nodes or object sets, space separated. Empty for all."},
+                  {"sounds", "snd", T::List, nullptr, "Sound files. One is picked per event."},
                   {"volume", "v", T::Float, nullptr, "Loudest volume.", {}, {}, 0.0, 4.0},
                   {"minVolume", "mv", T::Float, nullptr, "Quietest volume, as a fraction of volume.", {}, {}, 0.0, 1.0},
                   {"minInterval", "mi", T::Float, nullptr, "Seconds an object stays quiet after a sound.", {}, {}, 0.0},
@@ -319,7 +319,7 @@ void registerSoundCueCommands()
 
     ops::registerCommand({
         .name = "soundCueTriggers",
-        .doc = "The sounds the scene's cues fire over a frame range, from what the simulations have already cached: time, "
+        .doc = "The sounds the scene's cues fire over a frame range, from what the simulations have already cached. Each has time, "
                "frame, sound, gain, cue, event, object, piece, strength and position.",
         .flags = {{"start", "s", T::Float, nullptr, "First frame. Default: the playback range's."},
                   {"end", "e", T::Float, nullptr, "Last frame. Default: the playback range's."}},
@@ -338,7 +338,7 @@ void registerSoundCueCommands()
         .doc = "Write the sounds the cues fire, to play them in Unreal.\n\n"
                "One row per sound by time: Frame, Time (seconds), X, Y, Z (cm, in the axis profile's space), Sound (file name "
                "without extension, to match an imported Sound Wave), File, Volume, Cue, Event, Object, Piece and Strength. A "
-               ".csv imports into Unreal as a Data Table; a .json is a list of objects. Reads cached simulation frames only. "
+               ".csv imports into Unreal as a Data Table. A .json is a list of objects. Reads cached simulation frames only. "
                "Returns {path, sounds}.",
         .flags = {{"path", "p", T::String, nullptr, "The .csv or .json file."},
                   {"start", "s", T::Float, nullptr, "First frame. Default: the playback range's."},

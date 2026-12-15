@@ -21,6 +21,19 @@ namespace
 {
 constexpr int kEntryRole = Qt::UserRole + 1;
 constexpr int kMaxRows = 12;
+constexpr int kArgColumnGap = 16;
+
+bool keywordArgumentRow(const CompletionEntry& e)
+{
+    return e.kind == CompletionKind::Variable && e.label.endsWith('=');
+}
+
+QFont smallerFont(const QFont& base)
+{
+    QFont f = base;
+    f.setPointSizeF(base.pointSizeF() * 0.85);
+    return f;
+}
 
 QString kindTag(CompletionKind k)
 {
@@ -58,8 +71,7 @@ public:
         QFontMetrics fm(base);
         QRect r = opt.rect.adjusted(6, 0, -6, 0);
 
-        QFont smallFont = base;
-        smallFont.setPointSizeF(base.pointSizeF() * 0.85);
+        const QFont smallFont = smallerFont(base);
         p->setFont(smallFont);
         p->setPen(palette::gray(118));
         int tagW = fm.horizontalAdvance("mod") + 6;
@@ -67,6 +79,11 @@ public:
 
         // Label, with the characters that matched the typed prefix in bold.
         int x = r.left() + tagW;
+        const bool columns = keywordArgumentRow(entry) && mPopup->argumentNameWidth() > 0;
+        const int nameW = std::min(mPopup->argumentNameWidth(), r.width() * 2 / 5);
+        const int nameEnd = x + nameW;
+        if (columns)
+            p->setClipRect(QRect(x, r.top(), nameW, r.height()));
         const QString& typed = mPopup->typed();
         bool prefix = entry.label.startsWith(typed, Qt::CaseInsensitive);
         QFont bold = base;
@@ -91,6 +108,28 @@ public:
             p->setPen(palette::gray(212));
             p->drawText(QRect(x, r.top(), r.width(), r.height()), Qt::AlignVCenter | Qt::AlignLeft, entry.label);
             labelEnd = x + fm.horizontalAdvance(entry.label);
+        }
+
+        if (columns)
+        {
+            p->setClipping(false);
+            const QFontMetrics sfm(smallFont);
+            const int typeW = std::min(mPopup->argumentTypeWidth(), r.width() / 4);
+            p->setFont(smallFont);
+            p->setPen(palette::gray(125));
+            int cx = nameEnd + kArgColumnGap;
+            if (typeW > 0)
+            {
+                p->drawText(QRect(cx, r.top(), typeW, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                            sfm.elidedText(entry.detail.simplified(), Qt::ElideRight, typeW));
+                cx += typeW + kArgColumnGap;
+            }
+            const int avail = r.right() - cx;
+            if (avail > 30)
+                p->drawText(QRect(cx, r.top(), avail, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                            sfm.elidedText(entry.summary.simplified(), Qt::ElideRight, avail));
+            p->restore();
+            return;
         }
 
         QString detail = entry.detail.simplified();
@@ -215,6 +254,7 @@ int CompletionPopup::filter(const QString& typed)
     }
     if (mList->count() > 0)
         mList->setCurrentRow(0);
+    refreshColumns();
     mList->setUpdatesEnabled(true);
 
     int rows = std::min(kMaxRows, mList->count());
@@ -262,6 +302,28 @@ void CompletionPopup::refreshDocumentation()
     mDoc->setHtml(html);
     mDoc->setVisible(!html.isEmpty());
     adjustSize();
+}
+
+void CompletionPopup::refreshColumns()
+{
+    // The typed prefix draws bold, so names are measured bold.
+    QFont bold = mList->font();
+    bold.setBold(true);
+    const QFontMetrics fm(bold);
+    const QFontMetrics sfm(smallerFont(mList->font()));
+    mArgNameW = 0;
+    mArgTypeW = 0;
+    for (int row = 0; row < mList->count(); ++row)
+    {
+        const CompletionEntry& e = mEntries[mList->item(row)->data(kEntryRole).toInt()];
+        if (!keywordArgumentRow(e))
+            continue;
+        // A pixel of slack: elision measures in fractions and would cut the longest text at its exact width.
+        mArgNameW = std::max(mArgNameW, fm.horizontalAdvance(e.label) + 1);
+        if (const QString type = e.detail.simplified(); !type.isEmpty())
+            mArgTypeW = std::max(mArgTypeW, sfm.horizontalAdvance(type) + 1);
+    }
+    mList->viewport()->update();
 }
 
 void CompletionPopup::showBelow(const QRect& cursorRect)

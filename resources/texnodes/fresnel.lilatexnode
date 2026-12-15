@@ -43,7 +43,7 @@
         0,
         0
       ],
-      "doc": "The bake's position map spans boundsMin to boundsMax in world space. Picking a camera or taking the view fills both from the last bake; they follow live mesh maps while those run."
+      "doc": "The bake's position map spans boundsMin to boundsMax in world space. Picking a camera or taking the view fills both from the last bake. They follow live mesh maps while those run."
     },
     {
       "id": "boundsMax",
@@ -71,7 +71,7 @@
         "direction",
         "cameraPosition"
       ],
-      "doc": "direction: one view direction everywhere, as an orthographic camera sees it. cameraPosition: from the camera to each texel's surface, as a perspective camera sees it; needs the position map."
+      "doc": "direction: one view direction everywhere, as an orthographic camera sees it. cameraPosition: from the camera to each texel's surface, as a perspective camera sees it. Needs the position map."
     },
     {
       "id": "camera",

@@ -79,7 +79,7 @@ void addRotation(Library& lib)
                  return Rot::of(Quat::slerp(a.quat(), b.quat(), t));
              return Rot{a.deg + (b.deg - a.deg) * t};
          });
-    over(lib.fn("rinterpTo", "interpolation", "One step of easing a rotator toward target per axis, the short way; a speed of 0 or less snaps."),
+    over(lib.fn("rinterpTo", "interpolation", "One step of easing a rotator toward target per axis, the short way. A speed of 0 or less snaps."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result", [](Rot c, Rot t, double dt, double s) {
              if (s <= 0.0)
                  return t;
@@ -138,7 +138,7 @@ void addRotation(Library& lib)
     over(lib.fn("rotatorToMatrix", "matrix", "A rotator as a rotation matrix."), "inRot", "result", [](Rot r) { return M4(r.mat()); });
 
     // Quats
-    over(lib.fn("makeQuat", "quat", "A quat from its components, normalised; all zero is the identity."), "x y z w=1", "result",
+    over(lib.fn("makeQuat", "quat", "A quat from its components, normalised. All zero is the identity."), "x y z w=1", "result",
          [](double x, double y, double z, double w) {
              Quat q(x, y, z, w);
              return q.sizeSquared() < 1e-12 ? Quat() : q.getNormalized();
@@ -186,7 +186,7 @@ void addRotation(Library& lib)
                  angle = -angle;
              return std::tuple{swing, twist, math::radiansToDegrees(angle)};
          });
-    over(lib.fn("qinterpTo", "interpolation", "One step of easing a quat toward target; a speed of 0 or less snaps."),
+    over(lib.fn("qinterpTo", "interpolation", "One step of easing a quat toward target. A speed of 0 or less snaps."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result", [](Quat c, Quat t, double dt, double s) { return math::qinterpTo(c, t, dt, s); });
     over(lib.fn("qinterpToConstant", "interpolation", "One step of turning a quat toward target at interpSpeed radians a second."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result",

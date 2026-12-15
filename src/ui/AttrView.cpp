@@ -251,6 +251,14 @@ void setChannelBoxEditsAll(bool on)
     notify();
 }
 
+bool channelBoxComponents() { return PrefStore::get().value(kFile, "/channelBoxComponents", true); }
+
+void setChannelBoxComponents(bool on)
+{
+    PrefStore::get().set(kFile, "/channelBoxComponents", on);
+    notify();
+}
+
 bool hintEnabled() { return PrefStore::get().value(kFile, "/multiEditHint", true); }
 
 void setHintEnabled(bool on)

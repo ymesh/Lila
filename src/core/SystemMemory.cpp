@@ -1,5 +1,7 @@
 #include "core/SystemMemory.h"
 
+#include <string>
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -14,14 +16,78 @@
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
+#include <mutex>
 #include <new>
 #include <unordered_map>
 #else
+#include <signal.h>
 #include <unistd.h>
 #endif
 
 namespace lila
 {
+std::string callStack(int skip, int depth)
+{
+#ifdef _WIN32
+    static std::mutex m;
+    std::scoped_lock lock(m);
+    static const bool init = SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+    (void)init;
+    void* frames[64];
+    const USHORT n = CaptureStackBackTrace(DWORD(skip + 1), DWORD(std::clamp(depth, 1, 64)), frames, nullptr);
+    std::string out;
+    alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 256];
+    for (USHORT i = 0; i < n; ++i)
+    {
+        auto* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
+        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym->MaxNameLen = 255;
+        out += SymFromAddr(GetCurrentProcess(), DWORD64(frames[i]), nullptr, sym) ? std::string(sym->Name) : std::string("?");
+        out += i + 1 < n ? " < " : "";
+    }
+    return out;
+#else
+    (void)skip;
+    (void)depth;
+    return {};
+#endif
+}
+
+unsigned long currentProcessId()
+{
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return (unsigned long)getpid();
+#endif
+}
+
+bool processRunning(unsigned long pid)
+{
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    if (!h)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD code = 0;
+    const bool running = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return running;
+#else
+    return pid != 0 && kill(pid_t(pid), 0) == 0;
+#endif
+}
+
+void hideFile(const std::filesystem::path& path)
+{
+#ifdef _WIN32
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES)
+        SetFileAttributesW(path.c_str(), attrs | FILE_ATTRIBUTE_HIDDEN);
+#else
+    (void)path;
+#endif
+}
+
 size_t physicalMemoryBytes()
 {
 #ifdef _WIN32
@@ -48,23 +114,16 @@ ProcessMemory processMemory()
     return out;
 }
 
-HeapUse heapUse()
-{
-    HeapUse out;
 #ifdef _WIN32
-    std::vector<HANDLE> heaps(64);
-    DWORD n = GetProcessHeaps(DWORD(heaps.size()), heaps.data());
-    if (n > heaps.size())
-    {
-        heaps.resize(n);
-        n = GetProcessHeaps(n, heaps.data());
-    }
-    heaps.resize(std::min<size_t>(n, heaps.size()));
-    for (HANDLE h : heaps)
+namespace
+{
+/** Adds one heap's blocks. False when the heap went away after it was listed (another thread destroyed it). */
+bool walkHeap(HANDLE h, HeapUse& out)
+{
+    __try
     {
         if (!HeapLock(h))
-            continue;
-        ++out.heaps;
+            return false;
         PROCESS_HEAP_ENTRY e{};
         while (HeapWalk(h, &e))
         {
@@ -84,7 +143,31 @@ HeapUse heapUse()
             }
         }
         HeapUnlock(h);
+        return true;
     }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        return false;
+    }
+}
+} // namespace
+#endif
+
+HeapUse heapUse()
+{
+    HeapUse out;
+#ifdef _WIN32
+    std::vector<HANDLE> heaps(64);
+    DWORD n = GetProcessHeaps(DWORD(heaps.size()), heaps.data());
+    if (n > heaps.size())
+    {
+        heaps.resize(n);
+        n = GetProcessHeaps(n, heaps.data());
+    }
+    heaps.resize(std::min<size_t>(n, heaps.size()));
+    for (HANDLE h : heaps)
+        if (walkHeap(h, out))
+            ++out.heaps;
 #endif
     return out;
 }

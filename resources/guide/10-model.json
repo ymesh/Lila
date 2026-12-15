@@ -1,0 +1,77 @@
+{
+  "goals": [
+    {"id": "model.hardSurface", "area": "model", "title": "Hard-surface model", "summary": "Build props and machines from primitives, with clean bevels on the hard edges.", "keywords": ["prop", "weapon", "mech", "box modeling", "polygon", "low poly", "boolean", "bevel"], "layout": "Model", "panel": "modelingToolkit", "docs": "essentials?id=advanced-modeling-tools",
+     "steps": [
+       {"action": "create.cube", "why": "Start from a primitive placed where you click."},
+       {"action": "mesh.extrude", "why": "Pull faces out to build the main forms."},
+       {"action": "mesh.insertLoop", "why": "Add edge loops where you need more control."},
+       {"action": "mesh.booleanUnion", "why": "Join, cut or intersect shapes instead of modelling the seams by hand."},
+       {"action": "modifier.autoBevel", "why": "Bevels the hard edges for you and updates as you keep modelling."},
+       {"action": "mesh.setNormalAngle", "why": "Sets smooth and hard edges from their angle so the shading reads right."}
+     ]},
+    {"id": "model.debevel", "area": "model", "title": "Live bevels on an imported mesh", "summary": "Swap the bevels baked into a mesh from another app for live ones you can change.", "keywords": ["debevel", "unbevel", "remove bevel", "chamfer", "import", "maya", "fbx", "hard surface"], "layout": "Model", "panel": "modelingToolkit",
+     "steps": [
+       {"action": "file.import", "why": "Bring in the mesh with its baked bevels."},
+       {"action": "mesh.debevel", "why": "Collapses the bevels to sharp edges and bevels them again live, at the width it measured."},
+       {"action": "debevel.editStrips", "why": "Add strips it missed or drop ones it should keep, with normal face selection."}
+     ]},
+    {"id": "model.clay", "area": "model", "title": "Rough shapes from blobs", "summary": "Sculpt rough forms from soft shapes that blend together, then turn them into a mesh.", "keywords": ["blob", "sdf", "metaball", "concept", "blockout", "organic"], "layout": "Model", "docs": "clay",
+     "steps": [
+       {"action": "clay.create", "why": "Start a clay object."},
+       {"action": "clay.addShape", "why": "Add shapes that blend into the ones already there."},
+       {"action": "clay.addCut", "why": "Carve shapes away."},
+       {"action": "clay.convert", "why": "Turn the clay into a mesh you can edit, sculpt or retopologise."}
+     ]},
+    {"id": "model.retopo", "area": "model", "title": "Retopology", "summary": "Make clean quad topology over a sculpt or a scan, automatically or by hand.", "keywords": ["retopo", "topology", "quads", "remesh", "low poly", "scan", "zremesher"], "layout": "Model", "panel": "topologyToolkit", "docs": "topology",
+     "steps": [
+       {"action": "mesh.quadRemesh", "why": "Gets you an automatic quad mesh in one step. Often that is enough.", "docs": "quad-remesh"},
+       {"action": "retopo.newMesh", "why": "Starts a hand-made retopo mesh that sticks to the selected high poly."},
+       {"action": "topo.strip", "why": "Draw strips of quads along the forms."},
+       {"action": "topo.patch", "why": "Fill a region with quads from its border."},
+       {"action": "topo.fillRest", "why": "Auto retopologise everything you haven't built by hand, following your Pencil guides."},
+       {"action": "topo.relax", "why": "Even out the spacing without pulling off the surface."},
+       {"action": "topo.qualityOverlay", "why": "Shows poles, stretched quads and gaps to fix."}
+     ]},
+    {"id": "model.curves", "area": "model", "title": "Curves, cables and pipes", "summary": "Draw curves and turn them into cables, pipes or swept shapes.", "keywords": ["spline", "bezier", "cable", "wire", "hose", "pipe", "strap", "rope", "sweep"], "layout": "Model", "panel": "curveToolkit", "docs": "curves",
+     "steps": [
+       {"action": "curve.bezierPen", "why": "Draw a curve point by point."},
+       {"action": "curve.cableTool", "why": "Hang a cable between two points and let it sag."},
+       {"action": "curve.pipeTool", "why": "Turn a curve into a pipe with bends and fittings."},
+       {"action": "curve.strapTool", "why": "Wrap a strap or belt over a surface."},
+       {"action": "curve.extrude", "why": "Sweep a profile along a curve for any other shape."}
+     ]},
+    {"id": "model.surfaces", "area": "model", "title": "Surfaces from curves", "summary": "Make smooth surfaces such as hulls and bottles from lofted and revolved curves.", "keywords": ["nurbs", "loft", "revolve", "lathe", "patch", "surface", "hull", "car"], "layout": "Model", "panel": "curveToolkit", "docs": "curves",
+     "steps": [
+       {"action": "curve.pencil", "why": "Sketch the profile curves."},
+       {"action": "curve.revolve", "why": "Spin a profile round an axis for round objects."},
+       {"action": "curve.loft", "why": "Skin a surface across several curves."},
+       {"action": "curve.network", "why": "Make a surface from a grid of crossing curves."},
+       {"action": "curve.patchFill", "why": "Close a gap between surfaces with a patch."}
+     ]},
+    {"id": "model.panels", "area": "model", "title": "Panel lines and plates", "summary": "Add panel seams and raised plates to armour, vehicles and sci-fi props.", "keywords": ["panel", "plates", "armor", "armour", "sci-fi", "greeble", "seams", "vehicle"], "layout": "Model", "docs": "panels",
+     "steps": [
+       {"action": "modifier.panelLayout", "why": "Lay out panel lines over the mesh."},
+       {"action": "modifier.plates", "why": "Turn the panels into separate plates with thickness."}
+     ]},
+    {"id": "model.reference", "area": "model", "title": "Model from reference", "summary": "Put concept art or photos in the views and model over them.", "keywords": ["reference", "blueprint", "image plane", "concept", "photo", "orthographic"], "layout": "Model", "docs": "reference-images",
+     "steps": [
+       {"action": "create.imagePlane", "why": "Place an image in the scene, such as a front or side view."},
+       {"action": "imagePlane.cut", "why": "Cut one sheet of views into a plane per view."},
+       {"action": "reference.addImages", "why": "Keep loose reference images floating beside the viewport."}
+     ]},
+    {"id": "model.reduce", "area": "model", "title": "Lower the polycount", "summary": "Cut the polygon count down for game meshes and LODs.", "keywords": ["decimate", "optimize", "optimise", "lod", "reduce", "polycount", "budget"], "layout": "Model", "panel": "modelingToolkit", "docs": "topology",
+     "steps": [
+       {"action": "modifier.decimate", "why": "Remove polygons and keep the silhouette."},
+       {"action": "edit.generateLods", "why": "Make a chain of LODs from the mesh."},
+       {"action": "mesh.quadRemesh", "why": "Rebuild as clean quads at a target count instead.", "docs": "quad-remesh"}
+     ]},
+    {"id": "model.print", "area": "model", "title": "3D print a model", "summary": "Check a model for printing, then hollow it and split it to fit your printer.", "keywords": ["print", "printing", "stl", "3mf", "resin", "slicer", "miniature"], "layout": "Print", "panel": "printToolkit", "docs": "3d-printing",
+     "steps": [
+       {"action": "print.check", "why": "Finds holes, flipped faces and other problems a slicer rejects."},
+       {"action": "print.thickness", "why": "Shows walls too thin to print."},
+       {"action": "print.overhang", "why": "Shows where the print needs supports."},
+       {"action": "print.hollow", "why": "Hollow the model to save material."},
+       {"action": "print.split", "why": "Cut it into parts that fit the build plate."}
+     ]}
+  ]
+}

@@ -109,7 +109,7 @@ SetGraphs openGroup(const std::string& address, const char* cmd)
 {
     const GraphAddress at = splitAddress(address);
     if (at.group.empty())
-        throw CommandError(std::string(cmd) + ": a texture set's own graph has no inputs or outputs; give a node group as \"" + at.set +
+        throw CommandError(std::string(cmd) + ": a texture set's own graph has no inputs or outputs. Give a node group as \"" + at.set +
                            "/Group\"");
     SetGraphs s;
     s.set = &setOf(at, cmd);
@@ -176,7 +176,7 @@ Collapsed collapse(Graph& outer, const ChannelList& extra, const std::vector<std
         if (!gn)
             throw CommandError(std::string(cmd) + ": no node '" + n + "' in " + outer.name);
         if (gn->type == kGroupInputType || gn->type == kGroupOutputType || gn->type == kMaterialOutputType)
-            throw CommandError(std::string(cmd) + ": " + n + " can't go in a group (Group Input, Group Output and Material Output stay put)");
+            throw CommandError(std::string(cmd) + ": " + n + " can't go in a group (Group Input, Group Output and Material Output can't be moved)");
         inner.nodes.push_back(*gn);
         lo = glm::min(lo, gn->position);
         hi = glm::max(hi, gn->position);
@@ -407,7 +407,7 @@ void registerGroupCommands()
         .doc = "Collapse nodes into a new node group of the set and put a Group node running it in their place. Links crossing the "
                "boundary become the group's inputs and outputs. Open it as \"Set/Group\". Returns {group, node}.",
         .positionalDoc = "set nodes...",
-        .flags = {{"name", "", T::String, "NodeGroup", "Name for the new group; made unique."}},
+        .flags = {{"name", "", T::String, "NodeGroup", "Name for the new group, made unique."}},
         .run = [](const Args& a) -> json {
             const std::string address = groupArg(a, 0, "texGroupNodes", "texture set");
             const std::string base = a.get<std::string>("name", "NodeGroup");
@@ -423,7 +423,7 @@ void registerGroupCommands()
 
     ops::registerCommand({
         .name = "texUngroup",
-        .doc = "Replace a Group node with the nodes of the group it runs, rewired in place. The group goes when nothing else runs it. "
+        .doc = "Replace a Group node with the nodes of the group it runs, rewired in place. The group is deleted if no other node runs it. "
                "Returns the added node names.",
         .positionalDoc = "set node",
         .run = [](const Args& a) -> json {
@@ -571,7 +571,7 @@ void registerGroupCommands()
         .positionalDoc = "group name",
         .flags = {{"label", "", T::String, nullptr, "Shown instead of the name."},
                   {"description", "", T::String, nullptr, "Tooltip."},
-                  {"subtype", "", T::String, nullptr, "Accepted for other node editors' inputs; texture inputs ignore it."},
+                  {"subtype", "", T::String, nullptr, "Accepted for other node editors' inputs. Texture inputs ignore it."},
                   {"panel", "", T::String, nullptr, "Panel it is listed under."},
                   {"min", "", T::Any, nullptr, "Hard minimum, or empty."},
                   {"max", "", T::Any, nullptr, "Hard maximum, or empty."},
@@ -711,7 +711,7 @@ void registerGroupCommands()
     ops::registerCommand({
         .name = "texSaveGroup",
         .doc = "Save a node group (\"Set/Group\") to the user's texture node library as a graph node, so Add Node offers it in every "
-               "scene; a set name saves the set to the material library instead. Returns the file path.",
+               "scene. A set name saves the set to the material library instead. Returns the file path.",
         .positionalDoc = "group",
         .undoable = false,
         .run = [](const Args& a) -> json {

@@ -58,7 +58,7 @@ struct MeshPush
     float wireWidth;    // meshWirePS: pixels
     GpuLight* lights; // the frame's fog (as a GpuFrame), then its lights
     uint lightCount;
-    uint lightPad; // the draw's lighting channel bits; 0 lights it with every light
+    uint lightPad; // the draw's lighting channel bits (0 lights it with every light); top bit: no shadows fall on it
     float4 extra;   // x: live bevel radius (cm), y: 1 when the bevel pass ran this frame
     float4 eye;     // xyz camera position, w the draw's offset toward the camera (cm, MeshDraw::drawOffset)
     float4 base;    // rgb base color (linear), a: roughness. Background: x blur lod, y saturation, z exposure
@@ -74,6 +74,9 @@ struct MeshPush
     uint* textureTable; // the frame's table: bindless texture handles, then style blocks
     uint2 maps;         // bindless: 16-bit table handles, x: base color | normal << 16, y: ORM | emissive << 16
 };
+
+// Through an integer: Intel and AMD shader compilers have crashed on a direct pointer-to-pointer cast.
+GpuFrame* frameOf(GpuLight* lights) { return (GpuFrame*)uint64_t(lights); }
 
 [[vk::push_constant]] MeshPush pc;
 
@@ -215,22 +218,32 @@ uint vtEntry(uint* pt, VtTile t, uint m, float2 f, out uint2 page)
     return pt[vtLevelBase(t, m) + page.y * pages.x + page.x];
 }
 
-float4 vtSlotSample(uint h, uint entry, VtTile t, uint m, float2 f, uint2 page)
+/** A resident page as its maps sample it: the slot, where in the chunk images, and how much of it shows over the next one. */
+struct VtSpot
 {
-    uint slot = entry & 0xffff;
-    uint chunk = slot / (kVtChunkSlots * kVtChunkSlots);
-    if (chunk >= (pc.textureTable[h] & 0xffff))
-        return float4(0.0, 0.0, 0.0, 1.0);
-    uint within = slot % (kVtChunkSlots * kVtChunkSlots);
+    uint slot;
+    bool found;
+    float2 uv;
+    float weight;
+};
+
+VtSpot vtSpot(uint entry, VtTile t, uint m, float2 f, uint2 page)
+{
+    VtSpot o;
+    o.slot = entry & 0xffff;
+    o.found = true;
+    uint within = o.slot % (kVtChunkSlots * kVtChunkSlots);
     float2 origin = float2(float(within % kVtChunkSlots), float(within / kVtChunkSlots)) * float(kVtSlot) + float(kVtBorder);
-    float2 p = origin + f * float2(vtLevelSize(t, m)) - float2(page * kVtPage);
-    uint index = pc.textureTable[h + 4 + chunk];
-    return materialTextures[NonUniformResourceIndex(index)].SampleLevel(p / float(kVtSlot * kVtChunkSlots), 0.0);
+    o.uv = (origin + f * float2(vtLevelSize(t, m)) - float2(page * kVtPage)) / float(kVtSlot * kVtChunkSlots);
+    o.weight = 1.0;
+    return o;
 }
 
 /** Level m as resident: the finest resident page at or above it, fading in over the next resident one up. */
-float4 vtLevel(uint h, uint* pt, VtTile t, float2 f, uint m)
+void vtLevel(uint* pt, VtTile t, float2 f, uint m, out VtSpot top, out VtSpot under)
 {
+    top = {};
+    under = {};
     uint2 page;
     uint l = m;
     uint e = 0;
@@ -241,19 +254,22 @@ float4 vtLevel(uint h, uint* pt, VtTile t, float2 f, uint m)
             break;
     }
     if (e == 0)
-        return float4(0.0, 0.0, 0.0, 1.0);
-    float4 c = vtSlotSample(h, e, t, l, f, page);
+        return;
+    top = vtSpot(e, t, l, f, page);
     float fade = float((e >> 16) & 0xff) / 255.0;
     if (fade >= 1.0)
-        return c;
+        return;
     for (uint k = l + 1; k < t.mips; ++k)
     {
         uint2 up;
         uint u = vtEntry(pt, t, k, f, up);
         if (u != 0)
-            return lerp(vtSlotSample(h, u, t, k, f, up), c, fade);
+        {
+            under = vtSpot(u, t, k, f, up);
+            top.weight = fade;
+            return;
+        }
     }
-    return c;
 }
 
 /** One pixel of each 4x4 cell (cycling over frames) asks for the page it would sample at its level. */
@@ -271,35 +287,78 @@ void vtFeedback(uint h, uint cell, uint m, VtTile t, float2 f)
     cells[index] = uint2(0x80000000 | (m << 24) | (cell << 16) | (pc.textureTable[h + 3] & 0xffff), page.x | (page.y << 16));
 }
 
-/** A virtual texture map at uv (V-up uv with the row flipped, as the vertex shader hands it on): trilinear over its levels. */
-float4 vtSample(uint h, float2 uv)
+/**
+ * Where the pixel's virtual texture is sampled. The maps of a texture set share one page table, so the walk through it,
+ * the dear part of a sample, is done for the first of them and the others only read their own image.
+ */
+static bool gVtKnown = false;
+static uint2 gVtTable = uint2(0, 0);
+static float2 gVtUv = float2(0, 0);
+static VtSpot gVtSpots[4]; // the finer level and what it fades over, then the coarser one's
+static float gVtBlend = 0.0;
+
+float4 vtRead(uint h, VtSpot s)
 {
+    uint chunk = s.slot / (kVtChunkSlots * kVtChunkSlots);
+    if (!s.found || chunk >= (pc.textureTable[h] & 0xffff))
+        return float4(0.0, 0.0, 0.0, 1.0);
+    uint index = pc.textureTable[h + 4 + chunk];
+    return materialTextures[NonUniformResourceIndex(index)].SampleLevel(s.uv, 0.0);
+}
+
+float4 vtReadLevel(uint h, VtSpot top, VtSpot under)
+{
+    float4 c = vtRead(h, top);
+    return top.weight < 1.0 ? lerp(vtRead(h, under), c, top.weight) : c;
+}
+
+void vtFind(uint h, float2 uv)
+{
+    gVtSpots[0] = gVtSpots[1] = gVtSpots[2] = gVtSpots[3] = {};
+    gVtBlend = 0.0;
     uint* pt = vtPageTable(h);
-    // Derivatives first, while every pixel of the quad is still here.
-    float2 duvx = gUvDx, duvy = gUvDy;
     if ((pc.textureTable[h] & kVtRepeat) != 0)
         uv = float2(frac(uv.x), 1.0 - frac(1.0 - uv.y));
     int col = int(floor(uv.x));
     int row = int(floor(1.0 - uv.y));
     if (col < 0 || col >= 10 || row < 0 || row >= 10)
-        return float4(0.0, 0.0, 0.0, 1.0);
+        return;
     uint cell = uint(row) * 10 + uint(col);
     VtTile t;
     t.base = pt[cell * 4];
     if (t.base == 0)
-        return float4(0.0, 0.0, 0.0, 1.0);
+        return;
     t.base -= 1;
     t.size = uint2(pt[cell * 4 + 1], pt[cell * 4 + 2]);
     t.mips = pt[cell * 4 + 3];
     float2 f = float2(frac(uv.x), frac(uv.y));
-    float2 dx = duvx * float2(t.size), dy = duvy * float2(t.size);
+    float2 dx = gUvDx * float2(t.size), dy = gUvDy * float2(t.size);
     float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)), 0.0, float(t.mips - 1));
     uint m = uint(floor(lod));
     float blend = lod - float(m);
     vtFeedback(h, cell, m, t, f);
-    float4 c = vtLevel(h, pt, t, f, m);
+    vtLevel(pt, t, f, m, gVtSpots[0], gVtSpots[1]);
     if (blend > 0.01 && m + 1 < t.mips)
-        c = lerp(c, vtLevel(h, pt, t, f, m + 1), blend);
+    {
+        vtLevel(pt, t, f, m + 1, gVtSpots[2], gVtSpots[3]);
+        gVtBlend = blend;
+    }
+}
+
+/** A virtual texture map at uv (V-up uv with the row flipped, as the vertex shader hands it on): trilinear over its levels. */
+float4 vtSample(uint h, float2 uv)
+{
+    uint2 table = uint2(pc.textureTable[h + 1], pc.textureTable[h + 2]);
+    if (!gVtKnown || any(table != gVtTable) || any(uv != gVtUv))
+    {
+        vtFind(h, uv);
+        gVtKnown = true;
+        gVtTable = table;
+        gVtUv = uv;
+    }
+    float4 c = vtReadLevel(h, gVtSpots[0], gVtSpots[1]);
+    if (gVtBlend > 0.0)
+        c = lerp(c, vtReadLevel(h, gVtSpots[2], gVtSpots[3]), gVtBlend);
     return c;
 }
 
@@ -421,9 +480,16 @@ static const uint kGreyBase = 1 << 18;  // the base colour map supplies opacity 
 static const uint kGrunge = 1 << 19;    // a grunge block (render::packGrunge) follows the style block
 static const uint kInstanceColor = 1 << 20; // some placement of the batch carries an instance colour
 static const uint kInstanceColor2 = 1 << 22; // the section takes the second tone (InstanceData::tint2)
+static const uint kTintBaseMap = 1 << 23;    // the base colour map multiplies the base colour
 
 /** The lean pipelines: the section reads no tangent, vertex colour or second uv (Renderer.cpp's leanPush). */
 [vk::constant_id(0)] const bool kLean = false;
+
+/**
+ * Pipelines for a default lit material (no style block or live bevel) in a frame with no lights, fog, sky, volumes or
+ * traced reflections: what those would add is zero, and a shader without them runs several times faster on some GPUs.
+ */
+[vk::constant_id(1)] const bool kPlain = false;
 
 struct VSIn
 {
@@ -574,6 +640,8 @@ struct Surface
 
 /** The shading model being lit (stylised.slang's kSkin and so on), and the frames the layered ones need. */
 static uint gModel = 0;
+
+bool isModel(uint model) { return !kPlain && gModel == model; }
 static float3 gStrand = float3(0, 1, 0);     // hair: along the strand
 static float3 gCoatNormal = float3(0, 0, 1); // clearcoat and eye: the smooth surface under the normal map
 // Extended materials (render::ExtendedShading), read once per pixel by extendedInputs.
@@ -613,7 +681,7 @@ float3 light(float3 n, float3 v, float3 l, float3 radiance, Surface s)
     float3 F = F_Schlick(s.f0, vh);
     float3 spec = D_GGX(nh, a) * V_SmithGGX(nv, nl, a) * F * nl;
     float3 diff = (1.0 - F) * s.diffuse / PI * nl;
-    if (gModel == kSkin)
+    if (isModel(kSkin))
     {
         // Light wraps further round the form where it scatters most, and two lobes give skin's sharp highlight over a broad sheen.
         float4 p = styleVec(2);
@@ -623,13 +691,13 @@ float3 light(float3 n, float3 v, float3 l, float3 radiance, Surface s)
         float a2 = saturate(a * 1.8);
         spec = 0.5 * (spec + D_GGX(nh, a2) * V_SmithGGX(nv, nl, a2) * F * nl);
     }
-    else if (gModel == kCloth)
+    else if (isModel(kCloth))
     {
         float4 p = styleVec(2);
         spec = p.rgb * D_Charlie(nh, max(p.w * p.w, 0.01)) * V_Neubelt(nv, nl) * nl;
         diff = s.diffuse / PI * nl;
     }
-    else if (gModel == kHair)
+    else if (isModel(kHair))
     {
         // Two highlights shifted apart along the strand (Scheuermann): a white primary and a base-coloured secondary.
         float4 p0 = styleVec(0);
@@ -640,11 +708,11 @@ float3 light(float3 n, float3 v, float3 l, float3 radiance, Surface s)
         spec = lerp(spec, kk, saturate(p0.z));
         diff = s.diffuse / PI * saturate(0.75 * dot(n, l) + 0.25);
     }
-    if (gModel == kExtended)
+    if (isModel(kExtended))
         extendedLight(n, v, l, h, nl, nv, nh, vh, a, F, s, spec, diff);
-    if (gModel == kClearcoat || gModel == kEye || (gModel == kExtended && gCoat.x > 0.0))
+    if (isModel(kClearcoat) || isModel(kEye) || (isModel(kExtended) && gCoat.x > 0.0))
     {
-        float2 coat = gModel == kEye ? styleVec(1).yz : gModel == kExtended ? gCoat : styleVec(0).zw;
+        float2 coat = isModel(kEye) ? styleVec(1).yz : isModel(kExtended) ? gCoat : styleVec(0).zw;
         float ac = max(coat.y * coat.y, 0.002);
         float3 hc = h;
         float nlc = saturate(dot(gCoatNormal, l));
@@ -729,7 +797,10 @@ static float gPixelDepth = 0.0;
  */
 float4 tracedReflection()
 {
-    if (((GpuFrame*)pc.lights)->reflection.x < 0.5)
+#ifdef LILA_BASIC
+    return float4(0, 0, 0, 0);
+#else
+    if (kPlain || frameOf(pc.lights)->reflection.x < 0.5)
         return float4(0, 0, 0, 0);
     uint w, h;
     reflectTex.GetDimensions(w, h);
@@ -749,6 +820,7 @@ float4 tracedReflection()
         total += bw;
     }
     return total > 0.0 ? sum / total : float4(0, 0, 0, 0);
+#endif
 }
 
 float3 imageBased(float3 n, float3 v, Surface s)
@@ -759,14 +831,14 @@ float3 imageBased(float3 n, float3 v, Surface s)
     // Multiple-scattering compensation (Fdez-Aguera): rough surfaces would otherwise lose energy.
     float3 energy = 1.0 + s.f0 * (1.0 / max(ab.x + ab.y, 1e-4) - 1.0);
     float3 rn = n;
-    if (gModel == kExtended && abs(gAnisotropy) > 1e-3)
+    if (isModel(kExtended) && abs(gAnisotropy) > 1e-3)
     {
         // Reflections stretch along the anisotropy direction: a normal bent toward the view across it (Filament).
         float3 b = cross(n, gAnisoT);
         float3 across = cross(b, v);
         rn = normalize(lerp(n, normalize(cross(across, b) + 1e-6), saturate(abs(gAnisotropy) * (1.0 - 0.5 * s.rough))));
     }
-    if (gModel == kHair)
+    if (isModel(kHair))
     {
         // Reflections stretch across the strand: reflect around a normal bent toward the view across it.
         float3 across = cross(gStrand, v);
@@ -774,7 +846,7 @@ float3 imageBased(float3 n, float3 v, Surface s)
     }
     float3 prefiltered = envSample(reflect(-v, rn), reflectionLod(s.rough));
     float3 irr = irradiance(toEnv(n));
-    if (gModel == kSkin)
+    if (isModel(kSkin))
     {
         // The scattered colour sees the light around the smooth surface rather than the bumps.
         float4 p = styleVec(2);
@@ -782,23 +854,23 @@ float3 imageBased(float3 n, float3 v, Surface s)
     }
     float3 diffuse = irr * s.diffuse * (1.0 - specular * energy) * multiBounce(s.ssao, s.diffuse);
     // Traced reflections stand in for the environment by their confidence; they carry their own occlusion.
-    const float4 traced = gModel == kHair || gModel == kCloth ? float4(0, 0, 0, 0) : tracedReflection();
+    const float4 traced = isModel(kHair) || isModel(kCloth) ? float4(0, 0, 0, 0) : tracedReflection();
     float3 reflected = prefiltered * specular * energy * specularOcclusion(nv, s.ssao, s.rough) * (1.0 - traced.a);
     const float3 tracedLight = traced.rgb * specular * energy;
-    if (gModel == kCloth)
+    if (isModel(kCloth))
     {
         float4 p = styleVec(2);
         float3 sheen = envSample(reflect(-v, n), clamp(p.w * pc.env.w, 0.0, pc.env.w));
         reflected = sheen * p.rgb * (0.25 + 0.75 * pow(1.0 - nv, 3.0)) * s.ssao;
     }
-    if (gModel == kExtended && any(gSheen.rgb > 0.0))
+    if (isModel(kExtended) && any(gSheen.rgb > 0.0))
     {
         float3 sheen = envSample(reflect(-v, n), clamp(gSheen.w * pc.env.w, 0.0, pc.env.w));
         reflected += sheen * gSheen.rgb * (0.25 + 0.75 * pow(1.0 - nv, 3.0)) * s.ssao;
     }
-    if (gModel == kClearcoat || gModel == kEye || (gModel == kExtended && gCoat.x > 0.0))
+    if (isModel(kClearcoat) || isModel(kEye) || (isModel(kExtended) && gCoat.x > 0.0))
     {
-        float2 coat = gModel == kEye ? styleVec(1).yz : gModel == kExtended ? gCoat : styleVec(0).zw;
+        float2 coat = isModel(kEye) ? styleVec(1).yz : isModel(kExtended) ? gCoat : styleVec(0).zw;
         float nvc = max(dot(gCoatNormal, v), 1e-4);
         float Fc = F_Schlick(float3(0.04), nvc).x * saturate(coat.x);
         float3 coatRefl = envSample(reflect(-v, gCoatNormal), clamp(max(coat.y, sqrt(gReflectionSweep)) * pc.env.w, 0.0, pc.env.w));
@@ -853,11 +925,15 @@ float shadowFilterRadius(GpuLight l, float2 at, float2 lo, float2 hi, float2 tex
 
 float shadowFactor(GpuLight l, uint index, float3 P, float3 ng)
 {
-    const float4 traced = ((GpuFrame*)pc.lights)->shadowing;
+    if ((pc.lightPad & 0x80000000u) != 0)
+        return 1.0;
+    const float4 traced = frameOf(pc.lights)->shadowing;
     float rt = 1.0;
+#ifndef LILA_BASIC
     for (uint c = 0; c < 4; ++c)
         if (uint(traced[c] + 0.5) == index + 1)
             rt = rtShadowTex.Load(int3(int2(gVtPixel), 0))[c];
+#endif
     // A traced light keeps a shadow map only for the heightfields, which the rays don't see.
     if (l.shadowRect.z <= 0.0 || rt <= 0.0)
         return rt;
@@ -913,6 +989,9 @@ void aerialAt(GpuFrame fr, int3 cell, out float3 light, out float3 transmit)
  */
 float3 applyAerialPerspective(GpuFrame fr, float3 c, float3 eye, float3 P)
 {
+#ifdef LILA_BASIC
+    return c;
+#else
     GpuAtmosphere* a = fr.atmosphere;
     float3 dir = normalize(P - eye);
     float origin = atmAerialOrigin(a, dir);
@@ -946,27 +1025,32 @@ float3 applyAerialPerspective(GpuFrame fr, float3 c, float3 eye, float3 P)
         transmit += t * w;
     }
     return c * transmit + light;
+#endif
 }
 
 /** The volumes in front of the opaque surface at screen position uv (0 to 1, as SV_Position runs). */
 float3 applyVolumes(float3 c, float2 uv)
 {
+#ifdef LILA_BASIC
+    return c;
+#else
     if (pc.lights == nullptr)
         return c;
-    GpuFrame* fr = (GpuFrame*)pc.lights;
+    GpuFrame* fr = frameOf(pc.lights);
     if (fr->volumes == nullptr)
         return c;
     uint2 size = uint2(fr->volumeWidth, fr->volumeHeight);
     uint2 p = min(uint2(saturate(uv) * float2(size)), size - 1);
     float4 v = fr->volumes[p.y * size.x + p.x];
     return c * v.a + v.rgb;
+#endif
 }
 
 float3 applyFog(float3 c, float3 eye, float3 P, bool aerial = true)
 {
     if (pc.lights == nullptr)
         return c;
-    GpuFrame fr = *(GpuFrame*)pc.lights;
+    GpuFrame fr = *frameOf(pc.lights);
     if (aerial && fr.aerial != nullptr)
         c = applyAerialPerspective(fr, c, eye, P);
     const float density = fr.fogColor.w;
@@ -1009,7 +1093,8 @@ float3 directLights(float3 n, float3 v, Surface s, float3 P, float3 ng)
         GpuLight l = pc.lights[k + 1];
         const uint packed = uint(l.position.w + 0.5);
         const uint kind = packed & 15;
-        if (pc.lightPad != 0 && ((packed >> 4) & pc.lightPad) == 0)
+        const uint channels = pc.lightPad & 0xFFFFF;
+        if (channels != 0 && ((packed >> 4) & channels) == 0)
             continue;
         float3 L;
         float atten = 1.0;
@@ -1194,7 +1279,7 @@ void applyGrunge(VSOut i, inout float3 baseColor, inout float roughTarget, inout
     const uint enabled = pc.textureTable[grungeBlock() + 2];
     if (enabled == 0)
         return;
-    const float3 world = i.worldPos + (pc.lights != nullptr ? ((GpuFrame*)pc.lights)->worldOffset.xyz : float3(0.0));
+    const float3 world = i.worldPos + (pc.lights != nullptr ? frameOf(pc.lights)->worldOffset.xyz : float3(0.0));
     const float3 up = pc.params.y > 0.5 ? float3(0, 0, 1) : float3(0, 1, 0);
     const float3 outlineColor = grungeVec(1).rgb;
     // Edge wear from the distance to the face's nearest sharp edge where it has one, else the vertex value.
@@ -1285,14 +1370,14 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
     }
     if ((flags & kVertexColorUnlit) != 0)
         return float4(fromDisplay(tintBack(vertexColor(i.color, flags), front), pc.gamma), 1.0);
-    const uint model = styleModel();
+    const uint model = kPlain ? kDefaultLit : styleModel();
     gModel = model;
     float2 uv = i.uv;
     float3 ng0 = normalize(i.normal);
     float3 tangentU = normalize(i.tangent.xyz - ng0 * dot(ng0, i.tangent.xyz) + 1e-7);
     float3 tangentV = cross(ng0, tangentU) * (i.tangent.w < 0.0 ? -1.0 : 1.0);
     float eyeRing = 0.0;
-    if (model == kEye)
+    if (isModel(kEye))
     {
         // The iris sits under the cornea: it shifts against the view by its depth, and darkens at its rim.
         float4 p0 = styleVec(0);
@@ -1302,11 +1387,13 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
         uv -= float2(dot(view, tangentU), -dot(view, tangentV)) * p0.w * 0.1 * inside;
         eyeRing = styleVec(1).x * smoothstep(p0.z * 0.6, p0.z, r) * inside;
     }
-    else if (model == kHair)
+    else if (isModel(kHair))
     {
         float rot = styleVec(0).w;
         gStrand = normalize(tangentV * cos(rot) + tangentU * sin(rot));
     }
+    else if (isModel(kToon))
+        gStrand = tangentV;
     float3 baseColor = pc.base.rgb;
     float opacity = pc.surface.z;
     // A matcap's base colour map is the lit sphere, looked up by the normal in matcapShade.
@@ -1314,7 +1401,7 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
     {
         float4 t = sampleMap(kBaseColorSlot, uv);
         if ((flags & kGreyBase) == 0)
-            baseColor = t.rgb;
+            baseColor = (flags & kTintBaseMap) != 0 ? baseColor * t.rgb : t.rgb;
         opacity *= t.a;
     }
     if ((flags & kInstanceColor) != 0)
@@ -1328,7 +1415,7 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
     if ((flags & kVertexColorShaded) != 0)
         baseColor *= vertexColor(i.color, flags);
     float grungeRough = 0.0, grungeRoughWeight = 0.0;
-    if (!kLean && (flags & kGrunge) != 0)
+    if (!kLean && !kPlain && (flags & kGrunge) != 0)
         applyGrunge(i, baseColor, grungeRough, grungeRoughWeight);
 #ifdef LILA_HEIGHTFIELD
     baseColor = lerp(baseColor, gTerrainBase.rgb, gTerrainBase.a);
@@ -1363,7 +1450,7 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
         n = normalize(lerp(n, gTerrainNormal.xyz, gTerrainNormal.w));
 #endif
     Stroke stroke = { float3(0, 0, 1), 0.5, 0.5 };
-    if (model == kPainterly && styleVec(0).z * styleVec(0).w > 0.0)
+    if (isModel(kPainterly) && styleVec(0).z * styleVec(0).w > 0.0)
     {
         stroke = painterlyStroke(i, ng, front);
         n = bendNormal(n, ng, stroke);
@@ -1373,9 +1460,9 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
     gCoatNormal = front || (flags & kOneSidedLighting) != 0 ? ng : -ng;
     float4 extSpecular = float4(1, 1, 1, 1); // colour times weight, ior
     float extTransmission = 0.0;
-    if (model == kExtended)
+    if (isModel(kExtended))
         extendedInputs(uv, n, tangentU, tangentV, extSpecular, extTransmission);
-    if (pc.extra.x > 0.0 && pc.extra.y > 0.5)
+    if (!kPlain && pc.extra.x > 0.0 && pc.extra.y > 0.5)
     {
         // The live bevel: the rounded normal replaces the surface's own under any normal map detail.
         float4 bevel = bevelTex.Load(int3(int2(i.pos.xy), 0));
@@ -1411,7 +1498,7 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
     metallic = saturate(metallic);
     s.diffuse = baseColor * (1.0 - metallic);
     s.f0 = lerp(float3(0.08 * pc.surface.y), baseColor, metallic);
-    if (model == kExtended)
+    if (isModel(kExtended))
     {
         // Specular 0.5 at IOR 1.5 is the default 4%; transmitted light leaves the diffuse.
         float r = (extSpecular.w - 1.0) / (extSpecular.w + 1.0);
@@ -1421,30 +1508,31 @@ float4 shadeMesh(VSOut i, bool front, Centers center)
 
     float3 v = normalize(pc.eye.xyz - i.worldPos);
     float3 c;
-    if (flatLighting() || model == kUnlit)
+    if (flatLighting() || isModel(kUnlit))
         c = baseColor;
-    else if (model == kMatcap)
+    else if (isModel(kMatcap))
         c = matcapShade(n, v, baseColor, flags) * s.ao * multiBounce(s.ssao, baseColor);
-    else if (model == kToon)
+    else if (isModel(kToon))
         c = toonShade(n, v, baseColor, s);
     else
     {
-        if (model == kPainterly)
+        if (isModel(kPainterly))
             painterlySurface(stroke, n, v, baseColor, metallic, s);
-        else if (model == kFoliage)
+        else if (isModel(kFoliage))
             foliageSurface(i, n, baseColor, metallic, s);
         c = environmentLighting() ? imageBased(n, v, s) : studioRig(n, v, s, pc.params.w > 2.5);
-        c += directLights(n, v, s, i.worldPos, front ? ng : -ng);
-        if (model == kFoliage)
+        if (!kPlain)
+            c += directLights(n, v, s, i.worldPos, front ? ng : -ng);
+        if (isModel(kFoliage))
             c = foliageLight(c, n, v, s);
     }
     float3 emissive = pc.emissive;
     if ((flags & kEmissiveMap) != 0)
         emissive *= sampleMap(kEmissiveSlot, i.uv).rgb;
     c += emissive;
-    if (model != kUnlit && model != kMatcap && !flatLighting())
+    if (!kPlain && model != kUnlit && model != kMatcap && !flatLighting())
         c = applyFog(c, pc.eye.xyz, i.worldPos);
-    if ((flags & kTranslucent) == 0)
+    if (!kPlain && (flags & kTranslucent) == 0)
     {
         float4 clip = mul(pc.viewProj, float4(i.worldPos, 1.0));
         c = applyVolumes(c, clip.xy / clip.w * 0.5 + 0.5);
@@ -1531,6 +1619,24 @@ float4 prepassPS(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     return float4((front ? n : -n) * (2.0 - rough), pc.extra.x);
 }
 
+/** ink.slang's id: instance + 1 in the low 21 bits, the material's ink slot (lightPad bits 20-30) in the high 11. */
+[shader("fragment")]
+uint inkIdPS(VSOut i) : SV_Target
+{
+    if ((pc.flags & kMasked) != 0)
+    {
+        gVtPixel = uint2(i.pos.xy);
+        gUvDx = ddx(i.uv);
+        gUvDy = ddy(i.uv);
+        float opacity = pc.surface.z;
+        if ((pc.flags & kBaseColorMap) != 0)
+            opacity *= sampleMap(kBaseColorSlot, EvaluateAttributeAtCentroid(i.uv)).a;
+        if (opacity < pc.surface.w)
+            discard;
+    }
+    return ((i.instance + 1u) & 0x1FFFFFu) | (((pc.lightPad >> 20) & 0x7FFu) << 21);
+}
+
 struct BgOut
 {
     float4 pos : SV_Position;
@@ -1547,6 +1653,17 @@ BgOut backgroundVS(uint vid: SV_VertexID)
     return o;
 }
 
+/** The volumes over whatever the pass cleared to, for frames that draw no environment behind them. Premultiplied. */
+[shader("fragment")]
+float4 volumesOverPS(BgOut i) : SV_Target
+{
+    GpuFrame* fr = frameOf(pc.lights);
+    uint2 size = uint2(fr->volumeWidth, fr->volumeHeight);
+    uint2 p = min(uint2(saturate(i.ndc * 0.5 + 0.5) * float2(size)), size - 1);
+    float4 v = fr->volumes[p.y * size.x + p.x];
+    return float4(sceneCompress(v.rgb * pc.params.x), 1.0 - v.a);
+}
+
 [shader("fragment")]
 float4 backgroundPS(BgOut i) : SV_Target
 {
@@ -1556,8 +1673,10 @@ float4 backgroundPS(BgOut i) : SV_Target
 
     float3 c;
     GpuAtmosphere* atmosphere = nullptr;
+#ifndef LILA_BASIC
     if (pc.lights != nullptr)
-        atmosphere = ((GpuFrame*)pc.lights)->atmosphere;
+        atmosphere = frameOf(pc.lights)->atmosphere;
+#endif
     if (atmosphere != nullptr)
         c = atmSkyColor(atmosphere, rd);
     else

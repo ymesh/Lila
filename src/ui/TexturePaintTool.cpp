@@ -128,12 +128,12 @@ constexpr ToolKind kTools[] = {
     {"sharpen", "Sharpen", "Crispens the paint.", "focus-2"},
     {"clone", "Clone", "Copies from the clone source: Ctrl+Alt+click sets it.", "copy"},
     {"heal", "Heal", "Clones detail, keeping the colour around it: Ctrl+Alt+click sets the source.", "bandage"},
-    {"path", "Path", "Click points on the surface (drag to curve), Enter paints along them; drag a point afterwards to repaint.", "ease-in-control-point"},
+    {"path", "Path", "Click points on the surface (drag to curve), Enter paints along them. Drag a point afterwards to repaint.", "ease-in-control-point"},
     {"reveal", "Reveal", "Paints a picture in through the brush, pinned to the screen or laid on the uvs.", "photo-scan"},
     {"gradient", "Gradient", "Drag from where it paints fully to where it fades out: linear, radial, reflected or angle.", "transition-right"},
     {"select", "Selection", "Draw a lasso, polygon or rectangle to mask the active layer: Shift adds, Ctrl subtracts.", "lasso"},
-    {"pick", "Picker", "Click the mesh to take every channel's value there; Shift+click keeps it as a swatch.", "color-picker"},
-    {"fill", "Fill", "Click to fill what the Fill mode picks (the highlight shows it); drag a box to fill everything in it; hold Tab and drag to fill each one the cursor passes over.", "bucket-droplet"},
+    {"pick", "Picker", "Click the mesh to take every channel's value there. Shift+click keeps it as a swatch.", "color-picker"},
+    {"fill", "Fill", "Click to fill what the Fill mode picks (the highlight shows it). Drag a box to fill everything in it. Hold Tab and drag to fill each one the cursor passes over.", "bucket-droplet"},
     {"project", "Projection", "Paint on the screen-space paint buffer, then Enter projects it into every visible texel.", "photo"},
 };
 
@@ -1122,7 +1122,7 @@ public:
         mFlow = new QComboBox(this);
         mFlow->setEditable(true);
         mFlow->addItems({"normal", "strokeDir"});
-        mFlow->setToolTip("Direction: the channel written; any channel but normal gets a flow map");
+        mFlow->setToolTip("Direction: the channel written. Any channel but normal gets a flow map");
         auto* dirRow = new QHBoxLayout;
         dirRow->addWidget(mTilt);
         dirRow->addWidget(mFlow, 1);
@@ -1132,10 +1132,10 @@ public:
         mNormalMode->addItem("Lower", "lower");
         mNormalMode->addItem("Bump", "bump");
         mNormalMode->addItem("Stamp", "stamp");
-        mNormalMode->setToolTip("Raise and Lower paint a flat raised or sunken shape (in the set's height, made into normals), "
-                                "its edge the brush's falloff. Bump presses a bump per dab; Stamp lays a normal map");
+        mNormalMode->setToolTip("Raise and Lower paint a flat raised or sunken shape (in the set's height, as normals). "
+                                "Its edge is the brush's falloff. Bump presses a bump per dab, Stamp lays a normal map");
         mIntensity = settingSpin(this, -4.0, 4.0, 0.1, 2, "Raise and Lower: how high, in height units (1 is the set's Height Depth). "
-                                                         "Bump and Stamp: strength; negative digs");
+                                                         "Bump and Stamp: strength, negative digs");
         auto* normalRow = new QHBoxLayout;
         normalRow->addWidget(mNormalMode);
         normalRow->addWidget(mIntensity);
@@ -1149,7 +1149,7 @@ public:
         stampRow->addWidget(browseStamp);
         mStampRow = addRow(form, "Stamp", stampRow);
         mFilterRadius = settingSpin(this, 0.5, 64.0, 0.5, 1, "Blur, sharpen and heal: kernel radius in texels");
-        mAmount = settingSpin(this, 0.0, 8.0, 0.1, 2, "Smudge: reach in brush radii; sharpen: strength");
+        mAmount = settingSpin(this, 0.0, 8.0, 0.1, 2, "Reach in brush radii for smudge, strength for sharpen");
         auto* filterRow = new QHBoxLayout;
         filterRow->addWidget(mFilterRadius);
         filterRow->addWidget(mAmount);
@@ -1185,7 +1185,7 @@ public:
         mReveal->setToolTip("The picture the brush reveals: click to pick another");
         mRevealSpace = new controls::Segmented(this);
         mRevealSpace->setObjectName("revealSpace");
-        mRevealSpace->add("Screen", {}, "Screen: the picture is pinned to the view; paint it onto whatever is under it", 0);
+        mRevealSpace->add("Screen", {}, "Screen: the picture is pinned to the view, paint it onto whatever is under it", 0);
         mRevealSpace->add("UV", {}, "UV: the picture lies on the uvs, tiled by Scale", 1);
         auto* revealClear = new QToolButton(this);
         revealClear->setObjectName("revealClear");
@@ -1251,7 +1251,7 @@ public:
         mQuickMask->setObjectName("quickMask");
         mQuickMask->setText("Quick Mask");
         mQuickMask->setCheckable(true);
-        mQuickMask->setToolTip("Quick Mask: while on, strokes paint a temporary mask; once off, every stroke stays inside it");
+        mQuickMask->setToolTip("Quick Mask: while on, strokes paint a temporary mask. Once off, strokes only paint inside it");
         auto* clearQuick = new QToolButton(this);
         clearQuick->setObjectName("clearQuickMask");
         clearQuick->setIcon(icon("x"));
@@ -1263,7 +1263,7 @@ public:
         mQuickOverlay->setCheckable(true);
         mQuickOverlay->setAutoRaise(true);
         mQuickOverlay->setChecked(quickMaskOverlay::style().shown);
-        mQuickOverlay->setToolTip("Overlay: tint what the quick mask leaves out (colour and opacity in Preferences > General > Textures)");
+        mQuickOverlay->setToolTip("Overlay: tint what the quick mask leaves out (colour and opacity in Preferences > Viewport > Quick Mask)");
         connect(mQuickOverlay, &QToolButton::toggled, this, [](bool on) { quickMaskOverlay::setShown(on); });
         // The action, the command and Preferences flip it too.
         const int overlayListener = PrefStore::get().onChanged([button = QPointer<QToolButton>(mQuickOverlay)](const std::string&) {
@@ -1366,7 +1366,7 @@ public:
         image->setToolTip("Lay a picture on the buffer to project (decals, photo detail)");
         auto* editor = new QPushButton("Edit...", this);
         editor->setObjectName("imageEditor");
-        editor->setToolTip("Edit in Image Editor: open what the view shows in your image editor; each save projects back from this view");
+        editor->setToolTip("Edit in Image Editor: open what the view shows in your image editor. Each save projects back from this view");
         auto* patch = new QPushButton("Patch Fill", this);
         patch->setObjectName("patchFill");
         patch->setToolTip("Patch Fill: paint over what to remove, then rebuild it from what the view shows around it; Project lays it on");
@@ -1488,7 +1488,7 @@ public:
                 hi->setEnabled(on->isChecked());
             });
         }
-        mLimitFacing = settingSpin(this, 0.0, 1.0, 0.05, 2, "Fade out surfaces turned away from the view; 0 paints them all");
+        mLimitFacing = settingSpin(this, 0.0, 1.0, 0.05, 2, "Fade out surfaces turned away from the view. 0 paints them all");
         mLimitRows.push_back(addRow(form, "Facing", mLimitFacing));
         connect(mLimitFacing, &QDoubleSpinBox::valueChanged, this, [this](double v) {
             if (v > 0.0)
@@ -1752,8 +1752,12 @@ public:
             mLimitGroup->addItem("Any");
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, g] : tex::readSettings(*set).faceGroups.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, g] : settings.faceGroups.items())
                     mLimitGroup->addItem(QString::fromStdString(name));
+            }
             mLimitGroup->setCurrentText(QString::fromStdString(s.limits.value("group", std::string("Any"))));
         }
         {
@@ -1762,8 +1766,12 @@ public:
             mViews->addItem("Current");
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, v] : tex::readSettings(*set).projectionViews.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, v] : settings.projectionViews.items())
                     mViews->addItem(QString::fromStdString(name));
+            }
         }
         mSelectMode->setCurrent(s.selectMode == "polygon" ? 1 : s.selectMode == "rect" ? 2 : 0);
         mReveal->setText(s.revealImage.empty() ? QString("None") : QFileInfo(QString::fromStdString(s.revealImage)).completeBaseName());
@@ -1781,8 +1789,12 @@ public:
             mGroups->clear();
             const std::string setName = currentTextureSet();
             if (scene::Node* set = setName.empty() ? nullptr : tex::findSet(scene::Graph::current(), setName))
-                for (const auto& [name, g] : tex::readSettings(*set).faceGroups.items())
+            {
+                // Held: items() only refers to the settings it iterates.
+                const tex::SetSettings settings = tex::readSettings(*set);
+                for (const auto& [name, g] : settings.faceGroups.items())
                     mGroups->addItem(QString::fromStdString(name));
+            }
             mGroups->setCurrentText(keep);
             mLock->setChecked(s.lockedGroups.contains(mGroups->currentText().toStdString()));
             mLock->setEnabled(mGroups->count() > 0);
@@ -2096,7 +2108,7 @@ private:
             UndoChunk chunk("Edit Brush Material");
             const std::string made = createSet(e->meta.name);
             ops::execute("applyLibraryMaterial", {{"args", {id}}, {"set", made}, {"scale", false}}, CallSource::UI);
-            log::info("Copied {} into the scene as {} to edit its nodes; the brush paints the copy", e->meta.name, made);
+            log::info("Copied {} into the scene as {} to edit its nodes. The brush paints the copy", e->meta.name, made);
             useMaterial("scene/" + made);
             openTextureSet(made);
         }
@@ -2580,7 +2592,7 @@ public:
         if (mGradientDrag)
         {
             mGradientTo = e->position();
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (mBufferDrag != BufferDrag::None)
@@ -2600,28 +2612,30 @@ public:
             if (mOver && mOver->set != kNoNode)
                 sweepFill(*mOver);
             updateFillHover();
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (mFillPress && (e->buttons() & Qt::LeftButton))
         {
             mMarqueeTo = e->position();
             mMarquee = mMarquee || (mMarqueeTo - mMarqueeFrom).manhattanLength() > 4;
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (e->buttons() == Qt::NoButton)
         {
             mOver = pick(mHover, view);
-            if (mOver && mOver->set != kNoNode && mOver->set != mWarmedSet)
+            if (mOver && mOver->set != kNoNode && (mOver->set != mWarmedSet || mOver->paint.get() != mWarmedMesh))
                 if (scene::Node* set = scene::Graph::current().node(mOver->set))
                 {
-                    mWarmedSet = set->id();
-                    warmGraph(*set);
+                    if (mOver->paint.get() != std::exchange(mWarmedMesh, mOver->paint.get()))
+                        rp::prewarmTarget(scene::Graph::current(), *set, mOver->meshPath);
+                    if (mOver->set != std::exchange(mWarmedSet, set->id()))
+                        warmGraph(*set);
                 }
             updateFillHover();
         }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
         return false;
     }
 
@@ -3621,7 +3635,7 @@ private:
     {
         if (p.source.is_object() && p.source.value("library", std::string()) == "scene/" + set.name())
         {
-            log::warn("Texture paint: {} can't paint through itself; painting the channel values instead", set.name());
+            log::warn("Texture paint: {} can't paint through itself, painting the channel values instead", set.name());
             p.source = json();
         }
         dropMissingChannels(p, set);
@@ -3999,7 +4013,7 @@ private:
         }
         mRecord.dabs.insert(mRecord.dabs.end(), mPending.begin(), mPending.end());
         mPending.clear();
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
     }
 
     /** How many meshes strokes reach, for the status line: the selected ones, else all. */
@@ -4084,7 +4098,7 @@ private:
         if (!mPanel)
             return;
         scene::Graph& g = scene::Graph::current();
-        QString text = reachLabel() == "all" ? "No texture set under the brush" : "No texture set under the brush; only the selected meshes take paint";
+        QString text = reachLabel() == "all" ? "No texture set under the brush" : "No texture set under the brush, only the selected meshes take paint";
         if (scene::Node* set = g.node(mStroking ? mTarget.set : (mOver ? mOver->set : kNoNode)))
         {
             auto it = gLayers.find(set->id());
@@ -4564,7 +4578,7 @@ private:
             QProcess::startDetached(QString::fromStdString(editor), {QString::fromStdString(file)});
         else
             QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(file)));
-        log::info("Texture paint: editing {} in the image editor; each save projects it back", file);
+        log::info("Texture paint: editing {} in the image editor, each save projects it back", file);
     }
 
     /** Patch Fill in screen space: what is painted in the buffer is the hole, rebuilt from the view's own picture around it. */
@@ -4894,6 +4908,8 @@ private:
     QPointer<TexturePaintPanel> mPanel;
     /** The set the hover last compiled the next graph for. */
     NodeId mWarmedSet = kNoNode;
+    /** The paint mesh last warmed up, for telling it apart only: a new or edited mesh under the cursor is warmed again. */
+    const void* mWarmedMesh = nullptr;
     /** Fill: the region a click fills, on the hovered mesh, and the press waiting to become a click or a box. */
     std::vector<uint32_t> mFillTris;
     std::shared_ptr<const tp::PaintMesh> mFillPaint;
@@ -5183,9 +5199,10 @@ void registerTexturePaintUi()
                   .label = "Texture Paint",
                   .category = "Texture",
                   .run = [] { startTexturePaint(); },
-                  .doc = "Paint material channels into the texture set under the brush, in texture space across UV seams: paint, direction, "
-                         "normal bumps and stamps, smudge, blur, sharpen, clone, heal, fills, particle brushes, library materials, and a "
-                         "screen-space projection buffer. Each stroke is one undo step and is kept as a record the layer can re-rasterise.",
+                  .doc = "Paint material channels into the texture set under the brush, in texture space across UV seams. "
+                         "The brushes are paint, direction, normal bumps and stamps, smudge, blur, sharpen, clone and heal. There are also "
+                         "fills, particle brushes, library materials, and a screen-space projection buffer. "
+                         "Each stroke is one undo step and is kept as a record the layer can re-rasterise.",
                   .python = "lila.ui.run_action(\"tex.paint\")"});
     auto layerAction = [](const char* id, const char* label, const char* command, const char* doc) {
         actions::add({.id = id,
@@ -5225,7 +5242,7 @@ void registerTexturePaintUi()
                           brushChanged();
                       },
                   .doc = "Show or hide the tint over what the quick mask leaves out, on the meshes and in the 2D View. Its colour and "
-                         "opacity are in Preferences > General > Textures.",
+                         "opacity are in Preferences > Viewport > Quick Mask.",
                   .checked = [] { return quickMaskOverlay::style().shown; },
                   .icon = "eye",
                   .keywords = {"quick mask", "mask overlay", "selection tint", "rubylith"}});
@@ -5243,8 +5260,8 @@ void registerTexturePaintUi()
                               list.push_back(f.toStdString());
                           actions::run({{"command", "texMaterialFromMaps"}, {"args", list}});
                       },
-                  .doc = "Make library materials from texture maps: each file's channel is read from its name (base colour, roughness, "
-                         "normal in either convention, packed ORM and more), and files that differ only by it make one material.",
+                  .doc = "Make library materials from texture maps. Each file's channel is read from its name (base colour, roughness, "
+                         "normal in either convention, packed ORM and more). Files that differ only by it make one material.",
                   .python = "texMaterialFromMaps(\"C:/maps/Rock_BaseColor.png\", \"C:/maps/Rock_Normal.png\")",
                   .keywords = {"import maps", "texture maps", "pbr maps", "create material"}});
     actions::add({.id = "tex.materialsFromFolder",
@@ -5305,7 +5322,7 @@ void registerTexturePaintUi()
                               log::info("Patch Fill: no mesh selected, so patches come from all of uv space, not just the hole's own islands");
                           actions::run({{"command", "texPatchFill"}, {"args", call}});
                       },
-                  .doc = "Fill the selection on the active paint layer from patches of what is around it, in every channel: it lands as a new "
+                  .doc = "Fill the selection on the active paint layer from patches of what is around it, in every channel. It makes a new "
                          "fill layer masked to the selection. With the mesh selected, patches come only from the uv islands the selection is on.",
                   .python = "texPatchFill(\"Crate\", holeUv=[[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]], mesh=\"|crate\")",
                   .keywords = {"content aware", "heal", "remove", "clone", "fill hole", "patch"}});
@@ -5418,7 +5435,7 @@ void registerTexturePaintUi()
     ops::registerCommand({
         .name = "texPaintStencil",
         .doc = "The texture paint tool's stencil: a picture pinned to the screen that strokes and the projection buffer paint through. "
-               "A file sets it (an empty one clears it); the flags change it. mode mask scales each stroke by the picture's brightness, "
+               "A file sets it (an empty one clears it). The flags change it. mode mask scales each stroke by the picture's brightness, "
                "color paints its colours into Base Color. Returns {file, mode, invert, tile, offset, scale, rotation}.",
         .positionalDoc = "[file]",
         .flags = {{"mode", "", ArgType::String, nullptr, "mask or color.", {"mask", "color"}},

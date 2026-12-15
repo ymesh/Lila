@@ -220,7 +220,7 @@ inline std::vector<FlagDef> withFlags(std::vector<FlagDef> base, const std::vect
     return base;
 }
 
-inline FlagDef chFlag() { return {"constructionHistory", "ch", ArgType::Bool, true, "Keep the history node so its settings stay live."}; }
+inline FlagDef chFlag() { return {"constructionHistory", "ch", ArgType::Bool, true, "Keep the history node so you can edit its settings."}; }
 
 /** Bakes what a history node makes into its destination and drops the node. */
 inline void bake(scene::Graph& g, scene::Node& op, const scene::PlugRef& dst)

@@ -18,6 +18,7 @@ bool sameStyle(const MaterialStyle& a, const MaterialStyle& b)
            a.boilOffset == b.boilOffset && a.toonShadowColor == b.toonShadowColor && a.toonLightTint == b.toonLightTint &&
            a.toonThreshold == b.toonThreshold && a.toonSoftness == b.toonSoftness && a.toonOuterOffset == b.toonOuterOffset &&
            a.toonOuterColor == b.toonOuterColor && a.rimColor == b.rimColor && a.rimWidth == b.rimWidth && a.rimStrength == b.rimStrength &&
+           a.toonHairBand == b.toonHairBand && a.toonBandWidth == b.toonBandWidth && a.toonBandShift == b.toonBandShift &&
            a.foliageBottomColor == b.foliageBottomColor && a.foliageTopColor == b.foliageTopColor && a.foliageGradient == b.foliageGradient &&
            a.foliageBottomShadow == b.foliageBottomShadow && a.foliageTopHighlight == b.foliageTopHighlight &&
            a.foliageTranslucency == b.foliageTranslucency && a.foliageWrap == b.foliageWrap && a.strokeMap == b.strokeMap;
@@ -29,7 +30,8 @@ bool sameMaterial(const Material& a, const Material& b)
            a.specular == b.specular && a.opacityClip == b.opacityClip && a.emissive == b.emissive && a.flags == b.flags &&
            a.baseColorMap == b.baseColorMap && a.normalMap == b.normalMap && a.ormMap == b.ormMap && a.emissiveMap == b.emissiveMap &&
            a.heightMap == b.heightMap && a.displacementDepth == b.displacementDepth && a.displacementMid == b.displacementMid && a.ext == b.ext &&
-           sameStyle(a.style, b.style) && (a.grunge == b.grunge || (a.grunge && b.grunge && *a.grunge == *b.grunge));
+           sameStyle(a.style, b.style) && (a.grunge == b.grunge || (a.grunge && b.grunge && *a.grunge == *b.grunge)) && a.inkKey == b.inkKey &&
+           a.inkOff == b.inkOff && a.inkWidth == b.inkWidth && a.inkColor == b.inkColor;
 }
 
 /** Highlighted placements sort last within a wire batch. */
@@ -47,6 +49,7 @@ struct ShadedKey
     float roughness;
     float wireWidth;       // 0 unless the mesh shader draws the wire
     float drawOffset;
+    uint32_t shadows;      // DrawNoCast and DrawNoReceive
 
     bool operator==(const ShadedKey&) const = default;
 };
@@ -160,7 +163,7 @@ DrawBatches batchDraws(const FrameState& s, bool shaderWire)
         if ((d.flags & DrawShaded) && !d.mesh->indices.empty())
         {
             const ShadedKey key{d.mesh.get(), uint32_t(d.vertexColors) | uint32_t(d.colorChannel) << 8, d.baseColor, d.roughness,
-                                wireDrawnInShader(d, shaderWire) ? std::max(d.wireWidth, 1.0f) : 0.0f, d.drawOffset};
+                                wireDrawnInShader(d, shaderWire) ? std::max(d.wireWidth, 1.0f) : 0.0f, d.drawOffset, d.flags & (DrawNoCast | DrawNoReceive)};
             std::vector<size_t>& candidates = shadedIndex[key];
             size_t batch = SIZE_MAX;
             for (size_t c : candidates)
@@ -196,9 +199,12 @@ DrawBatches batchDraws(const FrameState& s, bool shaderWire)
             total += placements(*d);
     out.instances.reserve(total);
     out.translations.reserve(total);
-    auto place = [&out](const glm::dmat4& world, const glm::vec4& color, const glm::vec4& tint, const glm::vec4& tint2) {
+    out.instanceDraw.reserve(total);
+    const MeshDraw* first = s.meshes.data();
+    auto place = [&out, first](const MeshDraw* d, const glm::dmat4& world, const glm::vec4& color, const glm::vec4& tint, const glm::vec4& tint2) {
         out.instances.push_back({glm::mat4(world), color, tint, tint2});
         out.translations.push_back(glm::dvec3(world[3]));
+        out.instanceDraw.push_back(uint32_t(d - first));
     };
 
     for (const auto& members : shadedMembers)
@@ -212,10 +218,10 @@ DrawBatches batchDraws(const FrameState& s, bool shaderWire)
             if ((d->instanceColors && !d->instanceColors->empty()) || (d->instanceColors2 && !d->instanceColors2->empty()))
             {
                 b.tinted = true;
-                forEachPlacement(*d, [&](const glm::dmat4& world, size_t k) { place(world, color, tintOf(*d, k), tint2Of(*d, k)); });
+                forEachPlacement(*d, [&](const glm::dmat4& world, size_t k) { place(d, world, color, tintOf(*d, k), tint2Of(*d, k)); });
             }
             else
-                forEachPlacement(*d, [&](const glm::dmat4& world, size_t) { place(world, color, glm::vec4(0.0f), glm::vec4(0.0f)); });
+                forEachPlacement(*d, [&](const glm::dmat4& world, size_t) { place(d, world, color, glm::vec4(0.0f), glm::vec4(0.0f)); });
         }
         b.count = uint32_t(out.instances.size()) - b.first;
         out.shaded.push_back(b);
@@ -227,7 +233,7 @@ DrawBatches batchDraws(const FrameState& s, bool shaderWire)
         for (const MeshDraw* d : members)
         {
             const glm::vec4 color = wireColor(s, *d);
-            forEachPlacement(*d, [&](const glm::dmat4& world, size_t) { place(world, color, glm::vec4(0.0f), glm::vec4(0.0f)); });
+            forEachPlacement(*d, [&](const glm::dmat4& world, size_t) { place(d, world, color, glm::vec4(0.0f), glm::vec4(0.0f)); });
         }
         b.count = uint32_t(out.instances.size()) - b.first;
         out.wire.push_back(b);

@@ -27,6 +27,8 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <functional>
+#include <utility>
 #include <climits>
 #include <map>
 #include <memory>
@@ -34,9 +36,28 @@
 
 namespace lila::ui
 {
+bool dockDragActive()
+{
+    return qobject_cast<QDockWidget*>(QWidget::mouseGrabber()) != nullptr;
+}
+
 namespace
 {
 constexpr int kTitleHeight = 26;
+
+/** Runs f once no dock is being dragged: mid-drag, Qt's layout holds a copy of itself that shares the live layout's items. */
+void whenNoDockDrag(QObject* context, std::function<void()> f, int delay = 0)
+{
+    QTimer::singleShot(delay, context, [context, f = std::move(f)]() mutable {
+        if (dockDragActive())
+            whenNoDockDrag(context, std::move(f), 50);
+        else
+            f();
+    });
+}
+
+/** Dynamic property on an own-column dock: the side area it was last docked in. */
+constexpr const char* kColumnArea = "lilaColumnArea";
 /** How visible the title bar's buttons are until the pointer reaches the bar. */
 constexpr qreal kDimButtons = 0.4;
 
@@ -273,9 +294,15 @@ void arrangeOwnColumn(QDockWidget* dock)
     auto* window = qobject_cast<QMainWindow*>(dock->parentWidget());
     if (gArrangingColumns || !window || !window->isVisible() || dock->isFloating() || !dock->isVisible())
         return;
+    if (dockDragActive())
+    {
+        whenNoDockDrag(dock, [dock] { arrangeOwnColumn(dock); });
+        return;
+    }
     const Qt::DockWidgetArea area = window->dockWidgetArea(dock);
     if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea)
         return;
+    dock->setProperty(kColumnArea, int(area));
     // Tabbed in with ordinary panels on purpose: leave it in their column.
     const QList<QDockWidget*> tabs = window->tabifiedDockWidgets(dock);
     if (!std::all_of(tabs.begin(), tabs.end(), keepsOwnColumn))
@@ -415,15 +442,15 @@ void arrangeOwnColumn(QDockWidget* dock)
     });
 }
 /**
- * An own-column dock closing hands its width back to the viewport rather than to the columns beside it. Called as it
- * hides, while the other columns still have their widths.
+ * An own-column dock closing or floating out hands its width back to the viewport rather than to the columns beside
+ * it. Called as it hides or floats, while the other columns still have their widths.
  */
-void keepColumnWidths(QDockWidget* dock)
+void keepColumnWidths(QDockWidget* dock, bool floated = false)
 {
     auto* window = qobject_cast<QMainWindow*>(dock->parentWidget());
-    if (gArrangingColumns || !window || !window->isVisible() || dock->isFloating())
+    if (gArrangingColumns || !window || !window->isVisible() || (dock->isFloating() && !floated))
         return;
-    const Qt::DockWidgetArea area = window->dockWidgetArea(dock);
+    const Qt::DockWidgetArea area = floated ? Qt::DockWidgetArea(dock->property(kColumnArea).toInt()) : window->dockWidgetArea(dock);
     if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea)
         return;
     std::vector<DockGroup> others;
@@ -443,9 +470,9 @@ void keepColumnWidths(QDockWidget* dock)
     if (heads.empty())
         return;
     const int own = dock->width();
-    QTimer::singleShot(0, window, [window, area, own, d = QPointer<QDockWidget>(dock), heads, widths] {
-        // Still open behind another tab, or another own-column dock still holds the column.
-        if (!d || !d->isHidden())
+    whenNoDockDrag(window, [window, area, own, floated, d = QPointer<QDockWidget>(dock), heads, widths] {
+        // Still open behind another tab, docked again, or another own-column dock still holds the column.
+        if (!d || (floated ? !d->isFloating() : !d->isHidden()))
             return;
         for (QDockWidget* o : window->findChildren<QDockWidget*>(Qt::FindDirectChildrenOnly))
             if (o != d && keepsOwnColumn(o) && o->isVisible() && !o->isFloating() && window->dockWidgetArea(o) == area)
@@ -583,7 +610,7 @@ void restoreShapeWhenSettled(QPointer<QMainWindow> window, std::shared_ptr<std::
     QTimer::singleShot(0, qApp, [window, shape, passes, generation] {
         if (generation != gShapeGeneration)
             return;
-        if (passes > 0 || gArrangingColumns)
+        if (passes > 0 || gArrangingColumns || dockDragActive())
         {
             restoreShapeWhenSettled(window, shape, passes - 1, generation);
             return;
@@ -1233,9 +1260,15 @@ void keepOwnColumn(QDockWidget* dock)
     dock->setProperty(kOwnColumn, true);
     QObject::connect(dock, &QObject::destroyed, [dock] { gClosedColumns.erase(dock); });
     auto later = [dock] { QTimer::singleShot(0, dock, [dock] { arrangeOwnColumn(dock); }); };
-    QObject::connect(dock, &QDockWidget::dockLocationChanged, dock, later);
-    QObject::connect(dock, &QDockWidget::topLevelChanged, dock, [later](bool floating) {
-        if (!floating)
+    QObject::connect(dock, &QDockWidget::dockLocationChanged, dock, [dock, later](Qt::DockWidgetArea area) {
+        if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea)
+            dock->setProperty(kColumnArea, int(area));
+        later();
+    });
+    QObject::connect(dock, &QDockWidget::topLevelChanged, dock, [dock, later](bool floating) {
+        if (floating)
+            keepColumnWidths(dock, true);
+        else
             later();
     });
     QObject::connect(dock, &QDockWidget::visibilityChanged, dock, [dock, later](bool visible) {
@@ -1244,6 +1277,70 @@ void keepOwnColumn(QDockWidget* dock)
         else
             keepColumnWidths(dock);
     });
+}
+
+namespace
+{
+/** Turns docking off for a drag of the floating dock unless Ctrl is held; Qt reads the allowed areas on every move. */
+class DockWithCtrl : public QObject
+{
+public:
+    explicit DockWithCtrl(QDockWidget* dock) : QObject(dock), mDock(dock) {}
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        const QEvent::Type type = e->type();
+        if (type != QEvent::MouseButtonPress && type != QEvent::MouseMove && type != QEvent::MouseButtonRelease)
+            return false;
+        auto* mouse = static_cast<QMouseEvent*>(e);
+        const bool ctrl = mouse->modifiers() & Qt::ControlModifier;
+        if (type == QEvent::MouseButtonPress)
+        {
+            QWidget* title = mDock->titleBarWidget();
+            if (mouse->button() == Qt::LeftButton && mDock->isFloating() && !mDragging && title &&
+                title->geometry().contains(mouse->position().toPoint()))
+            {
+                mDragging = true;
+                mAreas = mDock->allowedAreas();
+                // Qt's own Ctrl at the press would turn docking off for the whole drag.
+                mouse->setModifiers(mouse->modifiers() & ~Qt::ControlModifier);
+            }
+            return false;
+        }
+        if (!mDragging)
+            return false;
+        if (QWidget::mouseGrabber() == mDock || type == QEvent::MouseButtonRelease)
+            mDock->setAllowedAreas(ctrl ? mAreas : Qt::NoDockWidgetArea);
+        if (type == QEvent::MouseMove && !mHinted && QWidget::mouseGrabber() == mDock)
+            if (auto* window = qobject_cast<QMainWindow*>(mDock->parentWidget()))
+            {
+                mHinted = true;
+                window->statusBar()->showMessage("Hold Ctrl to dock");
+            }
+        if (type == QEvent::MouseButtonRelease)
+        {
+            mDragging = false;
+            if (std::exchange(mHinted, false))
+                if (auto* window = qobject_cast<QMainWindow*>(mDock->parentWidget()))
+                    window->statusBar()->clearMessage();
+            // After Qt has ended the drag, which reads the areas once more to plug the dock.
+            QTimer::singleShot(0, mDock, [d = mDock, areas = mAreas] { d->setAllowedAreas(areas); });
+        }
+        return false;
+    }
+
+private:
+    QDockWidget* mDock;
+    Qt::DockWidgetAreas mAreas = Qt::AllDockWidgetAreas;
+    bool mDragging = false;
+    bool mHinted = false;
+};
+} // namespace
+
+void dockOnlyWithCtrl(QDockWidget* dock)
+{
+    dock->installEventFilter(new DockWithCtrl(dock));
 }
 
 bool DockSidebars::placeStrip(Qt::DockWidgetArea area, QToolBar* bar)

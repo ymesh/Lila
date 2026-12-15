@@ -418,8 +418,8 @@ void registerAlongTypes()
         deform.push_back(a);
     for (AttrDef a : {fAttr("offset", 0.0, "Where the mesh starts along the curve, cm.", place),
                       fAttr("offsetFraction", 0.0, "Where the mesh starts along the curve, as a fraction of its length (added to offset).", place),
-                      bAttr("stretch", false, "Stretch the mesh to run from its start to the curve's end; off keeps its length.", place),
-                      bAttr("loop", true, "On a closed curve, wrap past the seam; off treats it as open at its start.", place),
+                      bAttr("stretch", false, "Stretch the mesh to run from its start to the curve's end. Off keeps its length.", place),
+                      bAttr("loop", true, "On a closed curve, wrap past the seam. Off treats it as open at its start.", place),
                       eAttr("endBehavior", {"extrapolate", "clamp"}, 0,
                             "Past an open curve's end: carry on straight along the end tangent, or pile up at the end.", place),
                       fAttr("envelope", 1.0, "How much of the deformation applies, 0 to 1.", place, 0.0, 1.0)})
@@ -427,8 +427,8 @@ void registerAlongTypes()
     for (AttrDef& a : rampAttrs(shape))
         deform.push_back(a);
     registerModifier("curveDeformModifier", "route",
-                     "Bends the mesh along a curve, its forward axis running along it (Curve Warp, Path Deform): offset, stretch to "
-                     "fit, roll, twist and scale ramps, the curve's tilt and radius. Editing or moving the curve updates it.",
+                     "Bends the mesh along a curve, its forward axis running along it (Curve Warp, Path Deform). It can offset, stretch to "
+                     "fit and roll, with twist and scale ramps, and uses the curve's tilt and radius. Editing or moving the curve updates it.",
                      deform, deformRun);
     modifiers::setCreateHook("curveDeformModifier", curveHook);
 
@@ -437,14 +437,14 @@ void registerAlongTypes()
     array.push_back(hidden("endMesh", PlugType::Mesh, MeshPtr(), "A mesh for the last copy."));
     for (AttrDef a : {eAttr("fill", {"count", "spacing"}, 0, "Fill by a number of copies, or by the step between them.", fill),
                       iAttr("count", 5, "Copies (count fill), start and end pieces included.", fill, 1),
-                      fAttr("spacing", 0.0, "Step between copies, cm (spacing fill); 0 is the piece's own length so copies butt together.", fill, 0.0),
-                      bAttr("fitToLength", true, "Spacing fill: round the count and even the step so the copies run exactly from end to end.", fill),
+                      fAttr("spacing", 0.0, "Step between copies, cm (spacing fill). 0 is the piece's own length so copies butt together.", fill, 0.0),
+                      bAttr("fitToLength", true, "Spacing fill: round the count and even the step so the copies fill the whole curve.", fill),
                       fAttr("startOffset", 0.0, "Room left free at the curve's start, cm.", fill, 0.0),
                       fAttr("endOffset", 0.0, "Room left free at the curve's end, cm.", fill, 0.0)})
         array.push_back(a);
     for (AttrDef& a : frameAttrs(frame))
         array.push_back(a);
-    for (AttrDef a : {bAttr("align", true, "Turn copies to follow the curve; off, they keep their orientation and only move.", frame),
+    for (AttrDef a : {bAttr("align", true, "Turn copies to follow the curve. When off, they keep their orientation and only move.", frame),
                       bAttr("deform", false, "Bend each copy along its stretch of the curve (trims, rails, fences) instead of placing it rigidly.", frame),
                       bAttr("weld", true, "Deformed copies: merge the points where neighbours meet.", frame)})
         array.push_back(a);
@@ -456,8 +456,8 @@ void registerAlongTypes()
                       iAttr("seed", 1, "Random seed.", rnd)})
         array.push_back(a);
     registerModifier("curveArrayModifier", "route",
-                     "Repeats the mesh along a curve: by count or spacing, fitted to its length, optional start and end pieces, each "
-                     "copy placed on the curve's frame or bent along it, with random turn, scale and offset. Follows curve edits.",
+                     "Repeats the mesh along a curve by count or spacing, fitted to its length, with optional start and end pieces. Copies "
+                     "are placed on the curve's frame or bent along it. They can have random turn, scale and offset. Follows curve edits.",
                      array, arrayRun);
     modifiers::setCreateHook("curveArrayModifier", curveHook);
 
@@ -465,10 +465,10 @@ void registerAlongTypes()
         hidden("targetMesh", PlugType::Mesh, MeshPtr(), "The surface's outMesh."),
         hidden("targetWorld", PlugType::Matrix, glm::dmat4(1.0), "The surface's worldMatrix."),
         hidden("targetMatrix", PlugType::Matrix, glm::dmat4(1.0), "This mesh's world matrix when the surface was connected.", true),
-        sAttr("targetFaces", "Faces of the surface to flow onto, as a JSON list; empty is all of it.", AttrHidden),
+        sAttr("targetFaces", "Faces of the surface to flow onto, as a JSON list. Empty is all of it.", AttrHidden),
         eAttr("parametrization", {"uv", "grid"}, 0,
               "How surface positions are found: the surface's UVs, or the rows and columns of a rectangular patch of quads (targetFaces)."),
-        sAttr("uvSet", "UV set to map through (uv parametrization); empty is uv0."),
+        sAttr("uvSet", "UV set to map through (uv parametrization). Empty is uv0."),
         fAttr("uMin", 0.0, "Start of the coordinate range the mesh's X extent maps onto."),
         fAttr("vMin", 0.0, "Start of the coordinate range the mesh's Z extent maps onto (Z runs against V)."),
         fAttr("uMax", 1.0, "End of the U range."),
@@ -490,12 +490,12 @@ void registerAlongCommands()
     ops::registerCommand({
         .name = "deformAlongCurve",
         .doc = "Bend meshes along a curve with a live curveDeform modifier (Curve Warp, Path Deform). Select the meshes and the curve (a "
-               "second curve aims the up direction with upMode=aimCurve). The forward axis runs along the curve from its start; editing "
+               "second curve aims the up direction with upMode=aimCurve). The forward axis runs along the curve from its start. Editing "
                "or moving the curve updates the meshes. Returns the modifiers.",
         .positionalDoc = "meshes",
         .flags = withFlags(modifierAttrFlags("curveDeformModifier"),
-                           {nodeFlag({"curve", "c", T::String, nullptr, "The curve to follow; else the selected curve."}, "curve"),
-                            nodeFlag({"aimCurve", "", T::String, nullptr, "The curve up aims at (upMode aimCurve); else the second selected curve."}, "curve")}),
+                           {nodeFlag({"curve", "c", T::String, nullptr, "The curve to follow. Defaults to the selected curve."}, "curve"),
+                            nodeFlag({"aimCurve", "", T::String, nullptr, "The curve up aims at (upMode aimCurve). Defaults to the second selected curve."}, "curve")}),
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             g.evaluate();
@@ -516,18 +516,18 @@ void registerAlongCommands()
 
     ops::registerCommand({
         .name = "arrayAlongCurve",
-        .doc = "Repeat meshes along a curve. output=merged adds a live curveArray modifier to each mesh (copies follow curve edits); "
+        .doc = "Repeat meshes along a curve. output=merged adds a live curveArray modifier to each mesh (copies follow curve edits). "
                "output=instances places instances of the mesh under a group instead (one shared mesh each, ready to export as "
-               "instances; not live). Select the piece meshes and the curve. Returns the modifiers, or the groups.",
+               "instances, not live). Select the piece meshes and the curve. Returns the modifiers, or the groups.",
         .positionalDoc = "meshes",
         .flags = withFlags(modifierAttrFlags("curveArrayModifier"),
-                           {nodeFlag({"curve", "c", T::String, nullptr, "The curve to follow; else the selected curve."}, "curve"),
-                            nodeFlag({"aimCurve", "", T::String, nullptr, "The curve up aims at (upMode aimCurve); else the second selected curve."}, "curve"),
+                           {nodeFlag({"curve", "c", T::String, nullptr, "The curve to follow. Defaults to the selected curve."}, "curve"),
+                            nodeFlag({"aimCurve", "", T::String, nullptr, "The curve up aims at (upMode aimCurve). Defaults to the second selected curve."}, "curve"),
                             nodeFlag({"startMesh", "", T::String, nullptr, "A mesh to use for the first copy."}, "mesh"),
                             nodeFlag({"endMesh", "", T::String, nullptr, "A mesh to use for the last copy."}, "mesh"),
-                            {"output", "o", T::String, "merged", "merged: one mesh with a live modifier; instances: an instance per copy under a group.",
+                            {"output", "o", T::String, "merged", "merged: one mesh with a live modifier. instances: an instance per copy under a group.",
                              {"merged", "instances"}},
-                            {"name", "n", T::String, nullptr, "Name of the instance group; made unique."}}),
+                            {"name", "n", T::String, nullptr, "Name of the instance group, made unique."}}),
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             g.evaluate();
@@ -595,8 +595,8 @@ void registerAlongCommands()
                "(Y) follows the surface normal. Select the meshes, then the surface last. Returns the modifiers.",
         .positionalDoc = "meshes",
         .flags = withFlags(modifierAttrFlags("surfaceFlowModifier"),
-                           {nodeFlag({"target", "t", T::String, nullptr, "The surface mesh; else the last selected mesh."}, "mesh"),
-                            {"faces", "", T::List, nullptr, "Surface faces to flow onto; else its selected faces, else all of it."}}),
+                           {nodeFlag({"target", "t", T::String, nullptr, "The surface mesh. Defaults to the last selected mesh."}, "mesh"),
+                            {"faces", "", T::List, nullptr, "Surface faces to flow onto. Defaults to its selected faces, else all of it."}}),
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             g.evaluate();

@@ -8,8 +8,9 @@ struct GpuVolume
     float4 scatter;        // rgb scattering per cm at value 1, w anisotropy
     float4 absorb;         // rgb absorption per cm at value 1
     float4 emission;       // rgb radiance per cm at value 1
+    float4 fire;           // rgb tint times radiance per cm at heat 1, w the black-body temperature at heat 1 (Kelvin)
     float* values;
-    uint64_t pad;
+    float* heat;           // 0 to 1 per voxel on the same grid, or null
 };
 
 static const float kVolPi = 3.14159265358979;
@@ -30,6 +31,48 @@ float volDensity(GpuVolume* v, float3 idx)
         sum += v->values[o.x + dims.x * (o.y + dims.y * o.z)] * w;
     }
     return sum;
+}
+
+/** The heat grid's value at a point in voxel coordinates, trilinear, 0 outside or without one. */
+float volHeat(GpuVolume* v, float3 idx)
+{
+    if (v->heat == nullptr)
+        return 0.0;
+    int3 dims = int3(v->dims.xyz);
+    int3 b = int3(floor(idx));
+    float3 f = idx - float3(b);
+    float sum = 0.0;
+    for (uint k = 0; k < 8; ++k)
+    {
+        int3 o = b + int3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        if (any(o < 0) || any(o >= dims))
+            continue;
+        float w = ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k & 2) != 0 ? f.y : 1.0 - f.y) * ((k & 4) != 0 ? f.z : 1.0 - f.z);
+        sum += v->heat[o.x + dims.x * (o.y + dims.y * o.z)] * w;
+    }
+    return sum;
+}
+
+/** Linear-sRGB colour of a black body at kelvin, normalised to a luminance of 1 (a fit to the Planck locus). */
+float3 volBlackbody(float kelvin)
+{
+    float t = clamp(kelvin, 800.0, 12000.0) / 100.0;
+    float r = t <= 66.0 ? 1.0 : saturate(1.292936 * pow(t - 60.0, -0.1332047592));
+    float g = t <= 66.0 ? saturate(0.3900815788 * log(t) - 0.6318414438) : saturate(1.129890861 * pow(t - 60.0, -0.0755148492));
+    float b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : saturate(0.5432067891 * log(t - 10.0) - 1.19625408914));
+    float3 c = pow(float3(r, g, b), 2.2);
+    return c / max(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+}
+
+/** Fire light per cm at a point in voxel coordinates: black-body colour, brightness by the fourth power of temperature. */
+float3 volFire(GpuVolume* v, float3 idx)
+{
+    float h = volHeat(v, idx);
+    if (h <= 1e-4)
+        return float3(0.0, 0.0, 0.0);
+    float kelvin = h * v->fire.w;
+    float rel = kelvin / max(v->fire.w, 1.0);
+    return v->fire.rgb * volBlackbody(kelvin) * (rel * rel * rel * rel);
 }
 
 /** Where a ray in voxel coordinates is inside the grid's box, as a range of its t. */

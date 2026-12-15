@@ -895,3 +895,87 @@ void paintDabCS(uint3 gid: SV_GroupID, uint3 local: SV_GroupThreadID)
         dst[texel] = storeHalf4(r);
     }
 }
+
+/**
+ * paintDabCS for a plain stroke, the one most brushes make: mode paint with the stroke's own values, no direction, value
+ * images, gradient, stencil or limit mask (PaintGpu.cpp plainStroke). The same arithmetic in a kernel small enough to
+ * stay in registers, and each dab read once for the whole subgroup: every lane works through the same list.
+ */
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void paintDabPlainCS(uint3 gid: SV_GroupID, uint3 local: SV_GroupThreadID)
+{
+    Params* p = push.params;
+    uint itemIndex = push.firstItem + gid.y;
+    if (itemIndex >= p.itemCount)
+        return;
+    uint texel = gid.x * 64 + local.x;
+    Item* item = p.items + WaveReadLaneFirst(itemIndex);
+    GeoTexel g = item.geo[texel];
+    if (g.triangle == kNoTriangle)
+        return;
+    if (p.locked != nullptr && (p.locked[g.triangle >> 5] & (1u << (g.triangle & 31u))) != 0)
+        return;
+    Tri* tri = p.tris + g.triangle;
+    float w0 = 1.0 - g.u - g.v;
+    float3 pos = tri.p[0].xyz * w0 + tri.p[1].xyz * g.u + tri.p[2].xyz * g.v;
+    float3 nrm = normalize(tri.n[0].xyz * w0 + tri.n[1].xyz * g.u + tri.n[2].xyz * g.v);
+    bool hasView = (p.flags & kFlagView) != 0;
+    if (hasView && dot(nrm, -p.viewDir.xyz) <= 0.0)
+        return;
+
+    float before = item.acc[texel].w;
+    float cov = before;
+    bool changed = false;
+    uint first = WaveReadLaneFirst(item.dabFirst);
+    uint count = WaveReadLaneFirst(item.dabCount);
+    for (uint k = 0; k < count; ++k)
+    {
+        Dab* d = p.dabs + WaveReadLaneFirst(p.dabIndex[first + k]);
+        float4 cr = d.centerRadius;
+        float4 na = d.normalAmount;
+        float4 tr = d.tangentRoundness;
+        float3 rel = pos - cr.xyz;
+        float r = max(cr.w, 1e-12);
+        bool round = dot(tr.xyz, tr.xyz) < 0.5;
+        // Nothing of the tip reaches past its radius (a flattened one only gets narrower).
+        if (dot(rel, rel) >= r * r || (!hasView && dot(nrm, na.xyz) <= -0.25))
+            continue;
+        float w;
+        if (round)
+            w = falloffAt(p, length(rel) / r);
+        else
+        {
+            float3 v = cross(na.xyz, tr.xyz) * (tr.w < 0.0 ? -1.0 : 1.0);
+            float3 l = float3(dot(rel, tr.xyz), dot(rel, v) / max(abs(tr.w), 1e-3), dot(rel, na.xyz)) / r;
+            w = falloffAt(p, length(l));
+            if (w > 0.0)
+                w *= alphaAt(p, float2(l.x, -l.y) * 0.5 + 0.5);
+        }
+        w *= na.w;
+        if (w <= 0.0)
+            continue;
+        cov = cov + (1.0 - cov) * saturate(w);
+        changed = true;
+    }
+    if (!changed)
+        return;
+    // After the dabs: far fewer texels are left to test, and the test reads the depth image.
+    if (hasView && (p.flags & kFlagOcclusion) != 0 && !visible(p, pos))
+        return;
+    item.acc[texel] = float4(0.0, 0.0, 0.0, cov);
+    float t = cov * p.strength;
+    if (p.facingFade > 0.0 && hasView)
+        t *= smoothstep(0.0, p.facingFade, dot(nrm, normalize(p.eye.xyz - pos)));
+    uint channels = p.channels;
+    for (uint c = 0; c < channels; ++c)
+    {
+        uint2* src = item.src[c];
+        float4 o = src != nullptr ? loadHalf4(src[texel]) : float4(0.0);
+        bool mask = c == p.maskChannel;
+        float4 r = blendTexel(p, o, p.values[c].xyz, t, mask);
+        if (((p.normalMask >> c) & 1u) != 0 && !mask)
+            r.rgb = encodeNormal(decodeNormal(r.rgb));
+        item.dst[c][texel] = storeHalf4(r);
+    }
+}

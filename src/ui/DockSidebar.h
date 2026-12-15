@@ -51,6 +51,12 @@ inline constexpr const char* kOwnColumn = "lilaOwnColumn";
  */
 LILA_UI_API void keepOwnColumn(QDockWidget* dock);
 
+/** Dragged while floating, the dock moves without docking; holding Ctrl during the drag docks it. For panels meant to float. */
+LILA_UI_API void dockOnlyWithCtrl(QDockWidget* dock);
+
+/** A dock is being dragged: Qt's dock layout is mid-change and must not be rearranged, resized, saved or restored. */
+LILA_UI_API bool dockDragActive();
+
 /** Holds keepOwnColumn's arranging while a layout places every dock itself, until the events it queues have run. */
 LILA_UI_API void holdOwnColumns(QMainWindow* window);
 

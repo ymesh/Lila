@@ -204,7 +204,7 @@ private:
         std::error_code ec;
         if (!fs::exists(src, ec))
         {
-            mWarnings.push_back(std::format("texture {} not found; left out", path));
+            mWarnings.push_back(std::format("texture {} not found and left out", path));
             return mByKey[key] = -1;
         }
         const std::string mime = gltfMimeForPath(src);
@@ -285,7 +285,7 @@ private:
         if ((s.wrapU == scene::material::TextureWrap::Black || s.wrapV == scene::material::TextureWrap::Black) && !mWarnedBlack)
         {
             mWarnedBlack = true;
-            mWarnings.push_back("glTF has no black texture border; those textures clamp to their edge");
+            mWarnings.push_back("glTF has no black texture border, so those textures clamp to their edge");
         }
         const json sj = samplerJson(s);
         int sampler = -1;

@@ -88,7 +88,7 @@ GameExporter::GameExporter(QWidget* parent) : QDialog(parent)
     addChoices(mSeparate, {{"One file", "none"}, {"A file per set", "perSet"}, {"A file per object", "perMember"}});
     wf->addRow("Files", mSeparate);
     mMoveToOrigin = new QCheckBox(what);
-    mMoveToOrigin->setToolTip("Drop each exported root's own transform so it sits at the origin.");
+    mMoveToOrigin->setToolTip("Drop each exported root's own transform so it is at the origin.");
     wf->addRow("Move to origin", mMoveToOrigin);
     wv->addLayout(wf);
     v->addWidget(what);

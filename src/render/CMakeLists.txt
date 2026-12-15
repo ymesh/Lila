@@ -13,6 +13,7 @@ lila_module(lila_render UI
     Displacement.cpp
     CameraRelative.cpp
     DrawBatches.cpp
+    DriverGuard.cpp
     Environment.cpp
     GpuImage.cpp
     GpuProfile.cpp
@@ -36,7 +37,9 @@ lila_module(lila_render UI
     TexEvalState.cpp
     TexEvalRecord.cpp
     TexEvalPages.cpp
+    TexImagePages.cpp
     TextureFormat.cpp
+    TextureStreaming.cpp
     VirtualTexture.cpp
     VulkanContext.cpp)
 
@@ -50,6 +53,7 @@ endif()
 
 lila_add_shaders(lila_render FILES
     shaders/ao.slang
+    shaders/bc_encode.slang
     shaders/ao_apply.slang
     shaders/atmosphere.slang
     shaders/volume.slang
@@ -71,7 +75,10 @@ lila_add_shaders(lila_render FILES
     shaders/grid.slang
     shaders/heightfield.slang
     shaders/heightfield_bindless.slang
+    shaders/heightfield_basic.slang
+    shaders/heightfield_basic_bindless.slang
     shaders/imageplane.slang
+    shaders/ink.slang
     shaders/lines.slang
     shaders/overlay.slang
     shaders/paint_dab.slang
@@ -90,10 +97,13 @@ lila_add_shaders(lila_render FILES
     shaders/points.slang
     shaders/strands.slang
     shaders/pointcloud.slang
+    shaders/splat.slang
     shaders/edl.slang
     shaders/points_cull.slang
     shaders/mesh.slang
     shaders/mesh_bindless.slang
+    shaders/mesh_basic.slang
+    shaders/mesh_basic_bindless.slang
     shaders/mesh_wire.slang
     shaders/mesh_bindless_wire.slang
     shaders/tex_blur.slang

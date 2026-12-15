@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <QSet>
 
 #include <nlohmann/json.hpp>
 
@@ -20,6 +21,7 @@
 class QCheckBox;
 class QHBoxLayout;
 class QListWidget;
+class QListWidgetItem;
 class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -96,32 +98,39 @@ public:
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
     void openSelected(QTreeWidget* list);
     void openExampleSelected();
     void openSampleSelected();
     void showRecentMenu(const QPoint& at);
-    void showExampleMenu(const QPoint& at);
+    void showExampleMenu(QListWidget* list, const QPoint& at);
     /** Moves a downloaded sample to the trash, with every sample sharing its download, and badges them for download again. */
     void trashSample(size_t index);
     /** Drops the scene from the recent files pref and the list. */
     void removeRecent(QTreeWidgetItem* item);
     /**
-     * The middle column: the news card, opening on the newest item not yet seen, and under it the showcase entry shown
-     * fewest times, or a placeholder while the feed has none running.
+     * The middle column: two news cards, opening on the page with the newest item not yet seen, and under them the
+     * showcase entry shown fewest times, or a placeholder while the feed has none running.
      */
     void showNews(const std::vector<news::Item>& items);
-    /** Shows the news item at mNewsShown. */
+    /** Shows the page of news items starting at mNewsShown. */
     void showNewsItem();
+    /** Hides the second news card when the column is too short for it, so the changelog is never cut off. */
+    void fitNews();
     QWidget* makeShowcasePlaceholder();
     /** The examples list's width for that many cards across. */
     int examplesWidth(int across) const;
+    /** The highlighted example, in whichever group holds it; null when none is. */
+    QListWidgetItem* currentExample() const;
 
     Hooks mHooks;
     QWidget* mNews = nullptr;
     QVBoxLayout* mNewsBand = nullptr;
     QPointer<QWidget> mNewsCard;
+    QPointer<QWidget> mNewsCard2;
+    QVBoxLayout* mMiddle = nullptr;
     QPointer<QWidget> mShowcaseCard;
     std::vector<std::string> mSeenBefore;
     bool mSeenLoaded = false;
@@ -129,14 +138,18 @@ private:
     std::vector<news::Item> mNewsItems;
     size_t mNewsShown = 0;
     QTreeWidget* mList = nullptr;
-    QListWidget* mExamples = nullptr;
+    /** The welcome column's example groups, in order. */
+    std::vector<QListWidget*> mExampleLists;
     std::vector<io::examples::Example> mExampleList;
     std::vector<io::samples::Sample> mSampleList;
     QElapsedTimer mReclaimFocus;
     bool mWelcome = false;
 };
 
-/** File > Versions: everything Lila and source control kept of the current scene. */
+/**
+ * File > Versions: everything Lila and source control kept of one scene. Opening a version leaves the dialog up, still
+ * listing that scene, and unsaved work it replaces becomes a row to come back to. Closes when another scene opens.
+ */
 class LILA_UI_API VersionsDialog : public QDialog
 {
     Q_OBJECT
@@ -144,23 +157,47 @@ class LILA_UI_API VersionsDialog : public QDialog
 public:
     struct Hooks
     {
-        /** Unsaved-changes prompt; false = cancelled. */
-        std::function<bool()> confirmDiscard;
+        /** A version replaced the scene. */
         std::function<void()> opened;
+        std::function<void(const QString& label)> restored;
     };
 
     VersionsDialog(const std::filesystem::path& scene, Hooks hooks, QWidget* parent);
+    ~VersionsDialog() override;
+
+    const std::filesystem::path& scene() const { return mScene; }
 
 private:
     void populate();
-    void addRevisions(const nlohmann::json& revisions);
-    void act(bool restore);
-    void load(const std::filesystem::path& file, bool restore, const QString& label);
+    void markRows();
+    void refreshButtons();
+    void fetchRevisions();
+    QString selectedKey() const;
+    QTreeWidgetItem* rowFor(const QString& key) const;
+    void act(const QString& key, bool restore);
+    void load(const std::filesystem::path& file, const QString& key, bool restore, const QString& label);
+    void restored(const QString& label);
+    /** Writes the open scene as an "unsaved" version when nothing on disk holds it. */
+    void keepWork();
+    bool needsKeeping() const;
+    void closeIfOtherScene();
+    void sceneSaved();
 
     std::filesystem::path mScene;
     Hooks mHooks;
     QTreeWidget* mList = nullptr;
+    QPushButton* mBack = nullptr;
     QPushButton* mOpen = nullptr;
     QPushButton* mRestore = nullptr;
+    nlohmann::json mRevisions = nlohmann::json::array();
+    /** Rows are known by their file's path, "revision:" and the revision, or "current" for work not on disk yet. */
+    QString mOpenKey;
+    /** What Go Back returns to. */
+    QString mHome;
+    /** mHome is unsaved work on the scene itself, so it comes back as that scene and not as a version. */
+    bool mHomeUnsavedInPlace = false;
+    QSet<QString> mViewed;
+    std::vector<uint64_t> mSubscriptions;
+    bool mBusy = false;
 };
 } // namespace lila::ui

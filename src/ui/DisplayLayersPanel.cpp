@@ -9,6 +9,7 @@
 #include "ui/Actions.h"
 #include "ui/ColorPopup.h"
 #include "ui/Deletion.h"
+#include "ui/FixedRowLayout.h"
 #include "ui/Hotkeys.h"
 #include "ui/Icons.h"
 #include "ui/NodeLookup.h"
@@ -18,7 +19,6 @@
 #include "ui/ViewportDisplay.h"
 
 #include <QCursor>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
@@ -107,9 +107,9 @@ DisplayLayersPanel::DisplayLayersPanel(QWidget* parent) : QWidget(parent)
     v->setContentsMargins(2, 2, 2, 2);
     v->setSpacing(2);
 
-    auto* bar = new QHBoxLayout;
+    // Labels drop to their icons when the panel is narrower than the row.
+    auto* bar = new FixedRowLayout(0, 2);
     bar->setContentsMargins(0, 0, 0, 0);
-    bar->setSpacing(2);
     auto add = [&](const char* iconName, const QString& tip, const QString& text, auto fn) {
         QToolButton* b = toolButton(this, iconName, tip, text);
         connect(b, &QToolButton::clicked, this, fn);
@@ -126,7 +126,7 @@ DisplayLayersPanel::DisplayLayersPanel(QWidget* parent) : QWidget(parent)
     add("square-plus", "<b>Add Selected</b><br>Add the selected objects to the current layer.", "Add",
         [this] { addSelected(currentLayer()); });
     add("stack-minus", "<b>Remove Selected</b><br>Take the selected objects out of their layers.", "Remove", [] { removeSelected(); });
-    bar->addStretch(1);
+    bar->addStretch();
     add("arrow-up", "<b>Move Up</b><br>Move the current layer up.", {}, [this] {
         if (QTreeWidgetItem* it = mTree->currentItem(); it && mTree->indexOfTopLevelItem(it) > 0)
             runUi("reorderDisplayLayer", {{"args", {currentLayer()}}, {"index", mTree->indexOfTopLevelItem(it) - 1}});

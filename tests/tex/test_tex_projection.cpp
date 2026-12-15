@@ -136,7 +136,7 @@ image::Image movedCoords(const json& projection, const glm::dmat4& world)
         values[keys[c]] = {inv[c].x, inv[c].y, inv[c].z};
     add(g, "P", "layerProjection", values);
     tex::EvalOptions o;
-    o.externals = {{"position", pos}, {"worldNormal", nrm}};
+    o.externals = {{"position", shareImage(pos)}, {"worldNormal", shareImage(nrm)}};
     Plan p = plan(g, "P", "coord", kRes, PortType::Vector);
     REQUIRE_MESSAGE(p.error.empty(), p.error);
     return tex::evaluate(p, o, "").outputs.at("out");
@@ -150,7 +150,7 @@ image::Image coords(const json& projection)
     values["boundsMax"] = {kBoundsHi.x, kBoundsHi.y, kBoundsHi.z};
     add(g, "P", "layerProjection", values);
     tex::EvalOptions o;
-    o.externals = meshMaps();
+    o.externals = shareImages(meshMaps());
     Plan p = plan(g, "P", "coord", kRes, PortType::Vector);
     REQUIRE_MESSAGE(p.error.empty(), p.error);
     return tex::evaluate(p, o, "").outputs.at("out");

@@ -595,13 +595,14 @@ void registerUi(ext::Context& ctx)
     for (const ActionDef& d : actionDefs())
         actions::add(ctx, {.id = d.id, .label = d.label, .category = cat, .run = d.fn, .doc = d.doc});
 
-    panels::add(ctx, {.id = "treeGenerator", .title = "Tree Generator", .create = makePanel, .icon = "tree", .open = false});
+    panels::add(ctx, {.id = "treeGenerator", .title = "Tree Generator", .create = makePanel, .icon = "tree", .open = false, .docs = "trees"});
     levelToolkit::add(ctx, {.id = "foliage.trees",
                             .title = "Trees",
                             .items = {{"window.treeGenerator", "tree", "Generator"}, {"treeGenerator.growTrunk", "git-branch", "Trunk"},
                                       {"treeGenerator.scatterLeaves", "leaf", "Leaves"}, {"treeGenerator.rebuild", "refresh", "Rebuild"},
                                       {"treeGenerator.export", "file-export", "Export"}},
-                            .order = 60});
+                            .order = 60,
+                            .docs = "trees"});
 
     menus::addItem(ctx, {.id = "treeGenerator.menu", .menu = levelToolkit::kMenu, .kind = menus::Kind::Submenu, .label = "Tree Generator"});
     int separators = 0;

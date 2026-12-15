@@ -7,6 +7,7 @@
 #include "groom/GroomBrush.h"
 #include "groom/GroomNodes.h"
 #include "scene/Graph.h"
+#include "scene/Skin.h"
 #include "ui/Actions.h"
 #include "ui/ViewInfo.h"
 #include "ui/ViewportTool.h"
@@ -224,6 +225,7 @@ public:
             viewportTools::requestRedraw();
             return true;
         }
+        state().settings.ctrlOneMinus = scene::skin::ctrlPaintsOneMinus();
         mBrush.setSettings(state().settings);
         unsigned mods = 0;
         if (e->modifiers() & Qt::ControlModifier)
@@ -405,11 +407,18 @@ private:
         mMirror.strength = std::abs(s.strength);
     }
 
-    void pushMirror()
+    /** During a B or M drag: only the settings and the cursor, as saving rebuilds the palette. */
+    void applyMirror()
     {
         groom::GroomBrushSettings& s = state().settings;
         s.radius = std::clamp(mMirror.radius, 2.0, 2000.0);
         s.strength = std::copysign(std::clamp(mMirror.strength, 0.0, 1.0), s.strength < 0.0 ? -1.0 : 1.0);
+        viewportTools::requestRedraw();
+    }
+
+    void pushMirror()
+    {
+        applyMirror();
         save();
     }
 
@@ -422,7 +431,7 @@ private:
 
     groom::GroomBrush mBrush;
     brush::BrushSettings mMirror;
-    brush::ui::BrushControls mControls{[this]() -> brush::BrushSettings& { return mMirror; }, [this] { pushMirror(); }, {}};
+    brush::ui::BrushControls mControls{[this]() -> brush::BrushSettings& { return mMirror; }, [this] { applyMirror(); }, [this] { pushMirror(); }};
     QPointF mHover;
     bool mPressed = false;
     bool mInvert = false;
@@ -576,7 +585,7 @@ public:
         mAttribute = new QComboBox(fields);
         mAttribute->setEditable(true);
         mAttribute->addItems({"clump", "density", "length", "width", "curl", "frizz"});
-        mAttribute->setToolTip("Map: the attribute or scalp map painted; type a name for a new one.");
+        mAttribute->setToolTip("Map: the attribute or scalp map painted. Type a name for a new one.");
         connect(mAttribute, &QComboBox::currentTextChanged, this, [](const QString& t) {
             Set s = groomBrushSettings();
             s.attribute = t.trimmed().toStdString();
@@ -828,8 +837,8 @@ void registerGroomBrushTool()
                   .label = "Groom Brushes",
                   .category = "Groom",
                   .run = [] { viewportTools::activate(kToolId); },
-                  .doc = "Places, draws, combs, slides, smooths, lifts, swings, attracts, shapes, cuts, lengthens, erases and paints the selected "
-                         "groom's guides, parts and flow with brushes.",
+                  .doc = "Edits the selected groom's guides, parts and flow with brushes. You can place, draw, comb, slide and smooth. There are "
+                         "also brushes to lift, swing, attract and shape, and to cut, lengthen, erase and paint.",
                   .python = "lila.ui.run_action(\"groom.brushes\")",
                   .keywords = {"hair", "groom", "brush", "comb", "sculpt", "xgen", "yeti", "ornatrix", "place", "part", "flow"}});
     for (const groom::GroomBrushEntry& e : groom::groomBrushCatalog())

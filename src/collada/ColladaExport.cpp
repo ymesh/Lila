@@ -688,7 +688,7 @@ void Exporter::lightsAndCameras()
             const char* tag = l.kind == lights::Kind::Point ? "point" : l.kind == lights::Kind::Spot ? "spot" : l.kind == lights::Kind::Directional ? "directional" : nullptr;
             if (!tag)
             {
-                warnings.push_back(std::format("{}: area, disc and dome lights have no COLLADA form; left out", n.name));
+                warnings.push_back(std::format("{}: area, disc and dome lights have no COLLADA form and are left out", n.name));
                 continue;
             }
             lightId[i] = ids.make(n.name + "-light");
@@ -1056,7 +1056,7 @@ bool writeCollada(const gltf::ExportSnapshot& snap, const fs::path& path, const 
         const glm::dmat4 local = e.fileLocal(i, node.local);
         const fbx::Trs trs = fbx::decomposeWith(local, el.pre, el.order, node.plainTrs ? node.rotate : glm::dvec3(0.0));
         if (trs.sheared && !opts.bakeTransforms)
-            e.warnings.push_back(std::format("{}: shear can't be written as Maya's transform elements; export with bakeTransforms to keep it",
+            e.warnings.push_back(std::format("{}: shear can't be written as Maya's transform elements. Export with bakeTransforms to keep it",
                                              node.name));
         el.t = trs.t;
         el.r = trs.r;

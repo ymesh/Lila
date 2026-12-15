@@ -60,8 +60,8 @@ public:
 
     void activate() override
     {
-        log::write(LogLevel::Info, "Line of Action: draw along the body or a limb; drag the curve to adjust, Shift+drag: pick a path, L: line, "
-                                   "T: travel, Ctrl+wheel: turn the plane");
+        log::write(LogLevel::Info, "Line of Action: draw along the body or a limb, then drag the curve to adjust. Shift+drag picks a path, L "
+                                   "is line, T is travel, Ctrl+wheel turns the plane");
     }
     void deactivate() override { viewportTools::requestRedraw(); }
 
@@ -293,7 +293,7 @@ private:
         if (isUnder(g, na->id(), nb->id()))
             std::swap(a, b);
         else if (!isUnder(g, nb->id(), na->id()))
-            return log::write(LogLevel::Warning, "Line of Action: " + a + " and " + b + " aren't on one path down the body; pick a joint and one below it");
+            return log::write(LogLevel::Warning, "Line of Action: " + a + " and " + b + " aren't on one path down the body. Pick a joint and one below it");
         mPath = {a, b};
         mLine.clear();
         mCurve.clear();
@@ -396,7 +396,7 @@ void registerLineOfActionTool(ext::Context& ctx)
                        .label = "Line of Action",
                        .category = "Puppeteer Strings",
                        .run = [] { viewportTools::activate("puppeteer.lineOfAction"); },
-                       .doc = "Draw a stroke along the body or a limb and it bends to the stroke's shape; drag the curve after to "
+                       .doc = "Draw a stroke along the body or a limb and it bends to the stroke's shape. Drag the curve after to "
                               "adjust. Over a time slider range it poses every key there.",
                        .icon = "scribble",
                        .keywords = {"sketch", "draw pose", "stroke", "curve", "posing", "gesture"}});

@@ -254,7 +254,7 @@ public:
             else
                 tip = QString(col.kind == "position" ? "Position %1 (object space)" : "Colour %1 (current colour set)")
                           .arg(QString::fromStdString(col.label));
-            return tip + "\nMiddle-drag to scrub; right-click to pin" + (col.kind == "weight" ? ", hold or normalize." : ".");
+            return tip + "\nMiddle-drag to scrub, right-click to pin" + (col.kind == "weight" ? ", hold or normalize." : ".");
         }
         default: return {};
         }
@@ -408,7 +408,7 @@ public:
     {
         setFixedHeight(6);
         setCursor(Qt::PointingHandCursor);
-        setToolTip("All columns; the box is what the table shows. Click to scroll there.");
+        setToolTip("All columns. The box is what the table shows. Click to scroll there.");
     }
 
 protected:
@@ -1063,7 +1063,7 @@ ComponentSheet::ComponentSheet(QWidget* parent) : QWidget(parent), d(std::make_u
     };
     chip("Weights", "Skin weight columns, one per influence.", s.showWeights);
     chip("Position", "Position X, Y and Z in object space, on the mesh under its modifiers.", s.showPosition);
-    chip("Colour", "The current colour set's R, G, B and A, averaged where a vertex's faces differ; setting one writes all its faces.",
+    chip("Colour", "The current colour set's R, G, B and A, averaged where a vertex's faces differ. Setting one writes all its faces.",
          s.showColor);
     bar->addSpacing(8);
     s.hideRowsButton = chip("Hide zero rows", "Hide vertices with no weight in the shown columns.", s.hideZeroRows);

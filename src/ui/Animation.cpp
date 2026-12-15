@@ -255,7 +255,7 @@ void registerGraphEditorActions()
                       .call = call});
     };
     add("graphEditor.moveTool", "Move Keys", [] { withGraphEditor([](GraphEditor& ge) { ge.setTool(0); }); },
-        "Drag keys to move them; the box around several keys scales them from its edges.", "arrows-move");
+        "Drag keys to move them. The box around several keys scales them from its edges.", "arrows-move");
     add("graphEditor.rotateTool", "Rotate Tangents", [] { withGraphEditor([](GraphEditor& ge) { ge.setTool(1); }); },
         "Drag sideways to turn each selected key's tangents about the key.", "rotate-2");
     add("graphEditor.scaleTool", "Scale Keys", [] { withGraphEditor([](GraphEditor& ge) { ge.setTool(2); }); },
@@ -288,7 +288,7 @@ void registerGraphEditorActions()
     add("graphEditor.swapBuffer", "Swap Buffer", [] { withGraphEditor([](GraphEditor& ge) { ge.swapBuffer(); }); },
         "Swap the curves with their snapshot.", "arrows-exchange");
     addKeyCommand("graphEditor.butterworth", "Butterworth Filter", "filterCurve", {{"filter", "butterworth"}},
-                  "Smooth out jitter faster than the cutoff; leaves a key on every frame.");
+                  "Smooth out jitter faster than the cutoff. Leaves a key on every frame.");
     addKeyCommand("graphEditor.gaussian", "Gaussian Smooth", "filterCurve", {{"filter", "gaussian"}},
                   "Smooth the selected keys' values, keeping the keys.");
     addKeyCommand("graphEditor.simplify", "Simplify", "filterCurve", {{"filter", "simplify"}},
@@ -365,7 +365,7 @@ void registerAnimationUi()
         std::string id = "anim.speed." + name;
         actions::add({.id = id, .label = std::string(anim::speedLabel(speed)), .category = "Animation",
                       .run = [name] { runUi("playbackOptions", {{"playbackSpeed", name}}); },
-                      .doc = "Playback speed (also in Preferences > Time Slider and the time slider's right-click menu).",
+                      .doc = "Playback speed (also in Preferences > Animation and the time slider's right-click menu).",
                       .python = "playbackOptions(playbackSpeed='" + name + "')"});
     }
     actions::add({.id = "anim.speed.custom", .label = "Custom Speed...", .category = "Animation",

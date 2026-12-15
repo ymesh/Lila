@@ -39,7 +39,7 @@ struct ToolMaterial
     const char* doc;
 };
 const ToolMaterial kToolMaterials[] = {
-    {"ToolNodraw", {0.85, 0.75, 0.2}, false, true, "Never drawn; still collides. For faces players never see."},
+    {"ToolNodraw", {0.85, 0.75, 0.2}, false, true, "Never drawn, but still collides. For faces players never see."},
     {"ToolClip", {0.6, 0.3, 0.8}, false, true, "Invisible collision: player clips, smoothing over stairs."},
     {"ToolSkip", {0.4, 0.45, 0.55}, false, false, "Neither drawn nor colliding: faces kept only while building."},
 };
@@ -259,7 +259,7 @@ void buildPrefab(Graph& g, const json& doc, NodeId group, const glm::dmat4& plac
         const EntityClass* c = findEntityClass(e.value("class", std::string()));
         if (!c)
         {
-            log::warn("Blockwork: prefab entity class '{}' is not defined; skipped", e.value("class", std::string()));
+            log::warn("Blockwork: prefab entity class '{}' is not defined, so it was skipped", e.value("class", std::string()));
             continue;
         }
         const glm::dvec3 p(e["position"][0].get<double>(), e["position"][1].get<double>(), e["position"][2].get<double>());
@@ -267,11 +267,12 @@ void buildPrefab(Graph& g, const json& doc, NodeId group, const glm::dmat4& plac
         const std::string path = ops::execute("blockworkEntity", {{"class", c->name}, {"position", {w.x, w.y, w.z}}, {"turn", e.value("turn", 0.0)},
                                                                   {"name", e.value("name", c->name + "1")}, {"parent", ""}})
                                      .get<std::string>();
-        g.setParent(g.find(path)->id(), group, true);
+        const NodeId entity = g.find(path)->id();
+        g.setParent(entity, group, true);
         const json properties = e.value("properties", json::object());
         for (const auto& [k, v] : properties.items())
             if (!v.is_null())
-                ops::execute("setAttr", {{"args", {g.fullPath(g.find(path)->id()) + "." + k, v}}});
+                ops::execute("setAttr", {{"args", {g.fullPath(entity) + "." + k, v}}});
     }
 }
 
@@ -310,12 +311,12 @@ void registerOrganise(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkMerge",
-        .doc = "Merge a group's blocks into one mesh for the engine: faces with tool materials left out, entities and volumes skipped, "
-               "and a UCX_ convex collision hull per block. Concave blocks can't be hulls: with collision auto, any concave block "
-               "makes the mesh collide as itself instead, and the result says so. The blocks stay; merging again replaces the mesh. "
+        .doc = "Merge a group's blocks into one mesh for the engine. Faces with tool materials are left out, entities and volumes are skipped, "
+               "and each block gets a UCX_ convex collision hull. Concave blocks can't be hulls. With collision auto, any concave block "
+               "makes the mesh collide as itself instead, and the result says so. The blocks stay, and merging again replaces the mesh. "
                "Returns {mesh, collision, hulls, concave}.",
         .positionalDoc = "group (default Level)",
-        .flags = {{"name", "n", T::String, nullptr, "The merged mesh's name; default the group's name with Mesh after it."},
+        .flags = {{"name", "n", T::String, nullptr, "The merged mesh's name. Defaults to the group's name with Mesh after it."},
                   {"collision", "c", T::String, "auto", "auto, hulls (UCX_ per convex block), mesh (the render mesh) or none.",
                    {"auto", "hulls", "mesh", "none"}}},
         .run = [](const Args& a) -> json {
@@ -390,7 +391,7 @@ void registerOrganise(ext::Context& ctx)
             if (mode == "hulls" && !concave.empty())
                 log::warn("blockworkMerge: {} concave block(s) have no hull: {}", concave.size(), concave.front());
             if (mode == "mesh" && a.get<std::string>("collision", "auto") == "auto" && !concave.empty())
-                log::warn("blockworkMerge: {} is concave, so {} collides as its own mesh instead of hulls; split it with Clip to use hulls",
+                log::warn("blockworkMerge: {} is concave, so {} collides as its own mesh instead of hulls. Split it with Clip to use hulls",
                           concave.front(), name);
 
             if (Node* old = g.find(name))
@@ -411,12 +412,12 @@ void registerOrganise(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkVisgroup",
-        .doc = "Visgroups: named sets of objects to hide and show together; an object can be in several and stays hidden while any "
+        .doc = "Visgroups are named sets of objects to hide and show together. An object can be in several and stays hidden while any "
                "of its hidden groups is. With a name and no other flag, makes the group from the selection. Returns every visgroup "
                "as {name, hidden, members}.",
         .positionalDoc = "visgroup name",
-        .flags = {{"add", "a", T::List, nullptr, "Objects to add; empty list adds the selection."},
-                  {"remove", "r", T::List, nullptr, "Objects to take out; empty list takes the selection out."},
+        .flags = {{"add", "a", T::List, nullptr, "Objects to add. An empty list adds the selection."},
+                  {"remove", "r", T::List, nullptr, "Objects to take out. An empty list takes the selection out."},
                   {"hidden", "h", T::Bool, nullptr, "Hide or show the group."},
                   {"delete", "", T::Bool, false, "Delete the group (its objects stay)."},
                   {"select", "s", T::Bool, false, "Select its objects."}},
@@ -495,7 +496,7 @@ void registerOrganise(ext::Context& ctx)
         .doc = "Save blocks and entities as a prefab file (.lilaprefab) other scenes can place. Positions are kept relative to the "
                "first object's pivot, or the group's when a placed prefab group is given. Returns the file.",
         .positionalDoc = "objects or a placed prefab group (default the selection)",
-        .flags = {{"name", "n", T::String, nullptr, "File name in the prefab folder; default the first object's name."},
+        .flags = {{"name", "n", T::String, nullptr, "File name in the prefab folder. Defaults to the first object's name."},
                   {"path", "p", T::String, nullptr, "Write here instead of the prefab folder."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -551,7 +552,7 @@ void registerOrganise(ext::Context& ctx)
                     doc["blocks"].push_back({{"name", n->name()}, {"mesh", meshJson(worldMesh(g, id), toLocal)}});
             }
             if (doc["blocks"].empty() && doc["entities"].empty())
-                throw CommandError("blockworkPrefabSave: nothing to save; select blocks or entities");
+                throw CommandError("blockworkPrefabSave: nothing to save. Select blocks or entities");
             std::filesystem::path file = a.has("path") ? std::filesystem::path(a.get<std::string>("path"))
                                                        : prefabFolder() / (a.get<std::string>("name", first->name()) + ".lilaprefab");
             std::filesystem::create_directories(file.parent_path());
@@ -567,9 +568,9 @@ void registerOrganise(ext::Context& ctx)
                "normal. Returns the group.",
         .positionalDoc = "prefab file, or a name in the prefab folder",
         .flags = {{"position", "p", T::Vec3, json::array({0, 0, 0}), "Where it stands, world cm."},
-                  {"normal", "n", T::Vec3, json::array({0, 1, 0}), "The surface's normal; the prefab's up turns to it."},
+                  {"normal", "n", T::Vec3, json::array({0, 1, 0}), "The surface's normal. The prefab's up turns to it."},
                   {"turn", "t", T::Float, 0.0, "Turn around its up, degrees."},
-                  {"parent", "", T::String, kDefaultGroup, "Group it goes under, made when missing; empty for the world."}},
+                  {"parent", "", T::String, kDefaultGroup, "Group it goes under, made when missing. Leave empty for the world."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             if (a.positional.empty())
@@ -634,7 +635,7 @@ void registerOrganise(ext::Context& ctx)
     ctx.registerCommand({
         .name = "blockworkPrefabs",
         .doc = "The prefab files in the prefab folder, or set the folder. Returns {folder, prefabs}.",
-        .flags = {{"folder", "f", T::String, nullptr, "Use this folder; empty goes back to the default."}},
+        .flags = {{"folder", "f", T::String, nullptr, "Use this folder. Empty goes back to the default."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.has("folder"))

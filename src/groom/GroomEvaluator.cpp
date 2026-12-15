@@ -1262,7 +1262,7 @@ void GroomEvaluator::prepareFollow(std::vector<Message>& messages)
     {
         if (!mFollowNoRestSaid)
         {
-            messages.push_back({"followScalp: the scalp has no rest pose (give the groom a rest mesh); the groom evaluates on the scalp as it is",
+            messages.push_back({"followScalp: the scalp has no rest pose (give the groom a rest mesh), so the groom evaluates on the scalp as it is",
                                 false});
             mFollowNoRestSaid = true;
         }
@@ -2436,7 +2436,7 @@ void GroomEvaluator::advanceSimulations(std::vector<SimRef>& nodes, int target, 
     const int count = target - from + 1;
     auto stepError = [&](const SimRef& ref) {
         run.errors.push_back("Simulate '" + ref.name +
-                             "': its guides changed (another count, other IDs or points per guide); it starts again "
+                             "': its guides changed (another count, other IDs or points per guide), so it starts again "
                              "from frame " +
                              std::to_string(ref.node->cache.startFrame()));
     };

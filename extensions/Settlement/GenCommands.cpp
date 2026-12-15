@@ -388,7 +388,7 @@ const CommandDef* needCommand(const char* name, const char* extension, const cha
 {
     const CommandDef* def = ops::find(name);
     if (!def)
-        throw CommandError(std::string(cmd) + ": " + name + " is not available; load the " + extension + " extension");
+        throw CommandError(std::string(cmd) + ": " + name + " is not available. Load the " + extension + " extension");
     return def;
 }
 
@@ -499,7 +499,7 @@ std::vector<FlagDef> generatorFlags()
         {"osmFill", "ofl", GenArg::String, "sparse", "Lots Settlement cuts beside imported buildings: sparse (in blocks they cover less than "
                                                      "osmCoverage of), all, or none.", {"sparse", "all", "none"}},
         {"osmCoverage", "ocv", GenArg::Float, 0.25, "Share of a block imported buildings must cover for it to count as dense (no lots of Settlement's own).", {}, {}, 0.0, 1.0},
-        {"osmCulture", "ocu", GenArg::String, "", "Naming culture for every imported name (namingCultures); empty chooses one from where the data lies."},
+        {"osmCulture", "ocu", GenArg::String, "", "Naming culture for every imported name (namingCultures). Leave empty to choose one from where the data lies."},
         {"example", "eg", GenArg::Any, nullptr, "Grow like another street network: a settlement by name, or {orientation, degree, "
                                            "blockAreaMedianM2, meanSegment} (settlementGenerators statistics), or {streets}."},
         {"contourStreets", "cst", GenArg::Bool, false, "Streets along the ground's contours from terrainContourStreets (the ground must be a Terrain)."},
@@ -653,12 +653,12 @@ void registerGeneratorCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementGenerators",
-        .doc = "Reads or changes a settlement's generator settings: tensor fields, eras, districts, walls, imported OSM streets, "
-               "example statistics, contour streets and levels (the same flags as settlementCreate), stored in its generators "
-               "input. Only the flags given change; clear=True starts over. Returns the generator settings, eras (name, profile, "
-               "pattern, street km, lots, envelopes, walls), districts, walls (standing, demolished, gates, towers), levels, "
-               "ramps, air lanes, megablocks, the street statistics (orientation histogram, degrees, block size: what example= "
-               "reads), the profile's metric targets and whether they are met, and warnings for fallbacks taken.",
+        .doc = "Reads or changes a settlement's generator settings, which are stored in its generators input. They have the same "
+               "flags as settlementCreate (tensor fields, eras, districts, walls, imported OSM streets, example statistics, contour "
+               "streets and levels). Only the flags given change, and clear=True starts over. Returns the generator settings, "
+               "eras (name, profile, pattern, street km, lots, envelopes, walls), districts and walls (standing, demolished, gates, "
+               "towers). Also returns levels, ramps, air lanes, megablocks and the street statistics that example= reads "
+               "(orientation histogram, degrees, block size). The rest is the profile's metric targets and whether they are met, and warnings for fallbacks taken.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = genFlags,
         .run = [](const Args& a) -> json {
@@ -694,8 +694,8 @@ void registerGeneratorCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementEras",
-        .doc = "A settlement's eras in order: name, profile, pattern, roof, street km, lots and envelopes laid in each era, walls "
-               "built in it; and its districts. Every street, lot and envelope carries its era (settlementExport writes it on "
+        .doc = "A settlement's eras in order and its districts. Each era has its name, profile, pattern, roof and street km, and "
+               "the lots, envelopes and walls made in it. Every street, lot and envelope stores its era (settlementExport writes it on "
                "streets, lots and envelopes). Changes nothing.",
         .positionalDoc = "settlement mesh or its modifier",
         .undoable = false,
@@ -712,17 +712,17 @@ void registerGeneratorCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementWalls",
-        .doc = "A settlement's fortifications: each wall line (points [x, y, z] on the ground, era, the era it was demolished in or "
-               "-1, thickness, height, star fort), its gates (point, distance along the wall, road width and class) and towers "
-               "(point, gate or bastion). curves=True makes a closed curve per standing wall; masonry=True builds each standing "
-               "wall with Masonry's masonryWall (gates cut as arched openings, towers as round walls with towers=True). Returns "
+        .doc = "A settlement's fortifications. Lists each wall line (points [x, y, z] on the ground, era, the era it was demolished "
+               "in or -1, thickness, height, star fort). Each wall has gates (point, distance along the wall, road width and class) "
+               "and towers (point, gate or bastion). Use curves=True to make a closed curve per standing wall. Use masonry=True to "
+               "build each standing wall with Masonry's masonryWall (gates cut as arched openings, towers as round walls with towers=True). Returns "
                "the walls and what was made.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"curves", "cv", GenArg::Bool, false, "Make a closed curve per standing wall."},
                   {"masonry", "ms", GenArg::Bool, false, "Build the standing walls with masonryWall (needs the Masonry extension)."},
                   {"towers", "tw", GenArg::Bool, false, "With masonry: a round wall per tower."},
-                  {"height", "h", GenArg::Float, nullptr, "Wall height for Masonry, cm; default the wall's.", {}, {}, 10.0},
-                  {"thickness", "th", GenArg::Float, nullptr, "Wall thickness for Masonry, cm; default the wall's.", {}, {}, 10.0},
+                  {"height", "h", GenArg::Float, nullptr, "Wall height for Masonry, cm. Defaults to the wall's.", {}, {}, 10.0},
+                  {"thickness", "th", GenArg::Float, nullptr, "Wall thickness for Masonry, cm. Defaults to the wall's.", {}, {}, 10.0},
                   {"gateHeight", "gh", GenArg::Float, 500.0, "Height of the gate openings, cm.", {}, {}, 50.0},
                   {"masonryFlags", "mf", GenArg::Any, nullptr, "More masonryWall flags for every wall and tower, such as {'stoneLength': 60, 'bond': 'flemish'}."},
                   {"name", "n", GenArg::String, "Wall", "Name of the curves and walls made."}},
@@ -815,10 +815,10 @@ void registerGeneratorCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementLevels",
-        .doc = "A settlement's networks above the ground: each level (deck, elevated road, skybridges) with its layer, height, "
-               "street count and junctions from its own road network; ramps between levels and the ground; air-traffic lanes "
-               "(altitudes, nodes, one-way links, whether every node reaches every other); megablock footprints. Streets on "
-               "different layers never meet except through ramps. curves=True makes a curve per kind (deck, elevated, ramp, "
+        .doc = "A settlement's networks above the ground. Each level (deck, elevated road, skybridges) has its layer, height, "
+               "street count and junctions from its own road network. It also lists ramps between levels and the ground, air-traffic "
+               "lanes (altitudes, nodes, one-way links, whether every node reaches every other) and megablock footprints. Streets on "
+               "different layers never meet except through ramps. Use curves=True to make a curve per kind (deck, elevated, ramp, "
                "skybridge, air) with every line at its height.",
         .positionalDoc = "settlement mesh or its modifier",
         .flags = {{"curves", "cv", GenArg::Bool, false, "Make curves for the lines above the ground."},
@@ -902,27 +902,27 @@ void registerGeneratorCommands(ext::Context& ctx)
         profiles.push_back(p);
     ctx.registerCommand({
         .name = "settlementFromOsm",
-        .doc = "A settlement from an OpenStreetMap file on a terrain: terrainImportOsm brings its streets, buildings and places "
-               "onto the ground with fictional names, the settlement's outline is fitted round them, and settlementCreate lays "
-               "it out with pattern osm: the streets as they are, every building a lot and envelope (heights, levels, parts, "
-               "courtyards, roof shape, colours), shops and offices businesses on the building they stand in, areas (cemeteries, "
-               "schools, ports, farmland) the use and landmark of the lots inside, and Settlement's own lots in blocks the data "
-               "leaves sparse. Returns what settlementCreate returns, with the import's counts, culture and curves.",
+        .doc = "Makes a settlement from an OpenStreetMap file on a terrain. terrainImportOsm brings its streets, buildings and places "
+               "onto the ground with fictional names. The settlement's outline is fitted round them, and settlementCreate lays "
+               "it out with pattern osm. Streets are left as they are, and each building becomes a lot and envelope (heights, levels, "
+               "parts, courtyards, roof shape, colours). Shops and offices become businesses on the building they stand in. Areas "
+               "(cemeteries, schools, ports, farmland) become the use and landmark of the lots inside. Blocks the data leaves sparse "
+               "get Settlement's own lots. Returns what settlementCreate returns, with the import's counts, culture and curves.",
         .positionalDoc = "OSM file (.osm, Overpass .json, .osm.pbf)",
         .flags = {nodeFlag({"ground", "gd", GenArg::String, nullptr, "The terrain the data lies on."}, "mesh"),
                   {"file", "fi", GenArg::String, "", "The OSM file, when not given as the first argument."},
                   {"origin", "or", GenArg::List, nullptr, "[latitude, longitude] of the terrain's centre, for terrains not from real data."},
                   {"profile", "pr", GenArg::String, "usTown", "Style for heights, roofs and the lots Settlement cuts itself.", profiles},
                   {"overrides", "ov", GenArg::Any, nullptr, "Profile fields to change, as a JSON object or its text, such as {\"maxFloors\": 6}."},
-                  {"culture", "cu", GenArg::String, "", "Naming culture for every name (namingCultures); empty chooses one from where the data lies.", cultureValues},
+                  {"culture", "cu", GenArg::String, "", "Naming culture for every name (namingCultures). Leave empty to choose one from where the data lies.", cultureValues},
                   {"fill", "fl", GenArg::String, "sparse", "Settlement's own lots beside the imported buildings: sparse (in blocks they "
                                                            "cover less than coverage of), all, or none.", {"sparse", "all", "none"}},
                   {"coverage", "cv", GenArg::Float, 0.25, "Share of a block the imported buildings must cover for it to count as dense.", {}, {}, 0.0, 1.0},
                   {"margin", "mg", GenArg::Float, 2000.0, "Room left round the imported streets and buildings, cm.", {}, {}, 0.0},
                   {"name", "n", GenArg::String, "Town", "Name of the settlement's mesh."},
-                  {"buildingRoute", "br", GenArg::String, "outline", "How buildings are made once laid out; buildings makes procedural ones.",
+                  {"buildingRoute", "br", GenArg::String, "outline", "How buildings are made once laid out. Choose buildings for procedural ones.",
                    {"outline", "massing", "library", "masonry", "unreal", "buildings"}},
-                  {"buildingStyle", "bs", GenArg::String, nullptr, "buildings route: one Buildings style for every building; empty picks per envelope."},
+                  {"buildingStyle", "bs", GenArg::String, nullptr, "buildings route: one Buildings style for every building. Leave empty to pick per envelope."},
                   {"water", "wa", GenArg::Bool, true, "Keep Settlement's own streets and lots off the terrain's sea, lakes and rivers."},
                   {"exclusions", "ex", GenArg::List, nullptr, "More regions kept clear: closed polygons [[x, z], ...] (other generators' sites)."},
                   {"within", "wi", GenArg::String, "", "A terrain mask the settlement keeps to (where it is at least 0.5), such as a remix source's "

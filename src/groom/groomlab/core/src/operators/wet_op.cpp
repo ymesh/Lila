@@ -108,13 +108,13 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"wetness", 0.7,
-                      "How wet the hair is, 0-1: small clumps near the root merging into bigger ones toward the tip, "
-                      "forming closer to the root and tighter the wetter it is. 0: dry, the strands as they came "
-                      "(animate it from 1 to 0 to dry the hair out)", "fraction"}
+                      "How wet the hair is, 0-1. Small clumps near the root merge into bigger ones toward the tip. The wetter "
+                      "it is, the closer to the root and the tighter they form. At 0 the hair is dry and the strands don't "
+                      "change (animate it from 1 to 0 to dry the hair out)", "fraction"}
                 .range(0, 1),
             notAnimatable({"clumpSize", 1.5,
                            "The biggest clumps' size (at the tips): about how far apart their centers are, as Clump's "
-                           "size; each smaller level is half the one above", "length"})
+                           "size. Each smaller level is half the one above", "length"})
                 .atLeast(0)
                 .soft(0, 5),
             notAnimatable({"levels", std::int64_t{3},
@@ -128,7 +128,7 @@ public:
                 .soft(0, 1),
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the biggest clumps' numbers (what a Cards, Twist or HairColor's "
-                      "clumpShare after it follows); each smaller level writes it with the level's halvings after "
+                      "clumpShare after it follows). Each smaller level writes it with the level's halvings after "
                       "it (clumpId1, clumpId2...). Empty: none"}
                 .adv()
                 .writesChannel(),

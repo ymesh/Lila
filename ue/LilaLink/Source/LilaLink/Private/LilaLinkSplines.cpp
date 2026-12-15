@@ -616,7 +616,7 @@ TSharedPtr<FJsonValue> SetLandscapeSplines(UWorld* World, const FString& Id, con
 	ALandscape* Landscape = FindLandscape(World, LandscapeLabel);
 	if (!Landscape)
 	{
-		OutError = LandscapeLabel.IsEmpty() ? FString(TEXT("setSpline: the level has no landscape; send it as a plain spline actor instead"))
+		OutError = LandscapeLabel.IsEmpty() ? FString(TEXT("setSpline: the level has no landscape. Send it as a plain spline actor instead"))
 			: FString::Printf(TEXT("setSpline: no landscape labelled %s"), *LandscapeLabel);
 		return nullptr;
 	}
@@ -864,7 +864,7 @@ TSharedPtr<FJsonValue> SetSpline(const TSharedPtr<FJsonObject>& Params, FString&
 		Mesh = Asset.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *ObjectPath);
 		if (!Mesh)
 		{
-			Warnings.Add(FString::Printf(TEXT("no static mesh at %s; sent without spline meshes"), *Asset));
+			Warnings.Add(FString::Printf(TEXT("no static mesh at %s, so it was sent without spline meshes"), *Asset));
 		}
 	}
 

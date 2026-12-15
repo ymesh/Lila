@@ -78,7 +78,7 @@ constexpr std::array<BrushButton, 12> kBrushes = {{
     {SculptOp::Terrace, "stairs", "Terrace", "Step the ground into treads."},
     {SculptOp::Stamp, "circle-dot", "Stamp", "Lay a library shape: peak, crater, dune, rocks, mesa, ridge, volcano."},
     {SculptOp::Erode, "droplet", "Erode", "Erode under the brush."},
-    {SculptOp::Uplift, "mountain", "Uplift", "Paint where the ground rises; erosion carves it as it lifts (before erosion)."},
+    {SculptOp::Uplift, "mountain", "Uplift", "Paint where the ground rises. Erosion carves it as it lifts (before erosion)."},
     {SculptOp::Relax, "feather", "Relax", "Even out small bumps, keeping the big shapes."},
     {SculptOp::Mask, "brush", "Mask", "Paint a mask. Ctrl erases."},
 }};
@@ -329,7 +329,7 @@ public:
         mSettingsForm->addRow("Angle", mAngle);
         mMask = new QComboBox(mSettingsBox);
         mMask->setEditable(true);
-        mMask->setToolTip("Mask: the mask to paint; type a new name to make one");
+        mMask->setToolTip("Mask: the mask to paint. Type a new name to make one");
         connect(mMask, &QComboBox::currentTextChanged, this, [](const QString& t) {
             if (!t.isEmpty())
             {
@@ -367,7 +367,7 @@ public:
             options->addWidget(c);
             return c;
         };
-        mAfter = check("After Erosion", "strokes stay as drawn; off, erosion shapes them", [](bool on) { settings().afterErosion = on; });
+        mAfter = check("After Erosion", "strokes stay as drawn. When off, erosion shapes them", [](bool on) { settings().afterErosion = on; });
         mKeys = check("Show Keys", "key hints on screen, in every tool", [](bool on) { PrefStore::get().set("general", kShowKeysPref, on); });
         mRegion = new QToolButton(optionsBox);
         mRegion->setText("Sculpt Region");

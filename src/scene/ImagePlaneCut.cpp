@@ -196,7 +196,7 @@ std::vector<Node*> candidatesOf(Graph& g, const Args& a)
         if (!n || !n->type().isA("imagePlane"))
             throw CommandError("imagePlaneCut: " + name + " is not an image plane");
         if (attached(*n))
-            throw CommandError("imagePlaneCut: " + name + " follows a camera; free it first (camera='') to cut it");
+            throw CommandError("imagePlaneCut: " + name + " follows a camera. Free it first (camera='') to cut it");
         add(n->id());
     }
     return out;
@@ -248,9 +248,9 @@ void registerImagePlaneCutCommand()
 
     ops::registerCommand({
         .name = "imagePlaneCut",
-        .doc = "Cut an image plane into pieces to repose the picture, e.g. arms drawn at a poor angle: "
+        .doc = "Cut an image plane into pieces to repose the picture, e.g. arms drawn at a poor angle, with "
                "imagePlaneCut(points=[[x, y, z], ...], symmetry='x'). The first two points span the joint and the piece their "
-               "midpoint lies on is cut. More points go around the limb and close back to the first, a lasso: the limb is "
+               "midpoint lies on is cut. More points go around the limb and close back to the first like a lasso, and the limb is "
                "what lies inside. With only two, the limb is the side away from the piece's pivot, each end running on to "
                "the edge fanned 30 degrees out from straight across. The limb becomes a new image plane parented under the "
                "piece, pivoting at the joint, so turning its rotateZ swings it. Cut shoulder, then elbow, then wrist for a "

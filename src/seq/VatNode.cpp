@@ -20,13 +20,13 @@ void vatNode()
         .label = "Vertex Animation Texture",
         .category = "Game",
         .doc = "Encodes the animation of what reaches it (a simulation, anything that changes over time) into Vertex Animation "
-               "Textures for Unreal: Encode in the side panel samples this node's input over the playback range and writes a rest "
+               "Textures for Unreal. Encode in the side panel samples this node's input over the playback range. It writes a rest "
                "mesh FBX, position and normal textures and a JSON of the material inputs into vat/ next to the scene. The geometry "
                "passes through unchanged.",
         .props = {prop("mode", {"auto", "constant", "soup", "rigid"}, "auto",
-                       "auto: soup when the topology changes, rigid when every point has a piece attribute and pieces only move, else "
-                       "constant. constant: a column per point. soup: a triangle soup padded to the largest frame. rigid: a transform "
-                       "per piece."),
+                       "auto: soup when the topology changes, rigid when every point has a piece attribute and pieces only "
+                       "move, else constant. constant: a column per point. soup: a triangle soup padded to the largest "
+                       "frame. rigid: a transform per piece."),
                   prop("format", {"exr", "png16", "png8"}, "exr", "Position texture format: EXR keeps exact values; PNG is normalised by bounds."),
                   prop("positions", {"offset", "absolute"}, "offset", "offset from the rest mesh (for World Position Offset), or absolute.")},
         .sockets = {.inputs = {geoIn("geometry")}, .outputs = {geoOut("geometry")}},
@@ -56,11 +56,11 @@ void registerVatNode()
         .doc = "Encode a Vertex Animation Texture node: sample what reaches it on a mesh running its group, frame by frame, and write the "
                "vertex animation textures (see exportVertexAnimation for the files). Returns {files, materialParams}.",
         .positionalDoc = "group node",
-        .flags = {{"start", "", A::Float, nullptr, "First frame; defaults to the playback range's."},
-                  {"end", "", A::Float, nullptr, "Last frame; defaults to the playback range's."},
-                  {"folder", "", A::String, nullptr, "Where to write; defaults to vat/ next to the scene."},
+        .flags = {{"start", "", A::Float, nullptr, "First frame. Defaults to the playback range's."},
+                  {"end", "", A::Float, nullptr, "Last frame. Defaults to the playback range's."},
+                  {"folder", "", A::String, nullptr, "Where to write. Defaults to vat/ next to the scene."},
                   {"name", "", A::String, "{name}", "File base name; {name} is the mesh."},
-                  {"modifier", "", A::String, nullptr, "The modifier to sample when several meshes run the group; defaults to the first."}},
+                  {"modifier", "", A::String, nullptr, "The modifier to sample when several meshes run the group. Defaults to the first."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             scene::Graph& g = scene::Graph::current();

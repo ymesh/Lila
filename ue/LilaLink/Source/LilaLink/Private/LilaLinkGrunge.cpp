@@ -93,15 +93,15 @@ const TCHAR* NoiseCode = TEXT(
  */
 void BuildGrunge(UMaterialFunction* Function)
 {
-	LilaLink::FFunctionGraph G(Function, TEXT("Lila Grunge: edge wear, cavity dirt, occlusion, dust, streaks and ground fade from the masks Lila "
-											  "wrote into vertex colour and UV sets, styled per mask (soft to banded toon) and laid over your "
-											  "material. Breakup is world-space noise or a triplanar texture: no UVs needed."));
+	LilaLink::FFunctionGraph G(Function, TEXT("Lila Grunge lays edge wear, dirt and fades over your material, from the masks Lila wrote into vertex "
+											  "colour and UV sets. The masks (edge wear, cavity dirt, occlusion, dust, streaks, ground fade) are styled "
+											  "one by one, soft to banded toon. Breakup is world-space noise or a triplanar texture, so it needs no UVs."));
 	UMaterialExpression* Base = G.VectorInput(TEXT("BaseColor"), FLinearColor(0.5f, 0.5f, 0.5f), TEXT("Surface"), TEXT("The surface's own colour."));
 	UMaterialExpression* BaseRough = G.ScalarInput(TEXT("BaseRoughness"), 0.6f, TEXT("Surface"), TEXT("The surface's own roughness."));
 	UMaterialExpression* OutlineColor = G.VectorInput(TEXT("GrungeOutlineColor"), FLinearColor(0.03f, 0.03f, 0.03f), TEXT("Grunge"), TEXT("Colour of every mask's outline."));
 	UTexture* White = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
 	UMaterialExpression* NoiseTex = G.TextureInput(TEXT("GrungeNoiseTexture"), White, SAMPLERTYPE_LinearColor, TEXT("Grunge"),
-		TEXT("Breakup texture, projected triplanar in world space; used when GrungeUseTexture is 1."));
+		TEXT("Breakup texture, projected triplanar in world space. Used when GrungeUseTexture is 1."));
 	UMaterialExpression* UseTex = G.ScalarInput(TEXT("GrungeUseTexture"), 0.0f, TEXT("Grunge"), TEXT("1 breaks masks up with GrungeNoiseTexture instead of noise."));
 	UMaterialExpression* TexScale = G.ScalarInput(TEXT("GrungeTextureScale"), 100.0f, TEXT("Grunge"), TEXT("World size of one texture repeat, cm."));
 
@@ -163,15 +163,15 @@ void BuildGrunge(UMaterialFunction* Function)
 		auto S = [&](const TCHAR* Suffix, float Value, const TCHAR* Doc) { return G.ScalarInput(*(M + Suffix), Value, *Group, Doc); };
 		UMaterialExpression* On = S(TEXT("Enabled"), 1.0f, TEXT("1 shows this mask."));
 		UMaterialExpression* Level = S(TEXT("Level"), Levels[K], TEXT("Where the mask starts, 0 to 1."));
-		UMaterialExpression* Soft = S(TEXT("Softness"), Softness[K], TEXT("Blend width at the level; near 0 is a hard edge."));
+		UMaterialExpression* Soft = S(TEXT("Softness"), Softness[K], TEXT("Blend width at the level. Near 0 is a hard edge."));
 		UMaterialExpression* Brk = S(TEXT("Breakup"), Breakup[K], TEXT("How much noise breaks the edge up."));
 		UMaterialExpression* Sc = S(TEXT("NoiseScale"), Scale[K], TEXT("Size of the breakup noise, cm."));
 		UMaterialExpression* Bands = S(TEXT("Bands"), 0.0f, TEXT("Posterize into this many bands; 0 is smooth."));
 		UMaterialExpression* Cut = S(TEXT("Cut"), 0.0f, TEXT("Hard cut: below it nothing, above it full; 0 is off."));
 		UMaterialExpression* Outline = S(TEXT("Outline"), 0.0f, TEXT("Outline along the mask's edge, in mask units; 0 is off."));
 		UMaterialExpression* Str = S(TEXT("Strength"), Strength[K], TEXT("How strongly the mask lays its colour over the surface."));
-		UMaterialExpression* Seed = S(TEXT("Seed"), 0.0f, TEXT("Moves the noise; Lila sets it from the mask's seed."));
-		UMaterialExpression* R = S(TEXT("Roughness"), Rough[K], TEXT("Roughness under the mask; below 0 leaves the surface's own."));
+		UMaterialExpression* Seed = S(TEXT("Seed"), 0.0f, TEXT("Moves the noise. Lila sets it from the mask's seed."));
+		UMaterialExpression* R = S(TEXT("Roughness"), Rough[K], TEXT("Roughness under the mask. Below 0 leaves the surface's own."));
 		UMaterialExpression* Mul = S(TEXT("Multiply"), Multiply[K], TEXT("1 darkens the surface by the colour, keeping its texture; 0 lays the colour over it."));
 		UMaterialExpression* Color = G.VectorInput(*(M + TEXT("Color")), Colors[K], *Group, TEXT("Colour where the mask is full."));
 		UMaterialExpression* Low = G.VectorInput(*(M + TEXT("Low")), Lows[K], *Group, TEXT("Colour where the mask just starts."));

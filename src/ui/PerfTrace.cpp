@@ -9,6 +9,7 @@
 #include "io/SceneFile.h"
 #include "ops/Command.h"
 #include "render/Renderer.h"
+#include "render/VulkanContext.h"
 #include "ui/Actions.h"
 #include "ui/FileDialog.h"
 
@@ -92,7 +93,7 @@ const char* stateName(State s)
 std::string readmeText()
 {
     return "Lila performance trace, " + version::full() +
-           "\n\ntrace.tracy     the recording; open it with the Tracy profiler 0.14.1 (github.com/wolfpld/tracy)\n"
+           "\n\ntrace.tracy     the recording. Open it with the Tracy profiler 0.14.1 (github.com/wolfpld/tracy)\n"
            "session.txt     this session: version, system, GPU, recent log and commands\n"
            "info.json       how the recording was made\n";
 }
@@ -184,6 +185,7 @@ public:
         mZip = folder() / (stem + ".zip");
         mSeconds = recordingSeconds(seconds, fromCommand);
         mError.clear();
+        mCancelled = false;
         mSystemTracing = false;
         mOutput.clear();
         profiler::setAppInfo(appInfo());
@@ -212,6 +214,27 @@ public:
     }
 
     bool busy() const { return mState == State::Connecting || mState == State::Recording || mState == State::Saving; }
+    /** Whether a cancel can still stop it: before the recorder has finished and saving starts. */
+    bool cancellable() const { return mState == State::Connecting || mState == State::Recording; }
+    /** Stops the recording and throws away what it caught; the dialog goes back to ready. */
+    void cancel()
+    {
+        if (!cancellable())
+            return;
+        mCancelled = true;
+        mTick.stop();
+        if (mProcess && mProcess->state() != QProcess::NotRunning)
+            mProcess->kill();
+        if (mSystemTracing)
+            profiler::endSystemTracing();
+        mSystemTracing = false;
+        std::error_code ec;
+        fs::remove(mTrace, ec);
+        mState = State::Idle;
+        notify();
+    }
+    /** Whether the last recording was cancelled rather than never started. */
+    bool cancelled() const { return mCancelled && mState == State::Idle; }
     State state() const { return mState; }
     /** Catches up with the recorder when the main thread was too busy for the tick to see it connect. */
     void poll()
@@ -263,6 +286,9 @@ private:
 
     void finished(int code)
     {
+        // A cancelled recording's process ends here too; it already cleaned up.
+        if (mCancelled)
+            return;
         mTick.stop();
         if (mSystemTracing)
             profiler::endSystemTracing();
@@ -324,6 +350,7 @@ private:
     int mSeconds = kDefaultSeconds;
     std::string mError;
     bool mSystemTracing = false;
+    bool mCancelled = false;
 };
 
 #ifdef _WIN32
@@ -453,6 +480,11 @@ public:
         buttons->addButton(QDialogButtonBox::Close);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
         connect(mRecord, &QPushButton::clicked, this, [this] {
+            if (Recorder::get().cancellable())
+            {
+                Recorder::get().cancel();
+                return;
+            }
             try
             {
                 Recorder::get().start(mSeconds->value());
@@ -468,8 +500,11 @@ public:
             fs::create_directories(folder(), ec);
             QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(folder().wstring())));
         });
-        connect(mCopy, &QPushButton::clicked, this,
-                [] { QApplication::clipboard()->setText(QString::fromStdWString(Recorder::get().zip().wstring())); });
+        connect(mCopy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(QString::fromStdWString(Recorder::get().zip().wstring()));
+            mCopy->setText("Copied");
+            QTimer::singleShot(1500, mCopy, [copy = mCopy] { copy->setText("Copy Path"); });
+        });
         layout->addWidget(buttons);
 
         Recorder::get().onChange = [self = QPointer<TraceDialog>(this)] {
@@ -487,7 +522,9 @@ private:
     {
         const Recorder& r = Recorder::get();
         const State s = r.state();
-        mRecord->setEnabled(!r.busy());
+        // While it records, the same button cancels it.
+        mRecord->setText(r.cancellable() ? "Cancel" : "Record");
+        mRecord->setEnabled(!r.busy() || r.cancellable());
         mSeconds->setEnabled(!r.busy());
         mReveal->setVisible(s == State::Done);
         mCopy->setVisible(s == State::Done);
@@ -495,7 +532,7 @@ private:
         const QString file = QString::fromStdWString(r.zip().filename().wstring()).toHtmlEscaped();
         switch (s)
         {
-        case State::Idle: mStatus->setText(""); break;
+        case State::Idle: mStatus->setText(r.cancelled() ? "Recording cancelled. Nothing was saved." : ""); break;
         case State::Connecting:
             mProgress->setRange(0, 0);
             mStatus->setText("Starting the recorder...");
@@ -526,6 +563,33 @@ private:
 };
 
 QPointer<TraceDialog> gDialog;
+
+/** The GPU memory heaps: what Lila allocated in each and what the driver counts for this process. */
+json gpuHeaps()
+{
+    json out = json::array();
+    render::VulkanContext* vk = render::Renderer::get().context();
+    if (!vk || !vk->allocator)
+        return out;
+    constexpr double kMB = 1048576.0;
+    const VkPhysicalDeviceMemoryProperties* props = nullptr;
+    vmaGetMemoryProperties(vk->allocator, &props);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS];
+    vmaGetHeapBudgets(vk->allocator, budgets);
+    for (uint32_t h = 0; h < props->memoryHeapCount; ++h)
+    {
+        json heap = {{"deviceLocal", (props->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0},
+                     {"allocatedMB", std::round(double(budgets[h].statistics.allocationBytes) / kMB)},
+                     {"blocksMB", std::round(double(budgets[h].statistics.blockBytes) / kMB)}};
+        if (vk->memoryBudget)
+        {
+            heap["usageMB"] = std::round(double(budgets[h].usage) / kMB);
+            heap["budgetMB"] = std::round(double(budgets[h].budget) / kMB);
+        }
+        out.push_back(std::move(heap));
+    }
+    return out;
+}
 } // namespace
 
 fs::path folder() { return paths::userConfigDir() / "perf-traces"; }
@@ -563,7 +627,7 @@ void registerAll(QWidget* mainWindow)
     ops::registerCommand({
         .name = "perfTraceRecord",
         .doc = "Start recording a performance trace (Help > Record Performance Trace) for `seconds` once the recorder connects. "
-               "Returns the zip it will write; perfTraceStatus says when it is done.",
+               "Returns the zip it will write. perfTraceStatus says when it is done.",
         .flags = {{.name = "seconds", .shortName = "s", .type = ArgType::Int, .defaultValue = kDefaultSeconds, .doc = "How long to record.",
                    .min = 1, .max = kMaxCommandSeconds}},
         .undoable = false,
@@ -589,12 +653,14 @@ void registerAll(QWidget* mainWindow)
     ops::registerCommand({
         .name = "memoryReport",
         .doc = "This process's memory in MB: commitMB (private commit), workingSetMB, releasePending (pieces the background "
-               "releaser still has to free). heaps= walks the process heaps (seconds on a big scene) and adds busyMB (allocated), "
-               "freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). drain= "
-               "first waits for the releaser to finish. types=N lists the N most numerous live objects with virtual functions "
-               "by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. "
-               "holders=<class text> follows references back from samples= such objects depth= levels, naming each holder "
-               "(class, static variable or block size); it stops the whole process while it scans.",
+               "releaser still has to free). Use heaps= to walk the process heaps (seconds on a big scene). It adds busyMB (allocated), "
+               "freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). Use drain= "
+               "to wait for the releaser to finish first. Use types=N to list the N most numerous live objects with virtual functions "
+               "by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. Use "
+               "holders=<class text> to follow references back from samples= such objects depth= levels. It names each holder "
+               "(class, static variable or block size), and it stops the whole process while it scans. gpu lists the GPU memory heaps: "
+               "deviceLocal, allocatedMB (Lila's allocations), blocksMB (the memory blocks holding them) and usageMB and budgetMB "
+               "(the driver's count for this process, when it reports one). Memory of heaps that aren't device local is in commitMB.",
         .flags = {{"heaps", "h", ArgType::Bool, false, "Walk the process heaps."},
                   {"drain", "d", ArgType::Bool, false, "Wait for the background releaser first."},
                   {.name = "types", .shortName = "t", .type = ArgType::Int, .defaultValue = 0, .doc = "List the most numerous live object types.", .min = 0, .max = 1000},
@@ -616,6 +682,7 @@ void registerAll(QWidget* mainWindow)
             out["commitMB"] = std::round(double(pm.commit) / kMB);
             out["workingSetMB"] = std::round(double(pm.workingSet) / kMB);
             out["releasePending"] = release::pending();
+            out["gpu"] = gpuHeaps();
             if (a.get<bool>("heaps", false))
             {
                 const HeapUse h = heapUse();

@@ -150,11 +150,11 @@ bool registerUnrealNodes(ext::Context& ctx)
     t.base = base;
     t.dag = true;
     t.icon = "package";
-    t.doc = "Marks the group it sits under as an assembly: placed props that go to Unreal together as one Level Instance or "
+    t.doc = "Marks its parent group as an assembly, so its placed props go to Unreal together as one Level Instance or "
             "Packed Level Actor.";
     t.ownAttrs = {
         {.name = "kind", .type = scene::PlugType::Enum, .defaultValue = int64_t(0), .enumNames = {std::begin(kAssemblyKinds), std::end(kAssemblyKinds)},
-         .doc = "levelInstance: a level of actors placed as one. packedLevelActor: its meshes packed into instanced components."},
+         .doc = "levelInstance is a level of actors placed as one. packedLevelActor is its meshes packed into instanced components."},
         {.name = "level", .type = scene::PlugType::String, .defaultValue = std::string(),
          .doc = "Unreal package of its level (default <folder>/LI_<name>)."},
         {.name = "key", .type = scene::PlugType::String, .defaultValue = std::string(), .flags = scene::AttrInput | scene::AttrStorable | scene::AttrHidden,

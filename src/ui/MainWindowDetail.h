@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/MainWindow.h"
+#include "ui/LayoutsUi.h"
 
 
 #include "ops/Command.h"
@@ -14,6 +15,7 @@
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
 #include "io/SceneTemplate.h"
+#include "io/UndoRecord.h"
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 #include "scene/Anim.h"
@@ -65,6 +67,8 @@
 #include "ui/ModelingToolkit.h"
 #include "ui/TopologyToolkit.h"
 #include "ui/CurveToolkit.h"
+#include "ui/VertexColorToolkit.h"
+#include "ui/SkinToolkit.h"
 #include "ui/LevelToolkit.h"
 #include "ui/RenderToolkit.h"
 #include "ui/ModifierStack.h"

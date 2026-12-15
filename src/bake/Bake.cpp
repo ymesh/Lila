@@ -87,7 +87,7 @@ std::vector<PlannedMap> plannedMaps(const ProjectSettings& ps, const BakeOptions
         const MapDef* def = findMap(m.map);
         if (!def)
         {
-            warnings.push_back("map '" + m.map + "' is not implemented yet; skipped");
+            warnings.push_back("map '" + m.map + "' is not implemented yet and was skipped");
             return;
         }
         if (def->secondaryRays && !backend.tracer())
@@ -426,7 +426,7 @@ BakeResult runBake(const BakeInputs& in, const ProjectSettings& ps, const BakeOp
     result.dryRun = opt.dryRun;
     result.warnings = in.warnings;
     if (!opt.materialPass && !opt.keepTexture && !ps.output.materials.empty())
-        result.warnings.push_back("per-material output settings need {material} in the file name; baked every texture set at the project's");
+        result.warnings.push_back("per-material output settings need {material} in the file name, so every texture set was baked at the project's");
     const OutputSettings& os = ps.output;
     for (const std::string& t : unknownTokens(os.name))
         result.warnings.push_back("unknown token {" + t + "} in the output name is kept as written");
@@ -552,7 +552,7 @@ BakeResult runBake(const BakeInputs& in, const ProjectSettings& ps, const BakeOp
             tex->bits = formatBits(t.ext, bits);
             if (tex->bits < bits)
                 result.warnings.push_back(paths::toUtf8(file.filename()) + ": " + t.ext + " holds " + std::to_string(tex->bits) + " bits, not the " +
-                                          std::to_string(bits) + " asked for; use png, tif or exr for more");
+                                          std::to_string(bits) + " asked for. Use png, tif or exr for more");
             if (m.hidden)
                 hiddenKeys.insert(key);
             if (t.ext == "psd")
@@ -630,7 +630,7 @@ BakeResult runBake(const BakeInputs& in, const ProjectSettings& ps, const BakeOp
             fits = !deviceTexels(i) || resident->fits(deviceTexels(i));
         if (!fits)
         {
-            result.warnings.push_back("a texture doesn't fit in GPU memory; baking band by band");
+            result.warnings.push_back("a texture doesn't fit in GPU memory, so it is baked band by band");
             resident.reset();
             std::ranges::fill(onDevice, uint8_t(0));
             bandMaps = std::ranges::any_of(maps, [](const PlannedMap& m) { return m.def->pack.is_null(); });
@@ -1281,7 +1281,7 @@ void completeBake(scene::NodeId project, const std::string& name, const BakeResu
         reaimed += s.reaimed;
         probed += s.probed;
     }
-    log::info("Baked {} texture(s) for {} in {:.2f} s on {} ({} of {} samples missed, {} re-aimed along the face normal past the far side of a thin part, {} taken from the nearest high where no ray along the normal reached it)",
+    log::info("Baked {} texture(s) for {} in {:.2f} s on {}. {} of {} samples missed. {} were re-aimed along the face normal past the far side of a thin part, and {} were taken from the nearest high where no ray along the normal reached it.",
               r.outputs.size(), name, r.seconds, r.backendMode, misses, samples, reaimed, probed);
     notify({BakeEvent::Kind::Finished, project, std::move(j)});
 }

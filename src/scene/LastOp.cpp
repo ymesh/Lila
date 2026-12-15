@@ -4,6 +4,7 @@
 #include "ops/CommandOptions.h"
 #include "ops/Undo.h"
 #include "scene/Graph.h"
+#include "scene/MeshEditInternal.h"
 #include "scene/Transform.h"
 
 #include <algorithm>
@@ -528,6 +529,8 @@ void makeNonDestructive()
         params = {{"axis", axis.empty() ? 0 : std::clamp(axis[0] - 'x', 0, 2)},
                   {"direction", direction == "negative" ? 1 : direction == "both" ? 2 : 0},
                   {"weld", value("weld")}};
+        if (value("space") == "world")
+            throw CommandError("makeNonDestructive: the Mirror modifier mirrors in object space. Use Pivot or Bounding Box");
     }
     else if (kind == "subdivision")
         params = {{"levels", value("levels")}};
@@ -558,6 +561,11 @@ void makeNonDestructive()
         json call = {{"args", {mesh}}, {"kind", kind}};
         if (!params.empty())
             call["params"] = params;
+        // The plane offset is per mesh: each has its own pivot and bounds, read now that undo has restored them.
+        if (kind == "mirror")
+            if (Node* n = Graph::current().find(mesh))
+                call["params"]["offset"] = scene::detail::mirrorPlaneOffset(*n, scene::detail::baseMesh(scene::detail::basePlug(*n)),
+                                                                     value("space").get<std::string>(), params["axis"].get<int>());
         ops::execute("addModifier", call, CallSource::UI);
     }
 }

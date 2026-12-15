@@ -281,7 +281,7 @@ void registerSoftNetPoseCommands()
 
     ops::registerCommand({
         .name = "softNetPose",
-        .doc = "Pose Soft Net knots in their frames on the surface (z the normal): translate, rotate and scale set on each; "
+        .doc = "Pose Soft Net knots in their frames on the surface (z is the normal). Sets translate, rotate and scale on each. "
                "mirror=True also gives each knot's partner the mirrored pose. Returns the knots posed.",
         .positionalDoc = "knots",
         .flags = {{"translate", "t", T::Vec3, nullptr, "Move in the knot's frame, cm."},

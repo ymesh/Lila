@@ -254,12 +254,12 @@ public:
                 .soft(-90, 90)
                 .in("Shape")
                 .when("sides", {"both", "left", "right"}),
-            ParamSpec{"droop", 10.0, "Degrees the barbs bend down out of the vane over their length (a cupped vane; "
-                                     "around: back toward the root)", "angle"}
+            ParamSpec{"droop", 10.0, "Degrees the barbs bend down out of the vane over their length (a cupped vane). "
+                                     "With around, back toward the root", "angle"}
                 .soft(-90, 90)
                 .in("Shape"),
-            ParamSpec{"splits", 0.0, "Groups per vane: neighbouring barbs gather into about this many groups, as in a "
-                                     "ruffled feather (0 or 1: none); written to clumpId"}
+            ParamSpec{"splits", 0.0, "Groups per vane. Neighbouring barbs gather into about this many groups, as in a "
+                                     "ruffled feather (0 or 1: none). Written to clumpId"}
                 .atLeast(0)
                 .soft(0, 10)
                 .in("Splits"),
@@ -273,9 +273,9 @@ public:
             ParamSpec{"angleRandom", 3.0, "Up to this many degrees more or less angle per barb, at random", "angle"}
                 .soft(0, 20)
                 .in("Random"),
-            ParamSpec{"down", 0.0, "The down zone (afterfeather): from start up to this far along the shaft (0 root .. 1 "
-                                   "tip) the barbs are soft and curly, the vane's begin past it (0: none); isDown 1 on "
-                                   "them, for FeatherColor's downColor"}
+            ParamSpec{"down", 0.0, "The down zone (afterfeather). From start up to this far along the shaft (0 root .. 1 "
+                                   "tip) the barbs are soft and curly, and the vane's begin past it (0: none). isDown is "
+                                   "1 on them, for FeatherColor's downColor"}
                 .range(0, 1)
                 .in("Down"),
             notAnimatable({"downCount", std::int64_t{20}, "Down barbs per side in the down zone (around: twice this)"})
@@ -841,7 +841,7 @@ public:
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            {"mode", std::string("random"), "random: each strand's output picked by its ID; map: by select", "",
+            {"mode", std::string("random"), "random: each strand's output picked by its ID. map: by select", "",
              {"random", "map"}},
             notAnimatable({"weightA", 1.0, "Share of the strands sent to a"}).atLeast(0).soft(0, 1),
             notAnimatable({"weightB", 1.0, "Share of the strands sent to b"}).atLeast(0).soft(0, 1),

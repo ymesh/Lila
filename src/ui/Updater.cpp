@@ -11,6 +11,7 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -19,6 +20,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QProcess>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -33,12 +35,14 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 #endif
 
@@ -98,6 +102,9 @@ State& state()
     static State s;
     return s;
 }
+
+/** Set once Lila closes itself to install a downloaded update. */
+bool gClosingForInstall = false;
 
 /** Stops a file check still running on a worker thread when Lila exits. */
 std::atomic<bool> gStopChecks{false};
@@ -190,6 +197,75 @@ QString installScopeArg()
         return "/ALLUSERS";
 #endif
     return "/CURRENTUSER";
+}
+
+/** An installer-registered Lila: where it is and which version it holds. */
+struct RegisteredInstall
+{
+    QString location;
+    QString version;
+};
+
+/** The per-user and all-users installs the installer registered. */
+std::vector<RegisteredInstall> registeredInstalls()
+{
+    std::vector<RegisteredInstall> out;
+#ifdef _WIN32
+    const QString userKey = QString(kUninstallKey).replace("HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER");
+    for (const QString& key : {QString(kUninstallKey), userKey})
+    {
+        QSettings s(key, QSettings::Registry64Format);
+        const QString location = QDir::cleanPath(s.value("InstallLocation").toString());
+        if (!location.isEmpty() && location != ".")
+            out.push_back({location, s.value("DisplayVersion").toString()});
+    }
+#endif
+    return out;
+}
+
+bool isRunningCopy(const QString& location)
+{
+    const QString exeDir = QDir::cleanPath(QString::fromStdWString(paths::executableDir().wstring()));
+    return location.compare(exeDir, Qt::CaseInsensitive) == 0;
+}
+
+/** An install elsewhere already at `version` or newer: the update went in, but this copy isn't the one it updated. */
+std::optional<RegisteredInstall> updatedElsewhere(const std::string& version)
+{
+    for (const RegisteredInstall& i : registeredInstalls())
+        if (!isRunningCopy(i.location) && !i.version.isEmpty() && compareVersions(i.version.toStdString(), version) >= 0)
+            return i;
+    return std::nullopt;
+}
+
+void logInstalls()
+{
+    std::string line;
+    for (const RegisteredInstall& i : registeredInstalls())
+        line += std::format("{}{} at {}{}", line.empty() ? "" : ", ", i.version.toStdString(), i.location.toStdString(),
+                            isRunningCopy(i.location) ? " (this one)" : "");
+    log::info("update: running {} from {}; installed: {}", std::string(version::number()), paths::toUtf8(paths::executableDir()),
+              line.empty() ? "none registered" : line);
+}
+
+QString installerLogPath()
+{
+    return QDir(updateDir()).filePath("install.log");
+}
+
+/** The end of the failed installer's log, where Inno Setup writes why it stopped. */
+void logInstallerTail()
+{
+    QFile f(installerLogPath());
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+    {
+        log::warn("the update installer left no log at {}", installerLogPath().toStdString());
+        return;
+    }
+    QStringList lines = QString::fromLocal8Bit(f.readAll()).split('\n', Qt::SkipEmptyParts);
+    if (lines.size() > 20)
+        lines = lines.mid(lines.size() - 20);
+    log::warn("update installer log (end):\n{}", lines.join('\n').toStdString());
 }
 
 QString megabytes(qint64 bytes)
@@ -365,6 +441,7 @@ void closeForInstall(QWidget* window)
     }
     if (!window->window()->close())
         return;
+    gClosingForInstall = true;
     // The installer starts the new Lila when it finishes if this flag exists.
     QDir().mkpath(updateDir());
     QFile flag(QDir(updateDir()).filePath("relaunch"));
@@ -398,7 +475,7 @@ void failDownload(const QString& why, bool keepPart)
         return;
     QString text = why;
     if (kept > 0)
-        text += QString("\n\nThe %1 already downloaded is kept; the next try resumes from there.").arg(megabytes(kept));
+        text += QString("\n\nThe %1 already downloaded is kept. The next try resumes from there.").arg(megabytes(kept));
     QMessageBox::warning(win, "Update", text + "\n\nYou can also get the update from the release page.");
 }
 
@@ -588,6 +665,13 @@ void offer(QWidget* window, const Release& r)
     const bool canInstall = installable(r);
     const bool metered = canInstall && meteredConnection();
     QStringList info;
+    if (const std::optional<RegisteredInstall> other = updatedElsewhere(r.version))
+        info << QString("Lila %1 is already installed in %2, but this Lila runs from %3. Start Lila from the Start menu, or "
+                        "update a shortcut that opens this copy.")
+                    .arg(other->version, QDir::toNativeSeparators(other->location),
+                         QDir::toNativeSeparators(QString::fromStdWString(paths::executableDir().wstring())));
+    else if (const std::string problem = PrefStore::get().value<std::string>("general", kInstallProblemPref, ""); !problem.empty())
+        info << QString::fromStdString(problem);
     if (!r.notes.empty())
         info << QString::fromStdString(r.notes);
     if (canInstall)
@@ -605,7 +689,7 @@ void offer(QWidget* window, const Release& r)
     if (now)
         now->setToolTip("Downloads the update, then closes Lila, installs it and reopens Lila.");
     if (onClose)
-        onClose->setToolTip("Downloads the update in the background; it installs the next time you close Lila.");
+        onClose->setToolTip("Downloads the update in the background. It installs the next time you close Lila.");
     QPushButton* page = r.page.empty() ? nullptr : box.addButton("Open Release Page", QMessageBox::ActionRole);
     QPushButton* skip = box.addButton("Skip This Version", QMessageBox::RejectRole);
     QPushButton* later = box.addButton("Later", QMessageBox::RejectRole);
@@ -647,7 +731,7 @@ void checkAfterUpdate(QWidget* window)
     checkInstallAsync([win](std::vector<std::string> changed) {
         if (changed.empty())
         {
-            log::info("Lila {} installed; all files match the release", std::string(version::number()));
+            log::info("Lila {} installed. All files match the release", std::string(version::number()));
             return;
         }
         log::warn("Lila {} installed, but {} files differ from the release: {}", std::string(version::number()), changed.size(),
@@ -685,9 +769,30 @@ bool settleLastInstall()
     QFile::remove(attempted);
     const QString target = installerVersion(attempted);
     if (target == version::number())
+    {
+        prefs.remove("general", kInstallProblemPref);
         return true;
+    }
+    if (const std::optional<RegisteredInstall> other = updatedElsewhere(target.toStdString()))
+    {
+        log::warn("the update installed Lila {} in {}, but this Lila runs from {}", other->version.toStdString(),
+                  other->location.toStdString(), paths::toUtf8(paths::executableDir()));
+        prefs.set("general", kInstallProblemPref,
+                  QString("The update installed Lila %1 in %2, but this Lila runs from %3. Start Lila from the Start menu, or "
+                          "update a shortcut that opens this copy.")
+                      .arg(other->version, QDir::toNativeSeparators(other->location),
+                           QDir::toNativeSeparators(QString::fromStdWString(paths::executableDir().wstring())))
+                      .toStdString());
+        return false;
+    }
     log::warn("the update to Lila {} didn't install ({}); still running {}", target.toStdString(),
               QFileInfo(attempted).fileName().toStdString(), std::string(version::number()));
+    logInstallerTail();
+    prefs.set("general", kInstallProblemPref,
+              QString("Lila %1 didn't install last time. If it fails again, send a report from Help > Report a Bug, which "
+                      "includes the installer's log.")
+                  .arg(target)
+                  .toStdString());
     if (QFileInfo(attempted).fileName().contains("-Patch-"))
         prefs.set("general", kPatchFailedPref, target.toStdString());
     return false;
@@ -769,8 +874,15 @@ std::vector<std::string> changedFiles(const std::filesystem::path& dir, const nl
     return changed;
 }
 
+std::filesystem::path installerLog()
+{
+    return std::filesystem::path(installerLogPath().toStdWString());
+}
+
 void startAutoCheck(QWidget* window)
 {
+    if (supported())
+        logInstalls();
     const bool updated = settleLastInstall();
     if (updated)
         QTimer::singleShot(kStartupDelayMs, qApp, [win = QPointer<QWidget>(window)] {
@@ -789,6 +901,90 @@ void startAutoCheck(QWidget* window)
             offer(win, r);
         });
     });
+}
+
+namespace
+{
+QString startupMarker()
+{
+    return QString::fromStdWString((paths::userConfigDir() / "startup-unfinished").wstring());
+}
+
+/** The manifest, fetched before the event loop runs; false when the check fails. */
+bool fetchManifestNow(Release& out)
+{
+    QEventLoop loop;
+    bool ok = false;
+    fetchManifest([&](bool fetched, const Release& r) {
+        ok = fetched;
+        out = r;
+        loop.quit();
+    });
+    loop.exec();
+    return ok;
+}
+
+/** Downloads the update with a progress window; true once Lila should exit so it installs. */
+bool downloadBeforeStart(const Release& r)
+{
+    QProgressDialog dlg(QString("Downloading Lila %1").arg(QString::fromStdString(r.version)), "Start Without Updating", 0, 100);
+    dlg.setWindowTitle("Update");
+    dlg.setAutoClose(false);
+    dlg.setAutoReset(false);
+    dlg.setMinimumDuration(0);
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &dlg, [&dlg] {
+        if (const State& s = state(); s.download)
+            dlg.setValue(percent(*s.download));
+        else if (!s.checking)
+            dlg.close();
+    });
+    install(&dlg, r, true);
+    poll.start(200);
+    dlg.exec();
+    if (!gClosingForInstall)
+        endDownload(true);
+    return gClosingForInstall;
+}
+} // namespace
+
+bool updateBeforeStart()
+{
+    const QString marker = startupMarker();
+    const bool unfinished = QFile::exists(marker);
+    if (QFile f(marker); f.open(QIODevice::WriteOnly))
+        f.close();
+    if (!unfinished || !supported() || !PrefStore::get().value<bool>("general", kCheckPref, true))
+        return false;
+    Release r;
+    if (!fetchManifestNow(r) || compareVersions(r.version, version::number()) <= 0 || !installable(r))
+        return false;
+    if (PrefStore::get().value<std::string>("general", kSkipPref, "") == r.version)
+        return false;
+    log::info("the last start didn't finish; offering Lila {} before the renderer starts", r.version);
+    QMessageBox box;
+    box.setWindowTitle("Update");
+    box.setIcon(QMessageBox::Warning);
+    box.setText(QString("Lila closed while starting last time. Lila %1 is available and may fix that.").arg(QString::fromStdString(r.version)));
+    const bool metered = meteredConnection();
+    QStringList info{QString("You have %1.").arg(version::number())};
+    if (const QString line = downloadLine(preferredPackage(r)); !line.isEmpty())
+        info << line;
+    if (metered)
+        info << "This connection is metered.";
+    box.setInformativeText(info.join("\n\n"));
+    QPushButton* now = box.addButton("Update Now", QMessageBox::AcceptRole);
+    QPushButton* start = box.addButton("Start Lila", QMessageBox::RejectRole);
+    now->setToolTip("Downloads the update, installs it and opens the new Lila.");
+    box.setDefaultButton(metered ? start : now);
+    box.setEscapeButton(start);
+    box.exec();
+    return box.clickedButton() == now && downloadBeforeStart(r);
+}
+
+void startupFinished()
+{
+    QFile::remove(startupMarker());
 }
 
 void checkNow(QWidget* window)
@@ -863,7 +1059,7 @@ bool confirmQuit(QWidget* window)
     box.setWindowTitle("Update");
     box.setIcon(QMessageBox::Question);
     box.setText(QString("Lila %1 is still downloading (%2%).").arg(versionOf(d)).arg(percent(d)));
-    box.setInformativeText("Lila can close and install it when the download finishes. Quitting keeps what is downloaded; the next try resumes from there.");
+    box.setInformativeText("Lila can close and install it when the download finishes. Quitting keeps what is downloaded. The next try resumes from there.");
     QPushButton* wait = box.addButton("Install When Downloaded", QMessageBox::AcceptRole);
     QPushButton* quit = box.addButton("Quit Without Updating", QMessageBox::DestructiveRole);
     box.addButton(QMessageBox::Cancel);
@@ -882,6 +1078,40 @@ bool confirmQuit(QWidget* window)
     return false;
 }
 
+/** Whether this user can write into Lila's folder; the installer needs UAC when it can't. */
+bool installDirWritable()
+{
+    QFile f(QDir(QString::fromStdWString(paths::executableDir().wstring())).filePath(".lila-write-probe"));
+    if (!f.open(QIODevice::WriteOnly))
+        return false;
+    f.close();
+    f.remove();
+    return true;
+}
+
+#ifdef _WIN32
+/** Starts the installer through UAC. False when it couldn't start, including when the prompt was declined. */
+bool startElevated(const QString& file, const QStringList& args)
+{
+    QStringList quoted;
+    for (const QString& a : args)
+        quoted << (a.contains(' ') ? QString("\"%1\"").arg(a) : a);
+    const std::wstring exe = QDir::toNativeSeparators(file).toStdWString();
+    const std::wstring params = quoted.join(' ').toStdWString();
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOASYNC;
+    info.lpVerb = L"runas";
+    info.lpFile = exe.c_str();
+    info.lpParameters = params.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&info))
+        return true;
+    log::warn("the update installer wasn't started with admin rights (error {})", GetLastError());
+    return false;
+}
+#endif
+
 void installPendingOnExit()
 {
     gStopChecks = true;
@@ -895,13 +1125,37 @@ void installPendingOnExit()
         return;
     }
     if (otherInstancesRunning())
+    {
+        log::info("update waits: another Lila is still running");
+        PrefStore::get().set("general", kInstallProblemPref,
+                             std::string("The update didn't install because another Lila was still open when this one closed. "
+                                         "It installs when the last Lila closes."));
+        PrefStore::get().flush();
         return;
+    }
     PrefStore::get().set("general", kAttemptedPref, file.toStdString());
     PrefStore::get().flush();
+    QFile::remove(installerLogPath());
     // /SILENT, not /VERYSILENT: no wizard pages, but the progress window shows, so the install is visible.
     const QStringList args{"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", installScopeArg(),
-                           QString("/WAITPID=%1").arg(QApplication::applicationPid())};
+                           QString("/WAITPID=%1").arg(QApplication::applicationPid()),
+                           QString("/LOG=%1").arg(QDir::toNativeSeparators(installerLogPath()))};
     log::info("running update installer {} {}", file.toStdString(), args.join(' ').toStdString());
+#ifdef _WIN32
+    // A per-user install can sit in Program Files (its setup was run as admin), so /CURRENTUSER alone never asks for UAC.
+    if (!installDirWritable())
+    {
+        if (!startElevated(file, args))
+        {
+            PrefStore::get().remove("general", kAttemptedPref);
+            PrefStore::get().set("general", kInstallProblemPref,
+                                 std::string("The update didn't install because Lila's folder needs admin rights and the "
+                                             "Windows prompt for them was declined. It tries again when Lila closes."));
+            PrefStore::get().flush();
+        }
+        return;
+    }
+#endif
     if (!QProcess::startDetached(file, args))
         log::warn("the update installer couldn't be started: {}", file.toStdString());
 }

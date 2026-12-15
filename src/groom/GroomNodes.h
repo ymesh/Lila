@@ -33,6 +33,17 @@ LILA_SCENE_API CardOptions cardOptionsOf(const scene::Node& n);
 LILA_SCENE_API LockOptions lockOptionsOf(const scene::Node& groom);
 LILA_SCENE_API ShellOptions shellOptionsOf(const scene::Node& shell);
 
+/**
+ * A groom's colliders (colliders and colliderMatrices, paired by element) as one mesh in space `to` (world by default):
+ * meshes the locks rest on and you draw over, such as a face modelled apart from the skull. Hair grows only from the
+ * scalp. Empty without any.
+ */
+LILA_SCENE_API geo::Mesh collidersMesh(const scene::Node& groom, const glm::dmat4& toSpace = glm::dmat4(1.0));
+/** Changes whenever a collider's mesh or matrix does, for caches. */
+LILA_SCENE_API size_t collidersKey(const scene::Node& groom);
+/** The scalp mesh with the groom's colliders added, in the scalp's space as given (scalpToWorld places it). */
+LILA_SCENE_API geo::Mesh withColliders(const scene::Node& groom, geo::Mesh scalp, const glm::dmat4& scalpToWorld);
+
 /** The groom node the curve feeds, through its style stack; null when it feeds none. */
 LILA_SCENE_API scene::Node* groomOf(scene::Graph& g, const scene::Node& curve);
 /** The guides curve at the start of a groom's stack; null when nothing feeds it. */

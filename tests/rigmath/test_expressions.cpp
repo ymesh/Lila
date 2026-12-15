@@ -4,6 +4,7 @@
 #include "ops/Command.h"
 #include "rigmath/ExpressionVm.h"
 #include "rigmath/Expressions.h"
+#include "rigmath/PythonExpression.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
 #include "scene/Rig.h"
@@ -16,6 +17,7 @@
 using namespace lila;
 using namespace lila::scene;
 namespace ex = lila::scene::expressions;
+namespace pyexpr = lila::scene::pyexpr;
 
 namespace expressionTests
 {
@@ -98,10 +100,15 @@ TEST_CASE("Expressions beyond the subset run through the Python evaluator with p
     eCmd("spaceLocator", {{"name", "box"}});
     std::string seen;
     double seenTime = -1.0;
-    ex::setPythonEvaluator([&](const std::string& code, const std::vector<double>& v, double time, double, std::string*) -> std::optional<double> {
-        seen = code;
-        seenTime = time;
-        return v.empty() ? 0.0 : v[0] * 10.0;
+    pyexpr::setEvaluator([&](const pyexpr::Call& c, pyexpr::Result& r) {
+        seen = c.code;
+        seenTime = c.time;
+        double v0 = 0.0;
+        for (const auto& [name, v] : c.inputs)
+            if (name == "v0")
+                v0 = std::get<double>(v);
+        r.outputs.assign(c.outputs.size(), std::nullopt);
+        r.outputs[0] = v0 * 10.0;
     });
     eCmd("setAttr", {{"args", {"ctrl.tx", 2.0}}});
     json r = eCmd("expression", {{"args", {"box.ty"}}, {"string", "fabs(ctrl.tx)"}});
@@ -118,7 +125,7 @@ TEST_CASE("Expressions beyond the subset run through the Python evaluator with p
     value("box.sx");
     CHECK(seenTime == doctest::Approx(1.5));
     Graph::current().setTime(0.0);
-    ex::setPythonEvaluator({});
+    pyexpr::setEvaluator({});
 }
 
 TEST_CASE("time, frame and the Maya-style functions compile to nodes")

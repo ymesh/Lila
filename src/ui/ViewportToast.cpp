@@ -106,7 +106,7 @@ void registerCommands()
         return;
     ops::registerCommand({
         .name = "viewportToast",
-        .doc = "Pop up a short message in the bottom-right corner of the active viewport; it fades out after duration. "
+        .doc = "Pop up a short message in the bottom-right corner of the active viewport. It fades out after duration. "
                "Showing the same text again restarts it instead of adding another.",
         .positionalDoc = "text",
         .flags = {{.name = "all", .shortName = "a", .type = ArgType::Bool, .doc = "Show it in every viewport, not only the active one."},

@@ -292,8 +292,8 @@ void registerSoftNetLayoutsCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "softNetLimbStations",
-        .doc = "Lay a limb's Soft Net lines on its mesh's Panel Layout: rings round the limb at stations along a curve, a joint "
-               "chain or a bend-bone chain, and rails running its length between them, so the chain drives the net and the "
+        .doc = "Lay a limb's Soft Net lines on its mesh's Panel Layout. Rings go round the limb at stations along a curve, a joint "
+               "chain or a bend-bone chain, and rails run its length between them. The chain drives the net and the "
                "net drives the surface. Makes a Panel Layout when the mesh has none. Returns {layout, rings, rails}.",
         .positionalDoc = "mesh",
         .flags = {{"spine", "sp", T::String, nullptr, "The curve, joint or bend-bone chain start the limb follows."},
@@ -302,7 +302,7 @@ void registerSoftNetLayoutsCommands()
                   {"start", "", T::Float, 0.05, "Where the first ring sits, as a fraction of the spine.", {}, {}, 0.0, 1.0},
                   {"end", "", T::Float, 0.95, "Where the last ring sits, as a fraction of the spine.", {}, {}, 0.0, 1.0},
                   {"twist", "tw", T::Float, 0.0, "Degrees the rails start turned about the spine.", {}, {}, -180.0, 180.0},
-                  {"layout", "ly", T::String, nullptr, "The Panel Layout to draw on; default the mesh's topmost."}},
+                  {"layout", "ly", T::String, nullptr, "The Panel Layout to draw on. Defaults to the mesh's topmost."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             const std::vector<std::string> objs = a.objects();
@@ -368,12 +368,12 @@ void registerSoftNetLayoutsCommands()
     ops::registerCommand({
         .name = "panelLayoutLoopSpokes",
         .doc = "Draw a closed loop on a Panel Layout with spokes running out from it across the surface, for mouths and eyes "
-               "under a Soft Net: count spokes (or one every spacing), each length long, crowded toward the loop's corners as "
-               "cornerBias grows. The Layout Pencil's Loop with Spokes option draws through it. Returns {layout, spokes, perimeter}.",
+               "under a Soft Net. There are count spokes (or one every spacing), each length long. A higher cornerBias crowds them "
+               "toward the loop's corners. The Layout Pencil's Loop with Spokes option draws through it. Returns {layout, spokes, perimeter}.",
         .positionalDoc = "layout (or its mesh)",
         .flags = {{"points", "p", T::List, nullptr, "The loop: world-space points on the surface, [[x, y, z], ...]; it closes itself."},
                   {"count", "c", T::Int, 8, "Spokes round the loop.", {}, {}, 3.0, 64.0},
-                  {"spacing", "sp", T::Float, 0.0, "Distance between spokes along the loop, cm; overrides count when above 0.", {}, {}, 0.0},
+                  {"spacing", "sp", T::Float, 0.0, "Distance between spokes along the loop, cm. Overrides count when above 0.", {}, {}, 0.0},
                   {"length", "ln", T::Float, 0.0, "Spoke length, cm; 0 is 0.6 of the loop's radius.", {}, {}, 0.0},
                   {"cornerBias", "cb", T::Float, 1.0, "How strongly spokes crowd toward the loop's corners; 0 spaces them evenly.", {}, {}, 0.0, 10.0},
                   {"tolerance", "", T::Float, 0.1, "Fit tolerance, world units.", {}, {}, 0.0}},

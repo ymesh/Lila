@@ -18,6 +18,7 @@
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
 #include "MaterialEditingLibrary.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -53,6 +54,8 @@ struct FInstanceRequest
 	TMap<FName, float> Scalars;
 	/** Lila's material values for a Painterly or Toon parent's parameters. */
 	TSharedPtr<FJsonObject> Stylised;
+	/** Lila's entry for a material with a parent or instances: its own asset takes the textures. */
+	TSharedPtr<FJsonObject> Material;
 	TArray<FString> Meshes;
 };
 
@@ -206,6 +209,11 @@ void ParseInstances(const TSharedPtr<FJsonObject>& Params, TArray<FInstanceReque
 		if ((*M)->TryGetObjectField(TEXT("stylised"), Stylised))
 		{
 			R.Stylised = *Stylised;
+		}
+		const TSharedPtr<FJsonObject>* Material = nullptr;
+		if ((*M)->TryGetObjectField(TEXT("material"), Material))
+		{
+			R.Material = *Material;
 		}
 		const TArray<TSharedPtr<FJsonValue>>* Meshes = nullptr;
 		if ((*M)->TryGetArrayField(TEXT("meshes"), Meshes))
@@ -386,11 +394,78 @@ bool AssignToMesh(const FString& MeshPath, FName Slot, UMaterialInterface* Mater
 	}
 	else
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s is not a static or skeletal mesh in this project; its slot %s was left as is"), *MeshPath, *Slot.ToString()));
+		OutWarnings.Add(FString::Printf(TEXT("%s is not a static or skeletal mesh in this project, so its slot %s was left as is"), *MeshPath, *Slot.ToString()));
 		return false;
 	}
 	OutWarnings.Add(FString::Printf(TEXT("%s has no material slot %s"), *MeshPath, *Slot.ToString()));
 	return false;
+}
+
+/** Whether the mesh's slot has nothing on it but the engine's default, so a material can go there without replacing a choice. */
+bool SlotIsEmpty(const FString& MeshPath, FName Slot)
+{
+	UObject* Asset = FSoftObjectPath(MeshPath.Contains(TEXT(".")) ? MeshPath : MeshPath + TEXT(".") + FPackageName::GetShortName(MeshPath)).TryLoad();
+	const UMaterialInterface* Default = UMaterial::GetDefaultMaterial(MD_Surface);
+	if (const UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
+	{
+		for (const FStaticMaterial& M : Mesh->GetStaticMaterials())
+		{
+			if (M.MaterialSlotName == Slot)
+			{
+				return !M.MaterialInterface || M.MaterialInterface == Default;
+			}
+		}
+	}
+	else if (const USkeletalMesh* Skel = Cast<USkeletalMesh>(Asset))
+	{
+		for (const FSkeletalMaterial& M : Skel->GetMaterials())
+		{
+			if (M.MaterialSlotName == Slot)
+			{
+				return !M.MaterialInterface || M.MaterialInterface == Default;
+			}
+		}
+	}
+	return false;
+}
+
+/** The textures of materials with a parent or instances, set on the materials' own assets. */
+void SetOwnTextures(const TArray<FInstanceRequest>& Instances, const TMap<FString, UTexture2D*>& ByName, const FString& Folder, bool bRebuild,
+	TArray<FString>& OutAssets, TArray<FString>& OutWarnings)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkTextures::SetOwnTextures);
+
+	TArray<LilaLink::FMaterialTextures> Materials;
+	TArray<const FInstanceRequest*> Requests;
+	for (const FInstanceRequest& R : Instances)
+	{
+		if (!R.Material.IsValid())
+		{
+			continue;
+		}
+		LilaLink::FMaterialTextures M;
+		M.Material = R.Material;
+		for (const auto& [Param, Name] : R.Parameters)
+		{
+			if (UTexture2D* const* Texture = ByName.Find(Name))
+			{
+				M.Textures.Add(Param, *Texture);
+			}
+		}
+		Materials.Add(MoveTemp(M));
+		Requests.Add(&R);
+	}
+	const TArray<UMaterialInterface*> Made = LilaLink::SetMaterialTextures(Folder, bRebuild, Materials, OutAssets, OutWarnings);
+	for (int32 I = 0; I < Made.Num(); ++I)
+	{
+		for (const FString& Mesh : Requests[I]->Meshes)
+		{
+			if (Made[I] && SlotIsEmpty(Mesh, Requests[I]->Slot))
+			{
+				AssignToMesh(Mesh, Requests[I]->Slot, Made[I], OutAssets, OutWarnings);
+			}
+		}
+	}
 }
 
 void ImportTextures(const TSharedPtr<FJsonObject>& Params, const FLilaLinkCallRef& Call)
@@ -440,9 +515,11 @@ void ImportTextures(const TSharedPtr<FJsonObject>& Params, const FLilaLinkCallRe
 			: Cast<UMaterialInterface>(FSoftObjectPath(ParentPath.Contains(TEXT(".")) ? ParentPath : ParentPath + TEXT(".") + FPackageName::GetShortName(ParentPath)).TryLoad());
 		TArray<FInstanceRequest> Instances;
 		ParseInstances(Params, Instances);
-		if (!Parent)
+		SetOwnTextures(Instances, ByName, MaterialFolder, bRebuildMaterial, Assets, Warnings);
+		Instances.RemoveAll([](const FInstanceRequest& R) { return R.Material.IsValid(); });
+		if (!Parent && !Instances.IsEmpty())
 		{
-			Errors.Add(FString::Printf(TEXT("No parent material at '%s'; no instances were made"), *ParentPath));
+			Errors.Add(FString::Printf(TEXT("No parent material at '%s', so no instances were made"), *ParentPath));
 		}
 		for (const FInstanceRequest& R : Instances)
 		{

@@ -3,6 +3,7 @@
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
+#include "scene/MeshPaging.h"
 
 namespace lila::scene
 {
@@ -18,6 +19,14 @@ geo::Bounds objectBounds(Graph& g, NodeId id)
             b.extend(p);
         return b;
     }
+    // A mesh still on disk has its bounds stored with it.
+    if (n->type().isA("mesh") && paging::pagedOut(*n, MeshNode::kOutMesh))
+        if (const paging::PagedPtr rec = paging::record(*n, MeshNode::kOutMesh); rec && rec->bounds())
+        {
+            b.extend(rec->bounds()->first);
+            b.extend(rec->bounds()->second);
+            return b;
+        }
     if (n->type().isA("mesh"))
         if (const MeshPtr& m = n->as<MeshPtr>(MeshNode::kOutMesh); m && m->numPoints())
             b = m->bounds();

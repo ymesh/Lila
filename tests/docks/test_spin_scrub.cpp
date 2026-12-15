@@ -47,7 +47,7 @@ void clickField(QWidget* w, Qt::MouseButton button)
     widgetMouse(w, QEvent::MouseButtonRelease, QPoint(4, 4), button, Qt::NoButton);
 }
 
-void installOnce()
+void installScrubOnce()
 {
     static bool installed = false;
     if (!std::exchange(installed, true))
@@ -57,7 +57,7 @@ void installOnce()
 
 TEST_CASE("a spin box and its form label drag it with either button, a step per ten pixels")
 {
-    installOnce();
+    installScrubOnce();
     QWidget panel;
     auto* form = new QFormLayout(&panel);
     auto* box = new QDoubleSpinBox(&panel);
@@ -87,7 +87,7 @@ TEST_CASE("a spin box and its form label drag it with either button, a step per 
 
 TEST_CASE("a whole-number slider with a wide range still drags a step per ten pixels")
 {
-    installOnce();
+    installScrubOnce();
     QWidget panel;
     auto* form = new QFormLayout(&panel);
     auto* box = new QDoubleSpinBox(&panel);
@@ -104,7 +104,7 @@ TEST_CASE("a whole-number slider with a wide range still drags a step per ten pi
 
 TEST_CASE("a click on a spin box types; Esc, Enter or a click elsewhere ends typing")
 {
-    installOnce();
+    installScrubOnce();
     QWidget panel;
     auto* form = new QFormLayout(&panel);
     auto* box = new QDoubleSpinBox(&panel);
@@ -141,7 +141,7 @@ TEST_CASE("a click on a spin box types; Esc, Enter or a click elsewhere ends typ
 
 TEST_CASE("a middle click resets a spin box, and moving the middle button up or down opens the Step Ladder")
 {
-    installOnce();
+    installScrubOnce();
     QWidget panel;
     auto* form = new QFormLayout(&panel);
     auto* box = new QDoubleSpinBox(&panel);
@@ -175,7 +175,7 @@ TEST_CASE("a middle click resets a spin box, and moving the middle button up or 
 
 TEST_CASE("a middle-drag scrub through the window lets the mouse go on release")
 {
-    installOnce();
+    installScrubOnce();
     QWidget panel;
     auto* form = new QFormLayout(&panel);
     auto* box = new QDoubleSpinBox(&panel);

@@ -35,7 +35,7 @@ LEGEND = (
     "Results are coloured by how far they are from the best on their row: "
     f"{span(solid(GREEN), 'green')} is the fastest (brighter for a bigger lead), "
     f"{span(solid(YELLOW), 'yellow')} is close to it and "
-    f"{span(solid(RED), 'red')} is 10x slower or worse; results within 5% count as even."
+    f"{span(solid(RED), 'red')} is 10x slower or worse. Results within 5% count as even."
 )
 
 

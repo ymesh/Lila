@@ -116,10 +116,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "textureFolders",
-        .doc = "Which project images the material editor's texture lists show. Globs relative to the project folder "
-               "(the workspace root, else the scene's folder): `*` within a folder name, `**` across folders, a "
-               "pattern without '/' matches at any depth, and a folder pattern takes everything under it, e.g. "
-               "Textures/**, **/*_old.*, Saved. Empty include takes everything; exclude wins. Kept in the "
+        .doc = "Which project images the material editor's texture lists show. The globs are relative to the project folder "
+               "(the workspace root, else the scene's folder). `*` matches within a folder name and `**` across folders. A "
+               "pattern without '/' matches at any depth, and a folder pattern takes all files under it, e.g. "
+               "Textures/**, **/*_old.*, Saved. Empty include takes everything. exclude wins. Kept in the "
                "workspace's .lila/settings.json, or with scene=True in the scene, where each list overrides the "
                "workspace's. With no flags returns the effective lists, where each came from and both levels.",
         .flags = {
@@ -162,7 +162,7 @@ void registerCommands()
         .name = "projectTextures",
         .doc = "Image files (png, tga, jpg, exr, tif, psd, hdr, bmp, dds) under the project folder that pass "
                "textureFolders, as paths relative to it, sorted. Hidden folders (.lila, .git) and build caches are "
-               "never listed. The folder is scanned in the background and rescanned when files change; this waits "
+               "never listed. The folder is scanned in the background and rescanned when files change. This waits "
                "for a scan in flight.",
         .flags = {
             {"all", "a", T::Bool, false, "Ignore the include and exclude lists."},

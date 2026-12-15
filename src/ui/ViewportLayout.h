@@ -46,6 +46,8 @@ public:
     QWidget* texture2d() const { return mTexture2d; }
 
     ViewportWidget* active() const { return mActive; }
+    /** The view the cursor is over, or the active one when it is elsewhere or another window covers the view there. */
+    ViewportWidget* underCursor() const;
     /** Top, persp, front and side panels, in Maya's quad order. */
     const std::array<ViewportWidget*, 4>& views() const { return mViews; }
     bool quad() const { return mQuad; }

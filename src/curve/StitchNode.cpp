@@ -204,7 +204,7 @@ void registerStitchType()
     t.ownAttrs.push_back(dataIn("inCurve", "The stitch lines, world space.", false));
     // Paired by element: surfaceMatrices[k] places surfaces[k].
     t.ownAttrs.push_back({.name = "surfaces", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden | AttrArray,
-                          .doc = "The meshes the stitches sit on; each point takes the closest."});
+                          .doc = "The meshes the stitches are on. Each point takes the closest."});
     t.ownAttrs.push_back({.name = "surfaceMatrices", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0),
                           .flags = AttrInput | AttrHidden | AttrArray, .doc = "Each mesh's world matrix, by the same element."});
     const StitchOptions d;
@@ -221,11 +221,11 @@ void registerStitchType()
                       fAttr("flatten", d.flatten, "0 round, toward 1 a flat ribbon pressed into the surface.", 0.0, 0.95),
                       iAttr("plies", d.plies, "Strands twisted into the thread.", 1, 3.0),
                       fAttr("twist", d.twist, "Turns of the plies per cm of thread.", 0.0),
-                      fAttr("restHeight", d.restHeight, "How far the thread's underside sits off the surface, cm; negative sinks it in."),
+                      fAttr("restHeight", d.restHeight, "How far the thread's underside is off the surface, cm. Negative sinks it in."),
                       fAttr("insetDepth", d.inset, "How deep the thread dives into its holes, cm.", 0.0),
                       fAttr("jitter", d.jitter, "Hand-sewn wobble in spacing, angle and length; 0 is machine-even.", 0.0, 1.0),
                       iAttr("seed", d.seed, "The wobble's seed."),
-                      bAttr("continuousUv", d.continuousUv, "V runs on along the line from stitch to stitch; off, each stitch starts at 0."),
+                      bAttr("continuousUv", d.continuousUv, "V runs on along the line from stitch to stitch. When off, each stitch starts at 0."),
                       fAttr("uvScale", d.uvScale, "Texture repeats per thread circumference along V.", 0.001),
                       fAttr("uvRandom", d.uvRandom, "Each stitch's V shifted by up to this much at random.", 0.0),
                       iAttr("sides", d.sides, "Sides round each ply.", 3, 32.0),
@@ -243,16 +243,16 @@ void registerStitchCommands()
     std::vector<FlagDef> flags = attrFlags("curveStitch");
     for (FlagDef fd : std::vector<FlagDef>{
              {"preset", "", T::String, nullptr, "Starting settings (flags given as well win).", stitchPresetNames()},
-             nodeFlag({"surfaces", "srf", T::List, nullptr, "The meshes the stitches sit on, each point on the closest (default: the selected meshes). [] for none."}, "mesh"),
+             nodeFlag({"surfaces", "srf", T::List, nullptr, "The meshes the stitches are on, each point on the closest (default: the selected meshes). [] for none."}, "mesh"),
              {"constructionHistory", "ch", T::Bool, true, "Keep the stitch node so editing the curve or settings updates the stitches."},
              {"name", "n", T::String, nullptr, "Mesh name; made unique."}})
         flags.push_back(std::move(fd));
 
     ops::registerCommand({
         .name = "stitch",
-        .doc = "Sew thread along curves: running (saddle with rotation), zigzag, cross or blanket stitches, in rows, as real "
-               "geometry arching in and out of the surface with twisted plies and UVs along the thread. Sits on the closest "
-               "of the meshes given. Live: editing the curve, the mesh or the settings updates the stitches. Returns [mesh, curveStitch] "
+        .doc = "Sew thread along curves in rows. The stitches are running (saddle with rotation), zigzag, cross or blanket. The thread "
+               "is geometry that arches in and out of the surface, with twisted plies and UVs along it. It goes on the closest "
+               "of the meshes given. Editing the curve, the mesh or the settings updates the stitches. Returns [mesh, curveStitch] "
                "per curve.",
         .positionalDoc = "curves (default: the selected curves)",
         .flags = flags,

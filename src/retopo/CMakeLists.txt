@@ -8,6 +8,7 @@ lila_module(lila_retopo Scene
     CommandArgs.h
     Construct.cpp
     Construct.h
+    FillRest.cpp
     Field.cpp
     Generators.cpp
     Grid.cpp
@@ -22,6 +23,7 @@ lila_module(lila_retopo Scene
     LiveRelax.h
     Metrics.cpp
     Patch.cpp
+    PatchRemesh.cpp
     Patch.h
     Poles.cpp
     QuadRemesh.cpp

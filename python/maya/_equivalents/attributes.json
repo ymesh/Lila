@@ -1,0 +1,10415 @@
+{
+ "absolute": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "addDoubleLinear": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "addMatrix": {
+  "get": {
+   "matrixSum": "list",
+   "o": "list"
+  },
+  "into": {
+   "matrixIn[]": "list"
+  },
+  "part": {
+   "matrixSum": [
+    "matrixSum",
+    null
+   ],
+   "o": [
+    "matrixSum",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "aimMatrix": {
+  "get": {
+   "enable": "scalar",
+   "enb": "scalar",
+   "env": "scalar",
+   "envelope": "scalar",
+   "imat": "list",
+   "inputMatrix": "list",
+   "outputMatrix": "list",
+   "pmat": "list",
+   "pmi": "vector",
+   "pmiv": "vector",
+   "pmvx": "scalar",
+   "pmvy": "scalar",
+   "pmvz": "scalar",
+   "pmx": "scalar",
+   "pmy": "scalar",
+   "pmz": "scalar",
+   "primaryInputAxis": "vector",
+   "primaryInputAxisX": "scalar",
+   "primaryInputAxisY": "scalar",
+   "primaryInputAxisZ": "scalar",
+   "primaryMode": "scalar",
+   "primaryTargetMatrix": "list",
+   "primaryTargetVector": "vector",
+   "primaryTargetVectorX": "scalar",
+   "primaryTargetVectorY": "scalar",
+   "primaryTargetVectorZ": "scalar",
+   "prmd": "scalar",
+   "secondaryInputAxis": "vector",
+   "secondaryInputAxisX": "scalar",
+   "secondaryInputAxisY": "scalar",
+   "secondaryInputAxisZ": "scalar",
+   "secondaryMode": "scalar",
+   "secondaryTargetMatrix": "list",
+   "secondaryTargetVector": "vector",
+   "secondaryTargetVectorX": "scalar",
+   "secondaryTargetVectorY": "scalar",
+   "secondaryTargetVectorZ": "scalar",
+   "sm": "scalar",
+   "smat": "list",
+   "smi": "vector",
+   "smiv": "vector",
+   "smvx": "scalar",
+   "smvy": "scalar",
+   "smvz": "scalar",
+   "smx": "scalar",
+   "smy": "scalar",
+   "smz": "scalar",
+   "tmat": "list"
+  },
+  "into": {
+   "enable": "scalar",
+   "enb": "scalar",
+   "env": "scalar",
+   "envelope": "scalar",
+   "imat": "list",
+   "inputMatrix": "list",
+   "pmat": "list",
+   "pmi": "vector",
+   "pmiv": "vector",
+   "pmvx": "scalar",
+   "pmvy": "scalar",
+   "pmvz": "scalar",
+   "pmx": "scalar",
+   "pmy": "scalar",
+   "pmz": "scalar",
+   "primaryInputAxis": "vector",
+   "primaryInputAxisX": "scalar",
+   "primaryInputAxisY": "scalar",
+   "primaryInputAxisZ": "scalar",
+   "primaryMode": "scalar",
+   "primaryTargetMatrix": "list",
+   "primaryTargetVector": "vector",
+   "primaryTargetVectorX": "scalar",
+   "primaryTargetVectorY": "scalar",
+   "primaryTargetVectorZ": "scalar",
+   "prmd": "scalar",
+   "secondaryInputAxis": "vector",
+   "secondaryInputAxisX": "scalar",
+   "secondaryInputAxisY": "scalar",
+   "secondaryInputAxisZ": "scalar",
+   "secondaryMode": "scalar",
+   "secondaryTargetMatrix": "list",
+   "secondaryTargetVector": "vector",
+   "secondaryTargetVectorX": "scalar",
+   "secondaryTargetVectorY": "scalar",
+   "secondaryTargetVectorZ": "scalar",
+   "sm": "scalar",
+   "smat": "list",
+   "smi": "vector",
+   "smiv": "vector",
+   "smvx": "scalar",
+   "smvy": "scalar",
+   "smvz": "scalar",
+   "smx": "scalar",
+   "smy": "scalar",
+   "smz": "scalar"
+  },
+  "part": {
+   "enable": [
+    "enable",
+    null
+   ],
+   "enb": [
+    "enable",
+    null
+   ],
+   "env": [
+    "envelope",
+    null
+   ],
+   "envelope": [
+    "envelope",
+    null
+   ],
+   "imat": [
+    "inputMatrix",
+    null
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ],
+   "pmat": [
+    "primaryTargetMatrix",
+    null
+   ],
+   "pmi": [
+    "primaryInputAxis",
+    null
+   ],
+   "pmiv": [
+    "primaryTargetVector",
+    null
+   ],
+   "pmvx": [
+    "primaryTargetVector",
+    0
+   ],
+   "pmvy": [
+    "primaryTargetVector",
+    1
+   ],
+   "pmvz": [
+    "primaryTargetVector",
+    2
+   ],
+   "pmx": [
+    "primaryInputAxis",
+    0
+   ],
+   "pmy": [
+    "primaryInputAxis",
+    1
+   ],
+   "pmz": [
+    "primaryInputAxis",
+    2
+   ],
+   "primaryInputAxis": [
+    "primaryInputAxis",
+    null
+   ],
+   "primaryInputAxisX": [
+    "primaryInputAxis",
+    0
+   ],
+   "primaryInputAxisY": [
+    "primaryInputAxis",
+    1
+   ],
+   "primaryInputAxisZ": [
+    "primaryInputAxis",
+    2
+   ],
+   "primaryMode": [
+    "primaryMode",
+    null
+   ],
+   "primaryTargetMatrix": [
+    "primaryTargetMatrix",
+    null
+   ],
+   "primaryTargetVector": [
+    "primaryTargetVector",
+    null
+   ],
+   "primaryTargetVectorX": [
+    "primaryTargetVector",
+    0
+   ],
+   "primaryTargetVectorY": [
+    "primaryTargetVector",
+    1
+   ],
+   "primaryTargetVectorZ": [
+    "primaryTargetVector",
+    2
+   ],
+   "prmd": [
+    "primaryMode",
+    null
+   ],
+   "secondaryInputAxis": [
+    "secondaryInputAxis",
+    null
+   ],
+   "secondaryInputAxisX": [
+    "secondaryInputAxis",
+    0
+   ],
+   "secondaryInputAxisY": [
+    "secondaryInputAxis",
+    1
+   ],
+   "secondaryInputAxisZ": [
+    "secondaryInputAxis",
+    2
+   ],
+   "secondaryMode": [
+    "secondaryMode",
+    null
+   ],
+   "secondaryTargetMatrix": [
+    "secondaryTargetMatrix",
+    null
+   ],
+   "secondaryTargetVector": [
+    "secondaryTargetVector",
+    null
+   ],
+   "secondaryTargetVectorX": [
+    "secondaryTargetVector",
+    0
+   ],
+   "secondaryTargetVectorY": [
+    "secondaryTargetVector",
+    1
+   ],
+   "secondaryTargetVectorZ": [
+    "secondaryTargetVector",
+    2
+   ],
+   "sm": [
+    "secondaryMode",
+    null
+   ],
+   "smat": [
+    "secondaryTargetMatrix",
+    null
+   ],
+   "smi": [
+    "secondaryInputAxis",
+    null
+   ],
+   "smiv": [
+    "secondaryTargetVector",
+    null
+   ],
+   "smvx": [
+    "secondaryTargetVector",
+    0
+   ],
+   "smvy": [
+    "secondaryTargetVector",
+    1
+   ],
+   "smvz": [
+    "secondaryTargetVector",
+    2
+   ],
+   "smx": [
+    "secondaryInputAxis",
+    0
+   ],
+   "smy": [
+    "secondaryInputAxis",
+    1
+   ],
+   "smz": [
+    "secondaryInputAxis",
+    2
+   ],
+   "tmat": [
+    "outputMatrix",
+    null
+   ]
+  },
+  "set": [
+   "enable",
+   "enb",
+   "envelope",
+   "env",
+   "primaryInputAxis",
+   "pmi",
+   "primaryInputAxisX",
+   "pmx",
+   "primaryInputAxisY",
+   "pmy",
+   "primaryInputAxisZ",
+   "pmz",
+   "primaryTargetVector",
+   "pmiv",
+   "primaryTargetVectorX",
+   "pmvx",
+   "primaryTargetVectorY",
+   "pmvy",
+   "primaryTargetVectorZ",
+   "pmvz",
+   "secondaryInputAxis",
+   "smi",
+   "secondaryInputAxisX",
+   "smx",
+   "secondaryInputAxisY",
+   "smy",
+   "secondaryInputAxisZ",
+   "smz",
+   "secondaryTargetVector",
+   "smiv",
+   "secondaryTargetVectorX",
+   "smvx",
+   "secondaryTargetVectorY",
+   "smvy",
+   "secondaryTargetVectorZ",
+   "smvz"
+  ],
+  "whole": {
+   "primaryMode": 64,
+   "prmd": 64,
+   "secondaryMode": 64,
+   "sm": 64
+  }
+ },
+ "and": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "angleBetween": {
+  "get": {},
+  "into": {},
+  "part": {},
+  "set": [],
+  "whole": {}
+ },
+ "anywhere": {
+  "ait": "scalar",
+  "alwaysInTimelapse": "scalar",
+  "bbd": "scalar",
+  "boundingBoxDisplay": "scalar",
+  "castsShadows": "scalar",
+  "csh": "scalar",
+  "offsetParentMatrix": "list",
+  "opm": "list",
+  "ra": "vector",
+  "rax": "scalar",
+  "ray": "scalar",
+  "raz": "scalar",
+  "rcsh": "scalar",
+  "receiveShadows": "scalar",
+  "renderable": "scalar",
+  "rnd": "scalar",
+  "ro": "scalar",
+  "rotateAxis": "vector",
+  "rotateAxisX": "scalar",
+  "rotateAxisY": "scalar",
+  "rotateAxisZ": "scalar",
+  "rotateOrder": "scalar",
+  "rotatePivot": "vector",
+  "rotatePivotTranslate": "vector",
+  "rotatePivotTranslateX": "scalar",
+  "rotatePivotTranslateY": "scalar",
+  "rotatePivotTranslateZ": "scalar",
+  "rotatePivotX": "scalar",
+  "rotatePivotY": "scalar",
+  "rotatePivotZ": "scalar",
+  "rp": "vector",
+  "rpt": "vector",
+  "rptx": "scalar",
+  "rpty": "scalar",
+  "rptz": "scalar",
+  "rpx": "scalar",
+  "rpy": "scalar",
+  "rpz": "scalar",
+  "scalePivot": "vector",
+  "scalePivotTranslate": "vector",
+  "scalePivotTranslateX": "scalar",
+  "scalePivotTranslateY": "scalar",
+  "scalePivotTranslateZ": "scalar",
+  "scalePivotX": "scalar",
+  "scalePivotY": "scalar",
+  "scalePivotZ": "scalar",
+  "selectLock": "scalar",
+  "slk": "scalar",
+  "sp": "vector",
+  "spt": "vector",
+  "sptx": "scalar",
+  "spty": "scalar",
+  "sptz": "scalar",
+  "spx": "scalar",
+  "spy": "scalar",
+  "spz": "scalar",
+  "template": "scalar",
+  "tmp": "scalar",
+  "visibility": "scalar"
+ },
+ "average": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "blendColors": {
+  "get": {
+   "b": "scalar",
+   "blender": "scalar",
+   "c1": "vector",
+   "c1b": "scalar",
+   "c1g": "scalar",
+   "c1r": "scalar",
+   "c2": "vector",
+   "c2b": "scalar",
+   "c2g": "scalar",
+   "c2r": "scalar",
+   "color1": "vector",
+   "color1B": "scalar",
+   "color1G": "scalar",
+   "color1R": "scalar",
+   "color2": "vector",
+   "color2B": "scalar",
+   "color2G": "scalar",
+   "color2R": "scalar",
+   "op": "vector",
+   "opb": "scalar",
+   "opg": "scalar",
+   "opr": "scalar",
+   "output": "vector",
+   "outputB": "scalar",
+   "outputG": "scalar",
+   "outputR": "scalar"
+  },
+  "into": {
+   "b": "scalar",
+   "blender": "scalar",
+   "c1": "vector",
+   "c1b": "scalar",
+   "c1g": "scalar",
+   "c1r": "scalar",
+   "c2": "vector",
+   "c2b": "scalar",
+   "c2g": "scalar",
+   "c2r": "scalar",
+   "color1": "vector",
+   "color1B": "scalar",
+   "color1G": "scalar",
+   "color1R": "scalar",
+   "color2": "vector",
+   "color2B": "scalar",
+   "color2G": "scalar",
+   "color2R": "scalar"
+  },
+  "part": {
+   "b": [
+    "blender",
+    null
+   ],
+   "blender": [
+    "blender",
+    null
+   ],
+   "c1": [
+    "color1",
+    null
+   ],
+   "c1b": [
+    "color1",
+    2
+   ],
+   "c1g": [
+    "color1",
+    1
+   ],
+   "c1r": [
+    "color1",
+    0
+   ],
+   "c2": [
+    "color2",
+    null
+   ],
+   "c2b": [
+    "color2",
+    2
+   ],
+   "c2g": [
+    "color2",
+    1
+   ],
+   "c2r": [
+    "color2",
+    0
+   ],
+   "color1": [
+    "color1",
+    null
+   ],
+   "color1B": [
+    "color1",
+    2
+   ],
+   "color1G": [
+    "color1",
+    1
+   ],
+   "color1R": [
+    "color1",
+    0
+   ],
+   "color2": [
+    "color2",
+    null
+   ],
+   "color2B": [
+    "color2",
+    2
+   ],
+   "color2G": [
+    "color2",
+    1
+   ],
+   "color2R": [
+    "color2",
+    0
+   ],
+   "op": [
+    "output",
+    null
+   ],
+   "opb": [
+    "output",
+    2
+   ],
+   "opg": [
+    "output",
+    1
+   ],
+   "opr": [
+    "output",
+    0
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputB": [
+    "output",
+    2
+   ],
+   "outputG": [
+    "output",
+    1
+   ],
+   "outputR": [
+    "output",
+    0
+   ]
+  },
+  "set": [
+   "blender",
+   "b",
+   "color1",
+   "c1",
+   "color1R",
+   "c1r",
+   "color1G",
+   "c1g",
+   "color1B",
+   "c1b",
+   "color2",
+   "c2",
+   "color2R",
+   "c2r",
+   "color2G",
+   "c2g",
+   "color2B",
+   "c2b"
+  ],
+  "whole": {}
+ },
+ "blendMatrix": {
+  "get": {
+   "enable": "scalar",
+   "enb": "scalar",
+   "env": "scalar",
+   "envelope": "scalar",
+   "imat": "list",
+   "inputMatrix": "list",
+   "omat": "list",
+   "outputMatrix": "list"
+  },
+  "into": {
+   "enable": "scalar",
+   "enb": "scalar",
+   "env": "scalar",
+   "envelope": "scalar",
+   "imat": "list",
+   "inputMatrix": "list",
+   "target[].rotateWeight": "scalar",
+   "target[].scaleWeight": "scalar",
+   "target[].shearWeight": "scalar",
+   "target[].targetMatrix": "list",
+   "target[].translateWeight": "scalar",
+   "target[].useMatrix": "scalar",
+   "target[].weight": "scalar"
+  },
+  "part": {
+   "enable": [
+    "enable",
+    null
+   ],
+   "enb": [
+    "enable",
+    null
+   ],
+   "env": [
+    "envelope",
+    null
+   ],
+   "envelope": [
+    "envelope",
+    null
+   ],
+   "imat": [
+    "inputMatrix",
+    null
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "omat": [
+    "outputMatrix",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ]
+  },
+  "set": [
+   "target[].useMatrix",
+   "target[].weight",
+   "target[].scaleWeight",
+   "target[].translateWeight",
+   "target[].rotateWeight",
+   "target[].shearWeight",
+   "enable",
+   "enb",
+   "envelope",
+   "env"
+  ],
+  "whole": {}
+ },
+ "blendTwoAttr": {
+  "get": {
+   "ab": "scalar",
+   "attributesBlender": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "ab": "scalar",
+   "attributesBlender": "scalar",
+   "input[]": "scalar"
+  },
+  "part": {
+   "ab": [
+    "attributesBlender",
+    null
+   ],
+   "attributesBlender": [
+    "attributesBlender",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]",
+   "attributesBlender",
+   "ab"
+  ],
+  "whole": {}
+ },
+ "blendWeighted": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar",
+   "weight[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]",
+   "weight[]"
+  ],
+  "whole": {}
+ },
+ "ceil": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "choice": {
+  "get": {
+   "o": "scalar",
+   "om": "list",
+   "output": "scalar",
+   "outputMatrix": "list",
+   "outputVector": "vector",
+   "outputVectorX": "scalar",
+   "outputVectorY": "scalar",
+   "outputVectorZ": "scalar",
+   "ov": "vector",
+   "ovx": "scalar",
+   "ovy": "scalar",
+   "ovz": "scalar",
+   "s": "scalar",
+   "selector": "scalar"
+  },
+  "into": {
+   "inputMatrix[]": "list",
+   "inputVector[]": "vector",
+   "input[]": "scalar",
+   "s": "scalar",
+   "selector": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "om": [
+    "outputMatrix",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ],
+   "outputVector": [
+    "outputVector",
+    null
+   ],
+   "outputVectorX": [
+    "outputVector",
+    0
+   ],
+   "outputVectorY": [
+    "outputVector",
+    1
+   ],
+   "outputVectorZ": [
+    "outputVector",
+    2
+   ],
+   "ov": [
+    "outputVector",
+    null
+   ],
+   "ovx": [
+    "outputVector",
+    0
+   ],
+   "ovy": [
+    "outputVector",
+    1
+   ],
+   "ovz": [
+    "outputVector",
+    2
+   ],
+   "s": [
+    "selector",
+    null
+   ],
+   "selector": [
+    "selector",
+    null
+   ]
+  },
+  "set": [
+   "input[]",
+   "inputVector[]",
+   "selector",
+   "s"
+  ],
+  "whole": {}
+ },
+ "clamp": {
+  "get": {
+   "input": "vector",
+   "inputB": "scalar",
+   "inputG": "scalar",
+   "inputR": "scalar",
+   "ip": "vector",
+   "ipb": "scalar",
+   "ipg": "scalar",
+   "ipr": "scalar",
+   "max": "vector",
+   "maxB": "scalar",
+   "maxG": "scalar",
+   "maxR": "scalar",
+   "min": "vector",
+   "minB": "scalar",
+   "minG": "scalar",
+   "minR": "scalar",
+   "mn": "vector",
+   "mnb": "scalar",
+   "mng": "scalar",
+   "mnr": "scalar",
+   "mx": "vector",
+   "mxb": "scalar",
+   "mxg": "scalar",
+   "mxr": "scalar",
+   "op": "vector",
+   "opb": "scalar",
+   "opg": "scalar",
+   "opr": "scalar",
+   "output": "vector",
+   "outputB": "scalar",
+   "outputG": "scalar",
+   "outputR": "scalar"
+  },
+  "into": {
+   "input": "vector",
+   "inputB": "scalar",
+   "inputG": "scalar",
+   "inputR": "scalar",
+   "ip": "vector",
+   "ipb": "scalar",
+   "ipg": "scalar",
+   "ipr": "scalar",
+   "max": "vector",
+   "maxB": "scalar",
+   "maxG": "scalar",
+   "maxR": "scalar",
+   "min": "vector",
+   "minB": "scalar",
+   "minG": "scalar",
+   "minR": "scalar",
+   "mn": "vector",
+   "mnb": "scalar",
+   "mng": "scalar",
+   "mnr": "scalar",
+   "mx": "vector",
+   "mxb": "scalar",
+   "mxg": "scalar",
+   "mxr": "scalar"
+  },
+  "part": {
+   "input": [
+    "input",
+    null
+   ],
+   "inputB": [
+    "input",
+    2
+   ],
+   "inputG": [
+    "input",
+    1
+   ],
+   "inputR": [
+    "input",
+    0
+   ],
+   "ip": [
+    "input",
+    null
+   ],
+   "ipb": [
+    "input",
+    2
+   ],
+   "ipg": [
+    "input",
+    1
+   ],
+   "ipr": [
+    "input",
+    0
+   ],
+   "max": [
+    "max",
+    null
+   ],
+   "maxB": [
+    "max",
+    2
+   ],
+   "maxG": [
+    "max",
+    1
+   ],
+   "maxR": [
+    "max",
+    0
+   ],
+   "min": [
+    "min",
+    null
+   ],
+   "minB": [
+    "min",
+    2
+   ],
+   "minG": [
+    "min",
+    1
+   ],
+   "minR": [
+    "min",
+    0
+   ],
+   "mn": [
+    "min",
+    null
+   ],
+   "mnb": [
+    "min",
+    2
+   ],
+   "mng": [
+    "min",
+    1
+   ],
+   "mnr": [
+    "min",
+    0
+   ],
+   "mx": [
+    "max",
+    null
+   ],
+   "mxb": [
+    "max",
+    2
+   ],
+   "mxg": [
+    "max",
+    1
+   ],
+   "mxr": [
+    "max",
+    0
+   ],
+   "op": [
+    "output",
+    null
+   ],
+   "opb": [
+    "output",
+    2
+   ],
+   "opg": [
+    "output",
+    1
+   ],
+   "opr": [
+    "output",
+    0
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputB": [
+    "output",
+    2
+   ],
+   "outputG": [
+    "output",
+    1
+   ],
+   "outputR": [
+    "output",
+    0
+   ]
+  },
+  "set": [
+   "min",
+   "mn",
+   "minR",
+   "mnr",
+   "minG",
+   "mng",
+   "minB",
+   "mnb",
+   "max",
+   "mx",
+   "maxR",
+   "mxr",
+   "maxG",
+   "mxg",
+   "maxB",
+   "mxb",
+   "input",
+   "ip",
+   "inputR",
+   "ipr",
+   "inputG",
+   "ipg",
+   "inputB",
+   "ipb"
+  ],
+  "whole": {}
+ },
+ "clampRange": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "max": "scalar",
+   "maximum": "scalar",
+   "min": "scalar",
+   "minimum": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar",
+   "max": "scalar",
+   "maximum": "scalar",
+   "min": "scalar",
+   "minimum": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "max": [
+    "maximum",
+    null
+   ],
+   "maximum": [
+    "maximum",
+    null
+   ],
+   "min": [
+    "minimum",
+    null
+   ],
+   "minimum": [
+    "minimum",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "minimum",
+   "min",
+   "maximum",
+   "max"
+  ],
+  "whole": {}
+ },
+ "closestPointOnMesh": {
+  "get": {
+   "closestVertexIndex": "scalar",
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "inputMatrix": "list",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar",
+   "ix": "list",
+   "n": "vector",
+   "normal": "vector",
+   "normalX": "scalar",
+   "normalY": "scalar",
+   "normalZ": "scalar",
+   "nx": "scalar",
+   "ny": "scalar",
+   "nz": "scalar",
+   "p": "vector",
+   "parameterU": "scalar",
+   "parameterV": "scalar",
+   "position": "vector",
+   "positionX": "scalar",
+   "positionY": "scalar",
+   "positionZ": "scalar",
+   "px": "scalar",
+   "py": "scalar",
+   "pz": "scalar",
+   "u": "scalar",
+   "v": "scalar",
+   "vt": "scalar"
+  },
+  "into": {
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "inputMatrix": "list",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar",
+   "ix": "list"
+  },
+  "part": {
+   "closestVertexIndex": [
+    "closestVertexIndex",
+    null
+   ],
+   "inPosition": [
+    "inPosition",
+    null
+   ],
+   "inPositionX": [
+    "inPosition",
+    0
+   ],
+   "inPositionY": [
+    "inPosition",
+    1
+   ],
+   "inPositionZ": [
+    "inPosition",
+    2
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "ip": [
+    "inPosition",
+    null
+   ],
+   "ipx": [
+    "inPosition",
+    0
+   ],
+   "ipy": [
+    "inPosition",
+    1
+   ],
+   "ipz": [
+    "inPosition",
+    2
+   ],
+   "ix": [
+    "inputMatrix",
+    null
+   ],
+   "n": [
+    "normal",
+    null
+   ],
+   "normal": [
+    "normal",
+    null
+   ],
+   "normalX": [
+    "normal",
+    0
+   ],
+   "normalY": [
+    "normal",
+    1
+   ],
+   "normalZ": [
+    "normal",
+    2
+   ],
+   "nx": [
+    "normal",
+    0
+   ],
+   "ny": [
+    "normal",
+    1
+   ],
+   "nz": [
+    "normal",
+    2
+   ],
+   "p": [
+    "position",
+    null
+   ],
+   "parameterU": [
+    "parameterU",
+    null
+   ],
+   "parameterV": [
+    "parameterV",
+    null
+   ],
+   "position": [
+    "position",
+    null
+   ],
+   "positionX": [
+    "position",
+    0
+   ],
+   "positionY": [
+    "position",
+    1
+   ],
+   "positionZ": [
+    "position",
+    2
+   ],
+   "px": [
+    "position",
+    0
+   ],
+   "py": [
+    "position",
+    1
+   ],
+   "pz": [
+    "position",
+    2
+   ],
+   "u": [
+    "parameterU",
+    null
+   ],
+   "v": [
+    "parameterV",
+    null
+   ],
+   "vt": [
+    "closestVertexIndex",
+    null
+   ]
+  },
+  "set": [
+   "inPosition",
+   "ip",
+   "inPositionX",
+   "ipx",
+   "inPositionY",
+   "ipy",
+   "inPositionZ",
+   "ipz"
+  ],
+  "whole": {}
+ },
+ "columnFromMatrix": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "outputW": "scalar",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ow": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "list",
+   "matrix": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "outputW": [
+    "output",
+    3
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ow": [
+    "output",
+    3
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "composeMatrix": {
+  "get": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "inputRotate": "vector",
+   "inputRotateOrder": "scalar",
+   "inputRotateX": "scalar",
+   "inputRotateY": "scalar",
+   "inputRotateZ": "scalar",
+   "inputScale": "vector",
+   "inputScaleX": "scalar",
+   "inputScaleY": "scalar",
+   "inputScaleZ": "scalar",
+   "inputShear": "vector",
+   "inputShearX": "scalar",
+   "inputShearY": "scalar",
+   "inputShearZ": "scalar",
+   "inputTranslate": "vector",
+   "inputTranslateX": "scalar",
+   "inputTranslateY": "scalar",
+   "inputTranslateZ": "scalar",
+   "iqw": "scalar",
+   "iqwx": "scalar",
+   "iqwy": "scalar",
+   "iqwz": "scalar",
+   "ir": "vector",
+   "irx": "scalar",
+   "iry": "scalar",
+   "irz": "scalar",
+   "is": "vector",
+   "ish": "vector",
+   "ishx": "scalar",
+   "ishy": "scalar",
+   "ishz": "scalar",
+   "isx": "scalar",
+   "isy": "scalar",
+   "isz": "scalar",
+   "it": "vector",
+   "itx": "scalar",
+   "ity": "scalar",
+   "itz": "scalar",
+   "omat": "list",
+   "outputMatrix": "list",
+   "ro": "scalar",
+   "uer": "scalar",
+   "useEulerRotation": "scalar"
+  },
+  "into": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "inputRotate": "vector",
+   "inputRotateOrder": "scalar",
+   "inputRotateX": "scalar",
+   "inputRotateY": "scalar",
+   "inputRotateZ": "scalar",
+   "inputScale": "vector",
+   "inputScaleX": "scalar",
+   "inputScaleY": "scalar",
+   "inputScaleZ": "scalar",
+   "inputShear": "vector",
+   "inputShearX": "scalar",
+   "inputShearY": "scalar",
+   "inputShearZ": "scalar",
+   "inputTranslate": "vector",
+   "inputTranslateX": "scalar",
+   "inputTranslateY": "scalar",
+   "inputTranslateZ": "scalar",
+   "iqw": "scalar",
+   "iqwx": "scalar",
+   "iqwy": "scalar",
+   "iqwz": "scalar",
+   "ir": "vector",
+   "irx": "scalar",
+   "iry": "scalar",
+   "irz": "scalar",
+   "is": "vector",
+   "ish": "vector",
+   "ishx": "scalar",
+   "ishy": "scalar",
+   "ishz": "scalar",
+   "isx": "scalar",
+   "isy": "scalar",
+   "isz": "scalar",
+   "it": "vector",
+   "itx": "scalar",
+   "ity": "scalar",
+   "itz": "scalar",
+   "ro": "scalar",
+   "uer": "scalar",
+   "useEulerRotation": "scalar"
+  },
+  "part": {
+   "inputQuatW": [
+    "inputQuat",
+    3
+   ],
+   "inputQuatX": [
+    "inputQuat",
+    0
+   ],
+   "inputQuatY": [
+    "inputQuat",
+    1
+   ],
+   "inputQuatZ": [
+    "inputQuat",
+    2
+   ],
+   "inputRotate": [
+    "inputRotate",
+    null
+   ],
+   "inputRotateOrder": [
+    "inputRotateOrder",
+    null
+   ],
+   "inputRotateX": [
+    "inputRotate",
+    0
+   ],
+   "inputRotateY": [
+    "inputRotate",
+    1
+   ],
+   "inputRotateZ": [
+    "inputRotate",
+    2
+   ],
+   "inputScale": [
+    "inputScale",
+    null
+   ],
+   "inputScaleX": [
+    "inputScale",
+    0
+   ],
+   "inputScaleY": [
+    "inputScale",
+    1
+   ],
+   "inputScaleZ": [
+    "inputScale",
+    2
+   ],
+   "inputShear": [
+    "inputShear",
+    null
+   ],
+   "inputShearX": [
+    "inputShear",
+    0
+   ],
+   "inputShearY": [
+    "inputShear",
+    1
+   ],
+   "inputShearZ": [
+    "inputShear",
+    2
+   ],
+   "inputTranslate": [
+    "inputTranslate",
+    null
+   ],
+   "inputTranslateX": [
+    "inputTranslate",
+    0
+   ],
+   "inputTranslateY": [
+    "inputTranslate",
+    1
+   ],
+   "inputTranslateZ": [
+    "inputTranslate",
+    2
+   ],
+   "iqw": [
+    "inputQuat",
+    3
+   ],
+   "iqwx": [
+    "inputQuat",
+    0
+   ],
+   "iqwy": [
+    "inputQuat",
+    1
+   ],
+   "iqwz": [
+    "inputQuat",
+    2
+   ],
+   "ir": [
+    "inputRotate",
+    null
+   ],
+   "irx": [
+    "inputRotate",
+    0
+   ],
+   "iry": [
+    "inputRotate",
+    1
+   ],
+   "irz": [
+    "inputRotate",
+    2
+   ],
+   "is": [
+    "inputScale",
+    null
+   ],
+   "ish": [
+    "inputShear",
+    null
+   ],
+   "ishx": [
+    "inputShear",
+    0
+   ],
+   "ishy": [
+    "inputShear",
+    1
+   ],
+   "ishz": [
+    "inputShear",
+    2
+   ],
+   "isx": [
+    "inputScale",
+    0
+   ],
+   "isy": [
+    "inputScale",
+    1
+   ],
+   "isz": [
+    "inputScale",
+    2
+   ],
+   "it": [
+    "inputTranslate",
+    null
+   ],
+   "itx": [
+    "inputTranslate",
+    0
+   ],
+   "ity": [
+    "inputTranslate",
+    1
+   ],
+   "itz": [
+    "inputTranslate",
+    2
+   ],
+   "omat": [
+    "outputMatrix",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ],
+   "ro": [
+    "inputRotateOrder",
+    null
+   ],
+   "uer": [
+    "useEulerRotation",
+    null
+   ],
+   "useEulerRotation": [
+    "useEulerRotation",
+    null
+   ]
+  },
+  "set": [
+   "inputTranslate",
+   "it",
+   "inputTranslateX",
+   "itx",
+   "inputTranslateY",
+   "ity",
+   "inputTranslateZ",
+   "itz",
+   "inputRotate",
+   "ir",
+   "inputRotateX",
+   "irx",
+   "inputRotateY",
+   "iry",
+   "inputRotateZ",
+   "irz",
+   "inputScale",
+   "is",
+   "inputScaleX",
+   "isx",
+   "inputScaleY",
+   "isy",
+   "inputScaleZ",
+   "isz",
+   "inputShear",
+   "ish",
+   "inputShearX",
+   "ishx",
+   "inputShearY",
+   "ishy",
+   "inputShearZ",
+   "ishz",
+   "useEulerRotation",
+   "uer",
+   "inputQuatX",
+   "iqwx",
+   "inputQuatY",
+   "iqwy",
+   "inputQuatZ",
+   "iqwz",
+   "inputQuatW",
+   "iqw"
+  ],
+  "whole": {
+   "inputRotateOrder": 64,
+   "ro": 64
+  }
+ },
+ "condition": {
+  "get": {
+   "cf": "vector",
+   "cfb": "scalar",
+   "cfg": "scalar",
+   "cfr": "scalar",
+   "colorIfFalse": "vector",
+   "colorIfFalseB": "scalar",
+   "colorIfFalseG": "scalar",
+   "colorIfFalseR": "scalar",
+   "colorIfTrue": "vector",
+   "colorIfTrueB": "scalar",
+   "colorIfTrueG": "scalar",
+   "colorIfTrueR": "scalar",
+   "ct": "vector",
+   "ctb": "scalar",
+   "ctg": "scalar",
+   "ctr": "scalar",
+   "firstTerm": "scalar",
+   "ft": "scalar",
+   "oc": "vector",
+   "ocb": "scalar",
+   "ocg": "scalar",
+   "ocr": "scalar",
+   "op": "scalar",
+   "operation": "scalar",
+   "outColor": "vector",
+   "outColorB": "scalar",
+   "outColorG": "scalar",
+   "outColorR": "scalar",
+   "secondTerm": "scalar",
+   "st": "scalar"
+  },
+  "into": {
+   "cf": "vector",
+   "cfb": "scalar",
+   "cfg": "scalar",
+   "cfr": "scalar",
+   "colorIfFalse": "vector",
+   "colorIfFalseB": "scalar",
+   "colorIfFalseG": "scalar",
+   "colorIfFalseR": "scalar",
+   "colorIfTrue": "vector",
+   "colorIfTrueB": "scalar",
+   "colorIfTrueG": "scalar",
+   "colorIfTrueR": "scalar",
+   "ct": "vector",
+   "ctb": "scalar",
+   "ctg": "scalar",
+   "ctr": "scalar",
+   "firstTerm": "scalar",
+   "ft": "scalar",
+   "op": "scalar",
+   "operation": "scalar",
+   "secondTerm": "scalar",
+   "st": "scalar"
+  },
+  "part": {
+   "cf": [
+    "colorIfFalse",
+    null
+   ],
+   "cfb": [
+    "colorIfFalse",
+    2
+   ],
+   "cfg": [
+    "colorIfFalse",
+    1
+   ],
+   "cfr": [
+    "colorIfFalse",
+    0
+   ],
+   "colorIfFalse": [
+    "colorIfFalse",
+    null
+   ],
+   "colorIfFalseB": [
+    "colorIfFalse",
+    2
+   ],
+   "colorIfFalseG": [
+    "colorIfFalse",
+    1
+   ],
+   "colorIfFalseR": [
+    "colorIfFalse",
+    0
+   ],
+   "colorIfTrue": [
+    "colorIfTrue",
+    null
+   ],
+   "colorIfTrueB": [
+    "colorIfTrue",
+    2
+   ],
+   "colorIfTrueG": [
+    "colorIfTrue",
+    1
+   ],
+   "colorIfTrueR": [
+    "colorIfTrue",
+    0
+   ],
+   "ct": [
+    "colorIfTrue",
+    null
+   ],
+   "ctb": [
+    "colorIfTrue",
+    2
+   ],
+   "ctg": [
+    "colorIfTrue",
+    1
+   ],
+   "ctr": [
+    "colorIfTrue",
+    0
+   ],
+   "firstTerm": [
+    "firstTerm",
+    null
+   ],
+   "ft": [
+    "firstTerm",
+    null
+   ],
+   "oc": [
+    "outColor",
+    null
+   ],
+   "ocb": [
+    "outColor",
+    2
+   ],
+   "ocg": [
+    "outColor",
+    1
+   ],
+   "ocr": [
+    "outColor",
+    0
+   ],
+   "op": [
+    "operation",
+    null
+   ],
+   "operation": [
+    "operation",
+    null
+   ],
+   "outColor": [
+    "outColor",
+    null
+   ],
+   "outColorB": [
+    "outColor",
+    2
+   ],
+   "outColorG": [
+    "outColor",
+    1
+   ],
+   "outColorR": [
+    "outColor",
+    0
+   ],
+   "secondTerm": [
+    "secondTerm",
+    null
+   ],
+   "st": [
+    "secondTerm",
+    null
+   ]
+  },
+  "set": [
+   "firstTerm",
+   "ft",
+   "secondTerm",
+   "st",
+   "colorIfTrue",
+   "ct",
+   "colorIfTrueR",
+   "ctr",
+   "colorIfTrueG",
+   "ctg",
+   "colorIfTrueB",
+   "ctb",
+   "colorIfFalse",
+   "cf",
+   "colorIfFalseR",
+   "cfr",
+   "colorIfFalseG",
+   "cfg",
+   "colorIfFalseB",
+   "cfb"
+  ],
+  "whole": {
+   "op": 64,
+   "operation": 64
+  }
+ },
+ "crossProduct": {
+  "get": {
+   "i1": "vector",
+   "i1x": "scalar",
+   "i1y": "scalar",
+   "i1z": "scalar",
+   "i2": "vector",
+   "i2x": "scalar",
+   "i2y": "scalar",
+   "i2z": "scalar",
+   "input1": "vector",
+   "input1X": "scalar",
+   "input1Y": "scalar",
+   "input1Z": "scalar",
+   "input2": "vector",
+   "input2X": "scalar",
+   "input2Y": "scalar",
+   "input2Z": "scalar",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i1": "vector",
+   "i1x": "scalar",
+   "i1y": "scalar",
+   "i1z": "scalar",
+   "i2": "vector",
+   "i2x": "scalar",
+   "i2y": "scalar",
+   "i2z": "scalar",
+   "input1": "vector",
+   "input1X": "scalar",
+   "input1Y": "scalar",
+   "input1Z": "scalar",
+   "input2": "vector",
+   "input2X": "scalar",
+   "input2Y": "scalar",
+   "input2Z": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i1x": [
+    "input1",
+    0
+   ],
+   "i1y": [
+    "input1",
+    1
+   ],
+   "i1z": [
+    "input1",
+    2
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "i2x": [
+    "input2",
+    0
+   ],
+   "i2y": [
+    "input2",
+    1
+   ],
+   "i2z": [
+    "input2",
+    2
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input1X": [
+    "input1",
+    0
+   ],
+   "input1Y": [
+    "input1",
+    1
+   ],
+   "input1Z": [
+    "input1",
+    2
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "input2X": [
+    "input2",
+    0
+   ],
+   "input2Y": [
+    "input2",
+    1
+   ],
+   "input2Z": [
+    "input2",
+    2
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input1X",
+   "i1x",
+   "input1Y",
+   "i1y",
+   "input1Z",
+   "i1z",
+   "input2",
+   "i2",
+   "input2X",
+   "i2x",
+   "input2Y",
+   "i2y",
+   "input2Z",
+   "i2z"
+  ],
+  "whole": {}
+ },
+ "curveInfo": {
+  "get": {
+   "al": "scalar",
+   "arcLength": "scalar"
+  },
+  "into": {},
+  "part": {
+   "al": [
+    "arcLength",
+    null
+   ],
+   "arcLength": [
+    "arcLength",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "decomposeMatrix": {
+  "get": {
+   "imat": "list",
+   "inputMatrix": "list",
+   "inputRotateOrder": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "or": "vector",
+   "orx": "scalar",
+   "ory": "scalar",
+   "orz": "scalar",
+   "os": "vector",
+   "osh": "vector",
+   "oshx": "scalar",
+   "oshy": "scalar",
+   "oshz": "scalar",
+   "osx": "scalar",
+   "osy": "scalar",
+   "osz": "scalar",
+   "ot": "vector",
+   "otx": "scalar",
+   "oty": "scalar",
+   "otz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar",
+   "outputRotate": "vector",
+   "outputRotateX": "scalar",
+   "outputRotateY": "scalar",
+   "outputRotateZ": "scalar",
+   "outputScale": "vector",
+   "outputScaleX": "scalar",
+   "outputScaleY": "scalar",
+   "outputScaleZ": "scalar",
+   "outputShear": "vector",
+   "outputShearX": "scalar",
+   "outputShearY": "scalar",
+   "outputShearZ": "scalar",
+   "outputTranslate": "vector",
+   "outputTranslateX": "scalar",
+   "outputTranslateY": "scalar",
+   "outputTranslateZ": "scalar",
+   "ro": "scalar"
+  },
+  "into": {
+   "imat": "list",
+   "inputMatrix": "list",
+   "inputRotateOrder": "scalar",
+   "ro": "scalar"
+  },
+  "part": {
+   "imat": [
+    "inputMatrix",
+    null
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "inputRotateOrder": [
+    "inputRotateOrder",
+    null
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "or": [
+    "outputRotate",
+    null
+   ],
+   "orx": [
+    "outputRotate",
+    0
+   ],
+   "ory": [
+    "outputRotate",
+    1
+   ],
+   "orz": [
+    "outputRotate",
+    2
+   ],
+   "os": [
+    "outputScale",
+    null
+   ],
+   "osh": [
+    "outputShear",
+    null
+   ],
+   "oshx": [
+    "outputShear",
+    0
+   ],
+   "oshy": [
+    "outputShear",
+    1
+   ],
+   "oshz": [
+    "outputShear",
+    2
+   ],
+   "osx": [
+    "outputScale",
+    0
+   ],
+   "osy": [
+    "outputScale",
+    1
+   ],
+   "osz": [
+    "outputScale",
+    2
+   ],
+   "ot": [
+    "outputTranslate",
+    null
+   ],
+   "otx": [
+    "outputTranslate",
+    0
+   ],
+   "oty": [
+    "outputTranslate",
+    1
+   ],
+   "otz": [
+    "outputTranslate",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ],
+   "outputRotate": [
+    "outputRotate",
+    null
+   ],
+   "outputRotateX": [
+    "outputRotate",
+    0
+   ],
+   "outputRotateY": [
+    "outputRotate",
+    1
+   ],
+   "outputRotateZ": [
+    "outputRotate",
+    2
+   ],
+   "outputScale": [
+    "outputScale",
+    null
+   ],
+   "outputScaleX": [
+    "outputScale",
+    0
+   ],
+   "outputScaleY": [
+    "outputScale",
+    1
+   ],
+   "outputScaleZ": [
+    "outputScale",
+    2
+   ],
+   "outputShear": [
+    "outputShear",
+    null
+   ],
+   "outputShearX": [
+    "outputShear",
+    0
+   ],
+   "outputShearY": [
+    "outputShear",
+    1
+   ],
+   "outputShearZ": [
+    "outputShear",
+    2
+   ],
+   "outputTranslate": [
+    "outputTranslate",
+    null
+   ],
+   "outputTranslateX": [
+    "outputTranslate",
+    0
+   ],
+   "outputTranslateY": [
+    "outputTranslate",
+    1
+   ],
+   "outputTranslateZ": [
+    "outputTranslate",
+    2
+   ],
+   "ro": [
+    "inputRotateOrder",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {
+   "inputRotateOrder": 64,
+   "ro": 64
+  }
+ },
+ "determinant": {
+  "get": {
+   "i": "list",
+   "input": "list",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "list",
+   "input": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "distanceBetween": {
+  "get": {
+   "d": "scalar",
+   "distance": "scalar",
+   "im1": "list",
+   "im2": "list",
+   "inMatrix1": "list",
+   "inMatrix2": "list",
+   "p1": "vector",
+   "p1x": "scalar",
+   "p1y": "scalar",
+   "p1z": "scalar",
+   "p2": "vector",
+   "p2x": "scalar",
+   "p2y": "scalar",
+   "p2z": "scalar",
+   "point1": "vector",
+   "point1X": "scalar",
+   "point1Y": "scalar",
+   "point1Z": "scalar",
+   "point2": "vector",
+   "point2X": "scalar",
+   "point2Y": "scalar",
+   "point2Z": "scalar"
+  },
+  "into": {
+   "im1": "list",
+   "im2": "list",
+   "inMatrix1": "list",
+   "inMatrix2": "list",
+   "p1": "vector",
+   "p1x": "scalar",
+   "p1y": "scalar",
+   "p1z": "scalar",
+   "p2": "vector",
+   "p2x": "scalar",
+   "p2y": "scalar",
+   "p2z": "scalar",
+   "point1": "vector",
+   "point1X": "scalar",
+   "point1Y": "scalar",
+   "point1Z": "scalar",
+   "point2": "vector",
+   "point2X": "scalar",
+   "point2Y": "scalar",
+   "point2Z": "scalar"
+  },
+  "part": {
+   "d": [
+    "distance",
+    null
+   ],
+   "distance": [
+    "distance",
+    null
+   ],
+   "im1": [
+    "inMatrix1",
+    null
+   ],
+   "im2": [
+    "inMatrix2",
+    null
+   ],
+   "inMatrix1": [
+    "inMatrix1",
+    null
+   ],
+   "inMatrix2": [
+    "inMatrix2",
+    null
+   ],
+   "p1": [
+    "point1",
+    null
+   ],
+   "p1x": [
+    "point1",
+    0
+   ],
+   "p1y": [
+    "point1",
+    1
+   ],
+   "p1z": [
+    "point1",
+    2
+   ],
+   "p2": [
+    "point2",
+    null
+   ],
+   "p2x": [
+    "point2",
+    0
+   ],
+   "p2y": [
+    "point2",
+    1
+   ],
+   "p2z": [
+    "point2",
+    2
+   ],
+   "point1": [
+    "point1",
+    null
+   ],
+   "point1X": [
+    "point1",
+    0
+   ],
+   "point1Y": [
+    "point1",
+    1
+   ],
+   "point1Z": [
+    "point1",
+    2
+   ],
+   "point2": [
+    "point2",
+    null
+   ],
+   "point2X": [
+    "point2",
+    0
+   ],
+   "point2Y": [
+    "point2",
+    1
+   ],
+   "point2Z": [
+    "point2",
+    2
+   ]
+  },
+  "set": [
+   "point1",
+   "p1",
+   "point1X",
+   "p1x",
+   "point1Y",
+   "p1y",
+   "point1Z",
+   "p1z",
+   "point2",
+   "p2",
+   "point2X",
+   "p2x",
+   "point2Y",
+   "p2y",
+   "point2Z",
+   "p2z"
+  ],
+  "whole": {}
+ },
+ "divide": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "eulerToQuat": {
+  "get": {
+   "inputRotate": "vector",
+   "inputRotateOrder": "scalar",
+   "inputRotateX": "scalar",
+   "inputRotateY": "scalar",
+   "inputRotateZ": "scalar",
+   "iro": "scalar",
+   "irt": "vector",
+   "irtx": "scalar",
+   "irty": "scalar",
+   "irtz": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "inputRotate": "vector",
+   "inputRotateOrder": "scalar",
+   "inputRotateX": "scalar",
+   "inputRotateY": "scalar",
+   "inputRotateZ": "scalar",
+   "iro": "scalar",
+   "irt": "vector",
+   "irtx": "scalar",
+   "irty": "scalar",
+   "irtz": "scalar"
+  },
+  "part": {
+   "inputRotate": [
+    "inputRotate",
+    null
+   ],
+   "inputRotateOrder": [
+    "inputRotateOrder",
+    null
+   ],
+   "inputRotateX": [
+    "inputRotate",
+    0
+   ],
+   "inputRotateY": [
+    "inputRotate",
+    1
+   ],
+   "inputRotateZ": [
+    "inputRotate",
+    2
+   ],
+   "iro": [
+    "inputRotateOrder",
+    null
+   ],
+   "irt": [
+    "inputRotate",
+    null
+   ],
+   "irtx": [
+    "inputRotate",
+    0
+   ],
+   "irty": [
+    "inputRotate",
+    1
+   ],
+   "irtz": [
+    "inputRotate",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "inputRotate",
+   "irt",
+   "inputRotateX",
+   "irtx",
+   "inputRotateY",
+   "irty",
+   "inputRotateZ",
+   "irtz"
+  ],
+  "whole": {
+   "inputRotateOrder": 64,
+   "iro": 64
+  }
+ },
+ "floatConstant": {
+  "get": {
+   "if": "scalar",
+   "inFloat": "scalar",
+   "of": "scalar",
+   "outFloat": "scalar"
+  },
+  "into": {
+   "if": "scalar",
+   "inFloat": "scalar"
+  },
+  "part": {
+   "if": [
+    "inFloat",
+    null
+   ],
+   "inFloat": [
+    "inFloat",
+    null
+   ],
+   "of": [
+    "outFloat",
+    null
+   ],
+   "outFloat": [
+    "outFloat",
+    null
+   ]
+  },
+  "set": [
+   "inFloat",
+   "if"
+  ],
+  "whole": {}
+ },
+ "floatMath": {
+  "get": {
+   "fa": "scalar",
+   "fb": "scalar",
+   "floatA": "scalar",
+   "floatB": "scalar",
+   "of": "scalar",
+   "op": "scalar",
+   "operation": "scalar",
+   "outFloat": "scalar"
+  },
+  "into": {
+   "fa": "scalar",
+   "fb": "scalar",
+   "floatA": "scalar",
+   "floatB": "scalar",
+   "op": "scalar",
+   "operation": "scalar"
+  },
+  "part": {
+   "fa": [
+    "floatA",
+    null
+   ],
+   "fb": [
+    "floatB",
+    null
+   ],
+   "floatA": [
+    "floatA",
+    null
+   ],
+   "floatB": [
+    "floatB",
+    null
+   ],
+   "of": [
+    "outFloat",
+    null
+   ],
+   "op": [
+    "operation",
+    null
+   ],
+   "operation": [
+    "operation",
+    null
+   ],
+   "outFloat": [
+    "outFloat",
+    null
+   ]
+  },
+  "set": [
+   "floatA",
+   "fa",
+   "floatB",
+   "fb"
+  ],
+  "whole": {
+   "op": 64,
+   "operation": 64
+  }
+ },
+ "floor": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "fourByFourMatrix": {
+  "get": {
+   "i00": "scalar",
+   "i01": "scalar",
+   "i02": "scalar",
+   "i03": "scalar",
+   "i10": "scalar",
+   "i11": "scalar",
+   "i12": "scalar",
+   "i13": "scalar",
+   "i20": "scalar",
+   "i21": "scalar",
+   "i22": "scalar",
+   "i23": "scalar",
+   "i30": "scalar",
+   "i31": "scalar",
+   "i32": "scalar",
+   "i33": "scalar",
+   "in00": "scalar",
+   "in01": "scalar",
+   "in02": "scalar",
+   "in03": "scalar",
+   "in10": "scalar",
+   "in11": "scalar",
+   "in12": "scalar",
+   "in13": "scalar",
+   "in20": "scalar",
+   "in21": "scalar",
+   "in22": "scalar",
+   "in23": "scalar",
+   "in30": "scalar",
+   "in31": "scalar",
+   "in32": "scalar",
+   "in33": "scalar",
+   "o": "list",
+   "output": "list"
+  },
+  "into": {
+   "i00": "scalar",
+   "i01": "scalar",
+   "i02": "scalar",
+   "i03": "scalar",
+   "i10": "scalar",
+   "i11": "scalar",
+   "i12": "scalar",
+   "i13": "scalar",
+   "i20": "scalar",
+   "i21": "scalar",
+   "i22": "scalar",
+   "i23": "scalar",
+   "i30": "scalar",
+   "i31": "scalar",
+   "i32": "scalar",
+   "i33": "scalar",
+   "in00": "scalar",
+   "in01": "scalar",
+   "in02": "scalar",
+   "in03": "scalar",
+   "in10": "scalar",
+   "in11": "scalar",
+   "in12": "scalar",
+   "in13": "scalar",
+   "in20": "scalar",
+   "in21": "scalar",
+   "in22": "scalar",
+   "in23": "scalar",
+   "in30": "scalar",
+   "in31": "scalar",
+   "in32": "scalar",
+   "in33": "scalar"
+  },
+  "part": {
+   "i00": [
+    "in00",
+    null
+   ],
+   "i01": [
+    "in01",
+    null
+   ],
+   "i02": [
+    "in02",
+    null
+   ],
+   "i03": [
+    "in03",
+    null
+   ],
+   "i10": [
+    "in10",
+    null
+   ],
+   "i11": [
+    "in11",
+    null
+   ],
+   "i12": [
+    "in12",
+    null
+   ],
+   "i13": [
+    "in13",
+    null
+   ],
+   "i20": [
+    "in20",
+    null
+   ],
+   "i21": [
+    "in21",
+    null
+   ],
+   "i22": [
+    "in22",
+    null
+   ],
+   "i23": [
+    "in23",
+    null
+   ],
+   "i30": [
+    "in30",
+    null
+   ],
+   "i31": [
+    "in31",
+    null
+   ],
+   "i32": [
+    "in32",
+    null
+   ],
+   "i33": [
+    "in33",
+    null
+   ],
+   "in00": [
+    "in00",
+    null
+   ],
+   "in01": [
+    "in01",
+    null
+   ],
+   "in02": [
+    "in02",
+    null
+   ],
+   "in03": [
+    "in03",
+    null
+   ],
+   "in10": [
+    "in10",
+    null
+   ],
+   "in11": [
+    "in11",
+    null
+   ],
+   "in12": [
+    "in12",
+    null
+   ],
+   "in13": [
+    "in13",
+    null
+   ],
+   "in20": [
+    "in20",
+    null
+   ],
+   "in21": [
+    "in21",
+    null
+   ],
+   "in22": [
+    "in22",
+    null
+   ],
+   "in23": [
+    "in23",
+    null
+   ],
+   "in30": [
+    "in30",
+    null
+   ],
+   "in31": [
+    "in31",
+    null
+   ],
+   "in32": [
+    "in32",
+    null
+   ],
+   "in33": [
+    "in33",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "in00",
+   "i00",
+   "in01",
+   "i01",
+   "in02",
+   "i02",
+   "in03",
+   "i03",
+   "in10",
+   "i10",
+   "in11",
+   "i11",
+   "in12",
+   "i12",
+   "in13",
+   "i13",
+   "in20",
+   "i20",
+   "in21",
+   "i21",
+   "in22",
+   "i22",
+   "in23",
+   "i23",
+   "in30",
+   "i30",
+   "in31",
+   "i31",
+   "in32",
+   "i32",
+   "in33",
+   "i33"
+  ],
+  "whole": {}
+ },
+ "greaterThan": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "holdMatrix": {
+  "get": {
+   "i": "list",
+   "inMatrix": "list",
+   "o": "list",
+   "outMatrix": "list"
+  },
+  "into": {
+   "i": "list",
+   "inMatrix": "list"
+  },
+  "part": {
+   "i": [
+    "inMatrix",
+    null
+   ],
+   "inMatrix": [
+    "inMatrix",
+    null
+   ],
+   "o": [
+    "outMatrix",
+    null
+   ],
+   "outMatrix": [
+    "outMatrix",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "inverseMatrix": {
+  "get": {
+   "imat": "list",
+   "inputMatrix": "list",
+   "omat": "list",
+   "outputMatrix": "list"
+  },
+  "into": {
+   "imat": "list",
+   "inputMatrix": "list"
+  },
+  "part": {
+   "imat": [
+    "inputMatrix",
+    null
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "omat": [
+    "outputMatrix",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "joint": {
+  "get": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
+   "bbd": "scalar",
+   "boundingBoxDisplay": "scalar",
+   "castsShadows": "scalar",
+   "centerInMesh": "scalar",
+   "cim": "scalar",
+   "csh": "scalar",
+   "deform": "scalar",
+   "dfm": "scalar",
+   "drawStyle": "scalar",
+   "ds": "scalar",
+   "ikBlend": "scalar",
+   "ikConeAngle": "scalar",
+   "ikLimit": "scalar",
+   "ikLimitAxis": "scalar",
+   "ikLimitMax": "scalar",
+   "ikLimitMin": "scalar",
+   "ikStretch": "scalar",
+   "ikax": "scalar",
+   "ikb": "scalar",
+   "ikcn": "scalar",
+   "ikl": "scalar",
+   "ikmn": "scalar",
+   "ikmx": "scalar",
+   "iks": "scalar",
+   "ikst": "scalar",
+   "inverseScale": "vector",
+   "inverseScaleX": "scalar",
+   "inverseScaleY": "scalar",
+   "inverseScaleZ": "scalar",
+   "is": "vector",
+   "isx": "scalar",
+   "isy": "scalar",
+   "isz": "scalar",
+   "jo": "vector",
+   "jointOrient": "vector",
+   "jointOrientX": "scalar",
+   "jointOrientY": "scalar",
+   "jointOrientZ": "scalar",
+   "jox": "scalar",
+   "joy": "scalar",
+   "joz": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "offsetParentMatrix": "list",
+   "opm": "list",
+   "pra": "vector",
+   "prax": "scalar",
+   "pray": "scalar",
+   "praz": "scalar",
+   "preferredAngle": "vector",
+   "preferredAngleX": "scalar",
+   "preferredAngleY": "scalar",
+   "preferredAngleZ": "scalar",
+   "r": "vector",
+   "ra": "vector",
+   "radi": "scalar",
+   "radius": "scalar",
+   "rax": "scalar",
+   "ray": "scalar",
+   "raz": "scalar",
+   "rcsh": "scalar",
+   "receiveShadows": "scalar",
+   "renderable": "scalar",
+   "rnd": "scalar",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateAxis": "vector",
+   "rotateAxisX": "scalar",
+   "rotateAxisY": "scalar",
+   "rotateAxisZ": "scalar",
+   "rotateOrder": "scalar",
+   "rotatePivot": "vector",
+   "rotatePivotTranslate": "vector",
+   "rotatePivotTranslateX": "scalar",
+   "rotatePivotTranslateY": "scalar",
+   "rotatePivotTranslateZ": "scalar",
+   "rotatePivotX": "scalar",
+   "rotatePivotY": "scalar",
+   "rotatePivotZ": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rp": "vector",
+   "rpt": "vector",
+   "rptx": "scalar",
+   "rpty": "scalar",
+   "rptz": "scalar",
+   "rpx": "scalar",
+   "rpy": "scalar",
+   "rpz": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "s": "vector",
+   "scale": "vector",
+   "scalePivot": "vector",
+   "scalePivotTranslate": "vector",
+   "scalePivotTranslateX": "scalar",
+   "scalePivotTranslateY": "scalar",
+   "scalePivotTranslateZ": "scalar",
+   "scalePivotX": "scalar",
+   "scalePivotY": "scalar",
+   "scalePivotZ": "scalar",
+   "scaleX": "scalar",
+   "scaleY": "scalar",
+   "scaleZ": "scalar",
+   "sd": "scalar",
+   "segmentScaleCompensate": "scalar",
+   "selectLock": "scalar",
+   "side": "scalar",
+   "slk": "scalar",
+   "solvedRotate": "vector",
+   "solvedRotateX": "scalar",
+   "solvedRotateY": "scalar",
+   "solvedRotateZ": "scalar",
+   "sp": "vector",
+   "spt": "vector",
+   "sptx": "scalar",
+   "spty": "scalar",
+   "sptz": "scalar",
+   "spx": "scalar",
+   "spy": "scalar",
+   "spz": "scalar",
+   "sr": "vector",
+   "srx": "scalar",
+   "sry": "scalar",
+   "srz": "scalar",
+   "ssc": "scalar",
+   "stiffness": "scalar",
+   "sx": "scalar",
+   "sy": "scalar",
+   "sz": "scalar",
+   "t": "vector",
+   "template": "scalar",
+   "tmp": "scalar",
+   "translate": "vector",
+   "translateX": "scalar",
+   "translateY": "scalar",
+   "translateZ": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "typ": "scalar",
+   "type": "scalar",
+   "tz": "scalar",
+   "v": "scalar",
+   "visibility": "scalar"
+  },
+  "into": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
+   "bbd": "scalar",
+   "boundingBoxDisplay": "scalar",
+   "castsShadows": "scalar",
+   "centerInMesh": "scalar",
+   "cim": "scalar",
+   "csh": "scalar",
+   "deform": "scalar",
+   "dfm": "scalar",
+   "drawStyle": "scalar",
+   "ds": "scalar",
+   "ikBlend": "scalar",
+   "ikConeAngle": "scalar",
+   "ikLimit": "scalar",
+   "ikLimitAxis": "scalar",
+   "ikLimitMax": "scalar",
+   "ikLimitMin": "scalar",
+   "ikStretch": "scalar",
+   "ikax": "scalar",
+   "ikb": "scalar",
+   "ikcn": "scalar",
+   "ikl": "scalar",
+   "ikmn": "scalar",
+   "ikmx": "scalar",
+   "iks": "scalar",
+   "ikst": "scalar",
+   "inverseScale": "vector",
+   "inverseScaleX": "scalar",
+   "inverseScaleY": "scalar",
+   "inverseScaleZ": "scalar",
+   "is": "vector",
+   "isx": "scalar",
+   "isy": "scalar",
+   "isz": "scalar",
+   "jo": "vector",
+   "jointOrient": "vector",
+   "jointOrientX": "scalar",
+   "jointOrientY": "scalar",
+   "jointOrientZ": "scalar",
+   "jox": "scalar",
+   "joy": "scalar",
+   "joz": "scalar",
+   "offsetParentMatrix": "list",
+   "opm": "list",
+   "pra": "vector",
+   "prax": "scalar",
+   "pray": "scalar",
+   "praz": "scalar",
+   "preferredAngle": "vector",
+   "preferredAngleX": "scalar",
+   "preferredAngleY": "scalar",
+   "preferredAngleZ": "scalar",
+   "r": "vector",
+   "ra": "vector",
+   "radi": "scalar",
+   "radius": "scalar",
+   "rax": "scalar",
+   "ray": "scalar",
+   "raz": "scalar",
+   "rcsh": "scalar",
+   "receiveShadows": "scalar",
+   "renderable": "scalar",
+   "rnd": "scalar",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateAxis": "vector",
+   "rotateAxisX": "scalar",
+   "rotateAxisY": "scalar",
+   "rotateAxisZ": "scalar",
+   "rotateOrder": "scalar",
+   "rotatePivot": "vector",
+   "rotatePivotTranslate": "vector",
+   "rotatePivotTranslateX": "scalar",
+   "rotatePivotTranslateY": "scalar",
+   "rotatePivotTranslateZ": "scalar",
+   "rotatePivotX": "scalar",
+   "rotatePivotY": "scalar",
+   "rotatePivotZ": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rp": "vector",
+   "rpt": "vector",
+   "rptx": "scalar",
+   "rpty": "scalar",
+   "rptz": "scalar",
+   "rpx": "scalar",
+   "rpy": "scalar",
+   "rpz": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "s": "vector",
+   "scale": "vector",
+   "scalePivot": "vector",
+   "scalePivotTranslate": "vector",
+   "scalePivotTranslateX": "scalar",
+   "scalePivotTranslateY": "scalar",
+   "scalePivotTranslateZ": "scalar",
+   "scalePivotX": "scalar",
+   "scalePivotY": "scalar",
+   "scalePivotZ": "scalar",
+   "scaleX": "scalar",
+   "scaleY": "scalar",
+   "scaleZ": "scalar",
+   "sd": "scalar",
+   "segmentScaleCompensate": "scalar",
+   "selectLock": "scalar",
+   "side": "scalar",
+   "slk": "scalar",
+   "solvedRotate": "vector",
+   "solvedRotateX": "scalar",
+   "solvedRotateY": "scalar",
+   "solvedRotateZ": "scalar",
+   "sp": "vector",
+   "spt": "vector",
+   "sptx": "scalar",
+   "spty": "scalar",
+   "sptz": "scalar",
+   "spx": "scalar",
+   "spy": "scalar",
+   "spz": "scalar",
+   "sr": "vector",
+   "srx": "scalar",
+   "sry": "scalar",
+   "srz": "scalar",
+   "ssc": "scalar",
+   "stiffness": "scalar",
+   "sx": "scalar",
+   "sy": "scalar",
+   "sz": "scalar",
+   "t": "vector",
+   "template": "scalar",
+   "tmp": "scalar",
+   "translate": "vector",
+   "translateX": "scalar",
+   "translateY": "scalar",
+   "translateZ": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "typ": "scalar",
+   "type": "scalar",
+   "tz": "scalar",
+   "v": "scalar",
+   "visibility": "scalar"
+  },
+  "own": [
+   "ait",
+   "alwaysInTimelapse",
+   "bbd",
+   "boundingBoxDisplay",
+   "castsShadows",
+   "centerInMesh",
+   "centerMeshes",
+   "cim",
+   "cms",
+   "csh",
+   "deform",
+   "dfm",
+   "displayLayer",
+   "dl",
+   "drawStyle",
+   "ds",
+   "ikBlend",
+   "ikConeAngle",
+   "ikLimit",
+   "ikLimitAxis",
+   "ikLimitMax",
+   "ikLimitMin",
+   "ikStretch",
+   "ikax",
+   "ikb",
+   "ikcn",
+   "ikl",
+   "ikmn",
+   "ikmx",
+   "iks",
+   "ikst",
+   "inverseScale",
+   "is",
+   "jo",
+   "jointOrient",
+   "lid",
+   "linkId",
+   "m",
+   "matrix",
+   "offsetParentMatrix",
+   "opm",
+   "otherType",
+   "otp",
+   "parentMatrix",
+   "pivotOrient",
+   "pm",
+   "po",
+   "pra",
+   "preferredAngle",
+   "r",
+   "ra",
+   "radi",
+   "radius",
+   "rcsh",
+   "receiveShadows",
+   "renderable",
+   "rin",
+   "rnd",
+   "ro",
+   "rotate",
+   "rotateAxis",
+   "rotateOrder",
+   "rotatePivot",
+   "rotatePivotTranslate",
+   "rotationInterpolation",
+   "rp",
+   "rpt",
+   "s",
+   "scale",
+   "scalePivot",
+   "scalePivotTranslate",
+   "sd",
+   "segmentScaleCompensate",
+   "selectAs",
+   "selectLock",
+   "side",
+   "sla",
+   "slk",
+   "solvedRotate",
+   "sp",
+   "space",
+   "spaceFrames",
+   "spc",
+   "spf",
+   "spt",
+   "sr",
+   "ssc",
+   "stiffness",
+   "t",
+   "template",
+   "tmp",
+   "translate",
+   "typ",
+   "type",
+   "v",
+   "visibility",
+   "wm",
+   "worldMatrix"
+  ],
+  "part": {
+   "ait": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "alwaysInTimelapse": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "bbd": [
+    "boundingBoxDisplay",
+    null
+   ],
+   "boundingBoxDisplay": [
+    "boundingBoxDisplay",
+    null
+   ],
+   "castsShadows": [
+    "castsShadows",
+    null
+   ],
+   "centerInMesh": [
+    "centerInMesh",
+    null
+   ],
+   "cim": [
+    "centerInMesh",
+    null
+   ],
+   "csh": [
+    "castsShadows",
+    null
+   ],
+   "deform": [
+    "deform",
+    null
+   ],
+   "dfm": [
+    "deform",
+    null
+   ],
+   "drawStyle": [
+    "drawStyle",
+    null
+   ],
+   "ds": [
+    "drawStyle",
+    null
+   ],
+   "ikBlend": [
+    "ikBlend",
+    null
+   ],
+   "ikConeAngle": [
+    "ikConeAngle",
+    null
+   ],
+   "ikLimit": [
+    "ikLimit",
+    null
+   ],
+   "ikLimitAxis": [
+    "ikLimitAxis",
+    null
+   ],
+   "ikLimitMax": [
+    "ikLimitMax",
+    null
+   ],
+   "ikLimitMin": [
+    "ikLimitMin",
+    null
+   ],
+   "ikStretch": [
+    "ikStretch",
+    null
+   ],
+   "ikax": [
+    "ikLimitAxis",
+    null
+   ],
+   "ikb": [
+    "ikBlend",
+    null
+   ],
+   "ikcn": [
+    "ikConeAngle",
+    null
+   ],
+   "ikl": [
+    "ikLimit",
+    null
+   ],
+   "ikmn": [
+    "ikLimitMin",
+    null
+   ],
+   "ikmx": [
+    "ikLimitMax",
+    null
+   ],
+   "iks": [
+    "ikStretch",
+    null
+   ],
+   "ikst": [
+    "stiffness",
+    null
+   ],
+   "inverseScale": [
+    "inverseScale",
+    null
+   ],
+   "inverseScaleX": [
+    "inverseScale",
+    0
+   ],
+   "inverseScaleY": [
+    "inverseScale",
+    1
+   ],
+   "inverseScaleZ": [
+    "inverseScale",
+    2
+   ],
+   "is": [
+    "inverseScale",
+    null
+   ],
+   "isx": [
+    "inverseScale",
+    0
+   ],
+   "isy": [
+    "inverseScale",
+    1
+   ],
+   "isz": [
+    "inverseScale",
+    2
+   ],
+   "jo": [
+    "jointOrient",
+    null
+   ],
+   "jointOrient": [
+    "jointOrient",
+    null
+   ],
+   "jointOrientX": [
+    "jointOrient",
+    0
+   ],
+   "jointOrientY": [
+    "jointOrient",
+    1
+   ],
+   "jointOrientZ": [
+    "jointOrient",
+    2
+   ],
+   "jox": [
+    "jointOrient",
+    0
+   ],
+   "joy": [
+    "jointOrient",
+    1
+   ],
+   "joz": [
+    "jointOrient",
+    2
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "offsetParentMatrix": [
+    "offsetParentMatrix",
+    null
+   ],
+   "opm": [
+    "offsetParentMatrix",
+    null
+   ],
+   "pra": [
+    "preferredAngle",
+    null
+   ],
+   "prax": [
+    "preferredAngle",
+    0
+   ],
+   "pray": [
+    "preferredAngle",
+    1
+   ],
+   "praz": [
+    "preferredAngle",
+    2
+   ],
+   "preferredAngle": [
+    "preferredAngle",
+    null
+   ],
+   "preferredAngleX": [
+    "preferredAngle",
+    0
+   ],
+   "preferredAngleY": [
+    "preferredAngle",
+    1
+   ],
+   "preferredAngleZ": [
+    "preferredAngle",
+    2
+   ],
+   "r": [
+    "rotate",
+    null
+   ],
+   "ra": [
+    "rotateAxis",
+    null
+   ],
+   "radi": [
+    "radius",
+    null
+   ],
+   "radius": [
+    "radius",
+    null
+   ],
+   "rax": [
+    "rotateAxis",
+    0
+   ],
+   "ray": [
+    "rotateAxis",
+    1
+   ],
+   "raz": [
+    "rotateAxis",
+    2
+   ],
+   "rcsh": [
+    "receiveShadows",
+    null
+   ],
+   "receiveShadows": [
+    "receiveShadows",
+    null
+   ],
+   "renderable": [
+    "renderable",
+    null
+   ],
+   "rnd": [
+    "renderable",
+    null
+   ],
+   "ro": [
+    "rotateOrder",
+    null
+   ],
+   "rotate": [
+    "rotate",
+    null
+   ],
+   "rotateAxis": [
+    "rotateAxis",
+    null
+   ],
+   "rotateAxisX": [
+    "rotateAxis",
+    0
+   ],
+   "rotateAxisY": [
+    "rotateAxis",
+    1
+   ],
+   "rotateAxisZ": [
+    "rotateAxis",
+    2
+   ],
+   "rotateOrder": [
+    "rotateOrder",
+    null
+   ],
+   "rotatePivot": [
+    "rotatePivot",
+    null
+   ],
+   "rotatePivotTranslate": [
+    "rotatePivotTranslate",
+    null
+   ],
+   "rotatePivotTranslateX": [
+    "rotatePivotTranslate",
+    0
+   ],
+   "rotatePivotTranslateY": [
+    "rotatePivotTranslate",
+    1
+   ],
+   "rotatePivotTranslateZ": [
+    "rotatePivotTranslate",
+    2
+   ],
+   "rotatePivotX": [
+    "rotatePivot",
+    0
+   ],
+   "rotatePivotY": [
+    "rotatePivot",
+    1
+   ],
+   "rotatePivotZ": [
+    "rotatePivot",
+    2
+   ],
+   "rotateX": [
+    "rotate",
+    0
+   ],
+   "rotateY": [
+    "rotate",
+    1
+   ],
+   "rotateZ": [
+    "rotate",
+    2
+   ],
+   "rp": [
+    "rotatePivot",
+    null
+   ],
+   "rpt": [
+    "rotatePivotTranslate",
+    null
+   ],
+   "rptx": [
+    "rotatePivotTranslate",
+    0
+   ],
+   "rpty": [
+    "rotatePivotTranslate",
+    1
+   ],
+   "rptz": [
+    "rotatePivotTranslate",
+    2
+   ],
+   "rpx": [
+    "rotatePivot",
+    0
+   ],
+   "rpy": [
+    "rotatePivot",
+    1
+   ],
+   "rpz": [
+    "rotatePivot",
+    2
+   ],
+   "rx": [
+    "rotate",
+    0
+   ],
+   "ry": [
+    "rotate",
+    1
+   ],
+   "rz": [
+    "rotate",
+    2
+   ],
+   "s": [
+    "scale",
+    null
+   ],
+   "scale": [
+    "scale",
+    null
+   ],
+   "scalePivot": [
+    "scalePivot",
+    null
+   ],
+   "scalePivotTranslate": [
+    "scalePivotTranslate",
+    null
+   ],
+   "scalePivotTranslateX": [
+    "scalePivotTranslate",
+    0
+   ],
+   "scalePivotTranslateY": [
+    "scalePivotTranslate",
+    1
+   ],
+   "scalePivotTranslateZ": [
+    "scalePivotTranslate",
+    2
+   ],
+   "scalePivotX": [
+    "scalePivot",
+    0
+   ],
+   "scalePivotY": [
+    "scalePivot",
+    1
+   ],
+   "scalePivotZ": [
+    "scalePivot",
+    2
+   ],
+   "scaleX": [
+    "scale",
+    0
+   ],
+   "scaleY": [
+    "scale",
+    1
+   ],
+   "scaleZ": [
+    "scale",
+    2
+   ],
+   "sd": [
+    "side",
+    null
+   ],
+   "segmentScaleCompensate": [
+    "segmentScaleCompensate",
+    null
+   ],
+   "selectLock": [
+    "selectLock",
+    null
+   ],
+   "side": [
+    "side",
+    null
+   ],
+   "slk": [
+    "selectLock",
+    null
+   ],
+   "solvedRotate": [
+    "solvedRotate",
+    null
+   ],
+   "solvedRotateX": [
+    "solvedRotate",
+    0
+   ],
+   "solvedRotateY": [
+    "solvedRotate",
+    1
+   ],
+   "solvedRotateZ": [
+    "solvedRotate",
+    2
+   ],
+   "sp": [
+    "scalePivot",
+    null
+   ],
+   "spt": [
+    "scalePivotTranslate",
+    null
+   ],
+   "sptx": [
+    "scalePivotTranslate",
+    0
+   ],
+   "spty": [
+    "scalePivotTranslate",
+    1
+   ],
+   "sptz": [
+    "scalePivotTranslate",
+    2
+   ],
+   "spx": [
+    "scalePivot",
+    0
+   ],
+   "spy": [
+    "scalePivot",
+    1
+   ],
+   "spz": [
+    "scalePivot",
+    2
+   ],
+   "sr": [
+    "solvedRotate",
+    null
+   ],
+   "srx": [
+    "solvedRotate",
+    0
+   ],
+   "sry": [
+    "solvedRotate",
+    1
+   ],
+   "srz": [
+    "solvedRotate",
+    2
+   ],
+   "ssc": [
+    "segmentScaleCompensate",
+    null
+   ],
+   "stiffness": [
+    "stiffness",
+    null
+   ],
+   "sx": [
+    "scale",
+    0
+   ],
+   "sy": [
+    "scale",
+    1
+   ],
+   "sz": [
+    "scale",
+    2
+   ],
+   "t": [
+    "translate",
+    null
+   ],
+   "template": [
+    "template",
+    null
+   ],
+   "tmp": [
+    "template",
+    null
+   ],
+   "translate": [
+    "translate",
+    null
+   ],
+   "translateX": [
+    "translate",
+    0
+   ],
+   "translateY": [
+    "translate",
+    1
+   ],
+   "translateZ": [
+    "translate",
+    2
+   ],
+   "tx": [
+    "translate",
+    0
+   ],
+   "ty": [
+    "translate",
+    1
+   ],
+   "typ": [
+    "type",
+    null
+   ],
+   "type": [
+    "type",
+    null
+   ],
+   "tz": [
+    "translate",
+    2
+   ],
+   "v": [
+    "visibility",
+    null
+   ],
+   "visibility": [
+    "visibility",
+    null
+   ]
+  },
+  "set": [
+   "translate",
+   "t",
+   "translateX",
+   "tx",
+   "translateY",
+   "ty",
+   "translateZ",
+   "tz",
+   "rotate",
+   "r",
+   "rotateX",
+   "rx",
+   "rotateY",
+   "ry",
+   "rotateZ",
+   "rz",
+   "scale",
+   "s",
+   "scaleX",
+   "sx",
+   "scaleY",
+   "sy",
+   "scaleZ",
+   "sz",
+   "rotatePivot",
+   "rp",
+   "rotatePivotX",
+   "rpx",
+   "rotatePivotY",
+   "rpy",
+   "rotatePivotZ",
+   "rpz",
+   "scalePivot",
+   "sp",
+   "scalePivotX",
+   "spx",
+   "scalePivotY",
+   "spy",
+   "scalePivotZ",
+   "spz",
+   "rotatePivotTranslate",
+   "rpt",
+   "rotatePivotTranslateX",
+   "rptx",
+   "rotatePivotTranslateY",
+   "rpty",
+   "rotatePivotTranslateZ",
+   "rptz",
+   "scalePivotTranslate",
+   "spt",
+   "scalePivotTranslateX",
+   "sptx",
+   "scalePivotTranslateY",
+   "spty",
+   "scalePivotTranslateZ",
+   "sptz",
+   "visibility",
+   "v",
+   "rotateAxis",
+   "ra",
+   "rotateAxisX",
+   "rax",
+   "rotateAxisY",
+   "ray",
+   "rotateAxisZ",
+   "raz",
+   "template",
+   "tmp",
+   "boundingBoxDisplay",
+   "bbd",
+   "castsShadows",
+   "csh",
+   "receiveShadows",
+   "rcsh",
+   "renderable",
+   "rnd",
+   "alwaysInTimelapse",
+   "ait",
+   "jointOrient",
+   "jo",
+   "jointOrientX",
+   "jox",
+   "jointOrientY",
+   "joy",
+   "jointOrientZ",
+   "joz",
+   "radius",
+   "radi",
+   "segmentScaleCompensate",
+   "ssc",
+   "centerInMesh",
+   "cim",
+   "deform",
+   "dfm",
+   "ikLimitMin",
+   "ikmn",
+   "ikLimitMax",
+   "ikmx",
+   "ikConeAngle",
+   "ikcn",
+   "stiffness",
+   "ikst",
+   "preferredAngle",
+   "pra",
+   "preferredAngleX",
+   "prax",
+   "preferredAngleY",
+   "pray",
+   "preferredAngleZ",
+   "praz"
+  ],
+  "whole": {
+   "drawStyle": 64,
+   "ds": 64,
+   "ikLimit": 64,
+   "ikLimitAxis": 64,
+   "ikax": 64,
+   "ikl": 64,
+   "ro": 64,
+   "rotateOrder": 64,
+   "sd": 64,
+   "selectLock": 64,
+   "side": 64,
+   "slk": 64,
+   "typ": 64,
+   "type": 64
+  }
+ },
+ "length": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "lessThan": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "ls": [
+  "absolute",
+  "addDoubleLinear",
+  "addMatrix",
+  "aimConstraint",
+  "aimMatrix",
+  "and",
+  "angleBetween",
+  "animCurveTL",
+  "animCurveTU",
+  "animCurveUU",
+  "average",
+  "blendColors",
+  "blendMatrix",
+  "blendTwoAttr",
+  "blendWeighted",
+  "ceil",
+  "choice",
+  "clamp",
+  "clampRange",
+  "closestPointOnMesh",
+  "columnFromMatrix",
+  "composeMatrix",
+  "condition",
+  "crossProduct",
+  "curveInfo",
+  "decomposeMatrix",
+  "deltaMush",
+  "determinant",
+  "displayLayer",
+  "distanceBetween",
+  "divide",
+  "eulerToQuat",
+  "floatConstant",
+  "floatMath",
+  "floor",
+  "fourByFourMatrix",
+  "greaterThan",
+  "holdMatrix",
+  "ikHandle",
+  "inverseMatrix",
+  "joint",
+  "length",
+  "lessThan",
+  "max",
+  "min",
+  "modulo",
+  "motionPath",
+  "multDoubleLinear",
+  "multMatrix",
+  "multiply",
+  "multiplyDivide",
+  "multiplyPointByMatrix",
+  "multiplyVectorByMatrix",
+  "nearestPointOnCurve",
+  "negate",
+  "normalize",
+  "not",
+  "objectSet",
+  "or",
+  "orientConstraint",
+  "pairBlend",
+  "parentConstraint",
+  "pickMatrix",
+  "plusMinusAverage",
+  "pointOnCurveInfo",
+  "poleVectorConstraint",
+  "power",
+  "quatAdd",
+  "quatConjugate",
+  "quatInvert",
+  "quatNegate",
+  "quatNormalize",
+  "quatProd",
+  "quatSub",
+  "quatToEuler",
+  "remapValue",
+  "reverse",
+  "round",
+  "rowFromMatrix",
+  "scaleConstraint",
+  "setRange",
+  "skinCluster",
+  "subtract",
+  "sum",
+  "translationFromMatrix",
+  "transposeMatrix",
+  "truncate",
+  "unitConversion",
+  "vectorProduct",
+  "wtAddMatrix"
+ ],
+ "max": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "min": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "modulo": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "scalar",
+   "modulus": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "scalar",
+   "modulus": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "m": [
+    "modulus",
+    null
+   ],
+   "modulus": [
+    "modulus",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "modulus",
+   "m"
+  ],
+  "whole": {}
+ },
+ "motionPath": {
+  "get": {
+   "ac": "vector",
+   "allCoordinates": "vector",
+   "f": "scalar",
+   "fa": "scalar",
+   "fm": "scalar",
+   "follow": "scalar",
+   "fractionMode": "scalar",
+   "frontAxis": "scalar",
+   "frontTwist": "scalar",
+   "ft": "scalar",
+   "if": "scalar",
+   "inverseFront": "scalar",
+   "inverseUp": "scalar",
+   "iu": "scalar",
+   "om": "list",
+   "orientMatrix": "list",
+   "r": "vector",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateOrder": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "sideTwist": "scalar",
+   "st": "scalar",
+   "u": "scalar",
+   "uValue": "scalar",
+   "ua": "scalar",
+   "upAxis": "scalar",
+   "upTwist": "scalar",
+   "ut": "scalar",
+   "worldUpMatrix": "list",
+   "worldUpType": "scalar",
+   "worldUpVector": "vector",
+   "worldUpVectorX": "scalar",
+   "worldUpVectorY": "scalar",
+   "worldUpVectorZ": "scalar",
+   "wu": "vector",
+   "wum": "list",
+   "wut": "scalar",
+   "wux": "scalar",
+   "wuy": "scalar",
+   "wuz": "scalar",
+   "xCoordinate": "scalar",
+   "xc": "scalar",
+   "yCoordinate": "scalar",
+   "yc": "scalar",
+   "zCoordinate": "scalar",
+   "zc": "scalar"
+  },
+  "into": {
+   "f": "scalar",
+   "fa": "scalar",
+   "fm": "scalar",
+   "follow": "scalar",
+   "fractionMode": "scalar",
+   "frontAxis": "scalar",
+   "frontTwist": "scalar",
+   "ft": "scalar",
+   "if": "scalar",
+   "inverseFront": "scalar",
+   "inverseUp": "scalar",
+   "iu": "scalar",
+   "ro": "scalar",
+   "rotateOrder": "scalar",
+   "sideTwist": "scalar",
+   "st": "scalar",
+   "u": "scalar",
+   "uValue": "scalar",
+   "ua": "scalar",
+   "upAxis": "scalar",
+   "upTwist": "scalar",
+   "ut": "scalar",
+   "worldUpMatrix": "list",
+   "worldUpType": "scalar",
+   "worldUpVector": "vector",
+   "worldUpVectorX": "scalar",
+   "worldUpVectorY": "scalar",
+   "worldUpVectorZ": "scalar",
+   "wu": "vector",
+   "wum": "list",
+   "wut": "scalar",
+   "wux": "scalar",
+   "wuy": "scalar",
+   "wuz": "scalar"
+  },
+  "part": {
+   "ac": [
+    "allCoordinates",
+    null
+   ],
+   "allCoordinates": [
+    "allCoordinates",
+    null
+   ],
+   "f": [
+    "follow",
+    null
+   ],
+   "fa": [
+    "frontAxis",
+    null
+   ],
+   "fm": [
+    "fractionMode",
+    null
+   ],
+   "follow": [
+    "follow",
+    null
+   ],
+   "fractionMode": [
+    "fractionMode",
+    null
+   ],
+   "frontAxis": [
+    "frontAxis",
+    null
+   ],
+   "frontTwist": [
+    "frontTwist",
+    null
+   ],
+   "ft": [
+    "frontTwist",
+    null
+   ],
+   "if": [
+    "inverseFront",
+    null
+   ],
+   "inverseFront": [
+    "inverseFront",
+    null
+   ],
+   "inverseUp": [
+    "inverseUp",
+    null
+   ],
+   "iu": [
+    "inverseUp",
+    null
+   ],
+   "om": [
+    "orientMatrix",
+    null
+   ],
+   "orientMatrix": [
+    "orientMatrix",
+    null
+   ],
+   "r": [
+    "rotate",
+    null
+   ],
+   "ro": [
+    "rotateOrder",
+    null
+   ],
+   "rotate": [
+    "rotate",
+    null
+   ],
+   "rotateOrder": [
+    "rotateOrder",
+    null
+   ],
+   "rotateX": [
+    "rotate",
+    0
+   ],
+   "rotateY": [
+    "rotate",
+    1
+   ],
+   "rotateZ": [
+    "rotate",
+    2
+   ],
+   "rx": [
+    "rotate",
+    0
+   ],
+   "ry": [
+    "rotate",
+    1
+   ],
+   "rz": [
+    "rotate",
+    2
+   ],
+   "sideTwist": [
+    "sideTwist",
+    null
+   ],
+   "st": [
+    "sideTwist",
+    null
+   ],
+   "u": [
+    "uValue",
+    null
+   ],
+   "uValue": [
+    "uValue",
+    null
+   ],
+   "ua": [
+    "upAxis",
+    null
+   ],
+   "upAxis": [
+    "upAxis",
+    null
+   ],
+   "upTwist": [
+    "upTwist",
+    null
+   ],
+   "ut": [
+    "upTwist",
+    null
+   ],
+   "worldUpMatrix": [
+    "worldUpMatrix",
+    null
+   ],
+   "worldUpType": [
+    "worldUpType",
+    null
+   ],
+   "worldUpVector": [
+    "worldUpVector",
+    null
+   ],
+   "worldUpVectorX": [
+    "worldUpVector",
+    0
+   ],
+   "worldUpVectorY": [
+    "worldUpVector",
+    1
+   ],
+   "worldUpVectorZ": [
+    "worldUpVector",
+    2
+   ],
+   "wu": [
+    "worldUpVector",
+    null
+   ],
+   "wum": [
+    "worldUpMatrix",
+    null
+   ],
+   "wut": [
+    "worldUpType",
+    null
+   ],
+   "wux": [
+    "worldUpVector",
+    0
+   ],
+   "wuy": [
+    "worldUpVector",
+    1
+   ],
+   "wuz": [
+    "worldUpVector",
+    2
+   ],
+   "xCoordinate": [
+    "allCoordinates",
+    0
+   ],
+   "xc": [
+    "allCoordinates",
+    0
+   ],
+   "yCoordinate": [
+    "allCoordinates",
+    1
+   ],
+   "yc": [
+    "allCoordinates",
+    1
+   ],
+   "zCoordinate": [
+    "allCoordinates",
+    2
+   ],
+   "zc": [
+    "allCoordinates",
+    2
+   ]
+  },
+  "set": [
+   "uValue",
+   "u",
+   "fractionMode",
+   "fm",
+   "follow",
+   "f",
+   "inverseFront",
+   "if",
+   "inverseUp",
+   "iu",
+   "worldUpVector",
+   "wu",
+   "worldUpVectorX",
+   "wux",
+   "worldUpVectorY",
+   "wuy",
+   "worldUpVectorZ",
+   "wuz",
+   "frontTwist",
+   "ft",
+   "upTwist",
+   "ut",
+   "sideTwist",
+   "st"
+  ],
+  "whole": {
+   "fa": 64,
+   "frontAxis": 64,
+   "ro": 64,
+   "rotateOrder": 64,
+   "ua": 64,
+   "upAxis": 64,
+   "worldUpType": 64,
+   "wut": 64
+  }
+ },
+ "multDoubleLinear": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "multMatrix": {
+  "get": {
+   "matrixSum": "list",
+   "o": "list"
+  },
+  "into": {
+   "matrixIn[]": "list"
+  },
+  "part": {
+   "matrixSum": [
+    "matrixSum",
+    null
+   ],
+   "o": [
+    "matrixSum",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "multiply": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "multiplyDivide": {
+  "get": {
+   "i1": "vector",
+   "i1x": "scalar",
+   "i1y": "scalar",
+   "i1z": "scalar",
+   "i2": "vector",
+   "i2x": "scalar",
+   "i2y": "scalar",
+   "i2z": "scalar",
+   "input1": "vector",
+   "input1X": "scalar",
+   "input1Y": "scalar",
+   "input1Z": "scalar",
+   "input2": "vector",
+   "input2X": "scalar",
+   "input2Y": "scalar",
+   "input2Z": "scalar",
+   "o": "vector",
+   "op": "scalar",
+   "operation": "scalar",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i1": "vector",
+   "i1x": "scalar",
+   "i1y": "scalar",
+   "i1z": "scalar",
+   "i2": "vector",
+   "i2x": "scalar",
+   "i2y": "scalar",
+   "i2z": "scalar",
+   "input1": "vector",
+   "input1X": "scalar",
+   "input1Y": "scalar",
+   "input1Z": "scalar",
+   "input2": "vector",
+   "input2X": "scalar",
+   "input2Y": "scalar",
+   "input2Z": "scalar",
+   "op": "scalar",
+   "operation": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i1x": [
+    "input1",
+    0
+   ],
+   "i1y": [
+    "input1",
+    1
+   ],
+   "i1z": [
+    "input1",
+    2
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "i2x": [
+    "input2",
+    0
+   ],
+   "i2y": [
+    "input2",
+    1
+   ],
+   "i2z": [
+    "input2",
+    2
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input1X": [
+    "input1",
+    0
+   ],
+   "input1Y": [
+    "input1",
+    1
+   ],
+   "input1Z": [
+    "input1",
+    2
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "input2X": [
+    "input2",
+    0
+   ],
+   "input2Y": [
+    "input2",
+    1
+   ],
+   "input2Z": [
+    "input2",
+    2
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "op": [
+    "operation",
+    null
+   ],
+   "operation": [
+    "operation",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input1X",
+   "i1x",
+   "input1Y",
+   "i1y",
+   "input1Z",
+   "i1z",
+   "input2",
+   "i2",
+   "input2X",
+   "i2x",
+   "input2Y",
+   "i2y",
+   "input2Z",
+   "i2z"
+  ],
+  "whole": {
+   "op": 64,
+   "operation": 64
+  }
+ },
+ "multiplyPointByMatrix": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "multiplyVectorByMatrix": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "m": "list",
+   "matrix": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "nearestPointOnCurve": {
+  "get": {
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar",
+   "p": "vector",
+   "parameter": "scalar",
+   "position": "vector",
+   "positionX": "scalar",
+   "positionY": "scalar",
+   "positionZ": "scalar",
+   "pr": "scalar",
+   "px": "scalar",
+   "py": "scalar",
+   "pz": "scalar"
+  },
+  "into": {
+   "inPosition": "vector",
+   "inPositionX": "scalar",
+   "inPositionY": "scalar",
+   "inPositionZ": "scalar",
+   "ip": "vector",
+   "ipx": "scalar",
+   "ipy": "scalar",
+   "ipz": "scalar"
+  },
+  "part": {
+   "inPosition": [
+    "inPosition",
+    null
+   ],
+   "inPositionX": [
+    "inPosition",
+    0
+   ],
+   "inPositionY": [
+    "inPosition",
+    1
+   ],
+   "inPositionZ": [
+    "inPosition",
+    2
+   ],
+   "ip": [
+    "inPosition",
+    null
+   ],
+   "ipx": [
+    "inPosition",
+    0
+   ],
+   "ipy": [
+    "inPosition",
+    1
+   ],
+   "ipz": [
+    "inPosition",
+    2
+   ],
+   "p": [
+    "position",
+    null
+   ],
+   "parameter": [
+    "parameter",
+    null
+   ],
+   "position": [
+    "position",
+    null
+   ],
+   "positionX": [
+    "position",
+    0
+   ],
+   "positionY": [
+    "position",
+    1
+   ],
+   "positionZ": [
+    "position",
+    2
+   ],
+   "pr": [
+    "parameter",
+    null
+   ],
+   "px": [
+    "position",
+    0
+   ],
+   "py": [
+    "position",
+    1
+   ],
+   "pz": [
+    "position",
+    2
+   ]
+  },
+  "set": [
+   "inPosition",
+   "ip",
+   "inPositionX",
+   "ipx",
+   "inPositionY",
+   "ipy",
+   "inPositionZ",
+   "ipz"
+  ],
+  "whole": {}
+ },
+ "negate": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "network": {
+  "get": {},
+  "into": {},
+  "part": {},
+  "set": [],
+  "whole": {}
+ },
+ "normalize": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "not": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "or": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "pairBlend": {
+  "get": {
+   "inRotate1": "vector",
+   "inRotate2": "vector",
+   "inRotateX1": "scalar",
+   "inRotateX2": "scalar",
+   "inRotateY1": "scalar",
+   "inRotateY2": "scalar",
+   "inRotateZ1": "scalar",
+   "inRotateZ2": "scalar",
+   "inTranslate1": "vector",
+   "inTranslate2": "vector",
+   "inTranslateX1": "scalar",
+   "inTranslateX2": "scalar",
+   "inTranslateY1": "scalar",
+   "inTranslateY2": "scalar",
+   "inTranslateZ1": "scalar",
+   "inTranslateZ2": "scalar",
+   "ir1": "vector",
+   "ir2": "vector",
+   "irx1": "scalar",
+   "irx2": "scalar",
+   "iry1": "scalar",
+   "iry2": "scalar",
+   "irz1": "scalar",
+   "irz2": "scalar",
+   "it1": "vector",
+   "it2": "vector",
+   "itx1": "scalar",
+   "itx2": "scalar",
+   "ity1": "scalar",
+   "ity2": "scalar",
+   "itz1": "scalar",
+   "itz2": "scalar",
+   "or": "vector",
+   "orx": "scalar",
+   "ory": "scalar",
+   "orz": "scalar",
+   "ot": "vector",
+   "otx": "scalar",
+   "oty": "scalar",
+   "otz": "scalar",
+   "outRotate": "vector",
+   "outRotateX": "scalar",
+   "outRotateY": "scalar",
+   "outRotateZ": "scalar",
+   "outTranslate": "vector",
+   "outTranslateX": "scalar",
+   "outTranslateY": "scalar",
+   "outTranslateZ": "scalar",
+   "ri": "scalar",
+   "rm": "scalar",
+   "ro": "scalar",
+   "rotInterpolation": "scalar",
+   "rotateMode": "scalar",
+   "rotateOrder": "scalar",
+   "translateXMode": "scalar",
+   "translateYMode": "scalar",
+   "translateZMode": "scalar",
+   "txm": "scalar",
+   "tym": "scalar",
+   "tzm": "scalar",
+   "w": "scalar",
+   "weight": "scalar"
+  },
+  "into": {
+   "inRotate1": "vector",
+   "inRotate2": "vector",
+   "inRotateX1": "scalar",
+   "inRotateX2": "scalar",
+   "inRotateY1": "scalar",
+   "inRotateY2": "scalar",
+   "inRotateZ1": "scalar",
+   "inRotateZ2": "scalar",
+   "inTranslate1": "vector",
+   "inTranslate2": "vector",
+   "inTranslateX1": "scalar",
+   "inTranslateX2": "scalar",
+   "inTranslateY1": "scalar",
+   "inTranslateY2": "scalar",
+   "inTranslateZ1": "scalar",
+   "inTranslateZ2": "scalar",
+   "ir1": "vector",
+   "ir2": "vector",
+   "irx1": "scalar",
+   "irx2": "scalar",
+   "iry1": "scalar",
+   "iry2": "scalar",
+   "irz1": "scalar",
+   "irz2": "scalar",
+   "it1": "vector",
+   "it2": "vector",
+   "itx1": "scalar",
+   "itx2": "scalar",
+   "ity1": "scalar",
+   "ity2": "scalar",
+   "itz1": "scalar",
+   "itz2": "scalar",
+   "ri": "scalar",
+   "rm": "scalar",
+   "ro": "scalar",
+   "rotInterpolation": "scalar",
+   "rotateMode": "scalar",
+   "rotateOrder": "scalar",
+   "translateXMode": "scalar",
+   "translateYMode": "scalar",
+   "translateZMode": "scalar",
+   "txm": "scalar",
+   "tym": "scalar",
+   "tzm": "scalar",
+   "w": "scalar",
+   "weight": "scalar"
+  },
+  "part": {
+   "inRotate1": [
+    "inRotate1",
+    null
+   ],
+   "inRotate2": [
+    "inRotate2",
+    null
+   ],
+   "inRotateX1": [
+    "inRotate1",
+    0
+   ],
+   "inRotateX2": [
+    "inRotate2",
+    0
+   ],
+   "inRotateY1": [
+    "inRotate1",
+    1
+   ],
+   "inRotateY2": [
+    "inRotate2",
+    1
+   ],
+   "inRotateZ1": [
+    "inRotate1",
+    2
+   ],
+   "inRotateZ2": [
+    "inRotate2",
+    2
+   ],
+   "inTranslate1": [
+    "inTranslate1",
+    null
+   ],
+   "inTranslate2": [
+    "inTranslate2",
+    null
+   ],
+   "inTranslateX1": [
+    "inTranslate1",
+    0
+   ],
+   "inTranslateX2": [
+    "inTranslate2",
+    0
+   ],
+   "inTranslateY1": [
+    "inTranslate1",
+    1
+   ],
+   "inTranslateY2": [
+    "inTranslate2",
+    1
+   ],
+   "inTranslateZ1": [
+    "inTranslate1",
+    2
+   ],
+   "inTranslateZ2": [
+    "inTranslate2",
+    2
+   ],
+   "ir1": [
+    "inRotate1",
+    null
+   ],
+   "ir2": [
+    "inRotate2",
+    null
+   ],
+   "irx1": [
+    "inRotate1",
+    0
+   ],
+   "irx2": [
+    "inRotate2",
+    0
+   ],
+   "iry1": [
+    "inRotate1",
+    1
+   ],
+   "iry2": [
+    "inRotate2",
+    1
+   ],
+   "irz1": [
+    "inRotate1",
+    2
+   ],
+   "irz2": [
+    "inRotate2",
+    2
+   ],
+   "it1": [
+    "inTranslate1",
+    null
+   ],
+   "it2": [
+    "inTranslate2",
+    null
+   ],
+   "itx1": [
+    "inTranslate1",
+    0
+   ],
+   "itx2": [
+    "inTranslate2",
+    0
+   ],
+   "ity1": [
+    "inTranslate1",
+    1
+   ],
+   "ity2": [
+    "inTranslate2",
+    1
+   ],
+   "itz1": [
+    "inTranslate1",
+    2
+   ],
+   "itz2": [
+    "inTranslate2",
+    2
+   ],
+   "or": [
+    "outRotate",
+    null
+   ],
+   "orx": [
+    "outRotate",
+    0
+   ],
+   "ory": [
+    "outRotate",
+    1
+   ],
+   "orz": [
+    "outRotate",
+    2
+   ],
+   "ot": [
+    "outTranslate",
+    null
+   ],
+   "otx": [
+    "outTranslate",
+    0
+   ],
+   "oty": [
+    "outTranslate",
+    1
+   ],
+   "otz": [
+    "outTranslate",
+    2
+   ],
+   "outRotate": [
+    "outRotate",
+    null
+   ],
+   "outRotateX": [
+    "outRotate",
+    0
+   ],
+   "outRotateY": [
+    "outRotate",
+    1
+   ],
+   "outRotateZ": [
+    "outRotate",
+    2
+   ],
+   "outTranslate": [
+    "outTranslate",
+    null
+   ],
+   "outTranslateX": [
+    "outTranslate",
+    0
+   ],
+   "outTranslateY": [
+    "outTranslate",
+    1
+   ],
+   "outTranslateZ": [
+    "outTranslate",
+    2
+   ],
+   "ri": [
+    "rotInterpolation",
+    null
+   ],
+   "rm": [
+    "rotateMode",
+    null
+   ],
+   "ro": [
+    "rotateOrder",
+    null
+   ],
+   "rotInterpolation": [
+    "rotInterpolation",
+    null
+   ],
+   "rotateMode": [
+    "rotateMode",
+    null
+   ],
+   "rotateOrder": [
+    "rotateOrder",
+    null
+   ],
+   "translateXMode": [
+    "translateXMode",
+    null
+   ],
+   "translateYMode": [
+    "translateYMode",
+    null
+   ],
+   "translateZMode": [
+    "translateZMode",
+    null
+   ],
+   "txm": [
+    "translateXMode",
+    null
+   ],
+   "tym": [
+    "translateYMode",
+    null
+   ],
+   "tzm": [
+    "translateZMode",
+    null
+   ],
+   "w": [
+    "weight",
+    null
+   ],
+   "weight": [
+    "weight",
+    null
+   ]
+  },
+  "set": [
+   "inTranslate1",
+   "it1",
+   "inTranslateX1",
+   "itx1",
+   "inTranslateY1",
+   "ity1",
+   "inTranslateZ1",
+   "itz1",
+   "inRotate1",
+   "ir1",
+   "inRotateX1",
+   "irx1",
+   "inRotateY1",
+   "iry1",
+   "inRotateZ1",
+   "irz1",
+   "inTranslate2",
+   "it2",
+   "inTranslateX2",
+   "itx2",
+   "inTranslateY2",
+   "ity2",
+   "inTranslateZ2",
+   "itz2",
+   "inRotate2",
+   "ir2",
+   "inRotateX2",
+   "irx2",
+   "inRotateY2",
+   "iry2",
+   "inRotateZ2",
+   "irz2",
+   "weight",
+   "w"
+  ],
+  "whole": {
+   "ri": 64,
+   "rm": 64,
+   "ro": 64,
+   "rotInterpolation": 64,
+   "rotateMode": 64,
+   "rotateOrder": 64,
+   "translateXMode": 64,
+   "translateYMode": 64,
+   "translateZMode": 64,
+   "txm": 64,
+   "tym": 64,
+   "tzm": 64
+  }
+ },
+ "pickMatrix": {
+  "get": {
+   "imat": "list",
+   "inputMatrix": "list",
+   "outputMatrix": "list",
+   "rot": "scalar",
+   "sca": "scalar",
+   "she": "scalar",
+   "tmat": "list",
+   "tra": "scalar",
+   "useRotate": "scalar",
+   "useScale": "scalar",
+   "useShear": "scalar",
+   "useTranslate": "scalar"
+  },
+  "into": {
+   "imat": "list",
+   "inputMatrix": "list",
+   "rot": "scalar",
+   "sca": "scalar",
+   "she": "scalar",
+   "tra": "scalar",
+   "useRotate": "scalar",
+   "useScale": "scalar",
+   "useShear": "scalar",
+   "useTranslate": "scalar"
+  },
+  "part": {
+   "imat": [
+    "inputMatrix",
+    null
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ],
+   "rot": [
+    "useRotate",
+    null
+   ],
+   "sca": [
+    "useScale",
+    null
+   ],
+   "she": [
+    "useShear",
+    null
+   ],
+   "tmat": [
+    "outputMatrix",
+    null
+   ],
+   "tra": [
+    "useTranslate",
+    null
+   ],
+   "useRotate": [
+    "useRotate",
+    null
+   ],
+   "useScale": [
+    "useScale",
+    null
+   ],
+   "useShear": [
+    "useShear",
+    null
+   ],
+   "useTranslate": [
+    "useTranslate",
+    null
+   ]
+  },
+  "set": [
+   "useScale",
+   "sca",
+   "useTranslate",
+   "tra",
+   "useShear",
+   "she",
+   "useRotate",
+   "rot"
+  ],
+  "whole": {}
+ },
+ "plusMinusAverage": {
+  "get": {
+   "o1": "scalar",
+   "o2": "vector",
+   "o2x": "scalar",
+   "o2y": "scalar",
+   "o2z": "scalar",
+   "o3": "vector",
+   "o3x": "scalar",
+   "o3y": "scalar",
+   "o3z": "scalar",
+   "op": "scalar",
+   "operation": "scalar",
+   "output1D": "scalar",
+   "output2D": "vector",
+   "output2Dx": "scalar",
+   "output2Dy": "scalar",
+   "output2Dz": "scalar",
+   "output3D": "vector",
+   "output3Dx": "scalar",
+   "output3Dy": "scalar",
+   "output3Dz": "scalar"
+  },
+  "into": {
+   "input1D[]": "scalar",
+   "input2D[]": "vector",
+   "input3D[]": "vector",
+   "op": "scalar",
+   "operation": "scalar"
+  },
+  "part": {
+   "o1": [
+    "output1D",
+    null
+   ],
+   "o2": [
+    "output2D",
+    null
+   ],
+   "o2x": [
+    "output2D",
+    0
+   ],
+   "o2y": [
+    "output2D",
+    1
+   ],
+   "o2z": [
+    "output2D",
+    2
+   ],
+   "o3": [
+    "output3D",
+    null
+   ],
+   "o3x": [
+    "output3D",
+    0
+   ],
+   "o3y": [
+    "output3D",
+    1
+   ],
+   "o3z": [
+    "output3D",
+    2
+   ],
+   "op": [
+    "operation",
+    null
+   ],
+   "operation": [
+    "operation",
+    null
+   ],
+   "output1D": [
+    "output1D",
+    null
+   ],
+   "output2D": [
+    "output2D",
+    null
+   ],
+   "output2Dx": [
+    "output2D",
+    0
+   ],
+   "output2Dy": [
+    "output2D",
+    1
+   ],
+   "output2Dz": [
+    "output2D",
+    2
+   ],
+   "output3D": [
+    "output3D",
+    null
+   ],
+   "output3Dx": [
+    "output3D",
+    0
+   ],
+   "output3Dy": [
+    "output3D",
+    1
+   ],
+   "output3Dz": [
+    "output3D",
+    2
+   ]
+  },
+  "set": [
+   "input1D[]",
+   "input2D[]",
+   "input3D[]"
+  ],
+  "whole": {
+   "op": 64,
+   "operation": 64
+  }
+ },
+ "pointOnCurveInfo": {
+  "get": {
+   "cr": "scalar",
+   "curvatureRadius": "scalar",
+   "n": "vector",
+   "nn": "vector",
+   "nnx": "scalar",
+   "nny": "scalar",
+   "nnz": "scalar",
+   "normal": "vector",
+   "normalX": "scalar",
+   "normalY": "scalar",
+   "normalZ": "scalar",
+   "normalizedNormal": "vector",
+   "normalizedNormalX": "scalar",
+   "normalizedNormalY": "scalar",
+   "normalizedNormalZ": "scalar",
+   "normalizedTangent": "vector",
+   "normalizedTangentX": "scalar",
+   "normalizedTangentY": "scalar",
+   "normalizedTangentZ": "scalar",
+   "nt": "vector",
+   "ntx": "scalar",
+   "nty": "scalar",
+   "ntz": "scalar",
+   "nx": "scalar",
+   "ny": "scalar",
+   "nz": "scalar",
+   "p": "vector",
+   "parameter": "scalar",
+   "position": "vector",
+   "positionX": "scalar",
+   "positionY": "scalar",
+   "positionZ": "scalar",
+   "pr": "scalar",
+   "px": "scalar",
+   "py": "scalar",
+   "pz": "scalar",
+   "t": "vector",
+   "tangent": "vector",
+   "tangentX": "scalar",
+   "tangentY": "scalar",
+   "tangentZ": "scalar",
+   "top": "scalar",
+   "turnOnPercentage": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "tz": "scalar"
+  },
+  "into": {
+   "parameter": "scalar",
+   "pr": "scalar",
+   "top": "scalar",
+   "turnOnPercentage": "scalar"
+  },
+  "part": {
+   "cr": [
+    "curvatureRadius",
+    null
+   ],
+   "curvatureRadius": [
+    "curvatureRadius",
+    null
+   ],
+   "n": [
+    "normal",
+    null
+   ],
+   "nn": [
+    "normalizedNormal",
+    null
+   ],
+   "nnx": [
+    "normalizedNormal",
+    0
+   ],
+   "nny": [
+    "normalizedNormal",
+    1
+   ],
+   "nnz": [
+    "normalizedNormal",
+    2
+   ],
+   "normal": [
+    "normal",
+    null
+   ],
+   "normalX": [
+    "normal",
+    0
+   ],
+   "normalY": [
+    "normal",
+    1
+   ],
+   "normalZ": [
+    "normal",
+    2
+   ],
+   "normalizedNormal": [
+    "normalizedNormal",
+    null
+   ],
+   "normalizedNormalX": [
+    "normalizedNormal",
+    0
+   ],
+   "normalizedNormalY": [
+    "normalizedNormal",
+    1
+   ],
+   "normalizedNormalZ": [
+    "normalizedNormal",
+    2
+   ],
+   "normalizedTangent": [
+    "normalizedTangent",
+    null
+   ],
+   "normalizedTangentX": [
+    "normalizedTangent",
+    0
+   ],
+   "normalizedTangentY": [
+    "normalizedTangent",
+    1
+   ],
+   "normalizedTangentZ": [
+    "normalizedTangent",
+    2
+   ],
+   "nt": [
+    "normalizedTangent",
+    null
+   ],
+   "ntx": [
+    "normalizedTangent",
+    0
+   ],
+   "nty": [
+    "normalizedTangent",
+    1
+   ],
+   "ntz": [
+    "normalizedTangent",
+    2
+   ],
+   "nx": [
+    "normal",
+    0
+   ],
+   "ny": [
+    "normal",
+    1
+   ],
+   "nz": [
+    "normal",
+    2
+   ],
+   "p": [
+    "position",
+    null
+   ],
+   "parameter": [
+    "parameter",
+    null
+   ],
+   "position": [
+    "position",
+    null
+   ],
+   "positionX": [
+    "position",
+    0
+   ],
+   "positionY": [
+    "position",
+    1
+   ],
+   "positionZ": [
+    "position",
+    2
+   ],
+   "pr": [
+    "parameter",
+    null
+   ],
+   "px": [
+    "position",
+    0
+   ],
+   "py": [
+    "position",
+    1
+   ],
+   "pz": [
+    "position",
+    2
+   ],
+   "t": [
+    "tangent",
+    null
+   ],
+   "tangent": [
+    "tangent",
+    null
+   ],
+   "tangentX": [
+    "tangent",
+    0
+   ],
+   "tangentY": [
+    "tangent",
+    1
+   ],
+   "tangentZ": [
+    "tangent",
+    2
+   ],
+   "top": [
+    "turnOnPercentage",
+    null
+   ],
+   "turnOnPercentage": [
+    "turnOnPercentage",
+    null
+   ],
+   "tx": [
+    "tangent",
+    0
+   ],
+   "ty": [
+    "tangent",
+    1
+   ],
+   "tz": [
+    "tangent",
+    2
+   ]
+  },
+  "set": [
+   "parameter",
+   "pr",
+   "turnOnPercentage",
+   "top"
+  ],
+  "whole": {}
+ },
+ "power": {
+  "get": {
+   "exp": "scalar",
+   "exponent": "scalar",
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "exp": "scalar",
+   "exponent": "scalar",
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "exp": [
+    "exponent",
+    null
+   ],
+   "exponent": [
+    "exponent",
+    null
+   ],
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "exponent",
+   "exp"
+  ],
+  "whole": {}
+ },
+ "quatAdd": {
+  "get": {
+   "i1qw": "scalar",
+   "i1qx": "scalar",
+   "i1qy": "scalar",
+   "i1qz": "scalar",
+   "i2qw": "scalar",
+   "i2qx": "scalar",
+   "i2qy": "scalar",
+   "i2qz": "scalar",
+   "input1QuatW": "scalar",
+   "input1QuatX": "scalar",
+   "input1QuatY": "scalar",
+   "input1QuatZ": "scalar",
+   "input2QuatW": "scalar",
+   "input2QuatX": "scalar",
+   "input2QuatY": "scalar",
+   "input2QuatZ": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "i1qw": "scalar",
+   "i1qx": "scalar",
+   "i1qy": "scalar",
+   "i1qz": "scalar",
+   "i2qw": "scalar",
+   "i2qx": "scalar",
+   "i2qy": "scalar",
+   "i2qz": "scalar",
+   "input1QuatW": "scalar",
+   "input1QuatX": "scalar",
+   "input1QuatY": "scalar",
+   "input1QuatZ": "scalar",
+   "input2QuatW": "scalar",
+   "input2QuatX": "scalar",
+   "input2QuatY": "scalar",
+   "input2QuatZ": "scalar"
+  },
+  "part": {
+   "i1qw": [
+    "input1Quat",
+    3
+   ],
+   "i1qx": [
+    "input1Quat",
+    0
+   ],
+   "i1qy": [
+    "input1Quat",
+    1
+   ],
+   "i1qz": [
+    "input1Quat",
+    2
+   ],
+   "i2qw": [
+    "input2Quat",
+    3
+   ],
+   "i2qx": [
+    "input2Quat",
+    0
+   ],
+   "i2qy": [
+    "input2Quat",
+    1
+   ],
+   "i2qz": [
+    "input2Quat",
+    2
+   ],
+   "input1QuatW": [
+    "input1Quat",
+    3
+   ],
+   "input1QuatX": [
+    "input1Quat",
+    0
+   ],
+   "input1QuatY": [
+    "input1Quat",
+    1
+   ],
+   "input1QuatZ": [
+    "input1Quat",
+    2
+   ],
+   "input2QuatW": [
+    "input2Quat",
+    3
+   ],
+   "input2QuatX": [
+    "input2Quat",
+    0
+   ],
+   "input2QuatY": [
+    "input2Quat",
+    1
+   ],
+   "input2QuatZ": [
+    "input2Quat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "input1QuatX",
+   "i1qx",
+   "input1QuatY",
+   "i1qy",
+   "input1QuatZ",
+   "i1qz",
+   "input1QuatW",
+   "i1qw",
+   "input2QuatX",
+   "i2qx",
+   "input2QuatY",
+   "i2qy",
+   "input2QuatZ",
+   "i2qz",
+   "input2QuatW",
+   "i2qw"
+  ],
+  "whole": {}
+ },
+ "quatConjugate": {
+  "get": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar"
+  },
+  "part": {
+   "inputQuatW": [
+    "inputQuat",
+    3
+   ],
+   "inputQuatX": [
+    "inputQuat",
+    0
+   ],
+   "inputQuatY": [
+    "inputQuat",
+    1
+   ],
+   "inputQuatZ": [
+    "inputQuat",
+    2
+   ],
+   "iqw": [
+    "inputQuat",
+    3
+   ],
+   "iqx": [
+    "inputQuat",
+    0
+   ],
+   "iqy": [
+    "inputQuat",
+    1
+   ],
+   "iqz": [
+    "inputQuat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "inputQuatX",
+   "iqx",
+   "inputQuatY",
+   "iqy",
+   "inputQuatZ",
+   "iqz",
+   "inputQuatW",
+   "iqw"
+  ],
+  "whole": {}
+ },
+ "quatInvert": {
+  "get": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar"
+  },
+  "part": {
+   "inputQuatW": [
+    "inputQuat",
+    3
+   ],
+   "inputQuatX": [
+    "inputQuat",
+    0
+   ],
+   "inputQuatY": [
+    "inputQuat",
+    1
+   ],
+   "inputQuatZ": [
+    "inputQuat",
+    2
+   ],
+   "iqw": [
+    "inputQuat",
+    3
+   ],
+   "iqx": [
+    "inputQuat",
+    0
+   ],
+   "iqy": [
+    "inputQuat",
+    1
+   ],
+   "iqz": [
+    "inputQuat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "inputQuatX",
+   "iqx",
+   "inputQuatY",
+   "iqy",
+   "inputQuatZ",
+   "iqz",
+   "inputQuatW",
+   "iqw"
+  ],
+  "whole": {}
+ },
+ "quatNegate": {
+  "get": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar"
+  },
+  "part": {
+   "inputQuatW": [
+    "inputQuat",
+    3
+   ],
+   "inputQuatX": [
+    "inputQuat",
+    0
+   ],
+   "inputQuatY": [
+    "inputQuat",
+    1
+   ],
+   "inputQuatZ": [
+    "inputQuat",
+    2
+   ],
+   "iqw": [
+    "inputQuat",
+    3
+   ],
+   "iqx": [
+    "inputQuat",
+    0
+   ],
+   "iqy": [
+    "inputQuat",
+    1
+   ],
+   "iqz": [
+    "inputQuat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "inputQuatX",
+   "iqx",
+   "inputQuatY",
+   "iqy",
+   "inputQuatZ",
+   "iqz",
+   "inputQuatW",
+   "iqw"
+  ],
+  "whole": {}
+ },
+ "quatNormalize": {
+  "get": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar"
+  },
+  "part": {
+   "inputQuatW": [
+    "inputQuat",
+    3
+   ],
+   "inputQuatX": [
+    "inputQuat",
+    0
+   ],
+   "inputQuatY": [
+    "inputQuat",
+    1
+   ],
+   "inputQuatZ": [
+    "inputQuat",
+    2
+   ],
+   "iqw": [
+    "inputQuat",
+    3
+   ],
+   "iqx": [
+    "inputQuat",
+    0
+   ],
+   "iqy": [
+    "inputQuat",
+    1
+   ],
+   "iqz": [
+    "inputQuat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "inputQuatX",
+   "iqx",
+   "inputQuatY",
+   "iqy",
+   "inputQuatZ",
+   "iqz",
+   "inputQuatW",
+   "iqw"
+  ],
+  "whole": {}
+ },
+ "quatProd": {
+  "get": {
+   "i1qw": "scalar",
+   "i1qx": "scalar",
+   "i1qy": "scalar",
+   "i1qz": "scalar",
+   "i2qw": "scalar",
+   "i2qx": "scalar",
+   "i2qy": "scalar",
+   "i2qz": "scalar",
+   "input1QuatW": "scalar",
+   "input1QuatX": "scalar",
+   "input1QuatY": "scalar",
+   "input1QuatZ": "scalar",
+   "input2QuatW": "scalar",
+   "input2QuatX": "scalar",
+   "input2QuatY": "scalar",
+   "input2QuatZ": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "i1qw": "scalar",
+   "i1qx": "scalar",
+   "i1qy": "scalar",
+   "i1qz": "scalar",
+   "i2qw": "scalar",
+   "i2qx": "scalar",
+   "i2qy": "scalar",
+   "i2qz": "scalar",
+   "input1QuatW": "scalar",
+   "input1QuatX": "scalar",
+   "input1QuatY": "scalar",
+   "input1QuatZ": "scalar",
+   "input2QuatW": "scalar",
+   "input2QuatX": "scalar",
+   "input2QuatY": "scalar",
+   "input2QuatZ": "scalar"
+  },
+  "part": {
+   "i1qw": [
+    "input1Quat",
+    3
+   ],
+   "i1qx": [
+    "input1Quat",
+    0
+   ],
+   "i1qy": [
+    "input1Quat",
+    1
+   ],
+   "i1qz": [
+    "input1Quat",
+    2
+   ],
+   "i2qw": [
+    "input2Quat",
+    3
+   ],
+   "i2qx": [
+    "input2Quat",
+    0
+   ],
+   "i2qy": [
+    "input2Quat",
+    1
+   ],
+   "i2qz": [
+    "input2Quat",
+    2
+   ],
+   "input1QuatW": [
+    "input1Quat",
+    3
+   ],
+   "input1QuatX": [
+    "input1Quat",
+    0
+   ],
+   "input1QuatY": [
+    "input1Quat",
+    1
+   ],
+   "input1QuatZ": [
+    "input1Quat",
+    2
+   ],
+   "input2QuatW": [
+    "input2Quat",
+    3
+   ],
+   "input2QuatX": [
+    "input2Quat",
+    0
+   ],
+   "input2QuatY": [
+    "input2Quat",
+    1
+   ],
+   "input2QuatZ": [
+    "input2Quat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "input1QuatX",
+   "i1qx",
+   "input1QuatY",
+   "i1qy",
+   "input1QuatZ",
+   "i1qz",
+   "input1QuatW",
+   "i1qw",
+   "input2QuatX",
+   "i2qx",
+   "input2QuatY",
+   "i2qy",
+   "input2QuatZ",
+   "i2qz",
+   "input2QuatW",
+   "i2qw"
+  ],
+  "whole": {}
+ },
+ "quatSub": {
+  "get": {
+   "i1qw": "scalar",
+   "i1qx": "scalar",
+   "i1qy": "scalar",
+   "i1qz": "scalar",
+   "i2qw": "scalar",
+   "i2qx": "scalar",
+   "i2qy": "scalar",
+   "i2qz": "scalar",
+   "input1QuatW": "scalar",
+   "input1QuatX": "scalar",
+   "input1QuatY": "scalar",
+   "input1QuatZ": "scalar",
+   "input2QuatW": "scalar",
+   "input2QuatX": "scalar",
+   "input2QuatY": "scalar",
+   "input2QuatZ": "scalar",
+   "oqw": "scalar",
+   "oqx": "scalar",
+   "oqy": "scalar",
+   "oqz": "scalar",
+   "outputQuatW": "scalar",
+   "outputQuatX": "scalar",
+   "outputQuatY": "scalar",
+   "outputQuatZ": "scalar"
+  },
+  "into": {
+   "i1qw": "scalar",
+   "i1qx": "scalar",
+   "i1qy": "scalar",
+   "i1qz": "scalar",
+   "i2qw": "scalar",
+   "i2qx": "scalar",
+   "i2qy": "scalar",
+   "i2qz": "scalar",
+   "input1QuatW": "scalar",
+   "input1QuatX": "scalar",
+   "input1QuatY": "scalar",
+   "input1QuatZ": "scalar",
+   "input2QuatW": "scalar",
+   "input2QuatX": "scalar",
+   "input2QuatY": "scalar",
+   "input2QuatZ": "scalar"
+  },
+  "part": {
+   "i1qw": [
+    "input1Quat",
+    3
+   ],
+   "i1qx": [
+    "input1Quat",
+    0
+   ],
+   "i1qy": [
+    "input1Quat",
+    1
+   ],
+   "i1qz": [
+    "input1Quat",
+    2
+   ],
+   "i2qw": [
+    "input2Quat",
+    3
+   ],
+   "i2qx": [
+    "input2Quat",
+    0
+   ],
+   "i2qy": [
+    "input2Quat",
+    1
+   ],
+   "i2qz": [
+    "input2Quat",
+    2
+   ],
+   "input1QuatW": [
+    "input1Quat",
+    3
+   ],
+   "input1QuatX": [
+    "input1Quat",
+    0
+   ],
+   "input1QuatY": [
+    "input1Quat",
+    1
+   ],
+   "input1QuatZ": [
+    "input1Quat",
+    2
+   ],
+   "input2QuatW": [
+    "input2Quat",
+    3
+   ],
+   "input2QuatX": [
+    "input2Quat",
+    0
+   ],
+   "input2QuatY": [
+    "input2Quat",
+    1
+   ],
+   "input2QuatZ": [
+    "input2Quat",
+    2
+   ],
+   "oqw": [
+    "outputQuat",
+    3
+   ],
+   "oqx": [
+    "outputQuat",
+    0
+   ],
+   "oqy": [
+    "outputQuat",
+    1
+   ],
+   "oqz": [
+    "outputQuat",
+    2
+   ],
+   "outputQuatW": [
+    "outputQuat",
+    3
+   ],
+   "outputQuatX": [
+    "outputQuat",
+    0
+   ],
+   "outputQuatY": [
+    "outputQuat",
+    1
+   ],
+   "outputQuatZ": [
+    "outputQuat",
+    2
+   ]
+  },
+  "set": [
+   "input1QuatX",
+   "i1qx",
+   "input1QuatY",
+   "i1qy",
+   "input1QuatZ",
+   "i1qz",
+   "input1QuatW",
+   "i1qw",
+   "input2QuatX",
+   "i2qx",
+   "input2QuatY",
+   "i2qy",
+   "input2QuatZ",
+   "i2qz",
+   "input2QuatW",
+   "i2qw"
+  ],
+  "whole": {}
+ },
+ "quatToEuler": {
+  "get": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "inputRotateOrder": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar",
+   "iro": "scalar",
+   "ort": "vector",
+   "ortx": "scalar",
+   "orty": "scalar",
+   "ortz": "scalar",
+   "outputRotate": "vector",
+   "outputRotateX": "scalar",
+   "outputRotateY": "scalar",
+   "outputRotateZ": "scalar"
+  },
+  "into": {
+   "inputQuatW": "scalar",
+   "inputQuatX": "scalar",
+   "inputQuatY": "scalar",
+   "inputQuatZ": "scalar",
+   "inputRotateOrder": "scalar",
+   "iqw": "scalar",
+   "iqx": "scalar",
+   "iqy": "scalar",
+   "iqz": "scalar",
+   "iro": "scalar"
+  },
+  "part": {
+   "inputQuatW": [
+    "inputQuat",
+    3
+   ],
+   "inputQuatX": [
+    "inputQuat",
+    0
+   ],
+   "inputQuatY": [
+    "inputQuat",
+    1
+   ],
+   "inputQuatZ": [
+    "inputQuat",
+    2
+   ],
+   "inputRotateOrder": [
+    "inputRotateOrder",
+    null
+   ],
+   "iqw": [
+    "inputQuat",
+    3
+   ],
+   "iqx": [
+    "inputQuat",
+    0
+   ],
+   "iqy": [
+    "inputQuat",
+    1
+   ],
+   "iqz": [
+    "inputQuat",
+    2
+   ],
+   "iro": [
+    "inputRotateOrder",
+    null
+   ],
+   "ort": [
+    "outputRotate",
+    null
+   ],
+   "ortx": [
+    "outputRotate",
+    0
+   ],
+   "orty": [
+    "outputRotate",
+    1
+   ],
+   "ortz": [
+    "outputRotate",
+    2
+   ],
+   "outputRotate": [
+    "outputRotate",
+    null
+   ],
+   "outputRotateX": [
+    "outputRotate",
+    0
+   ],
+   "outputRotateY": [
+    "outputRotate",
+    1
+   ],
+   "outputRotateZ": [
+    "outputRotate",
+    2
+   ]
+  },
+  "set": [
+   "inputQuatX",
+   "iqx",
+   "inputQuatY",
+   "iqy",
+   "inputQuatZ",
+   "iqz",
+   "inputQuatW",
+   "iqw"
+  ],
+  "whole": {
+   "inputRotateOrder": 64,
+   "iro": 64
+  }
+ },
+ "remapValue": {
+  "get": {
+   "i": "scalar",
+   "imn": "scalar",
+   "imx": "scalar",
+   "inputMax": "scalar",
+   "inputMin": "scalar",
+   "inputValue": "scalar",
+   "oc": "vector",
+   "ocb": "scalar",
+   "ocg": "scalar",
+   "ocr": "scalar",
+   "omn": "scalar",
+   "omx": "scalar",
+   "outColor": "vector",
+   "outColorB": "scalar",
+   "outColorG": "scalar",
+   "outColorR": "scalar",
+   "outValue": "scalar",
+   "outputMax": "scalar",
+   "outputMin": "scalar",
+   "ov": "scalar"
+  },
+  "into": {
+   "color[].color": "vector",
+   "color[].interp": "scalar",
+   "color[].position": "scalar",
+   "i": "scalar",
+   "imn": "scalar",
+   "imx": "scalar",
+   "inputMax": "scalar",
+   "inputMin": "scalar",
+   "inputValue": "scalar",
+   "omn": "scalar",
+   "omx": "scalar",
+   "outputMax": "scalar",
+   "outputMin": "scalar",
+   "value[].floatValue": "scalar",
+   "value[].interp": "scalar",
+   "value[].position": "scalar"
+  },
+  "part": {
+   "i": [
+    "inputValue",
+    null
+   ],
+   "imn": [
+    "inputMin",
+    null
+   ],
+   "imx": [
+    "inputMax",
+    null
+   ],
+   "inputMax": [
+    "inputMax",
+    null
+   ],
+   "inputMin": [
+    "inputMin",
+    null
+   ],
+   "inputValue": [
+    "inputValue",
+    null
+   ],
+   "oc": [
+    "outColor",
+    null
+   ],
+   "ocb": [
+    "outColor",
+    2
+   ],
+   "ocg": [
+    "outColor",
+    1
+   ],
+   "ocr": [
+    "outColor",
+    0
+   ],
+   "omn": [
+    "outputMin",
+    null
+   ],
+   "omx": [
+    "outputMax",
+    null
+   ],
+   "outColor": [
+    "outColor",
+    null
+   ],
+   "outColorB": [
+    "outColor",
+    2
+   ],
+   "outColorG": [
+    "outColor",
+    1
+   ],
+   "outColorR": [
+    "outColor",
+    0
+   ],
+   "outValue": [
+    "outValue",
+    null
+   ],
+   "outputMax": [
+    "outputMax",
+    null
+   ],
+   "outputMin": [
+    "outputMin",
+    null
+   ],
+   "ov": [
+    "outValue",
+    null
+   ]
+  },
+  "set": [
+   "value[].position",
+   "value[].floatValue",
+   "value[].interp",
+   "color[].position",
+   "color[].color",
+   "color[].interp",
+   "inputValue",
+   "i",
+   "inputMin",
+   "imn",
+   "inputMax",
+   "imx",
+   "outputMin",
+   "omn",
+   "outputMax",
+   "omx"
+  ],
+  "whole": {}
+ },
+ "reverse": {
+  "get": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "vector",
+   "input": "vector",
+   "inputX": "scalar",
+   "inputY": "scalar",
+   "inputZ": "scalar",
+   "ix": "scalar",
+   "iy": "scalar",
+   "iz": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "inputX": [
+    "input",
+    0
+   ],
+   "inputY": [
+    "input",
+    1
+   ],
+   "inputZ": [
+    "input",
+    2
+   ],
+   "ix": [
+    "input",
+    0
+   ],
+   "iy": [
+    "input",
+    1
+   ],
+   "iz": [
+    "input",
+    2
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "inputX",
+   "ix",
+   "inputY",
+   "iy",
+   "inputZ",
+   "iz"
+  ],
+  "whole": {}
+ },
+ "round": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "rowFromMatrix": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "outputW": "scalar",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ow": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar",
+   "m": "list",
+   "matrix": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "outputW": [
+    "output",
+    3
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ow": [
+    "output",
+    3
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "setRange": {
+  "get": {
+   "m": "vector",
+   "max": "vector",
+   "maxX": "scalar",
+   "maxY": "scalar",
+   "maxZ": "scalar",
+   "min": "vector",
+   "minX": "scalar",
+   "minY": "scalar",
+   "minZ": "scalar",
+   "mx": "scalar",
+   "my": "scalar",
+   "mz": "scalar",
+   "n": "vector",
+   "nx": "scalar",
+   "ny": "scalar",
+   "nz": "scalar",
+   "o": "vector",
+   "oldMax": "vector",
+   "oldMaxX": "scalar",
+   "oldMaxY": "scalar",
+   "oldMaxZ": "scalar",
+   "oldMin": "vector",
+   "oldMinX": "scalar",
+   "oldMinY": "scalar",
+   "oldMinZ": "scalar",
+   "om": "vector",
+   "omx": "scalar",
+   "omy": "scalar",
+   "omz": "scalar",
+   "on": "vector",
+   "onx": "scalar",
+   "ony": "scalar",
+   "onz": "scalar",
+   "outValue": "vector",
+   "outValueX": "scalar",
+   "outValueY": "scalar",
+   "outValueZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar",
+   "v": "vector",
+   "value": "vector",
+   "valueX": "scalar",
+   "valueY": "scalar",
+   "valueZ": "scalar",
+   "vx": "scalar",
+   "vy": "scalar",
+   "vz": "scalar"
+  },
+  "into": {
+   "m": "vector",
+   "max": "vector",
+   "maxX": "scalar",
+   "maxY": "scalar",
+   "maxZ": "scalar",
+   "min": "vector",
+   "minX": "scalar",
+   "minY": "scalar",
+   "minZ": "scalar",
+   "mx": "scalar",
+   "my": "scalar",
+   "mz": "scalar",
+   "n": "vector",
+   "nx": "scalar",
+   "ny": "scalar",
+   "nz": "scalar",
+   "oldMax": "vector",
+   "oldMaxX": "scalar",
+   "oldMaxY": "scalar",
+   "oldMaxZ": "scalar",
+   "oldMin": "vector",
+   "oldMinX": "scalar",
+   "oldMinY": "scalar",
+   "oldMinZ": "scalar",
+   "om": "vector",
+   "omx": "scalar",
+   "omy": "scalar",
+   "omz": "scalar",
+   "on": "vector",
+   "onx": "scalar",
+   "ony": "scalar",
+   "onz": "scalar",
+   "v": "vector",
+   "value": "vector",
+   "valueX": "scalar",
+   "valueY": "scalar",
+   "valueZ": "scalar",
+   "vx": "scalar",
+   "vy": "scalar",
+   "vz": "scalar"
+  },
+  "part": {
+   "m": [
+    "max",
+    null
+   ],
+   "max": [
+    "max",
+    null
+   ],
+   "maxX": [
+    "max",
+    0
+   ],
+   "maxY": [
+    "max",
+    1
+   ],
+   "maxZ": [
+    "max",
+    2
+   ],
+   "min": [
+    "min",
+    null
+   ],
+   "minX": [
+    "min",
+    0
+   ],
+   "minY": [
+    "min",
+    1
+   ],
+   "minZ": [
+    "min",
+    2
+   ],
+   "mx": [
+    "max",
+    0
+   ],
+   "my": [
+    "max",
+    1
+   ],
+   "mz": [
+    "max",
+    2
+   ],
+   "n": [
+    "min",
+    null
+   ],
+   "nx": [
+    "min",
+    0
+   ],
+   "ny": [
+    "min",
+    1
+   ],
+   "nz": [
+    "min",
+    2
+   ],
+   "o": [
+    "outValue",
+    null
+   ],
+   "oldMax": [
+    "oldMax",
+    null
+   ],
+   "oldMaxX": [
+    "oldMax",
+    0
+   ],
+   "oldMaxY": [
+    "oldMax",
+    1
+   ],
+   "oldMaxZ": [
+    "oldMax",
+    2
+   ],
+   "oldMin": [
+    "oldMin",
+    null
+   ],
+   "oldMinX": [
+    "oldMin",
+    0
+   ],
+   "oldMinY": [
+    "oldMin",
+    1
+   ],
+   "oldMinZ": [
+    "oldMin",
+    2
+   ],
+   "om": [
+    "oldMax",
+    null
+   ],
+   "omx": [
+    "oldMax",
+    0
+   ],
+   "omy": [
+    "oldMax",
+    1
+   ],
+   "omz": [
+    "oldMax",
+    2
+   ],
+   "on": [
+    "oldMin",
+    null
+   ],
+   "onx": [
+    "oldMin",
+    0
+   ],
+   "ony": [
+    "oldMin",
+    1
+   ],
+   "onz": [
+    "oldMin",
+    2
+   ],
+   "outValue": [
+    "outValue",
+    null
+   ],
+   "outValueX": [
+    "outValue",
+    0
+   ],
+   "outValueY": [
+    "outValue",
+    1
+   ],
+   "outValueZ": [
+    "outValue",
+    2
+   ],
+   "ox": [
+    "outValue",
+    0
+   ],
+   "oy": [
+    "outValue",
+    1
+   ],
+   "oz": [
+    "outValue",
+    2
+   ],
+   "v": [
+    "value",
+    null
+   ],
+   "value": [
+    "value",
+    null
+   ],
+   "valueX": [
+    "value",
+    0
+   ],
+   "valueY": [
+    "value",
+    1
+   ],
+   "valueZ": [
+    "value",
+    2
+   ],
+   "vx": [
+    "value",
+    0
+   ],
+   "vy": [
+    "value",
+    1
+   ],
+   "vz": [
+    "value",
+    2
+   ]
+  },
+  "set": [
+   "value",
+   "v",
+   "valueX",
+   "vx",
+   "valueY",
+   "vy",
+   "valueZ",
+   "vz",
+   "min",
+   "n",
+   "minX",
+   "nx",
+   "minY",
+   "ny",
+   "minZ",
+   "nz",
+   "max",
+   "m",
+   "maxX",
+   "mx",
+   "maxY",
+   "my",
+   "maxZ",
+   "mz",
+   "oldMin",
+   "on",
+   "oldMinX",
+   "onx",
+   "oldMinY",
+   "ony",
+   "oldMinZ",
+   "onz",
+   "oldMax",
+   "om",
+   "oldMaxX",
+   "omx",
+   "oldMaxY",
+   "omy",
+   "oldMaxZ",
+   "omz"
+  ],
+  "whole": {}
+ },
+ "shaped": {
+  "get": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
+   "bbd": "scalar",
+   "boundingBoxDisplay": "scalar",
+   "castsShadows": "scalar",
+   "csh": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "offsetParentMatrix": "list",
+   "opm": "list",
+   "r": "vector",
+   "ra": "vector",
+   "rax": "scalar",
+   "ray": "scalar",
+   "raz": "scalar",
+   "rcsh": "scalar",
+   "receiveShadows": "scalar",
+   "renderable": "scalar",
+   "rnd": "scalar",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateAxis": "vector",
+   "rotateAxisX": "scalar",
+   "rotateAxisY": "scalar",
+   "rotateAxisZ": "scalar",
+   "rotateOrder": "scalar",
+   "rotatePivot": "vector",
+   "rotatePivotTranslate": "vector",
+   "rotatePivotTranslateX": "scalar",
+   "rotatePivotTranslateY": "scalar",
+   "rotatePivotTranslateZ": "scalar",
+   "rotatePivotX": "scalar",
+   "rotatePivotY": "scalar",
+   "rotatePivotZ": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rp": "vector",
+   "rpt": "vector",
+   "rptx": "scalar",
+   "rpty": "scalar",
+   "rptz": "scalar",
+   "rpx": "scalar",
+   "rpy": "scalar",
+   "rpz": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "s": "vector",
+   "scale": "vector",
+   "scalePivot": "vector",
+   "scalePivotTranslate": "vector",
+   "scalePivotTranslateX": "scalar",
+   "scalePivotTranslateY": "scalar",
+   "scalePivotTranslateZ": "scalar",
+   "scalePivotX": "scalar",
+   "scalePivotY": "scalar",
+   "scalePivotZ": "scalar",
+   "scaleX": "scalar",
+   "scaleY": "scalar",
+   "scaleZ": "scalar",
+   "selectLock": "scalar",
+   "slk": "scalar",
+   "sp": "vector",
+   "spt": "vector",
+   "sptx": "scalar",
+   "spty": "scalar",
+   "sptz": "scalar",
+   "spx": "scalar",
+   "spy": "scalar",
+   "spz": "scalar",
+   "sx": "scalar",
+   "sy": "scalar",
+   "sz": "scalar",
+   "t": "vector",
+   "template": "scalar",
+   "tmp": "scalar",
+   "translate": "vector",
+   "translateX": "scalar",
+   "translateY": "scalar",
+   "translateZ": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "tz": "scalar",
+   "v": "scalar",
+   "visibility": "scalar"
+  },
+  "into": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
+   "bbd": "scalar",
+   "boundingBoxDisplay": "scalar",
+   "castsShadows": "scalar",
+   "csh": "scalar",
+   "offsetParentMatrix": "list",
+   "opm": "list",
+   "r": "vector",
+   "ra": "vector",
+   "rax": "scalar",
+   "ray": "scalar",
+   "raz": "scalar",
+   "rcsh": "scalar",
+   "receiveShadows": "scalar",
+   "renderable": "scalar",
+   "rnd": "scalar",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateAxis": "vector",
+   "rotateAxisX": "scalar",
+   "rotateAxisY": "scalar",
+   "rotateAxisZ": "scalar",
+   "rotateOrder": "scalar",
+   "rotatePivot": "vector",
+   "rotatePivotTranslate": "vector",
+   "rotatePivotTranslateX": "scalar",
+   "rotatePivotTranslateY": "scalar",
+   "rotatePivotTranslateZ": "scalar",
+   "rotatePivotX": "scalar",
+   "rotatePivotY": "scalar",
+   "rotatePivotZ": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rp": "vector",
+   "rpt": "vector",
+   "rptx": "scalar",
+   "rpty": "scalar",
+   "rptz": "scalar",
+   "rpx": "scalar",
+   "rpy": "scalar",
+   "rpz": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "s": "vector",
+   "scale": "vector",
+   "scalePivot": "vector",
+   "scalePivotTranslate": "vector",
+   "scalePivotTranslateX": "scalar",
+   "scalePivotTranslateY": "scalar",
+   "scalePivotTranslateZ": "scalar",
+   "scalePivotX": "scalar",
+   "scalePivotY": "scalar",
+   "scalePivotZ": "scalar",
+   "scaleX": "scalar",
+   "scaleY": "scalar",
+   "scaleZ": "scalar",
+   "selectLock": "scalar",
+   "slk": "scalar",
+   "sp": "vector",
+   "spt": "vector",
+   "sptx": "scalar",
+   "spty": "scalar",
+   "sptz": "scalar",
+   "spx": "scalar",
+   "spy": "scalar",
+   "spz": "scalar",
+   "sx": "scalar",
+   "sy": "scalar",
+   "sz": "scalar",
+   "t": "vector",
+   "template": "scalar",
+   "tmp": "scalar",
+   "translate": "vector",
+   "translateX": "scalar",
+   "translateY": "scalar",
+   "translateZ": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "tz": "scalar",
+   "v": "scalar",
+   "visibility": "scalar"
+  },
+  "part": {
+   "ait": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "alwaysInTimelapse": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "bbd": [
+    "boundingBoxDisplay",
+    null
+   ],
+   "boundingBoxDisplay": [
+    "boundingBoxDisplay",
+    null
+   ],
+   "castsShadows": [
+    "castsShadows",
+    null
+   ],
+   "csh": [
+    "castsShadows",
+    null
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "offsetParentMatrix": [
+    "offsetParentMatrix",
+    null
+   ],
+   "opm": [
+    "offsetParentMatrix",
+    null
+   ],
+   "r": [
+    "rotate",
+    null
+   ],
+   "ra": [
+    "rotateAxis",
+    null
+   ],
+   "rax": [
+    "rotateAxis",
+    0
+   ],
+   "ray": [
+    "rotateAxis",
+    1
+   ],
+   "raz": [
+    "rotateAxis",
+    2
+   ],
+   "rcsh": [
+    "receiveShadows",
+    null
+   ],
+   "receiveShadows": [
+    "receiveShadows",
+    null
+   ],
+   "renderable": [
+    "renderable",
+    null
+   ],
+   "rnd": [
+    "renderable",
+    null
+   ],
+   "ro": [
+    "rotateOrder",
+    null
+   ],
+   "rotate": [
+    "rotate",
+    null
+   ],
+   "rotateAxis": [
+    "rotateAxis",
+    null
+   ],
+   "rotateAxisX": [
+    "rotateAxis",
+    0
+   ],
+   "rotateAxisY": [
+    "rotateAxis",
+    1
+   ],
+   "rotateAxisZ": [
+    "rotateAxis",
+    2
+   ],
+   "rotateOrder": [
+    "rotateOrder",
+    null
+   ],
+   "rotatePivot": [
+    "rotatePivot",
+    null
+   ],
+   "rotatePivotTranslate": [
+    "rotatePivotTranslate",
+    null
+   ],
+   "rotatePivotTranslateX": [
+    "rotatePivotTranslate",
+    0
+   ],
+   "rotatePivotTranslateY": [
+    "rotatePivotTranslate",
+    1
+   ],
+   "rotatePivotTranslateZ": [
+    "rotatePivotTranslate",
+    2
+   ],
+   "rotatePivotX": [
+    "rotatePivot",
+    0
+   ],
+   "rotatePivotY": [
+    "rotatePivot",
+    1
+   ],
+   "rotatePivotZ": [
+    "rotatePivot",
+    2
+   ],
+   "rotateX": [
+    "rotate",
+    0
+   ],
+   "rotateY": [
+    "rotate",
+    1
+   ],
+   "rotateZ": [
+    "rotate",
+    2
+   ],
+   "rp": [
+    "rotatePivot",
+    null
+   ],
+   "rpt": [
+    "rotatePivotTranslate",
+    null
+   ],
+   "rptx": [
+    "rotatePivotTranslate",
+    0
+   ],
+   "rpty": [
+    "rotatePivotTranslate",
+    1
+   ],
+   "rptz": [
+    "rotatePivotTranslate",
+    2
+   ],
+   "rpx": [
+    "rotatePivot",
+    0
+   ],
+   "rpy": [
+    "rotatePivot",
+    1
+   ],
+   "rpz": [
+    "rotatePivot",
+    2
+   ],
+   "rx": [
+    "rotate",
+    0
+   ],
+   "ry": [
+    "rotate",
+    1
+   ],
+   "rz": [
+    "rotate",
+    2
+   ],
+   "s": [
+    "scale",
+    null
+   ],
+   "scale": [
+    "scale",
+    null
+   ],
+   "scalePivot": [
+    "scalePivot",
+    null
+   ],
+   "scalePivotTranslate": [
+    "scalePivotTranslate",
+    null
+   ],
+   "scalePivotTranslateX": [
+    "scalePivotTranslate",
+    0
+   ],
+   "scalePivotTranslateY": [
+    "scalePivotTranslate",
+    1
+   ],
+   "scalePivotTranslateZ": [
+    "scalePivotTranslate",
+    2
+   ],
+   "scalePivotX": [
+    "scalePivot",
+    0
+   ],
+   "scalePivotY": [
+    "scalePivot",
+    1
+   ],
+   "scalePivotZ": [
+    "scalePivot",
+    2
+   ],
+   "scaleX": [
+    "scale",
+    0
+   ],
+   "scaleY": [
+    "scale",
+    1
+   ],
+   "scaleZ": [
+    "scale",
+    2
+   ],
+   "selectLock": [
+    "selectLock",
+    null
+   ],
+   "slk": [
+    "selectLock",
+    null
+   ],
+   "sp": [
+    "scalePivot",
+    null
+   ],
+   "spt": [
+    "scalePivotTranslate",
+    null
+   ],
+   "sptx": [
+    "scalePivotTranslate",
+    0
+   ],
+   "spty": [
+    "scalePivotTranslate",
+    1
+   ],
+   "sptz": [
+    "scalePivotTranslate",
+    2
+   ],
+   "spx": [
+    "scalePivot",
+    0
+   ],
+   "spy": [
+    "scalePivot",
+    1
+   ],
+   "spz": [
+    "scalePivot",
+    2
+   ],
+   "sx": [
+    "scale",
+    0
+   ],
+   "sy": [
+    "scale",
+    1
+   ],
+   "sz": [
+    "scale",
+    2
+   ],
+   "t": [
+    "translate",
+    null
+   ],
+   "template": [
+    "template",
+    null
+   ],
+   "tmp": [
+    "template",
+    null
+   ],
+   "translate": [
+    "translate",
+    null
+   ],
+   "translateX": [
+    "translate",
+    0
+   ],
+   "translateY": [
+    "translate",
+    1
+   ],
+   "translateZ": [
+    "translate",
+    2
+   ],
+   "tx": [
+    "translate",
+    0
+   ],
+   "ty": [
+    "translate",
+    1
+   ],
+   "tz": [
+    "translate",
+    2
+   ],
+   "v": [
+    "visibility",
+    null
+   ],
+   "visibility": [
+    "visibility",
+    null
+   ]
+  },
+  "set": [
+   "translate",
+   "t",
+   "translateX",
+   "tx",
+   "translateY",
+   "ty",
+   "translateZ",
+   "tz",
+   "rotate",
+   "r",
+   "rotateX",
+   "rx",
+   "rotateY",
+   "ry",
+   "rotateZ",
+   "rz",
+   "scale",
+   "s",
+   "scaleX",
+   "sx",
+   "scaleY",
+   "sy",
+   "scaleZ",
+   "sz",
+   "rotatePivot",
+   "rp",
+   "rotatePivotX",
+   "rpx",
+   "rotatePivotY",
+   "rpy",
+   "rotatePivotZ",
+   "rpz",
+   "scalePivot",
+   "sp",
+   "scalePivotX",
+   "spx",
+   "scalePivotY",
+   "spy",
+   "scalePivotZ",
+   "spz",
+   "rotatePivotTranslate",
+   "rpt",
+   "rotatePivotTranslateX",
+   "rptx",
+   "rotatePivotTranslateY",
+   "rpty",
+   "rotatePivotTranslateZ",
+   "rptz",
+   "scalePivotTranslate",
+   "spt",
+   "scalePivotTranslateX",
+   "sptx",
+   "scalePivotTranslateY",
+   "spty",
+   "scalePivotTranslateZ",
+   "sptz",
+   "visibility",
+   "v",
+   "rotateAxis",
+   "ra",
+   "rotateAxisX",
+   "rax",
+   "rotateAxisY",
+   "ray",
+   "rotateAxisZ",
+   "raz",
+   "template",
+   "tmp",
+   "boundingBoxDisplay",
+   "bbd",
+   "castsShadows",
+   "csh",
+   "receiveShadows",
+   "rcsh",
+   "renderable",
+   "rnd",
+   "alwaysInTimelapse",
+   "ait"
+  ],
+  "whole": {
+   "ro": 64,
+   "rotateOrder": 64,
+   "selectLock": 64,
+   "slk": 64
+  }
+ },
+ "subtract": {
+  "get": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i1": "scalar",
+   "i2": "scalar",
+   "input1": "scalar",
+   "input2": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input2",
+   "i2"
+  ],
+  "whole": {}
+ },
+ "sum": {
+  "get": {
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "input[]": "scalar"
+  },
+  "part": {
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input[]"
+  ],
+  "whole": {}
+ },
+ "transform": {
+  "get": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
+   "bbd": "scalar",
+   "boundingBoxDisplay": "scalar",
+   "castsShadows": "scalar",
+   "csh": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "offsetParentMatrix": "list",
+   "opm": "list",
+   "r": "vector",
+   "ra": "vector",
+   "rax": "scalar",
+   "ray": "scalar",
+   "raz": "scalar",
+   "rcsh": "scalar",
+   "receiveShadows": "scalar",
+   "renderable": "scalar",
+   "rnd": "scalar",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateAxis": "vector",
+   "rotateAxisX": "scalar",
+   "rotateAxisY": "scalar",
+   "rotateAxisZ": "scalar",
+   "rotateOrder": "scalar",
+   "rotatePivot": "vector",
+   "rotatePivotTranslate": "vector",
+   "rotatePivotTranslateX": "scalar",
+   "rotatePivotTranslateY": "scalar",
+   "rotatePivotTranslateZ": "scalar",
+   "rotatePivotX": "scalar",
+   "rotatePivotY": "scalar",
+   "rotatePivotZ": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rp": "vector",
+   "rpt": "vector",
+   "rptx": "scalar",
+   "rpty": "scalar",
+   "rptz": "scalar",
+   "rpx": "scalar",
+   "rpy": "scalar",
+   "rpz": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "s": "vector",
+   "scale": "vector",
+   "scalePivot": "vector",
+   "scalePivotTranslate": "vector",
+   "scalePivotTranslateX": "scalar",
+   "scalePivotTranslateY": "scalar",
+   "scalePivotTranslateZ": "scalar",
+   "scalePivotX": "scalar",
+   "scalePivotY": "scalar",
+   "scalePivotZ": "scalar",
+   "scaleX": "scalar",
+   "scaleY": "scalar",
+   "scaleZ": "scalar",
+   "selectLock": "scalar",
+   "slk": "scalar",
+   "sp": "vector",
+   "spt": "vector",
+   "sptx": "scalar",
+   "spty": "scalar",
+   "sptz": "scalar",
+   "spx": "scalar",
+   "spy": "scalar",
+   "spz": "scalar",
+   "sx": "scalar",
+   "sy": "scalar",
+   "sz": "scalar",
+   "t": "vector",
+   "template": "scalar",
+   "tmp": "scalar",
+   "translate": "vector",
+   "translateX": "scalar",
+   "translateY": "scalar",
+   "translateZ": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "tz": "scalar",
+   "v": "scalar",
+   "visibility": "scalar"
+  },
+  "into": {
+   "ait": "scalar",
+   "alwaysInTimelapse": "scalar",
+   "bbd": "scalar",
+   "boundingBoxDisplay": "scalar",
+   "castsShadows": "scalar",
+   "csh": "scalar",
+   "offsetParentMatrix": "list",
+   "opm": "list",
+   "r": "vector",
+   "ra": "vector",
+   "rax": "scalar",
+   "ray": "scalar",
+   "raz": "scalar",
+   "rcsh": "scalar",
+   "receiveShadows": "scalar",
+   "renderable": "scalar",
+   "rnd": "scalar",
+   "ro": "scalar",
+   "rotate": "vector",
+   "rotateAxis": "vector",
+   "rotateAxisX": "scalar",
+   "rotateAxisY": "scalar",
+   "rotateAxisZ": "scalar",
+   "rotateOrder": "scalar",
+   "rotatePivot": "vector",
+   "rotatePivotTranslate": "vector",
+   "rotatePivotTranslateX": "scalar",
+   "rotatePivotTranslateY": "scalar",
+   "rotatePivotTranslateZ": "scalar",
+   "rotatePivotX": "scalar",
+   "rotatePivotY": "scalar",
+   "rotatePivotZ": "scalar",
+   "rotateX": "scalar",
+   "rotateY": "scalar",
+   "rotateZ": "scalar",
+   "rp": "vector",
+   "rpt": "vector",
+   "rptx": "scalar",
+   "rpty": "scalar",
+   "rptz": "scalar",
+   "rpx": "scalar",
+   "rpy": "scalar",
+   "rpz": "scalar",
+   "rx": "scalar",
+   "ry": "scalar",
+   "rz": "scalar",
+   "s": "vector",
+   "scale": "vector",
+   "scalePivot": "vector",
+   "scalePivotTranslate": "vector",
+   "scalePivotTranslateX": "scalar",
+   "scalePivotTranslateY": "scalar",
+   "scalePivotTranslateZ": "scalar",
+   "scalePivotX": "scalar",
+   "scalePivotY": "scalar",
+   "scalePivotZ": "scalar",
+   "scaleX": "scalar",
+   "scaleY": "scalar",
+   "scaleZ": "scalar",
+   "selectLock": "scalar",
+   "slk": "scalar",
+   "sp": "vector",
+   "spt": "vector",
+   "sptx": "scalar",
+   "spty": "scalar",
+   "sptz": "scalar",
+   "spx": "scalar",
+   "spy": "scalar",
+   "spz": "scalar",
+   "sx": "scalar",
+   "sy": "scalar",
+   "sz": "scalar",
+   "t": "vector",
+   "template": "scalar",
+   "tmp": "scalar",
+   "translate": "vector",
+   "translateX": "scalar",
+   "translateY": "scalar",
+   "translateZ": "scalar",
+   "tx": "scalar",
+   "ty": "scalar",
+   "tz": "scalar",
+   "v": "scalar",
+   "visibility": "scalar"
+  },
+  "own": [
+   "ait",
+   "alwaysInTimelapse",
+   "bbd",
+   "boundingBoxDisplay",
+   "castsShadows",
+   "csh",
+   "displayLayer",
+   "dl",
+   "lid",
+   "linkId",
+   "m",
+   "matrix",
+   "offsetParentMatrix",
+   "opm",
+   "parentMatrix",
+   "pivotOrient",
+   "pm",
+   "po",
+   "r",
+   "ra",
+   "rcsh",
+   "receiveShadows",
+   "renderable",
+   "rin",
+   "rnd",
+   "ro",
+   "rotate",
+   "rotateAxis",
+   "rotateOrder",
+   "rotatePivot",
+   "rotatePivotTranslate",
+   "rotationInterpolation",
+   "rp",
+   "rpt",
+   "s",
+   "scale",
+   "scalePivot",
+   "scalePivotTranslate",
+   "selectLock",
+   "slk",
+   "sp",
+   "space",
+   "spaceFrames",
+   "spc",
+   "spf",
+   "spt",
+   "t",
+   "template",
+   "tmp",
+   "translate",
+   "v",
+   "visibility",
+   "wm",
+   "worldMatrix"
+  ],
+  "part": {
+   "ait": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "alwaysInTimelapse": [
+    "alwaysInTimelapse",
+    null
+   ],
+   "bbd": [
+    "boundingBoxDisplay",
+    null
+   ],
+   "boundingBoxDisplay": [
+    "boundingBoxDisplay",
+    null
+   ],
+   "castsShadows": [
+    "castsShadows",
+    null
+   ],
+   "csh": [
+    "castsShadows",
+    null
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "offsetParentMatrix": [
+    "offsetParentMatrix",
+    null
+   ],
+   "opm": [
+    "offsetParentMatrix",
+    null
+   ],
+   "r": [
+    "rotate",
+    null
+   ],
+   "ra": [
+    "rotateAxis",
+    null
+   ],
+   "rax": [
+    "rotateAxis",
+    0
+   ],
+   "ray": [
+    "rotateAxis",
+    1
+   ],
+   "raz": [
+    "rotateAxis",
+    2
+   ],
+   "rcsh": [
+    "receiveShadows",
+    null
+   ],
+   "receiveShadows": [
+    "receiveShadows",
+    null
+   ],
+   "renderable": [
+    "renderable",
+    null
+   ],
+   "rnd": [
+    "renderable",
+    null
+   ],
+   "ro": [
+    "rotateOrder",
+    null
+   ],
+   "rotate": [
+    "rotate",
+    null
+   ],
+   "rotateAxis": [
+    "rotateAxis",
+    null
+   ],
+   "rotateAxisX": [
+    "rotateAxis",
+    0
+   ],
+   "rotateAxisY": [
+    "rotateAxis",
+    1
+   ],
+   "rotateAxisZ": [
+    "rotateAxis",
+    2
+   ],
+   "rotateOrder": [
+    "rotateOrder",
+    null
+   ],
+   "rotatePivot": [
+    "rotatePivot",
+    null
+   ],
+   "rotatePivotTranslate": [
+    "rotatePivotTranslate",
+    null
+   ],
+   "rotatePivotTranslateX": [
+    "rotatePivotTranslate",
+    0
+   ],
+   "rotatePivotTranslateY": [
+    "rotatePivotTranslate",
+    1
+   ],
+   "rotatePivotTranslateZ": [
+    "rotatePivotTranslate",
+    2
+   ],
+   "rotatePivotX": [
+    "rotatePivot",
+    0
+   ],
+   "rotatePivotY": [
+    "rotatePivot",
+    1
+   ],
+   "rotatePivotZ": [
+    "rotatePivot",
+    2
+   ],
+   "rotateX": [
+    "rotate",
+    0
+   ],
+   "rotateY": [
+    "rotate",
+    1
+   ],
+   "rotateZ": [
+    "rotate",
+    2
+   ],
+   "rp": [
+    "rotatePivot",
+    null
+   ],
+   "rpt": [
+    "rotatePivotTranslate",
+    null
+   ],
+   "rptx": [
+    "rotatePivotTranslate",
+    0
+   ],
+   "rpty": [
+    "rotatePivotTranslate",
+    1
+   ],
+   "rptz": [
+    "rotatePivotTranslate",
+    2
+   ],
+   "rpx": [
+    "rotatePivot",
+    0
+   ],
+   "rpy": [
+    "rotatePivot",
+    1
+   ],
+   "rpz": [
+    "rotatePivot",
+    2
+   ],
+   "rx": [
+    "rotate",
+    0
+   ],
+   "ry": [
+    "rotate",
+    1
+   ],
+   "rz": [
+    "rotate",
+    2
+   ],
+   "s": [
+    "scale",
+    null
+   ],
+   "scale": [
+    "scale",
+    null
+   ],
+   "scalePivot": [
+    "scalePivot",
+    null
+   ],
+   "scalePivotTranslate": [
+    "scalePivotTranslate",
+    null
+   ],
+   "scalePivotTranslateX": [
+    "scalePivotTranslate",
+    0
+   ],
+   "scalePivotTranslateY": [
+    "scalePivotTranslate",
+    1
+   ],
+   "scalePivotTranslateZ": [
+    "scalePivotTranslate",
+    2
+   ],
+   "scalePivotX": [
+    "scalePivot",
+    0
+   ],
+   "scalePivotY": [
+    "scalePivot",
+    1
+   ],
+   "scalePivotZ": [
+    "scalePivot",
+    2
+   ],
+   "scaleX": [
+    "scale",
+    0
+   ],
+   "scaleY": [
+    "scale",
+    1
+   ],
+   "scaleZ": [
+    "scale",
+    2
+   ],
+   "selectLock": [
+    "selectLock",
+    null
+   ],
+   "slk": [
+    "selectLock",
+    null
+   ],
+   "sp": [
+    "scalePivot",
+    null
+   ],
+   "spt": [
+    "scalePivotTranslate",
+    null
+   ],
+   "sptx": [
+    "scalePivotTranslate",
+    0
+   ],
+   "spty": [
+    "scalePivotTranslate",
+    1
+   ],
+   "sptz": [
+    "scalePivotTranslate",
+    2
+   ],
+   "spx": [
+    "scalePivot",
+    0
+   ],
+   "spy": [
+    "scalePivot",
+    1
+   ],
+   "spz": [
+    "scalePivot",
+    2
+   ],
+   "sx": [
+    "scale",
+    0
+   ],
+   "sy": [
+    "scale",
+    1
+   ],
+   "sz": [
+    "scale",
+    2
+   ],
+   "t": [
+    "translate",
+    null
+   ],
+   "template": [
+    "template",
+    null
+   ],
+   "tmp": [
+    "template",
+    null
+   ],
+   "translate": [
+    "translate",
+    null
+   ],
+   "translateX": [
+    "translate",
+    0
+   ],
+   "translateY": [
+    "translate",
+    1
+   ],
+   "translateZ": [
+    "translate",
+    2
+   ],
+   "tx": [
+    "translate",
+    0
+   ],
+   "ty": [
+    "translate",
+    1
+   ],
+   "tz": [
+    "translate",
+    2
+   ],
+   "v": [
+    "visibility",
+    null
+   ],
+   "visibility": [
+    "visibility",
+    null
+   ]
+  },
+  "set": [
+   "translate",
+   "t",
+   "translateX",
+   "tx",
+   "translateY",
+   "ty",
+   "translateZ",
+   "tz",
+   "rotate",
+   "r",
+   "rotateX",
+   "rx",
+   "rotateY",
+   "ry",
+   "rotateZ",
+   "rz",
+   "scale",
+   "s",
+   "scaleX",
+   "sx",
+   "scaleY",
+   "sy",
+   "scaleZ",
+   "sz",
+   "rotatePivot",
+   "rp",
+   "rotatePivotX",
+   "rpx",
+   "rotatePivotY",
+   "rpy",
+   "rotatePivotZ",
+   "rpz",
+   "scalePivot",
+   "sp",
+   "scalePivotX",
+   "spx",
+   "scalePivotY",
+   "spy",
+   "scalePivotZ",
+   "spz",
+   "rotatePivotTranslate",
+   "rpt",
+   "rotatePivotTranslateX",
+   "rptx",
+   "rotatePivotTranslateY",
+   "rpty",
+   "rotatePivotTranslateZ",
+   "rptz",
+   "scalePivotTranslate",
+   "spt",
+   "scalePivotTranslateX",
+   "sptx",
+   "scalePivotTranslateY",
+   "spty",
+   "scalePivotTranslateZ",
+   "sptz",
+   "visibility",
+   "v",
+   "rotateAxis",
+   "ra",
+   "rotateAxisX",
+   "rax",
+   "rotateAxisY",
+   "ray",
+   "rotateAxisZ",
+   "raz",
+   "template",
+   "tmp",
+   "boundingBoxDisplay",
+   "bbd",
+   "castsShadows",
+   "csh",
+   "receiveShadows",
+   "rcsh",
+   "renderable",
+   "rnd",
+   "alwaysInTimelapse",
+   "ait"
+  ],
+  "whole": {
+   "ro": 64,
+   "rotateOrder": 64,
+   "selectLock": 64,
+   "slk": 64
+  }
+ },
+ "translationFromMatrix": {
+  "get": {
+   "i": "list",
+   "input": "list",
+   "o": "vector",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i": "list",
+   "input": "list"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "transposeMatrix": {
+  "get": {
+   "imat": "list",
+   "inputMatrix": "list",
+   "omat": "list",
+   "outputMatrix": "list"
+  },
+  "into": {
+   "imat": "list",
+   "inputMatrix": "list"
+  },
+  "part": {
+   "imat": [
+    "inputMatrix",
+    null
+   ],
+   "inputMatrix": [
+    "inputMatrix",
+    null
+   ],
+   "omat": [
+    "outputMatrix",
+    null
+   ],
+   "outputMatrix": [
+    "outputMatrix",
+    null
+   ]
+  },
+  "set": [],
+  "whole": {}
+ },
+ "truncate": {
+  "get": {
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i"
+  ],
+  "whole": {}
+ },
+ "unitConversion": {
+  "get": {
+   "cf": "scalar",
+   "conversionFactor": "scalar",
+   "i": "scalar",
+   "input": "scalar",
+   "o": "scalar",
+   "output": "scalar"
+  },
+  "into": {
+   "cf": "scalar",
+   "conversionFactor": "scalar",
+   "i": "scalar",
+   "input": "scalar"
+  },
+  "part": {
+   "cf": [
+    "conversionFactor",
+    null
+   ],
+   "conversionFactor": [
+    "conversionFactor",
+    null
+   ],
+   "i": [
+    "input",
+    null
+   ],
+   "input": [
+    "input",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ]
+  },
+  "set": [
+   "input",
+   "i",
+   "conversionFactor",
+   "cf"
+  ],
+  "whole": {}
+ },
+ "vectorProduct": {
+  "get": {
+   "i1": "vector",
+   "i1x": "scalar",
+   "i1y": "scalar",
+   "i1z": "scalar",
+   "i2": "vector",
+   "i2x": "scalar",
+   "i2y": "scalar",
+   "i2z": "scalar",
+   "input1": "vector",
+   "input1X": "scalar",
+   "input1Y": "scalar",
+   "input1Z": "scalar",
+   "input2": "vector",
+   "input2X": "scalar",
+   "input2Y": "scalar",
+   "input2Z": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "no": "scalar",
+   "normalizeOutput": "scalar",
+   "o": "vector",
+   "op": "scalar",
+   "operation": "scalar",
+   "output": "vector",
+   "outputX": "scalar",
+   "outputY": "scalar",
+   "outputZ": "scalar",
+   "ox": "scalar",
+   "oy": "scalar",
+   "oz": "scalar"
+  },
+  "into": {
+   "i1": "vector",
+   "i1x": "scalar",
+   "i1y": "scalar",
+   "i1z": "scalar",
+   "i2": "vector",
+   "i2x": "scalar",
+   "i2y": "scalar",
+   "i2z": "scalar",
+   "input1": "vector",
+   "input1X": "scalar",
+   "input1Y": "scalar",
+   "input1Z": "scalar",
+   "input2": "vector",
+   "input2X": "scalar",
+   "input2Y": "scalar",
+   "input2Z": "scalar",
+   "m": "list",
+   "matrix": "list",
+   "no": "scalar",
+   "normalizeOutput": "scalar",
+   "op": "scalar",
+   "operation": "scalar"
+  },
+  "part": {
+   "i1": [
+    "input1",
+    null
+   ],
+   "i1x": [
+    "input1",
+    0
+   ],
+   "i1y": [
+    "input1",
+    1
+   ],
+   "i1z": [
+    "input1",
+    2
+   ],
+   "i2": [
+    "input2",
+    null
+   ],
+   "i2x": [
+    "input2",
+    0
+   ],
+   "i2y": [
+    "input2",
+    1
+   ],
+   "i2z": [
+    "input2",
+    2
+   ],
+   "input1": [
+    "input1",
+    null
+   ],
+   "input1X": [
+    "input1",
+    0
+   ],
+   "input1Y": [
+    "input1",
+    1
+   ],
+   "input1Z": [
+    "input1",
+    2
+   ],
+   "input2": [
+    "input2",
+    null
+   ],
+   "input2X": [
+    "input2",
+    0
+   ],
+   "input2Y": [
+    "input2",
+    1
+   ],
+   "input2Z": [
+    "input2",
+    2
+   ],
+   "m": [
+    "matrix",
+    null
+   ],
+   "matrix": [
+    "matrix",
+    null
+   ],
+   "no": [
+    "normalizeOutput",
+    null
+   ],
+   "normalizeOutput": [
+    "normalizeOutput",
+    null
+   ],
+   "o": [
+    "output",
+    null
+   ],
+   "op": [
+    "operation",
+    null
+   ],
+   "operation": [
+    "operation",
+    null
+   ],
+   "output": [
+    "output",
+    null
+   ],
+   "outputX": [
+    "output",
+    0
+   ],
+   "outputY": [
+    "output",
+    1
+   ],
+   "outputZ": [
+    "output",
+    2
+   ],
+   "ox": [
+    "output",
+    0
+   ],
+   "oy": [
+    "output",
+    1
+   ],
+   "oz": [
+    "output",
+    2
+   ]
+  },
+  "set": [
+   "input1",
+   "i1",
+   "input1X",
+   "i1x",
+   "input1Y",
+   "i1y",
+   "input1Z",
+   "i1z",
+   "input2",
+   "i2",
+   "input2X",
+   "i2x",
+   "input2Y",
+   "i2y",
+   "input2Z",
+   "i2z",
+   "normalizeOutput",
+   "no"
+  ],
+  "whole": {
+   "op": 64,
+   "operation": 64
+  }
+ },
+ "wtAddMatrix": {
+  "get": {
+   "matrixSum": "list",
+   "o": "list"
+  },
+  "into": {
+   "wtMatrix[].matrixIn": "list",
+   "wtMatrix[].weightIn": "scalar"
+  },
+  "part": {
+   "matrixSum": [
+    "matrixSum",
+    null
+   ],
+   "o": [
+    "matrixSum",
+    null
+   ]
+  },
+  "set": [
+   "wtMatrix[].weightIn"
+  ],
+  "whole": {}
+ }
+}

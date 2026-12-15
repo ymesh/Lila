@@ -79,13 +79,20 @@ struct AgeParams
     uint32_t seed = 1;
     double plaster = 0.0;          // 0 to 1: how much of a render coat is left on the outer faces
     double plasterThickness = 0.0; // cm; 0 is a third of a stone height
+    double plasterPatch = 0.0;     // cm, size of the coat's patches and holes; 0 is five stone heights
     double ivy = 0.0;              // 0 to 1: how much ivy climbs from the ground
     double ivyHeight = 0.7;        // 0 to 1: how far up the structure it reaches
     double leaf = 0.0;             // cm, leaf size; 0 is two thirds of a typical stone
 };
 
-/** The render coat left on the outer faces, a tile per stone, peeled most where high, damaged and exposed; slot MasonryPlaster. */
+/**
+ * The render coat left on the outer faces, one piece per run across stones and joints, with a thick rounded edge where
+ * it has broken away. It peels most where high and damaged, in patches; slot MasonryPlaster.
+ */
 geo::Mesh plasterMesh(std::span<const Stone> stones, std::span<const float> height, const AgeParams& p, double joint);
+
+/** A loose plaster slab about size cm (x wide, y tall) and thickness thick: flat behind at z = 0, rounded at its ragged rim, facing +Z. */
+geo::Mesh plasterSlab(const glm::dvec2& size, double thickness, uint32_t seed);
 
 /** Ivy strands climbing the outer faces from the ground, stopping where the stones do; leaf cards and stems, slot MasonryIvy. */
 geo::Mesh ivyMesh(std::span<const Stone> stones, const AgeParams& p);

@@ -787,7 +787,7 @@ Handler worldAttrsHandler(WorldAttrs w)
         for (const std::string& name : w.channelCopies)
             if (int attr = n->type().attrIndex(name); attr >= 0)
                 if (const Node* copied = g.find(n->as<std::string>(attr)); copied && mv.rootMove(copied->id()))
-                    refuse(n->path() + " keeps a copy of where " + copied->path() + " stood, which moves as a root; move its parent instead");
+                    refuse(n->path() + " keeps a copy of where " + copied->path() + " stood, which moves as a root. Move its parent instead");
         edits.push_back(planWorldData(mv, node, w.worldData, notes()));
         return chain(std::move(edits));
     }, .worldOutput = worldOutput};
@@ -829,7 +829,7 @@ Edit planConstraint(const Move& mv, NodeId node)
         if (!nearIdentity(q))
             for (int k = 0; k < 6; ++k)
                 if (n->as<bool>(ConstraintNode::kSkipTranslateX + k))
-                    refuse(n->path() + " skips an axis of the root it constrains, which a turn would pull apart; use rotation='none'");
+                    refuse(n->path() + " skips an axis of the root it constrains, which a turn would pull apart. Use rotation='none'");
         edits.push_back(planVec3(g, node, ConstraintNode::kRestTranslate, q, glm::dvec3((*rm)[3]) + q * pivot - pivot, notes()));
     }
     if (n->type().registered().name == "aimConstraint" && turns)
@@ -838,10 +838,10 @@ Edit planConstraint(const Move& mv, NodeId node)
         {
         case ConstraintNode::kUpScene:
             if (glm::length(mv.rotation() * glm::dvec3(0, 1, 0) - glm::dvec3(0, 1, 0)) > 1e-12)
-                refuse(n->path() + " aims with the scene's up, which this rotation would tilt; set its worldUpType to vector, or use rotation='yaw'");
+                refuse(n->path() + " aims with the scene's up, which this rotation would tilt. Set its worldUpType to vector, or use rotation='yaw'");
             break;
         case ConstraintNode::kUpNone:
-            refuse(n->path() + " aims with no up vector, which doesn't turn with the scene; give it a world up, or use rotation='none'");
+            refuse(n->path() + " aims with no up vector, which doesn't turn with the scene. Give it a world up, or use rotation='none'");
         case ConstraintNode::kUpVectorOnly:
             edits.push_back(planVec3(g, node, ConstraintNode::kWorldUpVector, mv.rotation(), glm::dvec3(0.0), notes()));
             break;
@@ -1439,7 +1439,7 @@ Edit planGnObjects(const Move& mv, NodeId node)
     for (const gn::GNode& o : grp.nodes)
         if (decl && o.type == "ObjectInfo" && decl->propValue(o, "relativeTo") != "owner" && !decl->propValue(o, "object").empty())
             refuse("Object Info node '" + o.name + "' in " + n->path() + " reads " + decl->propValue(o, "object") +
-                   "'s world transform, which the move changes; set its Relative To to owner so it reads the object against the mesh "
+                   "'s world transform, which the move changes. Set its Relative To to owner so it reads the object against the mesh "
                    "the group runs on");
     return planMatrices(mv, node, {"ownerMatrix"}, false, notes());
 }
@@ -1510,8 +1510,8 @@ std::optional<georef::Georeference> georeferenceAfter(const Move& mv)
     if (!mv.wholeScene || !geo)
         return std::nullopt;
     if (matrixError(mv.rotation(), glm::dmat3(1.0)) > 1e-12)
-        refuse("the scene is georeferenced and its axes stay on the CRS grid (east, north, up), so the whole scene can't turn; "
-               "move it without rotation=, move chosen hierarchies with nodes=, or clear the georeference first");
+        refuse("the scene is georeferenced and its axes stay on the CRS grid (east, north, up), so the whole scene can't turn. "
+               "Move it without rotation=, move chosen hierarchies with nodes=, or clear the georeference first");
     geo->origin = georef::toProjected(*geo, -glm::dvec3(mv.matrix[3]), georef::sceneZUp());
     return geo;
 }
@@ -1553,7 +1553,7 @@ json relocate(const Args& a)
                 names.push_back(j.get<std::string>());
         tops = xformops::topLevel(g, a.has("nodes") ? nodesNamed(g, names, "relocateScene") : sources);
         if (tops.empty())
-            throw CommandError("relocateScene: no hierarchies to move: name them with nodes=, or select them");
+            throw CommandError("relocateScene: no hierarchies to move. Name them with nodes=, or select them");
         for (NodeId t : tops)
         {
             moved.insert(t);
@@ -1576,7 +1576,7 @@ json relocate(const Args& a)
         std::string list;
         for (const auto& [type, example] : unknown)
             list += (list.empty() ? "" : ", ") + type + " (" + example + ")";
-        refuse("the scene has node types that may hold world-space data relocateScene doesn't know how to move: " + list);
+        refuse("the scene has node types that may have world-space data relocateScene can't move: " + list);
     }
 
     const std::optional<georef::Georeference> geoAfter = georeferenceAfter(mv);
@@ -1666,7 +1666,7 @@ json relocate(const Args& a)
             names.push_back(g.node(id)->path());
         std::sort(names.begin(), names.end());
         for (const std::string& s : names)
-            notes.add(s + " is shaped by world-space history, which moved its geometry; its transform stays where its geometry needs it");
+            notes.add(s + " is shaped by world-space history, which moved its geometry. Its transform stays where its geometry needs it");
     }
 
     std::unordered_map<NodeId, glm::dmat4> rootMoves;
@@ -1708,7 +1708,7 @@ json relocate(const Args& a)
             if (in == 0)
                 continue;
             if (in < linked.size())
-                refuse(n->path() + " links " + inside + ", which moves, and " + outside + ", which doesn't; include both in nodes=");
+                refuse(n->path() + " links " + inside + ", which moves, and " + outside + ", which doesn't: include both in nodes=");
         }
         if (Edit e = h->plan(mv, id))
         {
@@ -1740,7 +1740,7 @@ json relocate(const Args& a)
     {
         result["following"] = followers;
         for (const std::string& f : followers)
-            notes.add(f + " lives in a space switch's frame and moved with it");
+            notes.add(f + " is in a space switch's frame and moved with it");
     }
 
     if (a.get<bool>("dryRun"))
@@ -1826,7 +1826,7 @@ void registerBuiltins()
              // Mesh sources and object-space modifiers and deformers.
              "meshSource", "polyCapsule", "polyCone", "polyCube", "polyCylinder", "polyDisc", "polyIcoSphere", "polyPipe", "polyPlane",
              "polyQuadSphere", "polySphere", "polyTorus", "bevelModifier", "decimateModifier", "mirrorModifier", "solidifyModifier",
-             "subdivisionModifier", "triangulateModifier", "weightedNormalsModifier", "extrudeModifier", "splitRingsModifier", "autoBevelModifier", "morph",
+             "subdivisionModifier", "triangulateModifier", "weightedNormalsModifier", "outlineModifier", "inkSet", "extrudeModifier", "splitRingsModifier", "autoBevelModifier", "debevelModifier", "materialSlots", "morph",
              "morphTarget", "correction", "deltaMush", "smoothDeformer", "tension", "textureDeformer", "noiseDeformer", "meshCache"})
         registerNeutral(t);
     registerNeutral("gameExportPreset");
@@ -1835,7 +1835,13 @@ void registerBuiltins()
     // Math nodes, scale and pole vector constraints among them: they compute from connected values and hold nothing in world space.
     for (const char* t : {"addDoubleLinear", "multDoubleLinear", "blendColors", "blendTwoAttr", "blendWeighted", "choice", "clamp", "condition",
                           "multiplyDivide", "plusMinusAverage", "remapValue", "reverse", "setRange", "unitConversion", "pairBlend", "distanceBetween",
-                          "vectorProduct", "closestPointOnMesh", "expression", "scaleConstraint", "poleVectorConstraint"})
+                          "vectorProduct", "closestPointOnMesh", "expression", "scaleConstraint", "poleVectorConstraint", "eulerToQuat",
+                          "quatToEuler", "quatProd", "quatAdd", "quatSub", "quatInvert", "quatNormalize", "quatNegate", "quatConjugate",
+                          "mayaQuatSlerp", "floatMath", "floatConstant", "multiply", "sum", "subtract", "divide", "absolute", "normalize",
+                          "crossProduct", "columnFromMatrix", "rowFromMatrix", "negate",
+                          "floor", "ceil", "round", "truncate", "min", "max", "average", "power", "modulo", "clampRange", "mayaLerp", "length",
+                          "lessThan", "greaterThan", "and", "or", "not", "translationFromMatrix", "determinant", "multiplyPointByMatrix",
+                          "multiplyVectorByMatrix"})
         registerNeutral(t);
 
     // Linked only: nothing stored in world space, but what they link must move together.
@@ -1855,7 +1861,7 @@ void registerBuiltins()
     registerWorldAttrs("kelvinlet", {.matrices = {"bindMatrix", "geomMatrix"}});
     registerWorldAttrs("softMod", {.matrices = {"bindMatrix", "geomMatrix"}, .points = {"falloffCenter"}});
     registerWorldAttrs("jiggle", {.directions = {"gravity"}});
-    for (const char* t : {"arrayModifier", "booleanModifier", "surfaceFlowModifier", "transferAttributesModifier"})
+    for (const char* t : {"arrayModifier", "booleanModifier", "surfaceFlowModifier", "transferAttributesModifier", "proxyNormalsModifier"})
         registerWorldAttrs(t, {.matrices = {"targetMatrix"}});
     // Curve history: world-space curves in, world-space geometry out; curves of their own (unconnected) move with the scene.
     registerNeutral("curveText");
@@ -1892,6 +1898,7 @@ void registerBuiltins()
     registerWorldAttrs("distanceMeasure", {.matrices = {"startMatrix", "endMatrix"}});
     registerWorldAttrs("angleMeasure", {.matrices = {"point1Matrix", "vertexMatrix", "point2Matrix"}});
     registerWorldAttrs("radiusMeasure", {.matrices = {"meshMatrix"}, .pointLists = {"points"}});
+    registerWorldAttrs("annotation", {.matrices = {"targetMatrix"}});
 }
 
 glm::dvec3 displayOrigin()
@@ -1919,13 +1926,13 @@ void registerCommands()
         .name = "relocateScene",
         .doc = "Move the whole scene (or chosen hierarchies) so a point becomes the world origin, keeping every rig, deformer and "
                "animation working.\n\n"
-               "One rigid move M is applied: the roots take it through their channels and keys, and nodes that store world-space data "
+               "One rigid move M is applied. The roots take it through their channels and keys, and nodes that store world-space data "
                "(skin bind matrices, deformer bind matrices, world spaces, world up vectors, measures) are rewritten to match. Every "
-               "transform and deformed mesh point is then checked at several frames (and in every take) against M times where it was; "
-               "if anything is off by more than 1e-6 cm, or the scene holds a node type relocateScene doesn't know, nothing changes "
-               "and the error says why. One undo step.\n\n"
+               "transform and deformed mesh point is then checked at several frames (and in every take) against M times where it was. "
+               "If anything is off by more than 1e-6 cm, or the scene has a node type relocateScene doesn't know, the scene isn't "
+               "changed and the error says why. It is one undo step.\n\n"
                "In a georeferenced scene a whole-scene move shifts the georeference origin the other way, so everything keeps its "
-               "projected coordinates and place on the Earth; it can't turn the whole scene, since the CRS grid's axes are fixed. "
+               "projected coordinates and place on the Earth. It can't turn the whole scene, since the CRS grid's axes are fixed. "
                "Moving chosen hierarchies (nodes=) moves them on the Earth too.",
         .positionalDoc = "objects the from= point is taken from (default: the selection)",
         .flags = {
@@ -1937,13 +1944,13 @@ void registerCommands()
             {"offset", "", T::Vec3, nullptr, "Move by this world offset instead of from= and to=, cm.", {}, "relocateScene(offset=(-12000, 0, 3500))"},
             {"axes", "", T::String, "xyz", "Only move along these world axes; 'xz' keeps every height."},
             {"rotation", "", T::String, "none",
-             "none; yaw: turn about the up axis so the from object faces along the world axes; full: turn so its whole orientation "
-             "lines up with the world. Turns about the from= point.",
+             "none. yaw: turn about the up axis so the from object faces along the world axes. full: turn so its "
+             "whole orientation lines up with the world. Turns about the from= point.",
              {"none", "yaw", "full"}},
             {"nodes", "", T::List, nullptr, "Move only these hierarchies (their tops) instead of the whole scene.", {},
              "relocateScene(\"Hero\", nodes=[\"Hero\"])"},
             {"selectedOnly", "", T::Bool, false, "Move only the hierarchies of the objects given (the selection by default), as nodes= does."},
-            {"dryRun", "", T::Bool, false, "Plan and check, but change nothing; returns what would happen."},
+            {"dryRun", "", T::Bool, false, "Plan and check, but change nothing. Returns what would happen."},
         },
         .run = [](const Args& a) -> json { return relocate(a); },
         .examples = {"relocateScene(\"Ground\", from=\"bottom\")", "relocateScene(\"Hero\", from=\"Hero\", rotation=\"yaw\", nodes=[\"Hero\"])"},
@@ -1960,7 +1967,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "setDisplayOrigin",
         .doc = "Draw the grid and world axes, and read world positions, relative to a point, without moving anything in the scene. "
-               "Saved with the scene; clear=True goes back to the world origin.",
+               "Saved with the scene. clear=True goes back to the world origin.",
         .positionalDoc = "objects the from= point is taken from (default: the selection)",
         .flags = {
             {"position", "", T::Vec3, nullptr, "The display origin, world cm."},
@@ -1986,7 +1993,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "displayOrigin",
-        .doc = "The display origin setDisplayOrigin set, world cm; None when the grid sits at the world origin.",
+        .doc = "The display origin setDisplayOrigin set, world cm. None when the grid is at the world origin.",
         .undoable = false,
         .run = [](const Args&) -> json { return originJson(); },
     });

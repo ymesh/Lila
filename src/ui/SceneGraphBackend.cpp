@@ -141,12 +141,13 @@ public:
 
     QString canvasHint() const override
     {
-        return "Select a node to edit its values.\n\nEvery view shows the scene's own nodes around the selection: Selection with what is "
-               "wired straight in and out of it, History with each mesh's whole modifier stack, Hierarchy with parents and children, Upstream and Downstream to the depth set in the "
-               "toolbar. Modifiers show every plug; other nodes show their meshes and connected plugs until Hide Unused Sockets is turned "
+        return "Select a node to edit its values.\n\nEvery view shows the scene's own nodes around the selection. Selection shows what is "
+               "wired straight in and out of it. History shows each mesh's whole modifier stack. Hierarchy shows parents and "
+               "children. Upstream and Downstream go to the depth set in the "
+               "toolbar. Modifiers show every plug. Other nodes show their meshes and connected plugs until Hide Unused Sockets is turned "
                "off in their right-click menu. "
                "Drag a value on a node to change it. Drag from an output to an input to connect, Ctrl+drag across wires to cut them. "
-               "Tab / Shift+A adds a node, which joins the selection; a modifier goes on top of the selected mesh's stack. In "
+               "Tab / Shift+A adds a node, which joins the selection. A modifier goes on top of the selected mesh's stack. In "
                "Hierarchy, wire Children into Parent to parent.";
     }
 
@@ -163,7 +164,7 @@ public:
         });
         auto* all = new QCheckBox("Conversions", &editor);
         all->setChecked(mAll);
-        all->setToolTip("Show anim curves and unit conversions; otherwise views look through them");
+        all->setToolTip("Show anim curves and unit conversions. Otherwise views look through them");
         QObject::connect(all, &QCheckBox::toggled, &editor, [this, &editor](bool on) {
             mAll = on;
             editor.setGroup(editor.group());

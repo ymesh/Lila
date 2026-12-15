@@ -26,7 +26,8 @@ struct Roadmap
                              {{"id", "wip"}, {"title", "Work"}, {"status", "dev"}},
                              {{"id", "wip-part"}, {"title", "Part"}, {"status", "dev"}},
                              {{"id", "held"}, {"title", "Held"}, {"status", "dev"}, {"note", "Please don't try it yet."}},
-                             {{"id", "later"}, {"title", "Later"}, {"status", "planned"}}}}}}}};
+                             {{"id", "later"}, {"title", "Later"}, {"status", "planned"}},
+                             {{"id", "paused"}, {"title", "Paused"}, {"status", "paused"}}}}}}}};
         json map = {{"done", {{"actions", {"ft.done."}}}},
                     {"wip", {{"extensions", {"FtWip"}}, {"menus", {"FtMenu"}}, {"actions", {"ft.wip."}}}},
                     {"wip-part", {{"actions", {"ft.wip.part"}}}},
@@ -44,9 +45,11 @@ TEST_CASE("features: a card's status, with a note meaning not ready for use")
     CHECK(features::find("wip")->status == features::Status::InDevelopment);
     CHECK(features::find("held")->status == features::Status::NotReady);
     CHECK(features::find("later")->status == features::Status::Planned);
+    CHECK(features::find("paused")->status == features::Status::OnHold);
     CHECK(features::find("missing") == nullptr);
     CHECK(std::string(features::label(features::Status::InDevelopment)) == "In development");
     CHECK(std::string(features::label(features::Status::NotReady)) == "Not ready for use");
+    CHECK(std::string(features::label(features::Status::OnHold)) == "On hold");
     CHECK(std::string(features::label(features::Status::Ready)).empty());
 }
 

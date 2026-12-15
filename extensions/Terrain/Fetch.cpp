@@ -197,8 +197,8 @@ std::string redactedUrl(const std::string& url)
 }
 
 const char* const kOpenTopographyKeyHelp =
-    "OpenTopography needs your API key (free: sign in at https://portal.opentopography.org, then My Account > Request API Key); "
-    "pass apiKey='...' with saveKey=True once and later fetches use the saved key";
+    "OpenTopography needs your API key (free: sign in at https://portal.opentopography.org, then My Account > Request API Key). "
+    "Pass apiKey='...' with saveKey=True once and later fetches use the saved key";
 
 std::string apiKeyProblem(const std::string& key)
 {
@@ -231,7 +231,7 @@ std::string chooseApiKey(const std::string& passed, const std::string& saved, st
     if (const std::string why = apiKeyProblem(saved); !why.empty())
     {
         if (note)
-            *note = "the saved OpenTopography key is a placeholder (" + why + "), so it was ignored; pass your real key as apiKey= with saveKey=True to replace it";
+            *note = "the saved OpenTopography key is a placeholder (" + why + "), so it was ignored. Pass your real key as apiKey= with saveKey=True to replace it";
         return {};
     }
     return saved;
@@ -624,7 +624,7 @@ FetchResult fetchDem(const FetchRequest& r, const Downloader& download)
     {
         const std::vector<std::string> names = copernicusTileNames(r.box);
         if (names.size() > 64)
-            throw std::runtime_error("that is " + std::to_string(names.size()) + " Copernicus tiles (each 1 degree, about 25 MB); take a smaller area");
+            throw std::runtime_error("that is " + std::to_string(names.size()) + " Copernicus tiles (each 1 degree, about 25 MB). Take a smaller area");
         std::vector<Dem> tiles;
         for (const std::string& n : names)
         {
@@ -638,7 +638,7 @@ FetchResult fetchDem(const FetchRequest& r, const Downloader& download)
             throw std::runtime_error("Copernicus has no tiles over this area (open sea)");
         res.dem = mosaicGeographic(tiles, r.box, &uncovered);
         if (res.empty)
-            res.notes.push_back(std::to_string(res.empty) + " of " + std::to_string(res.tiles) + " Copernicus tiles don't exist (open sea); that area is at sea level 0");
+            res.notes.push_back(std::to_string(res.empty) + " of " + std::to_string(res.tiles) + " Copernicus tiles don't exist (open sea), so that area is at sea level 0");
     }
     else if (r.source == DemSource::Terrarium)
     {
@@ -669,7 +669,7 @@ FetchResult fetchDem(const FetchRequest& r, const Downloader& download)
             throw std::runtime_error("OpenTopography has no " + r.dataset + " data for this area");
         Dem d = readDem(file, DemFormat::GeoTiff);
         if (!d.geographic)
-            throw std::runtime_error("OpenTopography returned projected data; ask for a global dataset (COP30, SRTMGL1, NASADEM, AW3D30)");
+            throw std::runtime_error("OpenTopography returned projected data. Ask for a global dataset (COP30, SRTMGL1, NASADEM, AW3D30)");
         res.dem = mosaicGeographic({d}, r.box, &uncovered);
     }
     if (uncovered)

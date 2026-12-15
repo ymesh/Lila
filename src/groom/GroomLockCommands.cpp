@@ -1,6 +1,7 @@
 #include "groom/GroomNodes.h"
 
 #include "core/Log.h"
+#include "core/PrefStore.h"
 #include "curve/CurveNodes.h"
 #include "curve/NodeHelpers.h"
 #include "groom/Attrs.h"
@@ -15,6 +16,9 @@
 #include "groom/Settle.h"
 #include "groom/Shapes.h"
 #include "ops/Command.h"
+#include "ops/Undo.h"
+#include "scene/Materials.h"
+#include "scene/Modifiers.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
@@ -107,6 +111,39 @@ std::string groomGraphText(const Node& groom)
 
 namespace
 {
+/** Makes meshes the groom's colliders, replacing any it had. */
+void setColliders(Graph& g, Node& groom, const std::vector<Node*>& meshes)
+{
+    const int at = idx(groom, "colliders"), mats = idx(groom, "colliderMatrices");
+    std::vector<int> old;
+    for (const auto& [k, v] : groom.elements(at))
+        old.push_back(k);
+    for (int k : old)
+    {
+        g.disconnect({groom.id(), at, -1, k});
+        g.disconnect({groom.id(), mats, -1, k});
+    }
+    int k = 0;
+    for (Node* m : meshes)
+    {
+        g.connect({m->id(), MeshNode::kOutMesh, -1}, {groom.id(), at, -1, k});
+        g.connect({m->id(), Transform::kWorldMatrix, -1}, {groom.id(), mats, -1, k});
+        ++k;
+    }
+}
+
+/** The meshes feeding a groom's colliders, in element order. */
+std::vector<Node*> collidersOf(Graph& g, Node& groom)
+{
+    std::vector<Node*> out;
+    const int at = idx(groom, "colliders");
+    for (const auto& [k, v] : groom.elements(at))
+        if (auto src = g.source({groom.id(), at, -1, k}))
+            if (Node* n = g.node(src->node); n && std::ranges::find(out, n) == out.end())
+                out.push_back(n);
+    return out;
+}
+
 Node& lockGroomArg(Graph& g, const Args& a, const char* cmd)
 {
     if (!a.positional.empty())
@@ -244,22 +281,33 @@ void registerLockCommands()
                             {"length", "l", T::Float, 10.0, "Length of grown guides, cm.", {}, {}, 0.0},
                             {"symmetry", "sym", T::String, "x", "Mirror the guides across the world plane: off, x, y or z.", {"off", "x", "y", "z"}},
                             {"strands", "", T::Bool, false, "Also a curve showing the groom's strands, interpolated from its locks."},
-                            {"name", "n", T::String, "Hair", "Base name of the new nodes."}},
+                            {"name", "n", T::String, "Hair", "Base name of the new nodes."},
+                            nodeFlag({"colliders", "col", T::List, nullptr,
+                                      "More meshes the locks rest on and you draw over, such as a face modelled apart from the skull. "
+                                      "With no scalp given, the first selected mesh is the scalp and the other selected meshes are colliders."},
+                                     "mesh")},
                            lockFlags()),
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node* scalp = nullptr;
+            std::vector<Node*> colliders;
             if (!a.positional.empty())
                 scalp = &meshNamed(g, a.positional[0].get<std::string>(), "createGroom");
             else
                 for (NodeId id : g.selection())
                     if (Node* n = g.node(id); n && n->type().isA("mesh"))
                     {
-                        scalp = n;
-                        break;
+                        if (!scalp)
+                            scalp = n;
+                        else if (!a.has("colliders"))
+                            colliders.push_back(n);
                     }
             if (!scalp)
                 throw CommandError("createGroom: select the scalp mesh");
+            if (a.has("colliders"))
+                for (const json& c : a.flags["colliders"].is_array() ? a.flags["colliders"] : json::array({a.flags["colliders"]}))
+                    if (Node* m = &meshNamed(g, c.get<std::string>(), "createGroom"); m != scalp)
+                        colliders.push_back(m);
             const std::string base = a.get<std::string>("name", "Hair");
             Node* guides = nullptr;
             if (a.has("guides"))
@@ -293,6 +341,7 @@ void registerLockCommands()
             g.setValue({groom->id(), idx(*groom, "symmetry"), -1}, axis);
             g.connect({scalp->id(), MeshNode::kOutMesh, -1}, {groom->id(), idx(*groom, "inMesh"), -1});
             g.connect({scalp->id(), Transform::kWorldMatrix, -1}, {groom->id(), idx(*groom, "meshMatrix"), -1});
+            setColliders(g, *groom, colliders);
             // The curve's splines become the groom's guides; from then on it shows them.
             g.evaluate();
             Splines world = splinesOf(g.value({guides->id(), CurveShape::kWorldSpace, -1}));
@@ -309,6 +358,12 @@ void registerLockCommands()
             Node* locks = g.createNode(*types::find("mesh"), base + "Locks", kNoNode, true);
             g.connect({groom->id(), idx(*groom, "outMesh"), -1}, {locks->id(), MeshNode::kInMesh, -1});
             json out = {{"groom", groom->path()}, {"guides", guides->path()}, {"locks", locks->path()}};
+            if (!colliders.empty())
+            {
+                out["colliders"] = json::array();
+                for (Node* c : colliders)
+                    out["colliders"].push_back(c->path());
+            }
             if (a.get<bool>("strands"))
             {
                 Node* strands = g.createNode(*types::find("curve"), base + "Strands", kNoNode, true);
@@ -327,8 +382,8 @@ void registerLockCommands()
                               "Sets the modifier's " + std::string(f) + " when it has one."});
     ops::registerCommand({
         .name = "groomAddStyle",
-        .doc = "Adds a lock style to a groom's graph, between its guides and its locks: split, clump, curl, wave, frizz, noise, "
-               "length, cut or flyaways. The strands follow the styled locks. Returns the new graph node's name.",
+        .doc = "Adds a lock style to a groom's graph, between its guides and its locks. Styles: split, clump, curl, wave, frizz, "
+               "noise, length, cut and flyaways. The strands follow the styled locks. Returns the new graph node's name.",
         .positionalDoc = "groom",
         .flags = styleFlags,
         .run = [](const Args& a) -> json {
@@ -359,8 +414,8 @@ void registerLockCommands()
 
     ops::registerCommand({
         .name = "groomStack",
-        .doc = "Lists a groom's lock styles in order, or changes them: move one to a position, toggle it on or off, remove it, or "
-               "set its params. Returns the styles as [{node, style, enabled}, ...].",
+        .doc = "Lists a groom's lock styles in order, or changes them. You can move one to a position, toggle it on or off, or "
+               "remove it. You can also set its params. Returns the styles as [{node, style, enabled}, ...].",
         .positionalDoc = "groom",
         .flags = {{"edit", "e", T::String, "list", "What to do.", {"list", "move", "toggle", "remove", "set"}},
                   {"node", "", T::String, nullptr, "The style to move, toggle, remove or set."},
@@ -401,8 +456,8 @@ void registerLockCommands()
 
     ops::registerCommand({
         .name = "groomDraw",
-        .doc = "Adds locks along a stroke to a groom's guides: points from the root, world space; the root snaps to the scalp. "
-               "shape draws a lock, a braid (three strands), a rope (two) or a ringlet. pressure (0 to 1 per point) sets the "
+        .doc = "Adds locks along a stroke to a groom's guides. The points go from the root, in world space, and the root snaps to the scalp. "
+               "Use shape to draw a lock, a braid (three strands), a rope (two) or a ringlet. pressure (0 to 1 per point) sets the "
                "width along it. Returns the new guides' ids.",
         .positionalDoc = "groom",
         .flags = {{"points", "pt", T::List, nullptr, "[[x, y, z], ...] from root to tip, world space."},
@@ -412,7 +467,7 @@ void registerLockCommands()
                   {"period", "", T::Float, 4.0, "Length of one turn of a braid, rope or ringlet, cm.", {}, {}, 0.01},
                   {"width", "w", T::Float, 1.0, "Width of the new locks relative to the groom's.", {}, {}, 0.0},
                   {"thickness", "th", T::Float, 1.0, "Thickness of the new locks relative to the groom's.", {}, {}, 0.0},
-                  {"profile", "", T::String, nullptr, "Cross-section of the new locks; default the groom's.", profiles},
+                  {"profile", "", T::String, nullptr, "Cross-section of the new locks. Defaults to the groom's.", profiles},
                   {"snapRoot", "", T::Bool, true, "Move the root onto the scalp."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -502,11 +557,11 @@ void registerLockCommands()
                "line between two. Returns the new guides' ids.",
         .positionalDoc = "groom",
         .flags = {{"preset", "p", T::String, "ponytail", "The preset.", presets},
-                  {"at", "", T::Vec3, nullptr, "Ponytail and bun: where it gathers; bangs: one end of the fringe. World space."},
+                  {"at", "", T::Vec3, nullptr, "Where a ponytail or bun gathers, or one end of the fringe for bangs. World space."},
                   {"to", "", T::Vec3, nullptr, "Bangs: the other end of the fringe."},
                   {"count", "c", T::Int, 16, "Locks.", {}, {}, 1.0, 4096.0},
                   {"length", "l", T::Float, 20.0, "Length, cm.", {}, {}, 0.0},
-                  {"radius", "r", T::Float, 6.0, "Ponytail: how far roots spread from the gather point; bun: its size, cm.", {}, {}, 0.0},
+                  {"radius", "r", T::Float, 6.0, "How far a ponytail's roots spread from the gather point, or a bun's size, cm.", {}, {}, 0.0},
                   {"down", "", T::Vec3, json::array({0.0, -1.0, 0.0}), "Which way hair falls, world space."},
                   {"seed", "", T::Int, 1, "Random seed."}},
         .run = [](const Args& a) -> json {
@@ -572,6 +627,9 @@ void registerLockCommands()
                 for (double& v : r)
                     v *= scale;
             std::unique_ptr<Surface> scalp = scalpOf(g, guides);
+            // Locks settle onto the colliders too, such as a face modelled apart from the skull.
+            if (scalp && collidersKey(groom) != 0)
+                scalp = std::make_unique<Surface>(withColliders(groom, scalp->mesh(), w));
             SettleOptions so;
             so.steps = a.get<int>("steps", 90);
             so.bend = a.get<double>("bend", 0.5);
@@ -625,7 +683,7 @@ void registerLockCommands()
     });
 
     std::vector<FlagDef> shellFlags = attrFlags("groomShell");
-    shellFlags.push_back({"name", "n", T::String, nullptr, "Mesh name; default <groom>Shell."});
+    shellFlags.push_back({"name", "n", T::String, nullptr, "Mesh name. Defaults to <groom>Shell."});
     shellFlags.push_back({"quads", "q", T::Int, 0, "Also quad remesh the shell (quadRemesh) to about this many faces; 0 leaves it as it is.", {}, {}, 0.0, 1000000.0});
     ops::registerCommand({
         .name = "groomShell",
@@ -654,6 +712,157 @@ void registerLockCommands()
             json out = json::array({mesh->path(), op->path()});
             if (const int quads = a.get<int>("quads", 0); quads > 0)
                 out.push_back(ops::execute("quadRemesh", {{"args", {mesh->path()}}, {"targetFaces", quads}}));
+            return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "groomColliders",
+        .doc = "Set the meshes a groom's locks rest on and you draw over besides its scalp, such as a face modelled apart from the "
+               "skull. Hair still grows only from the scalp. With no meshes it lists them; add and remove change the list instead of "
+               "replacing it, and clear empties it. Returns the colliders.",
+        .positionalDoc = "groom meshes...",
+        .flags = {{"add", "a", T::Bool, false, "Add the meshes to the colliders."},
+                  {"remove", "rm", T::Bool, false, "Take the meshes out of the colliders."},
+                  {"clear", "cl", T::Bool, false, "Remove every collider."}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node* groom = nullptr;
+            std::vector<Node*> meshes;
+            auto take = [&](Node* n) {
+                if (!n)
+                    return;
+                // A groom's guides, locks or shell name the groom; any other mesh is a collider.
+                if (Node* gr = findGroom(g, *n))
+                {
+                    if (!groom)
+                        groom = gr;
+                    return;
+                }
+                if (n->type().isA("mesh"))
+                    meshes.push_back(n);
+            };
+            for (const json& p : a.positional)
+            {
+                Node* n = g.find(p.get<std::string>());
+                if (!n)
+                    throw CommandError("groomColliders: no node named '" + p.get<std::string>() + "'");
+                take(n);
+            }
+            if (a.positional.empty())
+                for (NodeId id : g.selection())
+                    take(g.node(id));
+            if (!groom)
+                throw CommandError("groomColliders: give or select a groom (its guides, locks or shell)");
+            const std::string scalp = [&] {
+                Node* guides = guidesOf(g, *groom);
+                return guides ? groomSurfaceOf(*guides) : std::string();
+            }();
+            std::erase_if(meshes, [&](Node* m) { return m->path() == scalp || m->name() == scalp; });
+            std::vector<Node*> now = collidersOf(g, *groom);
+            const bool listOnly = meshes.empty() && !a.get<bool>("clear", false);
+            if (!listOnly)
+            {
+                UndoChunk chunk("Hair Colliders");
+                if (a.get<bool>("clear", false))
+                    now.clear();
+                if (a.get<bool>("remove", false))
+                    std::erase_if(now, [&](Node* n) { return std::ranges::find(meshes, n) != meshes.end(); });
+                else if (a.get<bool>("add", false))
+                {
+                    for (Node* m : meshes)
+                        if (std::ranges::find(now, m) == now.end())
+                            now.push_back(m);
+                }
+                else if (!meshes.empty())
+                    now = meshes;
+                setColliders(g, *groom, now);
+            }
+            json out = json::array();
+            for (Node* n : now)
+                out.push_back(n->path());
+            return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "stylizedHair",
+        .doc = "Stylized Hair Mesh: a groom's locks straight to an anime-style game mesh in one step. Joined unions the locks into one "
+               "shell (tips kept apart and pointed), optionally quad remeshed; Pieces keeps each lock its own mesh. Either way it gets "
+               "hair UVs, soft proxy normals so the hair shades as one volume, a toon material with the hair highlight band and, "
+               "with outline, an inverted hull outline. Everything stays live on the groom. Returns {mesh, shell, outline, material}.",
+        .positionalDoc = "groom",
+        .flags = {
+            {"output", "o", T::String, "joined", "joined (one shell) or pieces (a mesh per lock).", {"joined", "pieces"}},
+            {"preset", "p", T::String, "anime", "anime sets the locks to pointed ribbons; keep leaves them.", {"anime", "keep"}},
+            {"faces", "f", T::Int, 0, "Joined: quad remesh the shell to about this many faces. 0 keeps the shell live.", {}, {}, 0.0, 1000000.0},
+            {"blend", "b", T::Float, 0.6, "Joined: how much locks merge at the root, cm.", {}, {}, 0.0},
+            {"tipBlend", "tb", T::Float, 0.08, "Joined: how much locks merge at the tips, cm.", {}, {}, 0.0},
+            {"normals", "n", T::String, "hull", "Proxy normals: hull, sphere or capsule.", {"hull", "sphere", "capsule"}},
+            {"smoothness", "sm", T::Float, 0.0, "Hull blur radius, cm. 0 picks a fifth of the hair's size.", {}, {}, 0.0},
+            {"mix", "m", T::Float, 1.0, "How much of the proxy normals, 0 to 1.", {}, {}, 0.0, 1.0},
+            {"color", "c", T::Vec3, json::array({0.35, 0.22, 0.18}), "Linear hair colour."},
+            {"outline", "ol", T::Float, 0.0, "Outline width, cm. 0 makes none.", {}, {}, 0.0},
+        },
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& groom = lockGroomArg(g, a, "stylizedHair");
+            const bool pieces = a.get<std::string>("output", "joined") == "pieces";
+            const bool zUp = PrefStore::get().value<std::string>("general", "/scene/upAxis", "y") == "z";
+            UndoChunk chunk("Stylized Hair Mesh");
+            if (a.get<std::string>("preset", "anime") == "anime")
+            {
+                const json preset = {{"profile", int64_t(LockProfile::Ribbon)}, {"thickness", 0.3}, {"widthRamp", "0:0.6 0.15:1 0.6:0.75 1:0"},
+                                     {"flatten", 1.0}, {"caps", true}};
+                for (auto& [k, v] : preset.items())
+                    g.setValue({groom.id(), idx(groom, k.c_str()), -1}, fromJson(g.attr({groom.id(), idx(groom, k.c_str()), -1}), v));
+            }
+            g.evaluate();
+            json out = {{"shell", nullptr}, {"outline", nullptr}};
+            NodeId mesh = kNoNode;
+            if (pieces)
+            {
+                for (const PlugRef& d : g.destinations({groom.id(), idx(groom, "outMesh"), -1}))
+                    if (Node* n = g.node(d.node); n && n->type().isA("mesh"))
+                        mesh = n->id();
+                if (mesh == kNoNode)
+                    throw CommandError("stylizedHair: " + groom.path() + " has no locks mesh; use output='joined'");
+            }
+            else
+            {
+                const json shell = ops::execute("groomShell", {{"args", {groom.path()}}, {"blend", a.get<double>("blend", 0.6)},
+                                                                {"tipBlend", a.get<double>("tipBlend", 0.08)}, {"sharpTips", true}});
+                Node* shellMesh = g.find(shell[0].get<std::string>());
+                out["shell"] = shellMesh->path();
+                mesh = shellMesh->id();
+                if (const int faces = a.get<int>("faces", 0); faces > 0)
+                {
+                    const json q = ops::execute("quadRemesh", {{"args", {shellMesh->path()}}, {"targetFaces", faces}});
+                    Node* quads = g.find(q.at("name").get<std::string>());
+                    if (!quads)
+                        throw CommandError("stylizedHair: quadRemesh made no mesh");
+                    ops::execute("transferAttributes", {{"args", {shellMesh->path(), quads->path()}}, {"uvs", false}, {"colors", true},
+                                                         {"sourceColorSet", "groomShell"}, {"live", true}});
+                    g.setValue({shellMesh->id(), Transform::kVisibility, -1}, false);
+                    mesh = quads->id();
+                }
+                modifiers::add(g, mesh, "hairUvs", {{"up", zUp ? 1 : 0}});
+            }
+            Node& result = *g.node(mesh);
+            ops::execute("proxyNormals", {{"args", {result.path()}}, {"source", a.get<std::string>("normals", "hull")},
+                                          {"smoothness", a.get<double>("smoothness", 0.0)}, {"mix", a.get<double>("mix", 1.0)},
+                                          {"outline", a.get<double>("outline", 0.0) > 0.0}});
+            const std::string material = groom.name() + "_ToonHair";
+            if (!materials::find(g, material))
+                ops::execute("createMaterial", {{"args", {material}}, {"baseColor", a.has("color") ? a.flags["color"] : json::array({0.35, 0.22, 0.18})},
+                                                {"shadingModel", "toon"}, {"roughness", 0.35}, {"toonHairBand", 0.8}, {"toonBandWidth", 0.15},
+                                                {"rimStrength", 0.25}});
+            ops::execute("assignMaterial", {{"args", {material, result.path()}}});
+            if (const double w = a.get<double>("outline", 0.0); w > 0.0)
+                out["outline"] = ops::execute("outlineMesh", {{"args", {result.path()}}, {"width", w}})[0];
+            out["mesh"] = result.path();
+            out["material"] = material;
+            g.select({mesh});
             return out;
         },
     });

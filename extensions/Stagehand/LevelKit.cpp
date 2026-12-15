@@ -219,12 +219,12 @@ bool registerKitNodes(ext::Context& ctx)
     t.base = locator;
     t.dag = true;
     t.icon = "plug-connected";
-    t.doc = "A modular kit snap point: where the piece it sits under joins another. Its +Z points out of the piece along the join, "
+    t.doc = "A modular kit snap point: where its parent piece joins another. Its +Z points out of the piece along the join, "
             "+Y up. Pieces snap when their points' types are compatible.";
     t.ownAttrs = {
         {.name = "snapType", .type = scene::PlugType::String, .defaultValue = std::string("joint"), .doc = "What kind of join this is: wallEnd, floorEdge, doorFrame..."},
         {.name = "accepts", .type = scene::PlugType::String, .defaultValue = std::string(),
-         .flags = scene::AttrInput | scene::AttrStorable | scene::AttrArray, .doc = "Types it joins to; empty joins only its own type."},
+         .flags = scene::AttrInput | scene::AttrStorable | scene::AttrArray, .doc = "Types it joins to. Empty joins only its own type."},
     };
     t.create = locator->create;
     lila::scene::relocate::registerNeutral(t.name);
@@ -236,10 +236,10 @@ void registerKitCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "addSnapPoint",
         .doc = "Add a modular snap point to a piece: where it joins other pieces, facing out along normal. Returns the point's path.\n\n"
-               "position and normal are in the piece's own space. Saved to the library with libraryAdd and carried by every placement.",
+               "position and normal are in the piece's own space. libraryAdd saves it to the library, and every placement has it.",
         .positionalDoc = "piece",
         .flags = {{"type", "t", T::String, "joint", "What kind of join: wallEnd, floorEdge, doorFrame..."},
-                  {"accepts", "ac", T::List, json::array(), "Types it joins to; empty joins only its own type."},
+                  {"accepts", "ac", T::List, json::array(), "Types it joins to. Empty joins only its own type."},
                   {"position", "p", T::List, json::array({0.0, 0.0, 0.0}), "Where, in the piece's space, cm."},
                   {"normal", "nr", T::List, json::array({0.0, 0.0, 1.0}), "Out of the piece along the join, in its space."},
                   {"up", "u", T::List, json::array({0.0, 1.0, 0.0}), "Up, in its space."},
@@ -273,7 +273,7 @@ void registerKitCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "snapPoints",
-        .doc = "List snap points: node, piece, type, accepts, world position and normal, and the point it's joined to (or null).",
+        .doc = "List snap points. Each has node, piece, type, accepts, world position and normal, and the point it's joined to (or null).",
         .positionalDoc = "pieces (default every snap point in the scene)",
         .flags = {{"tolerance", "tol", T::Float, 0.5, "How close counts as joined, cm.", {}, {}, 0.0}},
         .undoable = false,
@@ -296,7 +296,7 @@ void registerKitCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "snapTo",
-        .doc = "Join a piece onto another by their snap points: the nearest compatible pair, or the ones named. The target stays put. "
+        .doc = "Join a piece onto another by their snap points, using the nearest compatible pair or the ones named. The target doesn't move. "
                "Returns the points joined.",
         .positionalDoc = "piece to move",
         .flags = {nodeFlag({"target", "tg", T::String, nullptr, "The piece to join onto."}, "transform"),

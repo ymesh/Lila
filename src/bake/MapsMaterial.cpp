@@ -282,7 +282,7 @@ void registerMaterialMaps()
     registerMap({.id = "vertexColor",
                  .label = "Vertex Colour",
                  .suffix = "vertexcolor",
-                 .doc = "The high's vertex colours, interpolated where each ray hit. option set (a colour set name; empty: the first).",
+                 .doc = "The high's vertex colours, interpolated where each ray hit. option set (a colour set name, empty for the first).",
                  .background = {1.0f, 1.0f, 1.0f, 1.0f},
                  .linear = false,
                  .cpu = vertexColorKernel});
@@ -299,14 +299,14 @@ void registerMaterialMaps()
     registerMap({.id = "roughness",
                  .label = "Roughness",
                  .suffix = "roughness",
-                 .doc = std::string("Linear roughness; a packed ORM/MRO map wins over the roughness map.") + transfer,
+                 .doc = std::string("Linear roughness. A packed ORM/MRO map wins over the roughness map.") + transfer,
                  .background = {0.5f, 0.5f, 0.5f, 1.0f},
                  .cpu = materialKernel(Channel::Roughness),
                  .prepare = materialPrepare(Channel::Roughness)});
     registerMap({.id = "metallic",
                  .label = "Metallic",
                  .suffix = "metallic",
-                 .doc = std::string("Linear metallic; a packed ORM/MRO map wins over the metallic map.") + transfer,
+                 .doc = std::string("Linear metallic. A packed ORM/MRO map wins over the metallic map.") + transfer,
                  .background = {0.0f, 0.0f, 0.0f, 1.0f},
                  .cpu = materialKernel(Channel::Metallic),
                  .prepare = materialPrepare(Channel::Metallic)});

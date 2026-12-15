@@ -134,6 +134,8 @@ std::string setForDock(const std::string& dock)
         {"modelingToolkit", "Model"},
         {"topologyToolkit", "Model"},
         {"curveToolkit", "Model"},
+        {"vertexColorToolkit", "Model"},
+        {"skinToolkit", "Rig"},
         {"modifierStack", "Model"},
         {"rigTemplatesPanel", "Rig"},
         {"morphTargets", "Rig"},

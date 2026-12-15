@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "ops/Command.h"
+#include "core/Events.h"
+#include "core/MainQueue.h"
 #include "core/PrefStore.h"
 #include "core/Workspace.h"
 #include "ui/Layouts.h"
@@ -152,8 +154,66 @@ TEST_CASE("layouts save to user and workspace and read back")
     fs::remove_all(ws);
 }
 
+TEST_CASE("applyLayout waits for startup, and for a layout being applied")
+{
+    ensureLayoutCommands();
+    std::vector<std::string> applied;
+    layouts::setGuiHooks({
+        .apply =
+            [&](const std::string& name, const json&) {
+                applied.push_back(name);
+                // A handler reacting to one layout by asking for another: it runs after this one finishes.
+                if (name == "Render")
+                    ops::execute("applyLayout", {{"name", "Texture"}});
+            },
+        .capture = [] { return json{{"version", 1}, {"state", "FFFF"}}; },
+    });
+    layouts::setCurrent("");
+    layouts::expectGui();
+    if (!events::startupCompleted())
+    {
+        ops::execute("applyLayout", {{"name", "Rig"}});
+        CHECK(applied.empty());
+        events::send({.type = events::Event::StartupComplete});
+        CHECK(applied == std::vector<std::string>{"Rig"});
+    }
+    applied.clear();
+    ops::execute("applyLayout", {{"name", "Render"}});
+    CHECK(applied == std::vector<std::string>{"Render"});
+    mainq::drain();
+    CHECK(applied == std::vector<std::string>{"Render", "Texture"});
+    CHECK(layouts::current() == "Texture");
+    layouts::setGuiHooks({});
+    layouts::setCurrent("");
+}
+
+TEST_CASE("the current layout follows what was applied, whatever a workspace pref says")
+{
+    ensureLayoutCommands();
+    events::send({.type = events::Event::StartupComplete});
+    layouts::setGuiHooks({.apply = [](const std::string&, const json&) {}, .capture = [] { return json{{"version", 1}}; }});
+    layouts::setCurrent("Model");
+    ops::execute("applyLayout", {{"name", "Render"}});
+    CHECK(layouts::current() == "Render");
+    layouts::setGuiHooks({});
+    layouts::setCurrent("");
+}
+
+TEST_CASE("layout lists take studio layouts under the user's and the folder's")
+{
+    auto all = layouts::merge({"Model"}, {"Shared"}, {}, {"Shared", "Kit", "Model"});
+    REQUIRE(all.size() == 3);
+    CHECK(all[0].origin == layouts::Origin::Studio);
+    CHECK(all[0].shadowsBuiltIn);
+    CHECK(all[1].name == "Kit");
+    CHECK(all[1].origin == layouts::Origin::Studio);
+    CHECK(all[2].name == "Shared");
+    CHECK(all[2].origin == layouts::Origin::User);
+}
+
 TEST_CASE("layout commands need the UI for apply and save")
 {
+    events::send({.type = events::Event::StartupComplete});
     ensureLayoutCommands();
     layouts::setGuiHooks({});
     CHECK_THROWS_AS(ops::execute("applyLayout", {{"name", "Model"}}), CommandError);

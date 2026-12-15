@@ -188,10 +188,9 @@ std::string plainInline(std::string_view s)
 }
 } // namespace
 
-Release latestRelease(std::string_view markdown)
+std::vector<Release> latestReleases(std::string_view markdown, size_t count)
 {
-    Release r;
-    bool inside = false;
+    std::vector<Release> out;
     while (!markdown.empty())
     {
         const size_t nl = markdown.find('\n');
@@ -199,19 +198,19 @@ Release latestRelease(std::string_view markdown)
         markdown.remove_prefix(nl == std::string_view::npos ? markdown.size() : nl + 1);
         if (line.starts_with("## "))
         {
-            if (inside)
+            if (out.size() == count)
                 break;
-            inside = true;
             const std::string_view heading = trimmed(line.substr(3));
             const size_t dash = heading.find(" - ");
+            Release& r = out.emplace_back();
             r.version = std::string(trimmed(heading.substr(0, dash)));
             if (dash != std::string_view::npos)
                 r.date = std::string(trimmed(heading.substr(dash + 3)));
         }
-        else if (inside && (line.starts_with("- ") || line.starts_with("* ")))
-            r.changes.push_back(plainInline(trimmed(line.substr(2))));
+        else if (!out.empty() && (line.starts_with("- ") || line.starts_with("* ")))
+            out.back().changes.push_back(plainInline(trimmed(line.substr(2))));
     }
-    return r;
+    return out;
 }
 
 std::vector<std::string> seenIds()

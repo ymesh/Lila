@@ -4,6 +4,7 @@
 #include "geo/BoundingShapes.h"
 #include "geo/MultiBox.h"
 #include "geo/Primitives.h"
+#include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshEditInternal.h"
@@ -29,14 +30,6 @@ struct Job
     NodeId owner = kNoNode;
     std::vector<glm::dvec3> points;
 };
-
-bool isCollisionName(const std::string& name)
-{
-    for (const char* prefix : {"UCX_", "UBX_", "USP_", "UCP_"})
-        if (name.starts_with(prefix))
-            return true;
-    return false;
-}
 
 void addWorldPoints(const Node& n, const geo::Mesh& mesh, std::vector<glm::dvec3>& out)
 {
@@ -113,7 +106,7 @@ std::vector<Job> gather(Graph& g, const std::vector<std::string>& names, const s
         for (NodeId id : ids)
         {
             Node* n = g.node(id);
-            if (!n->type().isA("mesh") || isCollisionName(n->name()) || !seen.insert(id).second)
+            if (!n->type().isA("mesh") || selectionMask::isCollisionName(n->name()) || !seen.insert(id).second)
                 continue;
             if (MeshPtr mesh = n->as<MeshPtr>(MeshNode::kOutMesh))
             {
@@ -301,7 +294,7 @@ std::vector<NodeId> meshesUnder(Graph& g, const std::vector<std::string>& names)
         for (NodeId d : g.descendants(top->id()))
             ids.push_back(d);
         for (NodeId id : ids)
-            if (Node* n = g.node(id); n->type().isA("mesh") && !isCollisionName(n->name()) && seen.insert(id).second)
+            if (Node* n = g.node(id); n->type().isA("mesh") && !selectionMask::isCollisionName(n->name()) && seen.insert(id).second)
                 out.push_back(id);
     }
     return out;
@@ -381,7 +374,7 @@ void registerBoundingMeshCommands()
              {"perSide", "clickedSide", "selection"}},
             {"nameFromSelection", "ns", A::Bool, true, "Name after the mesh it wraps, so Unreal pairs it as that mesh's collision."},
             {"name", "n", A::String, "Collision", "Base name when not named from the selection."},
-            {"prefix", "p", A::String, "auto", "Put before the name; auto picks Unreal's: UBX_, USP_, UCP_, or UCX_ for cylinders and hulls."},
+            {"prefix", "p", A::String, "auto", "Put before the name. auto picks Unreal's: UBX_, USP_, UCP_, or UCX_ for cylinders and hulls."},
             {"parent", "pa", A::Bool, true, "Parent under the mesh it wraps, keeping it in place."},
             {"segments", "sg", A::Int, 16, "Segments around a sphere, capsule or cylinder.", {}, {}, 3.0},
             {"maxHullPoints", "mh", A::Int, 32, "Most points a hull keeps.", {}, {}, 4.0},
@@ -464,7 +457,7 @@ void registerBoundingMeshCommands()
             {"minFill", "mf", A::Float, 0.85, "Occupied volume over box volume a chunk should reach before it stops being split and may be merged.", {}, {}, 0.05, 1.0},
             {"minBoxSize", "ms", A::Float, 0.0, "Smallest extent a split may leave, cm; 0 is two voxels.", {}, {}, 0.0},
             {"resolution", "res", A::Int, 48, "Voxels along the longest side of the mesh.", {}, {}, 8.0, 256.0},
-            {"oriented", "or", A::Bool, true, "Fit each chunk with its own minimum-volume frame; off keeps every box on the world axes."},
+            {"oriented", "or", A::Bool, true, "Fit each chunk with its own minimum-volume frame. Off keeps every box on the world axes."},
             {"padding", "pd", A::Float, 0.0, "Pushed out on every side of each shape, cm."},
             {"shape", "s", A::String, "auto", "box, hull, or auto (a box unless the chunk's convex hull is clearly smaller).", {"box", "hull", "auto"}},
             {"maxHullPoints", "mh", A::Int, 32, "Most points a hull keeps.", {}, {}, 4.0},

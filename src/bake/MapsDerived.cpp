@@ -289,7 +289,7 @@ void registerDerivedMaps()
     registerMap({.id = "normalToHeight",
                  .label = "Normal to Height",
                  .suffix = "nheight",
-                 .doc = "Height integrated from the baked tangent normals (a least-squares Poisson solve per UV island, no new "
+                 .doc = "Height integrated from the baked tangent normals (a least-squares Poisson solve per UV island that traces no "
                         "rays), 0.5 at each island's mean. options range (cm, 0 = auto), iterations (60 per level), highNormalMap.",
                  .background = {0.5f, 0.5f, 0.5f, 1.0f},
                  .preferredBits = 16,
@@ -301,10 +301,10 @@ void registerDerivedMaps()
                  .label = "Detail Normal",
                  .suffix = "detailnormal",
                  .doc = "The tangent normal with the shape the height map already describes taken out, for materials that rebuild "
-                        "normals from the height (Lila's Normals From Height, LilaLink's MF_LilaHeightNormal): walls a bake "
-                        "looking straight down misses come back from the height. Bake height (16 bit) with it. options uvSize "
-                        "(cm of world per UV unit, a number or [u, v]; 0 = measured from the lows), fade (degrees, 45: where "
-                        "the height is steeper the detail fades out; 0 keeps it all), greenUp, highNormalMap.",
+                        "normals from the height (Lila's Normals From Height, LilaLink's MF_LilaHeightNormal). Walls a bake "
+                        "looking straight down misses come back from the height. Bake height (16 bit) with it. Options uvSize "
+                        "(cm of world per UV unit, a number or [u, v], 0 = measured from the lows), fade (degrees, 45, where "
+                        "the height is steeper the detail fades out, 0 = keep it all), greenUp, highNormalMap.",
                  .background = {0.5f, 0.5f, 1.0f, 1.0f},
                  .cpu = detailNormalKernel,
                  .finalize = detailNormalFinalize,

@@ -174,7 +174,7 @@ inline std::vector<size_t> cycleSideMap(size_t n)
     if (n == 0)
         throw std::invalid_argument("no keys to mirror");
     if (n % 2 != 0)
-        throw std::invalid_argument("Cycle Side needs an even number of keys (not counting the loop key); this cycle has " +
+        throw std::invalid_argument("Cycle Side needs an even number of keys (not counting the loop key), but this cycle has " +
                                     std::to_string(n));
     std::vector<size_t> src(n);
     for (size_t k = 0; k < n; ++k)

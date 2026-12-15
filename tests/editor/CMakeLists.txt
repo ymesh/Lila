@@ -1,6 +1,7 @@
 add_executable(lila_editor_tests
     main.cpp
     test_docformat.cpp
+    test_flag_text.cpp
     test_format.cpp
     test_highlighter.cpp
     test_lsp.cpp

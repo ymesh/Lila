@@ -36,7 +36,7 @@ std::string setArg(const Args& a)
 
 FlagDef setFlag()
 {
-    return {"uvSet", "", ArgType::String, nullptr, "UV set; the current one (uvSetCurrent) when not given."};
+    return {"uvSet", "", ArgType::String, nullptr, "UV set. Default: the current one (uvSetCurrent)."};
 }
 
 /** Every face of the uv islands (split along seams too) that hold any of the faces. All faces when faces is empty. */
@@ -178,7 +178,7 @@ std::vector<FlagDef> optionFlags()
     return {{"balance", "", T::Float, 0.0, "Stretch against compression, -1..1: positive tolerates stretch and fixes compression, negative the reverse.", {}, {}, -1.0, 1.0},
             {"boundarySmooth", "", T::Float, 0.0, "Pull of the borders towards a smooth outline, 0..1.", {}, {}, 0.0, 1.0},
             {"slim", "", T::Int, 0, "SLIM iterations once settled, for a fold-free low-distortion finish.", {}, {}, 0.0, 100.0},
-            {"keepScale", "", T::Bool, true, "Keep each island's size; off solves at 3D scale."}};
+            {"keepScale", "", T::Bool, true, "Keep each island's size. When off, solves at 3D scale."}};
 }
 
 ComponentMode editKind()
@@ -234,7 +234,7 @@ void registerLiveCommands()
     });
 
     std::vector<FlagDef> relaxFlags = {setFlag(),
-                                       {"iterations", "", T::Int, 200, "Most local/global iterations; it stops once settled.", {}, {}, 1.0, 100000.0},
+                                       {"iterations", "", T::Int, 200, "Most local/global iterations. It stops once settled.", {}, {}, 1.0, 100000.0},
                                        {"flatten", "", T::Bool, false, "Solve from scratch first (LSCM/SLIM), keeping size and placement."},
                                        {"pins", "", T::Bool, true, "Respect pinned uvs (uvPin)."},
                                        finalMeshFlag()};
@@ -369,8 +369,8 @@ void registerLiveCommands()
 
     ops::registerCommand({
         .name = "uvSew",
-        .doc = "Sew the uvs along the selected edges (or edges= on the named mesh): unmarks the seams and welds the two sides. With move "
-               "(move and sew) the smaller island first travels to meet the other; then the joined island relaxes.",
+        .doc = "Sew the uvs along the selected edges (or edges= on the named mesh). Unmarks the seams and welds the two sides. With move "
+               "(move and sew) the smaller island first moves to meet the other, then the joined island relaxes.",
         .positionalDoc = "[mesh]",
         .flags = {setFlag(),
                   {"edges", "", T::List, nullptr, "Edge ids to sew instead of the selection (with the mesh named)."},

@@ -2,10 +2,14 @@
 
 #include "core/Export.h"
 
+#include <QString>
 #include <QWidget>
+
+#include <string>
 
 class QLabel;
 class QListWidget;
+class QToolButton;
 
 namespace lila::ui::controls
 {
@@ -15,6 +19,9 @@ class Segmented;
 namespace lila::ui
 {
 inline constexpr const char* kUndoHistoryDock = "undoHistory";
+
+/** A step's recorded label as users read it. */
+LILA_UI_API QString undoStepLabel(const std::string& raw);
 
 /**
  * Compact list of undo steps by their display labels: click a row to undo or redo to it. The footer filters selection
@@ -35,6 +42,7 @@ private:
     QListWidget* mList = nullptr;
     controls::Segmented* mSteps = nullptr;
     QLabel* mFooter = nullptr;
+    QToolButton* mRecord = nullptr;
     bool mPending = false;
 };
 } // namespace lila::ui

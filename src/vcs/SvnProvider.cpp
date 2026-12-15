@@ -1000,7 +1000,7 @@ std::string SvnProvider::createChangelist(const std::string& description, const 
     if (n.empty())
         throw VcsError("svn: a changelist needs a name");
     if (n == "default")
-        throw VcsError("svn: \"default\" is the changes outside any changelist; pick another name");
+        throw VcsError("svn: \"default\" is the changes outside any changelist. Pick another name");
     return n;
 }
 
@@ -1094,7 +1094,7 @@ std::string SvnProvider::shelfUser() const
         if (!std::isalnum((unsigned char)c) && c != '.' && c != '-' && c != '_')
             c = '_';
     if (u.empty())
-        throw VcsError("svn: no user name for shelves; set svn.user in the source control prefs");
+        throw VcsError("svn: no user name for shelves. Set svn.user in the source control prefs");
     return u;
 }
 

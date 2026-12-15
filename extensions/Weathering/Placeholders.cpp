@@ -73,7 +73,7 @@ glm::vec3 roleColor(const std::string& role, bool toon)
         {"plank", {0.36f, 0.24f, 0.14f}},  {"beam", {0.3f, 0.2f, 0.12f}},     {"charred", {0.05f, 0.045f, 0.04f}},
         {"plant", {0.17f, 0.3f, 0.08f}},   {"grass", {0.22f, 0.36f, 0.1f}},   {"moss", {0.14f, 0.26f, 0.06f}},
         {"bush", {0.12f, 0.24f, 0.07f}},   {"pebble", {0.22f, 0.21f, 0.2f}},  {"litter", {0.75f, 0.72f, 0.66f}},
-        {"leaf", {0.45f, 0.25f, 0.08f}},   {"ivy-leaf", {0.1f, 0.25f, 0.06f}}, {"vine-leaf", {0.16f, 0.3f, 0.08f}},
+        {"leaf", {0.45f, 0.25f, 0.08f}},   {"ivy-leaf", {0.1f, 0.15f, 0.06f}}, {"vine-leaf", {0.13f, 0.19f, 0.07f}},
         {"ivy-flower", {0.8f, 0.78f, 0.7f}}, {"moss-tuft", {0.14f, 0.26f, 0.06f}}, {"roof-sheet", {0.35f, 0.33f, 0.3f}},
         {"ridge-cap", {0.3f, 0.29f, 0.27f}}, {"roof-tile", {0.48f, 0.2f, 0.12f}}, {"roof-plank", {0.32f, 0.22f, 0.13f}},
         {"window-frame", {0.5f, 0.47f, 0.42f}}, {"window-sill", {0.55f, 0.53f, 0.5f}}, {"window-board", {0.34f, 0.24f, 0.15f}},
@@ -205,9 +205,9 @@ void registerPlaceholderCommands(ext::Context& ctx)
     buildPlaceholders(false);
     ctx.registerCommand({
         .name = "weatheringPlaceholders",
-        .doc = "Write Weathering's placeholder pieces (rubble, planks, plants, leaves, roof sheets, tiles, frames, insulators, "
-               "rooftop units, in realistic and toon versions) into the library's placeholder tier, where every preset finds them "
-               "until you tag your own assets with the same roles. Built on first use; force=True rebuilds. Returns dir, built "
+        .doc = "Write Weathering's placeholder pieces into the library's placeholder tier. Presets use them until you tag your own "
+               "assets with the same roles. The pieces (rubble, planks, plants, leaves, roof sheets, tiles, frames, "
+               "insulators, rooftop units) have realistic and toon versions. They are made on first use. force=True rebuilds them. Returns dir, built "
                "and assets (ids).",
         .flags = {{"force", "f", ArgType::Bool, false, "Rebuild even when they are up to date."}},
         .undoable = false,

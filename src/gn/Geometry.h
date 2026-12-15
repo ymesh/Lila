@@ -10,6 +10,7 @@
 
 #include <glm/glm.hpp>
 
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -128,8 +129,16 @@ struct LILA_SCENE_API Geometry
      * hold a copy of every piece. Joins keep it when any part has it.
      */
     bool keepInstances = false;
+    /**
+     * Named values that belong to the geometry as a whole rather than to any element, kept across simulation steps:
+     * particle emitters' counters, last step's deaths, a collider's previous points. Joins keep the first part's value
+     * of each name.
+     */
+    std::shared_ptr<const std::map<std::string, std::vector<double>>> detail;
 
     bool empty() const;
+    /** The detail value of a name; empty when missing. */
+    const std::vector<double>& detailValue(const std::string& key) const;
 };
 
 LILA_SCENE_API GeometryPtr makeGeometry(Geometry g);

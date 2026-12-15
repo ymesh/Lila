@@ -314,6 +314,8 @@ struct Visual
     std::shared_ptr<const geo::Mesh> mesh;
     /** Set when the payload asked for something that couldn't be had, and the placeholder stands in. */
     std::string missing;
+    /** This call made a mesh for a key that was cached as missing: whatever drew its placeholder should evaluate again. */
+    bool recovered = false;
 };
 
 /**
@@ -335,6 +337,13 @@ LILA_SCENE_API std::shared_ptr<const geo::Mesh> placeholderMesh(const std::strin
 LILA_SCENE_API std::shared_ptr<const geo::Mesh> combinedMesh(scene::Graph& g, NodeId root);
 /** Drops cached visuals (after a library reload). */
 LILA_SCENE_API void clearVisuals();
+/**
+ * Asks the providers again for every cached visual drawn as its placeholder, without loading (a library item loaded since
+ * draws as itself). Main thread. True when one came good; touchPublishers then redraws the slots that showed it.
+ */
+LILA_SCENE_API bool recoverMissingVisuals(scene::Graph& g);
+/** Marks every node publishing slots for evaluation, so their instances pick up visuals made since. Main thread. */
+LILA_SCENE_API void touchPublishers(scene::Graph& g);
 
 /**
  * A payload's colour from its data key "color" ("color2" for the second tone of a two-tone piece): "#rrggbb" (sRGB), or [r, g, b] / [r, g, b, a] linear with a how much it

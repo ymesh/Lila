@@ -64,6 +64,8 @@ public:
     GpuTuning& tuning();
     /** Graph colours of the last reset: two dispatches each per iteration. */
     int colourCount() const;
+    /** True when the last reset asked for NeDO and runs it; false when it fell back on VBD (no usable weights). */
+    bool nedoActive() const;
 
 private:
     struct Impl;

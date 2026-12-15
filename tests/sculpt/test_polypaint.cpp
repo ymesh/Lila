@@ -316,7 +316,7 @@ TEST_CASE("polypaint survives exit onto the mesh and the stored levels, and resu
     for (size_t p = 0; p < painted.size(); ++p)
         worst = std::max(worst, glm::length(resumed[p] - painted[p]));
     CHECK(worst < 1e-5f);
-    ops::execute("sculptCancel", json::object());
+    ops::execute("sculptExit", json::object());
 }
 
 TEST_CASE("dam standard cuts in at the centre, trim dynamic only lowers, fold raises a ridge")
@@ -419,5 +419,5 @@ TEST_CASE("undoing a stroke hands back the tumble point it moved")
     REQUIRE(handed[1].has_value());
     CHECK(*handed[1] == glm::dvec3(1.0, 2.0, 3.0));
     sculpt::setPivotHandler(nullptr);
-    ops::execute("sculptCancel", json::object());
+    ops::execute("sculptExit", json::object());
 }

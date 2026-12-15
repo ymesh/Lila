@@ -166,11 +166,11 @@ public:
     }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            {"name", std::string("mask"), "The map (Groom Tools > Paint lists them): a layer on the guides, a value per "
-                                          "scalp vertex or a texture at the scalp's UVs, found by its name; or an image "
-                                          "file's path, read at the scalp's UVs"},
-            ParamSpec{"min", 0.0, "Output where the map is black: what its 0 becomes (an output range, not a limit; "
-                                  "above max inverts the map)"}
+            {"name", std::string("mask"), "The map's name (Groom Tools > Paint lists them). It is a layer on the guides, a value per "
+                                          "scalp vertex or a texture at the scalp's UVs. You can also give an image "
+                                          "file's path, which is read at the scalp's UVs"},
+            ParamSpec{"min", 0.0, "Output where the map is black, what its 0 becomes. It is an output range, not a limit. "
+                                  "A value above max inverts the map"}
                 .soft(0, 1),
             ParamSpec{"max", 1.0, "Output where the map is white: what its 1 becomes (an output range, not a limit)"}
                 .soft(0, 1),
@@ -222,7 +222,7 @@ public:
         } else if (kind == "guides") {
             map.source = MapRef::Source::Guide;
             map.name = name;
-            if (!hasLayer) throw GraphError("Map '" + name + "': no guide carries the layer (paint it in Groom Tools > Paint)");
+            if (!hasLayer) throw GraphError("Map '" + name + "': no guide has the layer (paint it in Groom Tools > Paint)");
         } else {
             throw GraphError("Map: no map or image named '" + name + "' (Groom Tools > Paint > New... makes a map)");
         }
@@ -277,27 +277,27 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"output", std::string("field"),
-                      "field: a value per strand (and per point) for a mappable param; value: one number for the whole node, "
+                      "field gives a value per strand (and per point) for a mappable param. value gives one number for the whole node, "
                       "of the frame, the time and the node's own variables, for any param (a count, a seed, a switch...)",
                       "",
                       {"field", "value"}}
                 .noInput(),
             {"expression", std::string("$length / $longest"),
              "Per strand: length, longest, reach, straightness, lift, tipx/y/z, u, v, x, y, z, nx, ny, nz, rand, "
-             "index, any strand channel (e.g. clumpId, guideInfluence); per point: t (root 0 to tip 1 by arc "
-             "length), pt (by point index), px/py/pz, pointIndex, any point channel; frame, time; vectors [x, y, z], "
-             "P, N, tip, pointP, .x .y .z; + - * / ^, comparisons, c ? a : b; sin cos abs sqrt min max clamp mix "
+             "index, any strand channel (e.g. clumpId, guideInfluence). Per point: t (root 0 to tip 1 by arc "
+             "length), pt (by point index), px/py/pz, pointIndex, any point channel. Also frame and time. Vectors are [x, y, z], "
+             "P, N, tip, pointP, .x .y .z. Operators are + - * / ^, comparisons, c ? a : b. Functions are sin cos abs sqrt min max clamp mix "
              "smoothstep fit remap step, dot cross length normalize rotate, noise fbm turbulence voronoi cellnoise "
              "vnoise, curve spline, pick choose cycle, map(\"name\") ..."},
             ParamSpec{"min", 0.0, "Output where the expression is 0: what its 0 becomes (an output range, not a limit)"}
                 .soft(0, 1),
             ParamSpec{"max", 1.0, "Output where the expression is 1: what its 1 becomes (in between: linear, and beyond "
-                                  "it too; an output range, not a limit)"}
+                                  "it too). It is an output range, not a limit"}
                 .soft(0, 1),
             {"variables", std::string("{}"),
-             "The node's own variables as JSON, numbers and vectors: {\"amount\": 0.5, \"center\": [0, 1, 0]}, read "
-             "as $amount and $center.x (.y, .z); a keyable number is {\"value\": 0.5, \"control\": \"name\"}, set by "
-             "the host's control of that name (ctl_name on the groom in Maya); a number measuring something says so, "
+             "The node's own variables as JSON, numbers and vectors: {\"amount\": 0.5, \"center\": [0, 1, 0]}. Read them "
+             "as $amount and $center.x (.y, .z). A keyable number is {\"value\": 0.5, \"control\": \"name\"}, set by "
+             "the host's control of that name (ctl_name on the groom in Maya). For a number that measures something, add its unit, "
              "{\"value\": 2, \"unit\": \"length\"} (length, width, density, perLength), so presets fit it to the scalp"},
         };
     }
@@ -352,8 +352,8 @@ private:
             const bool call = (op.kind == Expression::Op::Call || op.kind == Expression::Op::VCall) &&
                               std::find(std::begin(perStrand), std::end(perStrand), static_cast<int>(op.code)) != std::end(perStrand);
             if (variable || call || op.kind == Expression::Op::Channel) {
-                throw GraphError("Expression: set to give one value, it reads only frame, time and its own variables (no "
-                                 "strand, point, channel, map or rand: those are per strand; set it to give a field)");
+                throw GraphError("Expression: set to give one value, it reads only frame, time and its own variables. Strand, "
+                                 "point, channel, map and rand are per strand. Set it to give a field to use them");
             }
         }
         const float v = expression.evaluateAt(StrandRoot{}, nullptr);
@@ -768,9 +768,9 @@ std::vector<ParamSpec> layerSpecs(bool color) {
                           .when("layers", holding)
                           .in(group));
         out.push_back(ParamSpec{layerParam(k, "Mode"), std::string("normal"),
-                                "How " + at + " combines with the layers below it: normal covers them; multiply, "
-                                "add, subtract; screen lightens; overlay multiplies the dark and screens the light; "
-                                "darken and lighten keep the lower or higher; difference, how far apart",
+                                "How " + at + " combines with the layers below it. The mode normal covers them. There is also "
+                                "multiply, add and subtract. Screen lightens. Overlay multiplies the dark and screens the light. "
+                                "Darken and lighten keep the lower or higher. Difference is how far apart they are",
                                 "", layerModeNames()}
                           .when("layers", holding)
                           .in(group));
@@ -779,7 +779,7 @@ std::vector<ParamSpec> layerSpecs(bool color) {
         const float initial = k == 1 ? 0.0f : 1.0f;
         if (color) {
             out.push_back(ParamSpec{layerParam(k, ""), Vec3f(initial, initial, initial),
-                                    "The color of " + at + " (linear RGB); a Map's rgb plugged in gives the map's "
+                                    "The color of " + at + " (linear RGB). A Map's rgb plugged in gives the map's "
                                     "color, times this",
                                     "color"}
                               .colorMap()
@@ -974,8 +974,8 @@ public:
         return {
             {"curve", Ramp::linear(0.0f, 1.0f), "The curve, 0 to 1 along its input (root to tip for profiles)"},
             {"interpolation", std::string("smooth"),
-             "How the curve runs between its keys: smooth, one smooth curve through them; ease, easing in and out of "
-             "every key (flat at each key); linear, straight lines",
+             "How the curve runs between its keys. smooth is one smooth curve through them, ease eases in and out of "
+             "every key (flat at each key), linear is straight lines",
              "",
              {"smooth", "ease", "linear"}},
             {"flip", false, "Run the curve backwards (tip to root)"},
@@ -1062,7 +1062,7 @@ void registerControlOperator(OperatorRegistry& registry) {
 void registerValueOperator(OperatorRegistry& registry) {
     registry.registerType(op::kValue,
                           {"utility",
-                           "One value for a whole node: a number, integer, switch, vector, color or text that drives any exposed param.",
+                           "One value for a whole node. It can be a number, integer, switch, vector, color or text, and drives any exposed param.",
                            "number constant parameter"},
                           [] { return std::make_unique<ValueOp>(); });
 }

@@ -129,7 +129,7 @@ void registerCurveDeformCommands()
                "selected points move. Returns the curves.",
         .positionalDoc = "curves",
         .flags = {{"angle", "a", T::Float, 90.0, "Total bend, degrees."},
-                  {"axis", "ax", T::Vec3, nullptr, "Bend axis, object space; default the curve's plane normal (or up for a straight curve)."},
+                  {"axis", "ax", T::Vec3, nullptr, "Bend axis, object space. Defaults to the curve's plane normal (or up for a straight curve)."},
                   {"fromCenter", "fc", T::Bool, false, "Bend both halves about the middle instead of from the start."}},
         .run = [](const Args& a) -> json {
             BendCurveOptions o;
@@ -143,12 +143,12 @@ void registerCurveDeformCommands()
 
     ops::registerCommand({
         .name = "curlCurve",
-        .doc = "Coil curves around themselves (a helix about the curve). The whole curve is resampled so the coils are there; in "
+        .doc = "Coil curves around themselves (a helix about the curve). The whole curve is resampled to make the coils. In "
                "vertex mode only the selected points move. Returns the curves.",
         .positionalDoc = "curves",
         .flags = {{"amplitude", "amp", T::Float, 2.0, "Curl radius, cm.", {}, {}, 0.0},
                   {"turns", "t", T::Float, 6.0, "Turns over the curve."},
-                  {"keepEnds", "ke", T::Bool, true, "Ease the curl in and out so the ends stay put."},
+                  {"keepEnds", "ke", T::Bool, true, "Ease the curl in and out so the ends don't move."},
                   {"samplesPerTurn", "spt", T::Int, 12, "Points per turn when resampling.", {}, {}, 3.0, 256.0}},
         .run = [](const Args& a) -> json {
             CurlCurveOptions o;

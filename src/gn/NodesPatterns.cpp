@@ -10,7 +10,7 @@ using D4 = glm::dvec4;
 
 constexpr double kTwoPi = 2.0 * kPi;
 
-SocketDecl vectorIn() { return fin("vector", T::Vector, nullptr, Implicit::Position, "Where to sample; defaults to the position."); }
+SocketDecl vectorIn() { return fin("vector", T::Vector, nullptr, Implicit::Position, "Where to sample. Defaults to the position."); }
 D4 grey(double f) { return {f, f, f, 1.0}; }
 
 /** Gradient noise fBm in 0..1, as the distortion of Blender's Wave Texture reads it. */
@@ -152,7 +152,7 @@ void checkerNode()
         .type = "CheckerTexture",
         .label = "Checker Texture",
         .category = "Texture",
-        .doc = "Blender's Checker Texture: alternating 3D cells of two colours; fac is 1 on color1. Positions are in cm, so the default scale "
+        .doc = "Blender's Checker Texture, with alternating 3D cells of two colours. fac is 1 on color1. Positions are in cm, so the default scale "
                "of 0.05 gives 20 cm squares.",
         .sockets = {.inputs = {vectorIn(), fin("color1", T::Color, json::array({0.8, 0.8, 0.8, 1.0})), fin("color2", T::Color, json::array({0.2, 0.2, 0.2, 1.0})),
                                fin("scale", T::Float, 0.05)},
@@ -230,7 +230,7 @@ void brickNode()
         .type = "BrickTexture",
         .label = "Brick Texture",
         .category = "Texture",
-        .doc = "Blender's Brick Texture: rows of bricks tinted between color1 and color2, separated by mortar; fac is the mortar mask. Brick "
+        .doc = "Blender's Brick Texture, with rows of bricks tinted between color1 and color2 and separated by mortar. fac is the mortar mask. Brick "
                "sizes are in scaled units, so the default scale of 0.05 gives 10 cm by 5 cm bricks.",
         .props = {prop("offset", {}, "0.5", "Shift of every offsetFrequency-th row, as a fraction of the brick width."),
                   prop("offsetFrequency", {}, "2"), prop("squash", {}, "1.0", "Brick width factor on every squashFrequency-th row."),
@@ -334,8 +334,8 @@ void magicNode()
         .type = "MagicTexture",
         .label = "Magic Texture",
         .category = "Texture",
-        .doc = "Blender's Magic Texture: psychedelic interference of nested sines, deeper with depth. fac is the colour's average. Positions "
-               "are in cm; the default scale is 0.05.",
+        .doc = "Blender's Magic Texture, a psychedelic interference of nested sines, deeper with depth. fac is the colour's average. Positions "
+               "are in cm and the default scale is 0.05.",
         .props = {prop("depth", {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, "2")},
         .sockets = {.inputs = {vectorIn(), fin("scale", T::Float, 0.05), fin("distortion", T::Float, 1.0)}, .outputs = {fout("color", T::Color), fout("fac", T::Float)}},
         .exec =
@@ -479,8 +479,8 @@ void gaborNode()
         .type = "GaborTexture",
         .label = "Gabor Texture",
         .category = "Texture",
-        .doc = "Gabor noise in the manner of Blender's Gabor Texture: directional, band-limited waves scattered over cells. Anisotropy 1 "
-               "aligns every wave with the orientation; 0 points them anywhere. Positions are in cm; the default scale is 0.05.",
+        .doc = "Gabor noise like Blender's Gabor Texture. It scatters directional, band-limited waves over cells. Anisotropy 1 "
+               "aligns every wave with the orientation and 0 points them anywhere. Positions are in cm and the default scale is 0.05.",
         .props = {prop("gaborType", {"2D", "3D"}, "2D")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {

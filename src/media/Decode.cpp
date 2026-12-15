@@ -107,7 +107,7 @@ struct Input
         const AVCodec* codec = avcodec_find_decoder(id);
         if (!codec && (id == AV_CODEC_ID_H264 || id == AV_CODEC_ID_HEVC))
             return fail(err, paths::toUtf8(path) + ": " + (id == AV_CODEC_ID_H264 ? "H.264" : "HEVC") +
-                                 " video is not supported on this platform yet; convert it to VP9, AV1, ProRes or MPEG-4");
+                                 " video is not supported on this platform yet. Convert it to VP9, AV1, ProRes or MPEG-4");
         if (!codec)
             return fail(err, paths::toUtf8(path) + ": unsupported codec (" + avcodec_get_name(id) + ")");
         dec = avcodec_alloc_context3(codec);

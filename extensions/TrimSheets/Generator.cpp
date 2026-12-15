@@ -313,6 +313,29 @@ void planks(Builder& b, const Trim& t, double cmPerPx, double z0, double z1, dou
     }
 }
 
+/**
+ * Bricks or blocks in running bond: courses about spacing tall fitted to the trim's height, bricks about twice that long
+ * fitted to the period so the strip tiles, and every other course offset by half a brick. Course 0 is at the trim's top.
+ */
+double fitRepeat(double length, double want);
+
+void bricks(Builder& b, const Trim& t, double cmPerPx, double z0, double z1, double period)
+{
+    const Profile& p = t.profile;
+    const double bevel = p.bevelPx * cmPerPx;
+    const double courseH = fitRepeat(z1 - z0, std::max(p.spacingPx * cmPerPx, bevel * 4.0));
+    const double len = fitRepeat(period, 2.0 * courseH);
+    const double gap = bevel * 0.25;
+    const int courses = int(std::lround((z1 - z0) / courseH));
+    for (int r = 0; r < courses; ++r)
+    {
+        const double za = z0 + r * courseH, zb = za + courseH;
+        const double shift = (r % 2) * 0.5 * len;
+        for (double x = -period - len + shift; x < 2.0 * period; x += len)
+            frustum(b, {x + gap, za + gap}, {x + len - gap, zb - gap}, 0.0, bevel, bevel, p.angle);
+    }
+}
+
 /** Height over a trim at u along it and v across it from its top border (sheet z), cm; both from the trim's corner. */
 using HeightFn = std::function<double(double u, double v)>;
 
@@ -718,6 +741,11 @@ Generated generate(const Sheet& sheet, const GenerateOptions& opts)
             const double x0 = opts.tile ? -period : 0.0, x1 = opts.tile ? 2.0 * period : period;
             if (const std::optional<Relief> r = styleRelief(t, cmPerPx, period, z1 - z0, true))
                 reliefGrid(b, *r, x0, x1, 0.0, z0, z1, cmPerPx, reliefCellPx(t.profile));
+            else if (t.profile.style == Style::Bricks)
+            {
+                sweepX(b, {{z0, 0.0}, {z1, 0.0}}, x0, x1);
+                bricks(b, t, cmPerPx, z0, z1, period);
+            }
             else if (t.profile.style == Style::Planks)
             {
                 // The plank boards stand on a base so their seams read as gaps, not holes.

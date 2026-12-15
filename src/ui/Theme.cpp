@@ -1,9 +1,15 @@
 #include "ui/Theme.h"
 
 #include "core/Paths.h"
+#include "core/Log.h"
 #include "core/PrefStore.h"
+#include "learn/Library.h"
 #include "render/Renderer.h"
+#include "ui/Apprentice.h"
+#include "ui/BasicRenderer.h"
 #include "ui/DocsUi.h"
+#include "ui/Keymaps.h"
+#include "ui/MenuColumns.h"
 #include "ui/Telemetry.h"
 #include "ui/ThemeModel.h"
 #include "ui/UiCommon.h"
@@ -35,6 +41,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QStackedWidget>
 #include <QStyleFactory>
 #include <QStyleOption>
 #include <QTimer>
@@ -43,6 +50,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -90,6 +98,9 @@ public:
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
     {
         if (hint == SH_MenuBar_AltKeyNavigation)
+            return 0;
+        // A menu too tall for the screen wraps into columns (MenuColumns.cpp) instead of scrolling.
+        if (hint == SH_Menu_Scrollable)
             return 0;
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
@@ -382,6 +393,8 @@ bool monotoneRamp(const themes::Theme& t)
     return true;
 }
 
+/** On the theme chooser: whether the Basic renderer is the picked quality. */
+constexpr const char* kBasicPicked = "basicPicked";
 bool gFirstRun = false;
 /** The resolved theme last pushed into the palette, to skip prefs changes that leave it alone. */
 std::string gApplied;
@@ -437,6 +450,7 @@ QString appStyleSheet(const themes::Theme& t)
         {"tooltipText", QString::fromStdString(hex("tooltipText"))},
         {"scroll", QString::fromStdString(hex("scrollbar"))},
         {"menu", QString::fromStdString(hex("menu"))},
+        {"danger", QString::fromStdString(hex("statusError"))},
         {"checkImg", sheetGlyph("check", hex("window"))},
         {"comboImg", sheetGlyph("chevron-down", hex("dimText"))},
     };
@@ -472,6 +486,7 @@ QString appStyleSheet(const themes::Theme& t)
         QPushButton:checked { background: $sel; color: $selText; }
         QPushButton:disabled { color: $disabled; }
         QPushButton:default { background: $sel; color: $selText; }
+        QPushButton:default:disabled { background: $raised; color: $disabled; }
         QPushButton:flat { background: transparent; }
         QPushButton:flat:hover { background: $hover; }
 
@@ -573,9 +588,16 @@ QString appStyleSheet(const themes::Theme& t)
         QWidget#layoutTabs QToolButton:hover { color: $text; background: $hover; }
         QWidget#layoutTabs QToolButton:checked { color: $selText; background: $sel; }
         QWidget#layoutTabs QToolButton[layoutMore="true"] { padding: 4px 6px; }
+        QWidget#layoutTabs QToolButton[layoutCompact="true"] { color: $text; padding: 4px 18px 4px 8px; }
+        QWidget#layoutTabs QToolButton[layoutCompact="true"]::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; }
         QWidget#layoutTabs QToolButton[layoutMore="true"]::menu-indicator { image: none; width: 0; }
+        QWidget#windowButtons QToolButton { background: transparent; border: none; border-radius: 0; padding: 0; }
+        QWidget#windowButtons QToolButton:hover, QToolButton#windowMaximize[ncHover="true"] { background: $hover; }
+        QWidget#windowButtons QToolButton:pressed, QToolButton#windowMaximize[ncPressed="true"] { background: $pressed; }
+        QToolButton#windowClose:hover, QToolButton#windowClose:pressed { background: $danger; }
         QToolButton#topSearch { background: $panel; color: $dim; padding: 4px 10px; text-align: left; }
         QToolButton#topSearch:hover { background: $hover; color: $text; }
+        QToolButton#topSearch[compact="true"] { padding: 4px 0; }
         QToolButton#unrealSend { background: $raised; color: $bright; padding: 4px 26px 4px 10px; font-weight: 500; }
         QToolButton#unrealSend:hover { background: $hover; }
         QToolButton#menuPin { background: $sel; color: $selText; padding: 3px 8px; }
@@ -853,6 +875,23 @@ void setEmptyHint(QAbstractItemView* view, const QString& text)
     new EmptyHint(view, text);
 }
 
+void roundWindow(QWidget* window, const QColor& edge)
+{
+#ifdef _WIN32
+    const HWND hwnd = HWND(window->winId());
+    const int round = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
+    const COLORREF border = RGB(edge.red(), edge.green(), edge.blue());
+    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof(border));
+    // A frameless window gets DWM's shadow only once its frame reaches into the client area.
+    const MARGINS margins{0, 0, 0, 1};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+#else
+    (void)window;
+    (void)edge;
+#endif
+}
+
 QColor themeColor(std::string_view token)
 {
     return qcolor(themes::current()->color(token));
@@ -972,24 +1011,32 @@ QWidget* makeThemeChooser(QWidget* parent)
         vd::Quality quality;
         const char* name;
         const char* detail;
+        bool basic = false;
     };
     const Option options[] = {
         {vd::Quality::Best, "Best quality", "Accurate ambient occlusion, 8x antialiasing and shadows."},
         {vd::Quality::Balanced, "Balanced", "Faster ambient occlusion that also darkens reflections, temporal antialiasing (refines when the view stops) and shadows."},
         {vd::Quality::Fastest, "Fastest", "No ambient occlusion, antialiasing or shadows. For laptops and integrated graphics."},
+        {vd::Quality::Fastest, "Basic", "Also no ray tracing, post effects or volumes. For older graphics and drivers that crash. Switch any time from the viewport's Renderer menu.", true},
     };
+    const bool basicFirst = basicRenderer::recommended();
+    box->setProperty(kBasicPicked, basicFirst);
     auto* group = new QButtonGroup(box);
     for (const Option& o : options)
     {
         QString label = o.name;
-        if (o.quality == recommended)
+        const bool suggested = o.basic ? basicFirst : !basicFirst && o.quality == recommended;
+        if (suggested)
             label += gpu.empty() ? QString(" (recommended)") : QString(" (recommended for %1)").arg(QString::fromStdString(gpu));
         auto* radio = new QRadioButton(label, box);
-        radio->setChecked(o.quality == recommended);
+        radio->setChecked(suggested);
+        radio->setObjectName(o.basic ? "qualityBasic" : "");
         group->addButton(radio);
-        QObject::connect(radio, &QRadioButton::toggled, radio, [q = o.quality](bool on) {
-            if (on)
-                vd::applyQuality(q);
+        QObject::connect(radio, &QRadioButton::toggled, radio, [box, q = o.quality, basic = o.basic](bool on) {
+            if (!on)
+                return;
+            vd::applyQuality(q);
+            box->setProperty(kBasicPicked, basic);
         });
         auto* detail = new QLabel(o.detail, box);
         detail->setForegroundRole(QPalette::PlaceholderText);
@@ -1033,8 +1080,11 @@ QComboBox* makeCrashSendCombo(QWidget* parent, bool live)
     return combo;
 }
 
-/** The usage statistics choice and the optional questions; `crashChoice` adds the crash report setting under it. */
-QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
+/**
+ * The usage statistics choice and the optional questions; `crashChoice` adds the crash report setting under it. With
+ * `firstRun` the usage box starts ticked and is only stored by the caller, once setup is finished.
+ */
+QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice, QCheckBox** firstRun = nullptr)
 {
     auto* box = new QWidget(parent);
     auto* layout = new QVBoxLayout(box);
@@ -1053,7 +1103,13 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
     layout->addWidget(hint);
     auto* usage = new QCheckBox("Send usage statistics (version, GPU, session length, which commands are used)", box);
     usage->setChecked(PrefStore::get().value<bool>("general", kTelemetryUsagePref, false));
-    QObject::connect(usage, &QCheckBox::toggled, usage, [](bool on) { PrefStore::get().set("general", kTelemetryUsagePref, on); });
+    if (firstRun)
+    {
+        usage->setChecked(PrefStore::get().value<bool>("general", kTelemetryUsagePref, true));
+        *firstRun = usage;
+    }
+    else
+        QObject::connect(usage, &QCheckBox::toggled, usage, [](bool on) { PrefStore::get().set("general", kTelemetryUsagePref, on); });
     layout->addWidget(usage);
     if (crashChoice)
     {
@@ -1064,7 +1120,7 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
         layout->addLayout(row);
     }
 
-    auto* about = new QLabel("Optional, sent with usage statistics:", box);
+    auto* about = new QLabel("Optional. Sent with usage statistics:", box);
     about->setContentsMargins(0, 6, 0, 0);
     layout->addWidget(about);
     auto* form = new QFormLayout;
@@ -1101,28 +1157,233 @@ QWidget* makeTelemetryChoice(QWidget* parent, bool crashChoice)
 }
 } // namespace
 
-void runFirstRunSetup(QWidget* parent)
+namespace
 {
-    // Usage statistics start ticked here, where they are seen; everywhere else an unset pref means off.
-    if (PrefStore::get().value("general", kTelemetryUsagePref).is_null())
-        PrefStore::get().set("general", kTelemetryUsagePref, true);
+std::string gStartChoice;
+
+/** A radio choice drawn as a two-line card: what it is, then what happens. */
+QRadioButton* startChoice(const QString& title, const QString& detail, QWidget* parent, QVBoxLayout* into)
+{
+    auto* radio = new QRadioButton(title, parent);
+    QFont f = radio->font();
+    f.setWeight(QFont::DemiBold);
+    radio->setFont(f);
+    into->addWidget(radio);
+    auto* hint = new QLabel(detail, parent);
+    hint->setForegroundRole(QPalette::PlaceholderText);
+    hint->setWordWrap(true);
+    hint->setContentsMargins(24, 0, 0, 6);
+    into->addWidget(hint);
+    return radio;
+}
+
+/** First-run setup's last page: how to start, and whose keys to use. */
+QWidget* makeStartPage(QWidget* parent, std::function<std::string()>& choice, std::function<void()>& applyKeys)
+{
+    auto* page = new QWidget(parent);
+    // Its wrapped lines set the width when it shows on its own.
+    page->setMaximumWidth(560);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* title = new QLabel("How do you want to start?", page);
+    QFont f = title->font();
+    f.setPointSizeF(f.pointSizeF() * 1.25);
+    title->setFont(f);
+    layout->addWidget(title);
+    layout->addSpacing(8);
+
+    QRadioButton* lesson = nullptr;
+    // Scripted and test runs have nobody to follow a lesson.
+    const char* noUi = std::getenv("LILA_CRASH_NO_UI");
+    const bool scripted = noUi && *noUi && *noUi != '0';
+    if (const learn::Lesson* l = scripted ? nullptr : learn::library::find(apprentice::kFirstLesson))
+    {
+        const QString minutes = l->minutes > 0 ? QString(" About %1 minutes,").arg(l->minutes) : QString();
+        lesson = startChoice("Learn the basics: make a teddy bear",
+                             "A guided lesson:" + minutes + " in your own scene. Model it, unwrap it and paint it, with each step checked as you go.",
+                             page, layout);
+    }
+    else
+        log::info("First-run setup: no lesson with id '{}' is installed, so the lesson isn't offered", apprentice::kFirstLesson);
+    QRadioButton* sample = startChoice("Explore a sample scene", "The welcome page opens with the example scenes to pick from.", page, layout);
+    QRadioButton* empty = startChoice("Start with an empty scene", "Straight to work.", page, layout);
+    (lesson ? lesson : sample)->setChecked(true);
+    choice = [lesson, sample, empty] {
+        if (lesson && lesson->isChecked())
+            return std::string("lesson");
+        return std::string(sample->isChecked() ? "sample" : empty->isChecked() ? "empty" : "");
+    };
+
+    layout->addSpacing(12);
+    auto* keysTitle = new QLabel("Keys", page);
+    keysTitle->setFont(f);
+    layout->addWidget(keysTitle);
+    auto* keysHint = new QLabel("Pick the keys your hands already know. Change them any time in Preferences > Hotkeys.", page);
+    keysHint->setForegroundRole(QPalette::PlaceholderText);
+    keysHint->setWordWrap(true);
+    layout->addWidget(keysHint);
+    auto* keys = new QHBoxLayout;
+    auto* group = new QButtonGroup(page);
+    struct Choice
+    {
+        const char* label;
+        const char* tip;
+    };
+    const std::vector<Choice> choices = {
+        {"Lila (Maya)", "Lila's own keys, which follow Maya's: W, E and R to move, rotate and scale, Q to select, and marking menus."},
+        {"Blender", "Blender's keys for the common tools: G, R and S to move, rotate and scale, 1, 2 and 3 for components, E to extrude."},
+    };
+    for (int i = 0; i < int(choices.size()); ++i)
+    {
+        auto* b = new QPushButton(choices[i].label, page);
+        b->setCheckable(true);
+        b->setToolTip(choices[i].tip);
+        b->setMinimumWidth(90);
+        group->addButton(b, i);
+        keys->addWidget(b);
+    }
+    keys->addStretch(1);
+    // Someone who picked Blender's keys before sees that choice kept.
+    group->button(keymaps::active() == "Blender" ? 1 : 0)->setChecked(true);
+    layout->addLayout(keys);
+    applyKeys = [group] {
+        if (group->checkedId() != 1)
+        {
+            // Any other active keymap is the user's own, so it stays.
+            if (keymaps::active() == "Blender")
+                keymaps::use(keymaps::kDefaultName);
+            return;
+        }
+        const std::filesystem::path preset = paths::resourcesDir() / "keymaps" / "Blender.lilakeys";
+        try
+        {
+            std::string name = "Blender";
+            const std::vector<keymaps::Info> have = keymaps::list();
+            if (std::ranges::none_of(have, [](const keymaps::Info& k) { return k.name == "Blender"; }))
+                name = keymaps::importFrom(preset, "Blender");
+            keymaps::use(name);
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("Blender keys not set up: {}", e.what());
+        }
+    };
+    layout->addStretch(1);
+    return page;
+}
+} // namespace
+
+std::string firstRunStartChoice()
+{
+    return gStartChoice;
+}
+
+std::string runStartPage(QWidget* parent)
+{
+    // Unlike first-run setup, nothing here has to be answered: Esc or the close button just gets on with Lila.
+    QDialog dlg(parent);
+    dlg.setWindowTitle("Welcome to Lila");
+    dlg.setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
+    dlg.setWindowModality(Qt::ApplicationModal);
+    auto* layout = new QVBoxLayout(&dlg);
+    layout->setContentsMargins(20, 16, 20, 14);
+    std::function<std::string()> choiceOf;
+    std::function<void()> applyKeys;
+    layout->addWidget(makeStartPage(&dlg, choiceOf, applyKeys));
+    layout->addSpacing(8);
+    auto* buttons = new QDialogButtonBox(&dlg);
+    QPushButton* go = buttons->addButton("Start", QDialogButtonBox::AcceptRole);
+    go->setDefault(true);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    layout->addWidget(buttons);
+    const bool picked = dlg.exec() == QDialog::Accepted;
+    PrefStore::get().set("general", kStartPageShownPref, true);
+    if (!picked)
+    {
+        apprentice::setupChoice("dismissed", learn::library::find(apprentice::kFirstLesson) != nullptr);
+        return {};
+    }
+    const std::string choice = choiceOf();
+    applyKeys();
+    apprentice::setupChoice(choice, learn::library::find(apprentice::kFirstLesson) != nullptr);
+    return choice;
+}
+
+bool runFirstRunSetup(QWidget* parent)
+{
     SetupDialog dlg(parent);
     dlg.setWindowTitle("Welcome to Lila");
     dlg.setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
     dlg.setWindowModality(Qt::ApplicationModal);
     auto* layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(20, 16, 20, 14);
-    layout->addWidget(makeThemeChooser(&dlg));
-    layout->addSpacing(12);
-    layout->addWidget(makeTelemetryChoice(&dlg, false));
+    auto* pages = new QStackedWidget(&dlg);
+    auto* first = new QWidget(pages);
+    auto* firstLayout = new QVBoxLayout(first);
+    firstLayout->setContentsMargins(0, 0, 0, 0);
+    QWidget* chooser = makeThemeChooser(first);
+    firstLayout->addWidget(chooser);
+    firstLayout->addSpacing(12);
+    QCheckBox* usage = nullptr;
+    firstLayout->addWidget(makeTelemetryChoice(first, false, &usage));
+    pages->addWidget(first);
+    std::function<std::string()> startChoiceOf;
+    std::function<void()> applyKeys;
+    // Left out without the day-one lesson, and not marked as shown, so it comes up once the lesson is installed.
+    const bool startPage = apprentice::firstLessonInstalled();
+    if (startPage)
+        pages->addWidget(makeStartPage(pages, startChoiceOf, applyKeys));
+    layout->addWidget(pages);
     layout->addSpacing(8);
     auto* buttons = new QDialogButtonBox(&dlg);
-    QPushButton* go = buttons->addButton("Continue", QDialogButtonBox::AcceptRole);
+    QPushButton* back = buttons->addButton("Back", QDialogButtonBox::ResetRole);
+    back->hide();
+    QPushButton* go = buttons->addButton("Continue", QDialogButtonBox::ActionRole);
     go->setDefault(true);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     layout->addWidget(buttons);
+    auto basicPicked = [chooser] { return chooser->property(kBasicPicked).toBool(); };
+    auto labelGo = [go, basicPicked, pages] {
+        if (pages->currentIndex() == 1)
+            go->setText("Start");
+        else
+            go->setText(basicRenderer::needsRestart(basicPicked()) ? "Continue and Restart" : "Continue");
+    };
+    for (QRadioButton* radio : chooser->findChildren<QRadioButton*>())
+        QObject::connect(radio, &QRadioButton::toggled, go, labelGo);
+    QObject::connect(go, &QPushButton::clicked, &dlg, [&] {
+        // A restart for the renderer comes first; the start page waits for the next run's welcome instead.
+        if (!startPage || pages->currentIndex() == 1 || basicRenderer::needsRestart(basicPicked()))
+        {
+            dlg.accept();
+            return;
+        }
+        pages->setCurrentIndex(1);
+        back->show();
+        labelGo();
+    });
+    QObject::connect(back, &QPushButton::clicked, &dlg, [&] {
+        pages->setCurrentIndex(0);
+        back->hide();
+        labelGo();
+    });
+    labelGo();
     dlg.exec();
+    // Storing the answer is what starts collecting, so nothing is sent before it is given.
+    if (!PrefStore::get().isLocked("general", kTelemetryUsagePref))
+        PrefStore::get().set("general", kTelemetryUsagePref, usage->isChecked());
     setThemeChooserDone();
+    if (pages->currentIndex() == 1)
+    {
+        gStartChoice = startChoiceOf();
+        applyKeys();
+        PrefStore::get().set("general", kStartPageShownPref, true);
+        apprentice::setupChoice(gStartChoice, learn::library::find(apprentice::kFirstLesson) != nullptr);
+    }
+    // Basic left by a driver crash stays automatic, so a new driver brings the full renderer back.
+    if (!basicRenderer::needsRestart(basicPicked()))
+        return false;
+    basicRenderer::choose(basicPicked());
+    return true;
 }
 
 void askCrashReportsOnce(QWidget* parent)
@@ -1142,7 +1403,7 @@ void askCrashReportsOnce(QWidget* parent)
     title->setFont(f);
     layout->addWidget(title);
     auto* hint = new QLabel("Lila is made by one developer, and crash reports are how crashes get found and fixed. A report holds the call "
-                            "stack and a memory snapshot. Your name, computer name and file paths are removed. Change it any time in "
+                            "stack and a memory snapshot. Your name and computer name are blanked out of the file paths in it. Change it any time in "
                             "Preferences > General > Telemetry.",
                             &dlg);
     hint->setForegroundRole(QPalette::PlaceholderText);
@@ -1193,6 +1454,7 @@ void showTelemetrySettings(QWidget* parent)
 void applyTheme(QApplication& app)
 {
     app.setStyle(new NoAltMenuStyle(QStyleFactory::create("Fusion")));
+    menuColumns::install();
 
     PrefStore& prefs = PrefStore::get();
     std::error_code ec;

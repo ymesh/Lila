@@ -175,13 +175,13 @@ void registerSectionTool()
                   .label = "Section Tool",
                   .category = "Curves",
                   .run = [] { viewportTools::activate("curve.sectionTool"); },
-                  .doc = "Cuts the selected meshes (or every visible one) into curves along a line you drag across the view, kept live.",
+                  .doc = "Cuts the selected meshes (or every visible one) into curves along a line you drag across the view. The curves are live.",
                   .python = "lila.ui.run_action(\"curve.sectionTool\")"});
     actions::add({.id = "curve.contour",
                   .label = "Contour",
                   .category = "Curves",
                   .doc = "Slices the selected meshes into curves at evenly spaced planes along an axis (spacing or count in the option "
-                         "box), kept live.",
+                         "box). The curves are live.",
                   .python = ops::toPython("contour", json::object()),
                   .command = "contour",
                   .call = json::object()});

@@ -315,8 +315,8 @@ void registerPathCommands()
     using namespace pathstroke;
     ops::registerCommand({
         .name = "texPaintPath",
-        .doc = "Paint a stroke along a path on the surface: points [[x, y, z], ...] or [{position, in, out}, ...] in the mesh's object "
-               "space (Bezier handles; left out, they are smooth), or curve= a scene curve, projected onto the mesh. Dabs are spaced by "
+        .doc = "Paint a stroke along a path on the surface. The path is points [[x, y, z], ...] or [{position, in, out}, ...] in the mesh's "
+               "object space (Bezier handles, smooth when left out), or curve= a scene curve, projected onto the mesh. Dabs are spaced by "
                "the brush's spacing at radius (object units, default the brush's world radius). The path stays on the stroke, so "
                "texEditPath can move it later. Takes texPaintStroke's payload, brush, stencil and view. Returns texPaintStroke's result "
                "plus the path.",
@@ -324,7 +324,7 @@ void registerPathCommands()
         .flags = {{"points", "", T::List, nullptr, "Path points in the mesh's object space."},
                   {"curve", "", T::String, nullptr, "A scene curve to paint along instead of points."},
                   {"layer", "", T::String, nullptr, "The paint layer."},
-                  {"mesh", "", T::String, nullptr, "The painted mesh; default the first using the set's material."},
+                  {"mesh", "", T::String, nullptr, "The painted mesh. Default is the first using the set's material."},
                   {"radius", "", T::Float, nullptr, "Dab radius in object units."},
                   {"payload", "", T::Any, nullptr, "What the stroke writes (texPaintStroke's payload)."},
                   {"brush", "", T::Any, nullptr, "Brush settings."},

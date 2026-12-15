@@ -302,13 +302,13 @@ void registerVehicleTypes()
         eAttr("continuityB", kContinuity, 2, "Continuity with the second curve or mesh."),
         fAttr("bulgeB", 1.0, "How far the blend runs along the second end's tangent, in gaps.", 0.01, 10.0),
         bAttr("flipB", false, "Meet the second curve (or mesh) from the other side."),
-        iAttr("meshEdge", -1, "Border edge of the mesh to blend to; -1 uses the second curve.", -1.0),
+        iAttr("meshEdge", -1, "Border edge of the mesh to blend to. -1 uses the second curve.", -1.0),
         fAttr("meshEdgeT", 0.5, "Where along the border edge, 0 to 1.", 0.0, 1.0),
         {.name = "outCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrOutput | AttrHidden, .doc = "The blend curve."},
     };
     registerNode("curveBlend", "vector-bezier-arc",
                  "A blend curve between two curves (their ends or points along them) or a curve and a mesh border, with G0 to G3 "
-                 "continuity and bulge at each end; follows the curves as they move.",
+                 "continuity and bulge at each end. It follows the curves as they move.",
                  blend, [](const Node& n, std::vector<std::string>& w) { return blendRun(n, w); });
 
     std::vector<AttrDef> net;
@@ -316,14 +316,14 @@ void registerVehicleTypes()
     for (AttrDef a : {fAttr("tolerance", 0.1, "Curves closer than this meet, cm.", 1e-5), iAttr("spansU", 4, "Quads along the U curves between neighbouring V curves.", 1),
                       iAttr("spansV", 4, "Quads along the V curves between neighbouring U curves.", 1), bAttr("flip", false, "Flip the faces.")})
         net.push_back(a);
-    net.push_back(sAttr("uSlots", "Elements of curves forced into the U family, e.g. \"0 3\"; the rest sort themselves."));
+    net.push_back(sAttr("uSlots", "Elements of curves forced into the U family, e.g. \"0 3\". The rest sort themselves."));
     net.push_back(sAttr("vSlots", "Elements of curves forced into the V family."));
     net.push_back({.name = "outMesh", .shortName = "o", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden,
                    .doc = "The network surface."});
     net.push_back(warningOut());
     registerNode("curveNetwork", "grid",
-                 "A quad surface through a network of crossing curves (Gordon surface): the curves sort into two families and become "
-                 "edge loops; smooth across them; three-sided patches where one family meets at a point.",
+                 "A quad surface through a network of crossing curves (Gordon surface). The curves sort into two families and become "
+                 "edge loops. The surface is smooth across them and has three-sided patches where one family meets at a point.",
                  net, [](const Node& n, std::vector<std::string>& w) { return networkRun(n, w); });
 
     std::vector<AttrDef> bb = {meshIn("inMeshA", "Mesh holding side A."),

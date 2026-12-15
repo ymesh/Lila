@@ -552,7 +552,7 @@ void takeCameraPose(const json& node, const SetFn& set, const glm::dvec3& eye, c
     }
     for (const json& p : node.value("params", json::array()))
         if (p.value("id", "") == "view" && p.value("value", json()) == "cameraPosition")
-            log::warn("{}: the set has no baked position map, so Bounds Min and Max keep their values; bake the position map for Camera Position",
+            log::warn("{}: the set has no baked position map, so Bounds Min and Max keep their values. Bake the position map for Camera Position",
                       node.value("name", std::string("Fresnel")));
 }
 

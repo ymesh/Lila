@@ -95,7 +95,7 @@ Sockets randomSockets(const Group&, const GNode& n)
     case SocketType::Bool: s.inputs = {bounded(fin("probability", SocketType::Float, 0.5), 0.0, 1.0)}; break;
     default: s.inputs = {fin("min", t, 0.0), fin("max", t, 1.0)}; break;
     }
-    s.inputs.push_back(fin("id", SocketType::Int, nullptr, Implicit::Id, "Stable per-element key; defaults to the ID."));
+    s.inputs.push_back(fin("id", SocketType::Int, nullptr, Implicit::Id, "Stable per-element key. Defaults to the ID."));
     s.inputs.push_back(fin("seed", SocketType::Int, 0));
     s.outputs = {fout("value", t)};
     return s;
@@ -174,7 +174,7 @@ void isViewport()
         .type = "IsViewport",
         .label = "Is Viewport",
         .category = "Input",
-        .doc = "True while the viewport shows the result; false while it is exported, sent to Unreal or rendered. Switch on it to "
+        .doc = "True while the viewport shows the result. False while it is exported, rendered or going to Unreal. Switch on it to "
                "keep the viewport light and the output detailed.",
         .sockets = {.outputs = {out("isViewport", T::Bool)}},
         .exec = [](ExecContext& c) { c.out("isViewport", constantBool(scene::viewState::isViewport())); },
@@ -215,13 +215,13 @@ void objectInfo()
         .label = "Object Info",
         .category = "Input",
         .doc = "Another mesh or curve object's evaluated shape and transform. Its mesh (or splines) and world matrix are connected "
-               "into the modifier, so editing it re-evaluates this group. A curve comes out as curves; instance places it like world.",
+               "into the modifier, so editing it re-evaluates this group. A curve is output as curves, and instance places it like world.",
         .props = {prop("object", {}, "", "Name of the mesh or curve object."),
                   prop("transformSpace", {"original", "world", "instance"}, "original",
-                       "original keeps the mesh in its own space; world applies its world matrix; instance passes one instance "
+                       "original keeps the mesh in its own space. world applies its world matrix. instance passes one instance "
                        "of the mesh placed by its world matrix, which simulation nodes follow as a moving object."),
                   prop("relativeTo", {"world", "owner"}, "world",
-                       "world reads the object's transform as it is in the scene; owner reads it relative to the mesh this group "
+                       "world reads the object's transform as it is in the scene. owner reads it relative to the mesh this group "
                        "runs on (where it stood when the object was connected), so moving both together changes nothing.")},
         .sockets = {.outputs = {out("location", T::Vector), out("rotation", T::Rotation), out("scale", T::Vector), geoOut("geometry")}},
         .exec =

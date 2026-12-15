@@ -538,6 +538,140 @@ TEST_CASE("buildings: no two faces of a building, or of neighbours across a part
     }
 }
 
+TEST_CASE("buildings: corner boards wrap each outer corner without lying over another face")
+{
+    Style st = styles().at("residential");
+    st.corner = "board";
+    st.cornerWidth = 14.0;
+    const auto r = generate(rect(0, 0, 1200, 900, 2, {0, 2, 2, 2}, 0x71), st, {});
+    int boards = 0;
+    for (size_t f = 0; f < r->shell.sizes.size(); ++f)
+        boards += r->shell.part[f] == PartPilaster;
+    CHECK(boards >= 4 * 2 * 3);
+    std::vector<FlatFace> faces;
+    facesOf(*r, 0, faces);
+    const std::vector<std::string> bad = coplanarOverlaps(faces);
+    for (size_t k = 0; k < std::min<size_t>(bad.size(), 8); ++k)
+        MESSAGE(bad[k]);
+    CHECK(bad.empty());
+}
+
+TEST_CASE("buildings: a gable roof's fascias and verges carry the band across their depth")
+{
+    Style st = styles().at("residential");
+    st.roof = "gable";
+    st.roofThickness = 20.0;
+    st.overhang = 60.0;
+    st.pitch = 30.0;
+    const auto r = generate(rect(0, 0, 1200, 800, 2, {0, 2, 2, 2}, 0x72), st, {});
+    double v0, v1;
+    trimRange(TrimBand, v0, v1);
+    int fascias = 0;
+    for (size_t f = 0, off = 0; f < r->shell.sizes.size(); off += r->shell.sizes[f], ++f)
+    {
+        if (r->shell.trim[f] != TrimBand || r->shell.part[f] != PartCornice)
+            continue;
+        // The fascia's faces, not the thin bevel strips along their edges: area over the longest side is the width across.
+        Vec3 n{0.0};
+        double longest = 0.0;
+        for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+        {
+            const Vec3 p = r->shell.pts[off + k], q = r->shell.pts[off + (k + 1) % r->shell.sizes[f]];
+            n += glm::cross(p, q);
+            longest = std::max(longest, glm::length(q - p));
+        }
+        if (0.5 * glm::length(n) / std::max(longest, 1e-6) < 6.0)
+            continue;
+        float lo = 1e9f, hi = -1e9f;
+        for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+            lo = std::min(lo, r->shell.uvs[off + k].y), hi = std::max(hi, r->shell.uvs[off + k].y);
+        ++fascias;
+        CHECK(hi - lo > 0.4 * (v1 - v0));
+    }
+    CHECK(fascias >= 4);
+}
+
+TEST_CASE("buildings: a home's nameplates carry its household's name")
+{
+    Spec s = rect(0, 0, 1200, 900, 2, {0, 2, 2, 2}, 0x73);
+    s.household = "Kanemura";
+    int plates = 0;
+    for (auto [id, st] : styles())
+    {
+        st.doorClutter = 1.0;
+        const auto r = generate(s, st, {});
+        for (const Module& m : r->modules)
+            if (m.type == "facade.nameplate")
+            {
+                ++plates;
+                CHECK(m.data.value("text", std::string()) == "Kanemura");
+            }
+    }
+    CHECK(plates > 0);
+}
+
+TEST_CASE("buildings: neighbours close by share one lot wall on the line between them")
+{
+    Style st = styles().at("residential");
+    st.perimeterWall = 140.0;
+    st.walledShare = 1.0;
+    st.gate = false;
+    std::vector<Spec> specs = {rect(0, 0, 1000, 1000, 2, {0, 2, 2, 2}, 0x81), rect(1600, 0, 1000, 1000, 2, {0, 2, 2, 2}, 0x82)};
+    measureClearance(specs);
+    int fromA = 0, fromB = 0;
+    for (int k = 0; k < 2; ++k)
+    {
+        const auto r = generate(specs[size_t(k)], st, {});
+        for (const Module& m : r->modules)
+            if (m.type.starts_with("wall.perimeter") && std::abs(m.origin.x - 1300.0) < 5.0)
+                ++(k == 0 ? fromA : fromB);
+    }
+    CHECK(fromA + fromB > 0);
+    CHECK((fromA == 0 || fromB == 0));
+}
+
+TEST_CASE("buildings: a facade edge too short for openings is still walled")
+{
+    const Style& st = styles().at("residential");
+    Spec s = rect(0, 0, 1000, 800, 2);
+    // A 10 cm chamfer at one corner.
+    s.footprint = {{0, 0}, {990, 0}, {1000, 10}, {1000, 800}, {0, 800}};
+    s.sides = {0, 2, 2, 2, 2};
+    const auto r = generate(s, st, {});
+    // A wall face on the chamfer: every corner on the cut, facing out along it.
+    bool walled = false;
+    for (size_t f = 0, off = 0; f < r->shell.sizes.size(); off += r->shell.sizes[f], ++f)
+    {
+        bool on = true;
+        Vec3 n{0.0};
+        for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+        {
+            const Vec3 p = r->shell.pts[off + k], q = r->shell.pts[off + (k + 1) % r->shell.sizes[f]];
+            on = on && p.x > 989.9 && p.z < 10.1 && std::abs((p.x - 990.0) - p.z) < 0.1;
+            n += glm::cross(p, q);
+        }
+        walled = walled || (on && std::abs(n.y) < 1e-3 * glm::length(n));
+    }
+    CHECK(walled);
+}
+
+TEST_CASE("buildings: a gable roof's gutters stop at its verges")
+{
+    Style st = styles().at("residential");
+    st.roof = "gable";
+    st.overhang = 50.0;
+    st.gutters = 1.0;
+    const auto r = generate(rect(0, 0, 1200, 800, 2, {0, 2, 2, 2}, 0x74), st, {});
+    int gutters = 0;
+    for (const Module& m : r->modules)
+        if (m.type == "roof.gutter")
+        {
+            ++gutters;
+            CHECK(m.size.x <= 1200.0 + 2.0 * 50.0 + 0.1);
+        }
+    CHECK(gutters == 2);
+}
+
 TEST_CASE("buildings: bay rhythm: blank piers on street fronts, sparser side walls, none facing a neighbour close by")
 {
     const Style& st = styles().at("residential");
@@ -595,4 +729,232 @@ TEST_CASE("buildings: parapets and cornices stop short of a party wall and mitre
         }
         CHECK(parapets > 0);
     }
+}
+
+TEST_CASE("buildings: a parapet over a lower neighbour's roof overlaps none of its faces")
+{
+    for (const auto& [id, st] : styles())
+    {
+        CAPTURE(id);
+        Spec a = rect(0, 0, 1400, 1000, 4, {0, 1, 2, 2}, 0x61);
+        Spec b = rect(1400, 0, 900, 1000, 1, {0, 2, 2, 1}, 0x62);
+        a.top = 4 * 320.0;
+        b.top = 320.0;
+        std::vector<Spec> specs = {a, b};
+        measureClearance(specs);
+        std::vector<FlatFace> faces;
+        for (size_t k = 0; k < specs.size(); ++k)
+            facesOf(*generate(specs[k], st, {}), int(k), faces);
+        const std::vector<std::string> bad = coplanarOverlaps(faces);
+        for (size_t k = 0; k < std::min<size_t>(bad.size(), 4); ++k)
+            MESSAGE(bad[k]);
+        CHECK(bad.empty());
+    }
+}
+
+TEST_CASE("buildings: a party wall standing clear above a lower neighbour carries the parapet along its top")
+{
+    for (const double neighbour : {1e9, 300.0})
+    {
+        CAPTURE(neighbour);
+        Spec s = rect(0, 0, 1400, 1000, 4, {0, 1, 2, 2}, 0x72);
+        s.clearance = {2000.0, 0.0, 2000.0, 2000.0};
+        s.neighbourTop = {1e9, neighbour, 1e9, 1e9};
+        const auto r = generate(s, styles().at("colonial"), {});
+        // A parapet face running along the party side: every corner within the parapet's depth of x = 1400.
+        bool onParty = false;
+        for (size_t f = 0, off = 0; f < r->shell.sizes.size(); off += r->shell.sizes[f], ++f)
+        {
+            if (r->shell.part[f] != PartParapet)
+                continue;
+            bool along = true;
+            double z0 = 1e9, z1 = -1e9;
+            for (uint32_t k = 0; k < r->shell.sizes[f]; ++k)
+            {
+                along = along && r->shell.pts[off + k].x > 1370.0;
+                z0 = std::min(z0, double(r->shell.pts[off + k].z));
+                z1 = std::max(z1, double(r->shell.pts[off + k].z));
+            }
+            onParty = onParty || (along && z1 - z0 > 500.0);
+        }
+        CHECK(onParty == (neighbour < 1e9));
+    }
+}
+
+TEST_CASE("buildings: a sampled ground patch round the lot puts what stands on the lot on the real ground")
+{
+    Spec s = rect(0, 0, 1200, 900, 2, {0, 2, 2, 2});
+    // Ground falling 40 cm a metre towards -z, past the footprint: what the corners alone can't tell.
+    s.patchOrigin = {-1200.0, -1200.0};
+    s.patchCell = 200.0;
+    s.patchW = 19;
+    s.patchH = 17;
+    for (int z = 0; z < s.patchH; ++z)
+        for (int x = 0; x < s.patchW; ++x)
+            s.patch.push_back(int32_t(std::lround(0.4 * (s.patchOrigin.y + z * s.patchCell))));
+    s.cornerGround = {s.groundAt({0, 0}), s.groundAt({1200, 0}), s.groundAt({1200, 900}), s.groundAt({0, 900})};
+    s.ground = *std::min_element(s.cornerGround.begin(), s.cornerGround.end());
+    s.highGround = *std::max_element(s.cornerGround.begin(), s.cornerGround.end());
+    CHECK(s.groundAt({600.0, -1000.0}) == doctest::Approx(-400.0));
+    const Spec back = Spec::fromJson(s.toJson());
+    CHECK(back.patch == s.patch);
+    CHECK(back.groundAt({600.0, -1000.0}) == doctest::Approx(-400.0));
+
+    Style st = styles().at("residential");
+    st.perimeterWall = 140.0;
+    st.walledShare = 1.0;
+    st.gate = true;
+    st.footClutter = 1.0;
+    Edits worn;
+    worn.condition = 0.9;
+    int checked = 0;
+    const auto made = generate(s, st, worn);
+    for (const Module& m : made->modules)
+        if (m.type == "gate" || m.type.rfind("prop.clutter.", 0) == 0 || m.type.rfind("prop.yard.", 0) == 0)
+        {
+            ++checked;
+            CHECK(m.origin.y == doctest::Approx(s.groundAt({m.origin.x, m.origin.z})).epsilon(0.001));
+        }
+    CHECK(checked > 3);
+    // Lot walls step down the slope: several pieces, none standing above the ground at either end.
+    int pieces = 0;
+    for (const Module& m : made->modules)
+        if (m.type == "wall.perimeter")
+        {
+            ++pieces;
+            const Vec3 half = m.x * (0.5 * m.size.x);
+            CHECK(m.origin.y <= s.groundAt({m.origin.x - half.x, m.origin.z - half.z}) + 0.01);
+            CHECK(m.origin.y <= s.groundAt({m.origin.x + half.x, m.origin.z + half.z}) + 0.01);
+        }
+    CHECK(pieces > 4);
+    // A post at each turn of the wall, standing on the ground.
+    int posts = 0;
+    for (const Module& m : made->modules)
+        if (m.type == "wall.post")
+        {
+            ++posts;
+            CHECK(m.origin.y <= s.groundAt({m.origin.x, m.origin.z}) + 0.01);
+        }
+    CHECK(posts >= 2);
+    // No prop on the ground stands inside a lot wall, post or gate.
+    auto across = [](const Module& m, const Vec3& p) {
+        const Vec3 d = p - m.origin;
+        return std::abs(glm::dot(d, m.x)) < m.size.x * 0.5 && std::abs(glm::dot(d, m.z)) < m.size.z * 0.5;
+    };
+    for (const Module& w : made->modules)
+        if (w.type.starts_with("wall.perimeter") || w.type == "wall.post" || w.type == "gate")
+            for (const Module& m : made->modules)
+                if (m.type.starts_with("prop.") || m.type == "plant.potted")
+                {
+                    CAPTURE(m.type);
+                    CHECK(!across(w, m.origin));
+                }
+}
+
+TEST_CASE("buildings: run-down buildings board over some windows when the style allows it, new ones none")
+{
+    Style st = styles().at("residential");
+    const Spec s = rect(0, 0, 2400, 1600, 3, {0, 2, 2, 2});
+    Edits derelict, fresh;
+    derelict.condition = 1.0;
+    fresh.condition = 0.05;
+    auto count = [](const Result& r, const char* type) {
+        return std::count_if(r.modules.begin(), r.modules.end(), [&](const Module& m) { return m.type == type; });
+    };
+    CHECK(count(*generate(s, st, derelict), "window.boards") == 0);
+    st.boardedWindows = 1.0;
+    const auto worn = generate(s, st, derelict);
+    const auto windows = count(*worn, st.windowKind.c_str());
+    CAPTURE(windows);
+    CHECK(count(*worn, "window.boards") > 0);
+    CHECK(count(*worn, "window.boards") < windows);
+    CHECK(count(*generate(s, st, fresh), "window.boards") == 0);
+}
+
+TEST_CASE("buildings: condition comes from wealth and era unless set, and picks the clutter round the walls")
+{
+    Style st = styles().at("residential");
+    Spec s = rect(0, 0, 2400, 1600, 2, {0, 2, 2, 2});
+    s.wealth = 2;
+    CHECK(std::string(conditionBand(conditionOf(s, {}, st))) == "new");
+    s.wealth = 1;
+    CHECK(std::string(conditionBand(conditionOf(s, {}, st))) == "lived");
+    s.wealth = 0;
+    s.era = "early";
+    CHECK(std::string(conditionBand(conditionOf(s, {}, st))) == "rundown");
+    Edits set;
+    set.condition = 0.05;
+    CHECK(conditionOf(s, set, st) == doctest::Approx(0.05));
+
+    auto clutter = [](const Result& r, const std::string& prefix) {
+        int n = 0;
+        for (const Module& m : r.modules)
+            n += m.type.rfind(prefix, 0) == 0;
+        return n;
+    };
+    // Off in a style without footClutter.
+    st.footClutter = 0.0;
+    CHECK(clutter(*generate(s, st, {}), "prop.clutter.") == 0);
+
+    // A run-down house gathers far more than a new one, all of its band, and none in front of the door.
+    st.footClutter = 1.0;
+    Edits rundown, fresh;
+    rundown.condition = 0.9;
+    fresh.condition = 0.05;
+    const auto worn = generate(s, st, rundown);
+    const auto kept = generate(s, st, fresh);
+    CHECK(clutter(*worn, "prop.clutter.rundown") > clutter(*kept, "prop.clutter.new") + 3);
+    CHECK(clutter(*worn, "prop.clutter.new") == 0);
+    CHECK(clutter(*worn, "prop.yard.rundown") > 0);
+    for (const Module& m : worn->modules)
+        if (m.type.rfind("prop.", 0) == 0 && m.type.find("clutter") != std::string::npos)
+            CHECK(glm::length(Vec2(m.origin.x, m.origin.z) - s.entrances[0]) >= 180.0);
+    // Better kept is cleaner.
+    CHECK(kept->palette.dirt <= worn->palette.dirt);
+}
+
+TEST_CASE("buildings: lot walls by kind, parked cars and ivy keep clear of the doors")
+{
+    Style st = styles().at("residential");
+    st.perimeterWall = 140.0;
+    st.gate = true;
+    st.walledShare = 1.0;
+    st.perimeterKinds = {{"hedge", 1.0}};
+    st.parking = 1.0;
+    st.ivy = 1.0;
+    st.footClutter = 1.0;
+    int cars = 0, ivy = 0;
+    for (uint64_t seed = 1; seed <= 24; ++seed)
+    {
+        Spec s = rect(0, 0, 1400, 1000, 1, {0, 2, 2, 2}, 0x500 + seed);
+        s.setbackFront = s.setbackSide = 500.0;
+        Edits worn;
+        worn.condition = 0.95;
+        const auto r = generate(s, st, worn);
+        std::vector<Vec2> doors;
+        for (const Module& m : r->modules)
+            if (m.type.rfind("door", 0) == 0 && m.origin.y < 150.0)
+                doors.push_back({m.origin.x, m.origin.z});
+        for (const Module& m : r->modules)
+        {
+            if (m.type.rfind("wall.perimeter", 0) == 0)
+                CHECK(m.type == "wall.perimeter.hedge");
+            const Vec2 at(m.origin.x, m.origin.z);
+            if (m.type == "vehicle.car")
+            {
+                ++cars;
+                for (const Vec2& d : doors)
+                    CHECK(glm::length(at - d) >= 300.0);
+            }
+            if (m.type == "facade.ivy")
+            {
+                ++ivy;
+                for (const Vec2& d : doors)
+                    CHECK(glm::length(at - d) >= 250.0);
+                CHECK(m.origin.y + m.size.y <= r->lo.y + 2000.0);
+            }
+        }
+    }
+    CHECK(cars > 0);
+    CHECK(ivy > 0);
 }

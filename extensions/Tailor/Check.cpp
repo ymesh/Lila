@@ -128,7 +128,7 @@ std::vector<PatternIssue> checkPattern(const Garment& g, const Body* body)
                     "The sleeve will pull the armhole in. Widen the sleeve at the bicep or raise the cap until it is 1 to 4 cm longer.");
             else if (ease > 0.06f && ease < 0.15f)
                 add(PatternIssue::Warning, -1, int(s), "Sleeve cap has " + cmText(cap - hole) + " of ease (" + pct(ease) + ")",
-                    "Too much to ease in smoothly except in wool; it will pucker. Lower the cap, or gather it on purpose as a puff.");
+                    "That is too much to ease in smoothly except in wool, so it will pucker. Lower the cap, or gather it on purpose as a puff.");
             else if (ease >= 0.15f)
                 add(PatternIssue::Info, -1, int(s), "Sleeve cap gathers " + cmText(cap - hole) + " into the armhole",
                     "A gathered cap (puff, leg-of-mutton). For a smooth set-in sleeve keep the ease at 1 to 4 cm.");
@@ -153,7 +153,7 @@ std::vector<PatternIssue> checkPattern(const Garment& g, const Body* body)
                 const float need = body->shoulderWidth * 0.5f + 0.04f;
                 if (tipX < need)
                     add(PatternIssue::Warning, -1, int(s), "The sleeve cap is low and flat but the shoulder ends at the shoulder point",
-                        "A flat cap is a dropped-shoulder sleeve: carry the shoulder line about " + cmText(need + 0.04f - tipX) +
+                        "A flat cap is a dropped-shoulder sleeve. Extend the shoulder line about " + cmText(need + 0.04f - tipX) +
                             " past the shoulder point and lower the armhole to match, or raise the cap for a set-in sleeve.");
             }
             continue;
@@ -163,7 +163,7 @@ std::vector<PatternIssue> checkPattern(const Garment& g, const Body* body)
         {
             if (ratio >= 0.15f)
                 add(PatternIssue::Info, -1, int(s), "Seam " + std::to_string(s) + " gathers " + cmText(std::max(la, lb)) + " into " + cmText(std::min(la, lb)),
-                    "Intended gathers are fine; otherwise make both sides the same length.");
+                    "Intended gathers are fine. Otherwise make both sides the same length.");
         }
         else if (diff > 0.01f && ratio > 0.02f)
             add(PatternIssue::Warning, -1, int(s), "Seam " + std::to_string(s) + " sides differ by " + cmText(diff),
@@ -208,7 +208,7 @@ std::vector<PatternIssue> checkPattern(const Garment& g, const Body* body)
                     "It can't close round the body. Add width to the side seams, or use a stretch fabric and expect it to pull.");
             else if (ease < 0.04f)
                 add(PatternIssue::Warning, -1, -1, "Only " + cmText(girth - body->chest) + " of ease round the chest",
-                    "Woven fabric needs about 8 cm to move in; this fits only a knit. Add width at the side seams.");
+                    "Woven fabric needs about 8 cm to move in, and this fits only a knit. Add width at the side seams.");
         }
     }
     return out;

@@ -15,6 +15,7 @@
 #include "tex/Evaluate.h"
 #include "tex/Expressions.h"
 #include "tex/Generators.h"
+#include "tex/GraphLayout.h"
 #include "tex/Interop.h"
 #include "tex/Layers.h"
 #include "tex/PainterImport.h"
@@ -98,7 +99,7 @@ void fillBakeBounds(GNode& n, const SetSettings& s, const char* cmd)
         // Unset bounds follow live maps while they feed the set.
         if (liveMeshMapMeta(s.bakeProject, "position").is_object())
             return;
-        log::warn("{}: {} has no baked position map to take its bounds from, so it treats the mesh's bounds as a cube; bake Position, "
+        log::warn("{}: {} has no baked position map to take its bounds from, so it treats the mesh's bounds as a cube. Bake Position, "
                   "then set Bounds Min and Max", cmd, n.name);
         return;
     }
@@ -305,7 +306,7 @@ json mergeSettings(const SetSettings& base, const json& changes, const char* cmd
     if (!changes.is_object())
         throw CommandError(std::string(cmd) + ": settings must be a dict");
     if (changes.contains("material"))
-        throw CommandError(std::string(cmd) + ": a texture set has no material; a material picks the set (its Texture Set, "
+        throw CommandError(std::string(cmd) + ": a texture set has no material. A material picks the set (its Texture Set, "
                            "texCreateSet materials=, or setMaterialTexture textureSet= for one map)");
     json merged = base.toJson();
     for (auto& [k, v] : changes.items())
@@ -396,29 +397,6 @@ bool parseSpecLink(const json& l, GLink& out)
     return false;
 }
 
-/** Columns by longest path from a source, for nodes the spec gave no position. */
-void layoutColumns(Graph& g, const std::set<std::string>& placed)
-{
-    std::map<std::string, int> depth;
-    std::function<int(const std::string&, int)> d = [&](const std::string& n, int guard) -> int {
-        if (auto it = depth.find(n); it != depth.end())
-            return it->second;
-        int best = 0;
-        if (guard < 256)
-            for (const GLink& l : g.links)
-                if (l.toNode == n)
-                    best = std::max(best, d(l.fromNode, guard + 1) + 1);
-        return depth[n] = best;
-    };
-    std::map<int, int> rows;
-    for (GNode& n : g.nodes)
-        if (!placed.contains(n.name))
-        {
-            int col = d(n.name, 0);
-            n.position = {double(col) * 240.0 - 600.0, double(rows[col]++) * 170.0};
-        }
-}
-
 /**
  * A set's graph from a compact spec ({nodes, links}), with a Material Output named Output added when the spec has none.
  * Every problem goes to errors, each naming the valid choices, so one call reports them all.
@@ -429,7 +407,7 @@ Graph graphFromSpec(const json& spec, const std::string& setName, const SetSetti
     g.name = setName;
     g.description = spec.value("description", std::string());
     const ChannelList extra = extraChannels(s);
-    std::set<std::string> placed;
+    layout::Positions placed;
     const json nodes = spec.value("nodes", json::array());
     if (!nodes.is_array())
         errors.push_back("nodes must be a list");
@@ -472,7 +450,7 @@ Graph graphFromSpec(const json& spec, const std::string& setName, const SetSetti
         if (auto p = nj.find("position"); p != nj.end() && p->is_array() && p->size() == 2)
         {
             n.position = {(*p)[0].get<double>(), (*p)[1].get<double>()};
-            placed.insert(n.name);
+            placed[n.name] = n.position;
         }
         g.nodes.push_back(n);
         GNode& stored = g.nodes.back();
@@ -562,7 +540,8 @@ Graph graphFromSpec(const json& spec, const std::string& setName, const SetSetti
     }
     if (gn::hasCycle(gn::withPortalLinks(g.nodes, g.links)))
         errors.push_back("the links make a cycle");
-    layoutColumns(g, placed);
+    layout::arrange(g);
+    layout::keep(g, placed);
     return g;
 }
 } // namespace
@@ -851,8 +830,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texDriveValue",
-        .doc = "Make a node's number parameter keyable: texDriveValue(set, 'Sequence.speed') adds a keyable attribute to the texture "
-               "set that drives it from then on, so it keys in the Channel Box and Graph Editor like any channel. remove=True "
+        .doc = "Make a node's number parameter keyable. texDriveValue(set, 'Sequence.speed') adds a keyable attribute to the texture "
+               "set that drives it from then on. You key it in the Channel Box and Graph Editor like any channel. remove=True "
                "deletes the attribute and leaves the parameter at its current value. Returns the attribute's plug.",
         .positionalDoc = "set node.param",
         .flags = {{"remove", "", T::Bool, false, "Stop driving the parameter and delete its attribute."}},
@@ -927,12 +906,13 @@ void registerCommands()
     ops::registerCommand({
         .name = "texSetExpression",
         .doc = "Compute a node's number parameter (or unlinked number input) from an expression instead of its value: texSetExpression(set, 'Noise.scale', "
-               "string='Tiles.count * 2'). Same syntax as plug expressions (the expression command): numbers, Node.param for another "
-               "node's parameter or unlinked input in the same graph, input.name for an exposed input of the graph, time (seconds) "
-               "and frame, + - * / % **, comparisons, and/or/not, `a if c else b` and the expression command's functions. An empty "
+               "string='Tiles.count * 2'). The syntax is the same as plug expressions (the expression command). Use numbers, time "
+               "(seconds) and frame. Use Node.param for another node's parameter or unlinked input in the same graph, and input.name "
+               "for an exposed input of the graph. You also have + - * / % **, comparisons, and/or/not, `a if c else b` and the "
+               "expression command's functions. An empty "
                "string or remove=True takes the expression away and keeps the value it computed. Returns the value it computes now.",
         .positionalDoc = "set node.param",
-        .flags = {{"string", "s", T::String, nullptr, "The expression; a leading = is optional."},
+        .flags = {{"string", "s", T::String, nullptr, "The expression. A leading = is optional."},
                   {"remove", "", T::Bool, false, "Take the expression away."}},
         .run = [](const Args& a) -> json {
             auto [nn, id] = splitPlug(positionalString(a, 1, "texSetExpression", "node.param"), "texSetExpression");
@@ -1041,7 +1021,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texSetTies",
-        .doc = "Replace a texture set's zip ties, shaped as gnSetTies takes them. Display only; links not in the graph are dropped, "
+        .doc = "Replace a texture set's zip ties, shaped as gnSetTies takes them. Display only. Links not in the graph are dropped, "
                "and so is a tie left with fewer than two. Returns how many ties the graph has.",
         .positionalDoc = "set ties",
         .run = [](const Args& a) -> json {
@@ -1092,7 +1072,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "texSetNodeLabel",
         .doc = "Show a node under its own title on the canvas, as gnSetNodeLabel does: texSetNodeLabel(set, 'Noise', 'Rust Breakup'). The "
-               "node keeps its name; an empty label shows the node type's again.",
+               "node keeps its name. An empty label shows the node type's again.",
         .positionalDoc = "set node label",
         .run = [](const Args& a) -> json {
             if (a.positional.size() < 3 || !a.positional[2].is_string())
@@ -1122,7 +1102,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texSetFrames",
-        .doc = "Replace a texture set's frames, shaped as gnSetFrames takes them (a frame with text is a note). Display only; names not "
+        .doc = "Replace a texture set's frames, shaped as gnSetFrames takes them (a frame with text is a note). Display only. Names not "
                "in the graph are dropped. Returns how many frames there are.",
         .positionalDoc = "set frames",
         .run = [](const Args& a) -> json {
@@ -1182,7 +1162,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texPasteNodes",
-        .doc = "Add nodes from texCopyNodes text, centred at position; names are made unique. Returns the new names.",
+        .doc = "Add nodes from texCopyNodes text, centred at position. Names are made unique. Returns the new names.",
         .positionalDoc = "set text",
         .flags = {{"position", "", T::List, json::array({0, 0}), "[x, y] canvas centre for the pasted nodes."}},
         .run = [](const Args& a) -> json {
@@ -1262,7 +1242,7 @@ void registerCommands()
         .doc = "Build a material's texture graph from a compact spec, creating its texture set when it doesn't exist: {material, "
                "set, settings, description, nodes: [{name, type, params: {...}, values: {...}, position}], links: "
                "['A.out -> Output.baseColor', ...]}. The set defaults to the one bound to the material, else <material>Tex without the material's M_ prefix. A Material Output named Output is added "
-               "when missing; positions are laid out when omitted. Nothing changes unless the whole spec is valid; the error lists "
+               "when missing, and positions are laid out when omitted. Nothing changes unless the whole spec is valid. The error lists "
                "every problem with the valid names. Returns the set, the material, the channels the graph drives and any compile "
                "error.",
         .positionalDoc = "spec",
@@ -1287,7 +1267,7 @@ void registerCommands()
                                      : material.empty()   ? std::string()
                                                           : defaultSetName(material);
             if (!gn::validIdentifier(name))
-                throw CommandError("texBuildGraph: set '" + name + "' isn't a valid name (letters, digits, underscores); give material or set");
+                throw CommandError("texBuildGraph: set '" + name + "' isn't a valid name (letters, digits, underscores). Give material or set");
             // Nodes share one namespace, so a set can't be named like its material.
             if (material == name)
                 throw CommandError("texBuildGraph: the set and its material can't both be named " + name + "; leave set out to get " + defaultSetName(name));
@@ -1299,7 +1279,7 @@ void registerCommands()
             if (spec.contains("settings"))
                 settings = SetSettings::fromJson(mergeSettings(settings, spec["settings"], "texBuildGraph"));
             if (a.has("assign") && material.empty())
-                throw CommandError("texBuildGraph: assign needs a material; add \"material\" to the spec");
+                throw CommandError("texBuildGraph: assign needs a material. Add \"material\" to the spec");
 
             std::vector<std::string> errors;
             Graph g = graphFromSpec(spec, name, settings, errors);
@@ -1348,8 +1328,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texGraphInfo",
-        .doc = "A texture set's graph (or, as \"Set/Group\", one of its node groups): definition, settings, nodes with resolved ports, "
-               "parameters and values, and the set graph's evaluation plan (passes, buffers, structure hash) or compile error.",
+        .doc = "A texture set's graph (or, as \"Set/Group\", one of its node groups). It has the definition, settings and nodes with resolved "
+               "ports, parameters and values. It also has the set graph's evaluation plan (passes, buffers, structure hash) or compile error.",
         .positionalDoc = "set",
         .flags = {{"source", "", T::Bool, false, "Include each pass's Slang source."}},
         .undoable = false,
@@ -1404,8 +1384,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texNodeTypes",
-        .doc = "The texture node library: type, label, category, kind, tier, description, search keywords and variants (an operation's "
-               "options, each {label, values} to set on the new node) of each. With linkType, only nodes that can "
+        .doc = "The texture node library. Each node has type, label, category, kind, tier, description and search keywords. Its variants "
+               "are an operation's options, each {label, values} to set on the new node. With linkType, lists only nodes that can "
                "take a link from (or, with linkInput, give one to) a port of that type, each with the socket it would use.",
         .flags = {{"linkType", "", T::String, nullptr, "Port type of a dragged link's loose end."},
                   {"linkInput", "", T::Bool, false, "The drag started at an input, so the node needs a matching output."},
@@ -1454,14 +1434,14 @@ void registerCommands()
     ops::registerCommand({
         .name = "texEvaluate",
         .doc = "Evaluate a texture set and write its channels as images, on the GPU when there is one (else on the CPU). Returns the files, "
-               "pass count, time, how many kernels compiled or came from the cache, and the backend used.",
+               "pass count, time and backend used. Also returns how many kernels compiled or came from the cache.",
         .positionalDoc = "set",
-        .flags = {{"channels", "", T::List, nullptr, "Channel names; all when left out."},
+        .flags = {{"channels", "", T::List, nullptr, "Channel names. Uses all when left out."},
                   presetFlag({"resolution", "", T::Int, nullptr, "Width and height, overriding the tiles'.", {}, {}, 1.0}, kTextureSizePresets),
-                  {"folder", "", T::String, nullptr, "Output folder; relative ones resolve like bake folders. Default textures/<set>."},
+                  {"folder", "", T::String, nullptr, "Output folder. Relative ones resolve like bake folders. Default textures/<set>."},
                   {"format", "", T::String, "png", "png, exr, tga or tif.", {"png", "exr", "tga", "tif"}},
                   {"bits", "", T::Int, 0, "8, 16 or 32; 0 uses each channel's.", {}, {}, 0.0, 32.0},
-                  {"backend", "", T::String, nullptr, "gpu or cpu; the GPU when left out and the renderer can run.", {"gpu", "cpu"}}},
+                  {"backend", "", T::String, nullptr, "gpu or cpu. Uses the GPU when left out and the renderer can run.", {"gpu", "cpu"}}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Node& n = setNode(positionalString(a, 0, "texEvaluate", "texture set"), "texEvaluate");
@@ -1486,20 +1466,20 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texExportFlipbook",
-        .doc = "Write an animated texture set as flipbook sheets, one per channel: the set evaluated at each scene frame of the range "
-               "(Image Sequence nodes, keyed parameters), laid out left to right then top to bottom. For engine materials that step "
+        .doc = "Write an animated texture set as flipbook sheets, one per channel. The set is evaluated at each scene frame of the range "
+               "(Image Sequence nodes, keyed parameters) and frames go left to right, then top to bottom. For engine materials that step "
                "through a sheet (Unreal's MF_LilaFlipbook, a SubUV texture). Returns the files, columns, rows, frames and fps.",
         .positionalDoc = "set",
-        .flags = {{"startFrame", "", T::Float, nullptr, "First scene frame; the playback range's start when left out."},
-                  {"endFrame", "", T::Float, nullptr, "Last scene frame; the playback range's end when left out."},
+        .flags = {{"startFrame", "", T::Float, nullptr, "First scene frame. Uses the playback range's start when left out."},
+                  {"endFrame", "", T::Float, nullptr, "Last scene frame. Uses the playback range's end when left out."},
                   {"step", "", T::Float, 1.0, "Scene frames between cells: 2 writes every other frame.", {}, {}, 0.01},
                   {"columns", "", T::Int, 0, "Cells per row; 0 makes the sheet as near square as the frames go.", {}, {}, 0.0, 256.0},
                   presetFlag({"cellSize", "", T::Int, 256, "One frame's width in the sheet.", {}, {}, 4.0}, kTextureSizePresets),
-                  {"channels", "", T::List, nullptr, "Channel names; all when left out."},
-                  {"folder", "", T::String, nullptr, "Output folder; relative ones resolve like bake folders. Default textures/<set>."},
+                  {"channels", "", T::List, nullptr, "Channel names. Uses all when left out."},
+                  {"folder", "", T::String, nullptr, "Output folder. Relative ones resolve like bake folders. Default textures/<set>."},
                   {"format", "", T::String, "png", "png, exr, tga or tif.", {"png", "exr", "tga", "tif"}},
                   {"bits", "", T::Int, 0, "8, 16 or 32; 0 uses each channel's.", {}, {}, 0.0, 32.0},
-                  {"backend", "", T::String, nullptr, "gpu or cpu; the GPU when left out and the renderer can run.", {"gpu", "cpu"}}},
+                  {"backend", "", T::String, nullptr, "gpu or cpu. Uses the GPU when left out and the renderer can run.", {"gpu", "cpu"}}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Node& n = setNode(positionalString(a, 0, "texExportFlipbook", "texture set"), "texExportFlipbook");
@@ -1529,9 +1509,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texFlipbookMaterials",
-        .doc = "Create or update the Unreal assets that play a flipbook sheet from texExportFlipbook, in the connected project: the "
+        .doc = "Create or update the Unreal assets that play a flipbook sheet from texExportFlipbook, in the connected project. You get the "
                "material function MF_LilaFlipbook for your own materials (Columns, Rows, Frames, FPS, FrameOffset, AfterEnd, Blend, "
-               "and Frame to drive the playhead yourself), and the materials M_LilaFlipbook and M_LilaFlipbookTranslucent built on "
+               "and Frame to drive the playhead yourself). The materials M_LilaFlipbook and M_LilaFlipbookTranslucent are built on "
                "it. Returns the asset paths.",
         .flags = {{"regenerate", "", T::Bool, false, "Rebuild them even when they are up to date."}},
         .undoable = false,
@@ -1546,7 +1526,7 @@ void registerCommands()
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::find(features.begin(), features.end(), json("flipbook")) == features.end())
-                throw CommandError("texFlipbookMaterials: this LilaLink has no flipbook materials; update the plugin");
+                throw CommandError("texFlipbookMaterials: this LilaLink has no flipbook materials. Update the plugin");
             link::RpcResult r = link::Link::get().client()->call("flipbookMaterials", {{"regenerate", a.get<bool>("regenerate", false)}},
                                                                 link::importCallOptions());
             if (!r.ok)
@@ -1557,18 +1537,18 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "texExport",
-        .doc = "Export a texture set's channels through an export preset (a bake target: unreal, substancePainter, or a saved one): its "
-               "maps, channel packing (ORM), normal convention, names and bit depths. Returns the files.",
+        .doc = "Export a texture set's channels through an export preset. The preset is a bake target (unreal, substancePainter, or a "
+               "saved one), with its maps, channel packing (ORM), normal convention, names and bit depths. Returns the files.",
         .positionalDoc = "set",
-        .flags = {{"preset", "", T::String, nullptr, "Bake target name; the set's exportPreset when left out."},
-                  {"folder", "", T::String, "textures", "Output folder; relative ones resolve like bake folders."},
+        .flags = {{"preset", "", T::String, nullptr, "Bake target name. Uses the set's exportPreset when left out."},
+                  {"folder", "", T::String, "textures", "Output folder. Relative ones resolve like bake folders."},
                   presetFlag({"resolution", "", T::Int, nullptr, "Width and height, overriding the tiles'.", {}, {}, 1.0}, kTextureSizePresets),
                   {"optional", "", T::Bool, true, "Also write the preset's optional maps the set has channels for."},
                   {"incremental", "", T::Bool, false, "Only rewrite files whose inputs or pixels changed since the last export to this folder."},
-                  {"backend", "", T::String, nullptr, "gpu or cpu; the GPU when left out and the renderer can run.", {"gpu", "cpu"}},
+                  {"backend", "", T::String, nullptr, "gpu or cpu. Uses the GPU when left out and the renderer can run.", {"gpu", "cpu"}},
                   {"normalFromHeight", "", T::Bool, nullptr,
                    "Write the normal as detail over the height, with the height at 16 bits, for materials that rebuild normals from "
-                   "it; the set's normalFromHeight when left out."},
+                   "it. Uses the set's normalFromHeight when left out."},
                   {"variants", "", T::Bool, false,
                    "Export the base and every variant in one go, each named by the {variant} token (base for the base)."}},
         .undoable = false,
@@ -1628,11 +1608,14 @@ void registerCommands()
     ops::registerCommand({
         .name = "texCompileStats",
         .doc = "CPU kernel cache counters: compiles, cache hits and failures since start (or the last clear).",
-        .flags = {{"clear", "", T::Bool, false, "Empty the cache and reset the counters."}},
+        .flags = {{"clear", "", T::Bool, false, "Empty the cache, free the idle shader compiler sessions and reset the counters."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.get<bool>("clear", false))
+            {
                 slangrt::clearCache();
+                slangrt::releaseIdleSessions();
+            }
             slangrt::CacheStats s = slangrt::cacheStats();
             return {{"compiles", s.compiles}, {"hits", s.hits}, {"failures", s.failures}};
         },

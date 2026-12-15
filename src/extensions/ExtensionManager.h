@@ -118,6 +118,8 @@ public:
     void setAutoload(const std::string& name, bool on);
     /** Loads every extension that autoloads, dependencies first, logging failures. */
     void loadAutoload();
+    /** For this session only (lilabatch --extensions): loadAutoload loads these and their dependencies instead. */
+    void setStartupList(std::vector<std::string> names) { mStartupList = std::move(names); }
 
     /**
      * Follow edits to an extension's package: once writes settle, send extensionChanged with the changed files, then
@@ -156,6 +158,7 @@ private:
     std::map<std::string, std::string> mErrors;
     std::vector<fs::path> mExtraPaths;
     int mBatchDepth = 0;
+    std::optional<std::vector<std::string>> mStartupList;
     bool mCommandsPending = false;
 
     mutable std::mutex mWatchMutex;

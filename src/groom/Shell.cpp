@@ -51,6 +51,8 @@ clay::Field shellField(const Splines& resolved, const ShellOptions& o)
         clay::Item lock;
         lock.op = clay::Op::Add;
         lock.blend = std::max(0.0, o.blend);
+        if (o.tipBlend >= 0.0 && o.tipBlend != lock.blend)
+            lock.blendTip = o.tipBlend;
         const float hash = lockHash(attr::get(s, attr::kId, double(li + 1)));
         // Nothing thinner than the lattice can resolve, or surface nets leaves sheets joined at an edge.
         const double least = std::max(0.02, o.voxelSize) * 1.5;
@@ -243,11 +245,75 @@ void renameColors(geo::Mesh& m)
         geo::colors::rename(m, "clay", kShellColors);
 }
 
-/** The mesher's output as the shell: colours renamed, pinched edges parted. */
-geo::Mesh finish(geo::Mesh m)
+/** The radius the field gives the thinnest part of a lock: what a tapered tip is rounded to. */
+double leastRadius(const ShellOptions& o) { return std::max(0.02, o.voxelSize) * 1.5; }
+
+/**
+ * Pulls the rounded end of every tapered lock out to a point along its last direction. Only vertices carrying the
+ * lock's own hash move, so a neighbour's surface near the tip stays where it is.
+ */
+void sharpenTips(geo::Mesh& m, const Splines& resolved, const ShellOptions& o)
+{
+    if (!geo::colors::has(m, kShellColors))
+        return;
+    const std::vector<glm::vec4> colors = geo::colors::pointColors(m, kShellColors);
+    const double rho = leastRadius(o) + std::max(0.0, o.inflate);
+    const double reach = 4.0 * std::max(0.02, o.voxelSize) + rho;
+    const double cell = reach + rho;
+    auto key = [](const glm::ivec3& c) {
+        return (uint64_t(uint32_t(c.x) & 0x1fffff) << 42) | (uint64_t(uint32_t(c.y) & 0x1fffff) << 21) | uint64_t(uint32_t(c.z) & 0x1fffff);
+    };
+    std::unordered_map<uint64_t, std::vector<geo::Index>> grid;
+    for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p))
+            grid[key(glm::ivec3(glm::floor(m.position(p) / cell)))].push_back(p);
+    for (size_t li = 0; li < resolved.size(); ++li)
+    {
+        const Spline& s = resolved[li];
+        if (s.size() < 3 || (o.skipStrays && attr::get(s, attr::kStray, 0.0) > 0.5))
+            continue;
+        // A blunt end was meant to be blunt.
+        if (attr::point(s, attr::kHalfWidth, s.size() - 1, 0.5) > 2.0 * rho)
+            continue;
+        const D3 tip = s.points.back();
+        D3 dir = tip - s.points[s.size() - 3];
+        if (glm::length(dir) < 1e-9)
+            continue;
+        dir = glm::normalize(dir);
+        const float hash = lockHash(attr::get(s, attr::kId, double(li + 1)));
+        const glm::ivec3 c(glm::floor(tip / cell));
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                {
+                    auto it = grid.find(key(c + glm::ivec3(dx, dy, dz)));
+                    if (it == grid.end())
+                        continue;
+                    for (geo::Index p : it->second)
+                    {
+                        if (std::abs(colors[p].g - hash) > 4e-4f)
+                            continue;
+                        const D3 off = m.position(p) - tip;
+                        const double a = glm::dot(off, dir);
+                        if (a < -reach || a > rho * 1.5 || glm::length(off) > reach + rho)
+                            continue;
+                        const double u = std::clamp((a + reach) / (reach + rho), 0.0, 1.0);
+                        const D3 radial = off - dir * a;
+                        // The cap stretches out by its own radius and narrows to the point; the shaft eases into it.
+                        m.setPosition(p, tip + dir * (a + u * u * rho) + radial * (1.0 - u * u));
+                    }
+                }
+    }
+}
+
+/** The mesher's output as the shell: colours renamed, pinched edges parted, tips pointed. */
+geo::Mesh finish(geo::Mesh m, const Splines& resolved, const ShellOptions& o)
 {
     renameColors(m);
-    return resolvePinches(m);
+    geo::Mesh out = resolvePinches(m);
+    if (o.sharpTips)
+        sharpenTips(out, resolved, o);
+    return out;
 }
 } // namespace
 
@@ -256,7 +322,7 @@ geo::Mesh shellMesh(const Splines& resolved, const ShellOptions& o)
     const clay::Field f = shellField(resolved, o);
     if (f.empty())
         return {};
-    return finish(clay::mesh(f, mesherOptions(o)));
+    return finish(clay::mesh(f, mesherOptions(o)), resolved, o);
 }
 
 ShellBuilder::ShellBuilder() : mMesher(std::make_unique<clay::Mesher>()) {}
@@ -270,10 +336,11 @@ std::shared_ptr<const geo::Mesh> ShellBuilder::update(const Splines& resolved, c
     std::shared_ptr<const geo::Mesh> m = mMesher->update(f, mesherOptions(o));
     if (!m)
         return m;
-    if (m.get() != mLastIn.get())
+    if (m.get() != mLastIn.get() || o.sharpTips != mLastSharp)
     {
         mLastIn = m;
-        mLastOut = std::make_shared<geo::Mesh>(finish(*m));
+        mLastSharp = o.sharpTips;
+        mLastOut = std::make_shared<geo::Mesh>(finish(*m, resolved, o));
     }
     return mLastOut;
 }

@@ -153,7 +153,7 @@ TSharedPtr<FJsonValue> SetGeoreference(const TSharedPtr<FJsonObject>& Params, FS
 		Missing.Add(TEXT("Cesium for Unreal"));
 	}
 
-	FString Message = Done.IsEmpty() ? TEXT("Neither GeoReferencing nor Cesium for Unreal is enabled: the level's origin is the scene's origin, with no place on the globe")
+	FString Message = Done.IsEmpty() ? TEXT("Neither GeoReferencing nor Cesium for Unreal is enabled. The level's origin is the scene's origin and has no place on the globe")
 									 : FString::Join(Done, TEXT("; "));
 	if (!Done.IsEmpty() && !Missing.IsEmpty())
 	{

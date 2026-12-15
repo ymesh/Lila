@@ -338,7 +338,7 @@ void registerSpinnerOps(ext::Context& ctx)
         .flags = {
             {"weight", "w", T::Float, 0.0, "-1 previous key, 0 unchanged, 1 next key.", {}, {}, -3.0, 3.0},
             {"all", "a", T::Bool, false, "Every joint of the selection's characters (of the scene with no character)."},
-            {"time", "t", T::Float, nullptr, "Seconds; default the current time."},
+            {"time", "t", T::Float, nullptr, "Seconds. Defaults to the current time."},
         },
         .run = breakdownCommand,
     });

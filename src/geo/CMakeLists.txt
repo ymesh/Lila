@@ -12,12 +12,15 @@ lila_module(lila_geo Scene
     ComponentPaths.cpp
     Conform.cpp
     CrossSection.cpp
+    Debevel.cpp
     FoldEdges.cpp
     Heightfield.cpp
+    InkStrokes.cpp
     Intersect.cpp
     LoopTools.cpp
     Mesh.cpp
     Normals.cpp
+    ProxyNormals.cpp
     ObjIO.cpp
     OpsBasic.cpp
     OpsBevel.cpp
@@ -27,17 +30,23 @@ lila_module(lila_geo Scene
     OpsLoop.cpp
     PlyIO.cpp
     PointWeld.cpp
+    PrimitiveOrder.cpp
     Primitives.cpp
+    Proxy.cpp
     Reduce.cpp
+    Slide.cpp
     SmartJoin.cpp
     SplitNgons.cpp
+    SplitRandom.cpp
     SurfaceNets.cpp
     StlIO.cpp
+    QuadPairing.cpp
     RenderMesh.cpp
     Subdivide.cpp
     Symmetry.cpp
     SymmetryRadial.cpp
     Topology.cpp
+    Coplanar.cpp
     Triangulate.cpp
     third_party/mikktspace/mikktspace.c)
 target_include_directories(lila_geo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

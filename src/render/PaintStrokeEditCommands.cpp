@@ -238,9 +238,9 @@ void registerStrokeEditCommands()
     });
     ops::registerCommand({
         .name = "texEditStroke",
-        .doc = "Change a painted stroke after the fact and re-rasterise its layer: color (the colour channel), channels {name: value, "
-               "null drops one}, radius (the widest dab's, the rest in proportion) or sizeScale, strength, brush (a patch over its "
-               "brush settings). The stroke gets a new id, returned with the rest of it.",
+        .doc = "Change a painted stroke after the fact and re-rasterise its layer. You can set color (the colour channel), channels {name: "
+               "value, null drops one}, radius (the widest dab's, the rest in proportion) or sizeScale, strength, and brush (a patch "
+               "over its brush settings). The stroke gets a new id, returned with the rest of it.",
         .positionalDoc = "set layer",
         .flags = {{"stroke", "", T::Int, nullptr, "The stroke's id (texStrokes)."},
                   {"color", "", T::Any, nullptr, "[r, g, b], linear."},
@@ -267,7 +267,7 @@ void registerStrokeEditCommands()
     });
     ops::registerCommand({
         .name = "texPickStroke",
-        .doc = "The topmost stroke of a paint layer with a dab over a surface point, as texStrokes lists it; None when no stroke covers it.",
+        .doc = "The topmost stroke of a paint layer with a dab over a surface point, as texStrokes lists it. None when no stroke covers it.",
         .positionalDoc = "set layer",
         .flags = {{"position", "", T::List, nullptr, "[x, y, z] in the mesh's object space."},
                   {"mesh", "", T::String, nullptr, "Only strokes on this mesh."}},

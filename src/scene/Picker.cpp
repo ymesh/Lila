@@ -860,7 +860,7 @@ Document requireSceneDoc(const std::string& name, const char* cmd)
     if (!d)
     {
         if (find(name))
-            throw CommandError(std::string(cmd) + ": '" + name + "' is a template picker; createPicker(fromTemplate=...) makes an editable copy");
+            throw CommandError(std::string(cmd) + ": '" + name + "' is a template picker. createPicker(fromTemplate=...) makes an editable copy");
         throw CommandError(std::string(cmd) + ": no picker named '" + name + "'");
     }
     return *d;
@@ -1024,7 +1024,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "listPickers",
         .doc = "Scene and template pickers: [{name, source, character, template, namespace, pages, items}]. full=True "
-               "returns whole documents; namespaces=True adds the scene namespaces each one's targets resolve in.",
+               "returns whole documents. namespaces=True adds the scene namespaces each one's targets resolve in.",
         .flags = {
             {"source", "s", T::String, "all", "scene, template or all.", {"scene", "template", "all"}},
             {"full", "f", T::Bool, false, "Return the documents themselves."},
@@ -1059,7 +1059,7 @@ void registerCommands()
                "align, distribute, snapGrid. Returns the edited document.",
         .positionalDoc = "name",
         .flags = {
-            {"page", "p", T::String, nullptr, "Page the item operations work on; the first page by default."},
+            {"page", "p", T::String, nullptr, "Page the item operations work on. Default: the first page."},
             {"rename", "rn", T::String, nullptr, "New picker name."},
             {"character", "ch", T::String, nullptr, "The character it drives."},
             {"namespace", "ns", T::String, nullptr, "Default namespace."},
@@ -1068,14 +1068,14 @@ void registerCommands()
             {"renamePage", "rpg", T::List, nullptr, "[from, to]."},
             {"setPage", "sp", T::Any, nullptr, "Page fields to change: {background, backgroundOpacity, width, height}."},
             {"addItem", "ai", T::Any, nullptr, "An item or a list of items (shape, x, y, w, h, color, label, targets, action)."},
-            {"addFromSelection", "afs", T::Bool, false, "Add one item per selected node, laid out in a row below the page's items."},
+            {"addFromSelection", "afs", T::Bool, false, "Add one item per selected node in a row below the page's items."},
             {"shape", "sh", T::String, "rect", "Shape for addFromSelection.", {"rect", "circle", "polygon", "text", "image"}},
             {"removeItems", "ri", T::List, nullptr, "Item ids to remove."},
             {"setItems", "si", T::Any, nullptr, "Patches: [{id, field: value, ...}]."},
             {"moveItems", "mi", T::List, nullptr, "Item ids to move by offset."},
             {"offset", "o", T::List, nullptr, "[dx, dy] for moveItems."},
             {"mirrorItems", "mir", T::List, nullptr, "Item ids to copy to the opposite side."},
-            {"mirrorAxis", "ma", T::Float, nullptr, "Vertical line to mirror across; the page centre by default."},
+            {"mirrorAxis", "ma", T::Float, nullptr, "Vertical line to mirror across. Default: the page centre."},
             {"items", "it", T::List, nullptr, "Item ids for align, distribute and snapGrid."},
             {"align", "al", T::String, nullptr, "left, right, top, bottom, hcenter or vcenter.", {"left", "right", "top", "bottom", "hcenter", "vcenter"}},
             {"distribute", "di", T::String, nullptr, "horizontal or vertical.", {"horizontal", "vertical"}},
@@ -1273,12 +1273,12 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "pickerSelect",
-        .doc = "Select the nodes a picker's items target, resolved in a namespace (the picker's own by default). mode "
-               "replace, add, remove or toggle; no items with replace clears the selection. Returns the selected names.",
+        .doc = "Select the nodes a picker's items target, resolved in a namespace (the picker's own by default). The mode is "
+               "replace, add, remove or toggle. Replace with no items clears the selection. Returns the selected names.",
         .positionalDoc = "picker",
         .flags = {
             {"items", "it", T::List, nullptr, "Item ids."},
-            {"page", "p", T::String, nullptr, "Page holding the items; any page by default."},
+            {"page", "p", T::String, nullptr, "Page the items are on. Default: any page."},
             {"namespace", "ns", T::String, nullptr, "Namespace to resolve targets in."},
             {"mode", "m", T::String, "replace", "replace, add, remove or toggle.", {"replace", "add", "remove", "toggle"}},
         },
@@ -1364,7 +1364,7 @@ void registerCommands()
                "replace=True. Returns the picker's summary.",
         .positionalDoc = "file",
         .flags = {
-            {"name", "n", T::String, nullptr, "Name in the scene; the file's own by default."},
+            {"name", "n", T::String, nullptr, "Name in the scene. Default: the file's own."},
             {"replace", "r", T::Bool, false, "Replace a scene picker of the same name."},
         },
         .run = [](const Args& a) -> json {

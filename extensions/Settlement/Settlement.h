@@ -69,6 +69,8 @@ struct Rebuilt
  * of the modifier's edits input.
  */
 Rebuilt rebuildSettlement(lila::scene::Graph& g, const std::string& name, const char* cmd, const json* edits = nullptr);
+/** The Settlement_ materials the street and ground meshes name by slot, made where the scene has none of that name. */
+void ensureSettlementMaterials(lila::scene::Graph& g);
 
 bool registerNodes(lila::ext::Context& ctx);
 void registerCommands(lila::ext::Context& ctx);

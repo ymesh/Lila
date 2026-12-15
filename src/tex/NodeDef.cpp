@@ -215,8 +215,8 @@ std::vector<NodeDef> coreDefs()
     out.push_back(receive);
 
     const std::vector<PortDecl> lanes = {
-        {"color", PortType::Color, json::array({0.0, 0.0, 0.0, 1.0}), "Color", "Carried from pass to pass.", 1},
-        {"gray", PortType::Gray, json(0.0), "Gray", "Carried from pass to pass.", 1},
+        {"color", PortType::Color, json::array({0.0, 0.0, 0.0, 1.0}), "Color", "Passed from pass to pass.", 1},
+        {"gray", PortType::Gray, json(0.0), "Gray", "Passed from pass to pass.", 1},
     };
     NodeDef ri;
     ri.type = kRepeatInputType;
@@ -246,8 +246,8 @@ std::vector<NodeDef> coreDefs()
     ro.type = kRepeatOutputType;
     ro.label = "Repeat Output";
     ro.category = "Utility";
-    ro.doc = "End of a repeat zone: what reaches it feeds the next pass, and after the last pass comes out here. An unlinked input "
-             "carries its value through unchanged.";
+    ro.doc = "End of a repeat zone. What reaches it feeds the next pass, and after the last pass comes out here. An unlinked input "
+             "passes its value through unchanged.";
     ro.keywords = ri.keywords;
     ro.kind = NodeKind::RepeatOutput;
     ro.cost = 0;

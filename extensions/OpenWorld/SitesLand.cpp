@@ -208,6 +208,22 @@ void buildAirstrip(Kit& k)
         k.slot("hangar/" + std::to_string(h + 1) + "/door", "hangar.door", {hx0 + 1100.0, hz0}, facing({0.0, -1.0}));
         ++placed;
     }
+    for (int p = 0; p < s.i("planes"); ++p)
+        k.slot("plane/" + std::to_string(p + 1), "aircraft.light", {ex - 7900.0 + p * 1400.0, Wr * 0.5 + 2600.0}, facing({0.0, -1.0}));
+    // The helipad at the runway's far end from the apron's hangars, clear of the strip and its corridors.
+    if (s.b("helipad"))
+    {
+        const P2 at(-ex + 3000.0, Wr * 0.5 + 4500.0);
+        k.ground("helipad", "terrainStampPad",
+                 {{"footprint", pts(rect(at.x - 1200.0, at.y - 1200.0, at.x + 1200.0, at.y + 1200.0))}, {"mode", "flatten"}, {"falloff", 1000.0},
+                  {"masks", {"cityFootprint"}}});
+        Part& hp = k.part("helipad", "yard", rect(at.x - 1200.0, at.y - 1200.0, at.x + 1200.0, at.y + 1200.0), Part::Needs::Land);
+        hp.maxRelief = 250.0;
+        hp.groundOp = "helipad";
+        k.slot("helipad", "helipad", at);
+        for (int l = 0; l < 8; ++l)
+            k.slot("helipad/light" + std::to_string(l), "helipad.light", {at.x + 1000.0 * std::cos(l * 0.785398), at.y + 1000.0 * std::sin(l * 0.785398)});
+    }
     const int drums = s.i("fuelDrums");
     for (int d = 0; d < drums; ++d)
         k.slot("fuel/" + std::to_string(d), "drum.fuel", {ex - 6200.0 + (d % 4) * 80.0, Wr * 0.5 + 3300.0 + (d / 4) * 80.0});

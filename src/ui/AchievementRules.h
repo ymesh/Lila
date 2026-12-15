@@ -23,4 +23,6 @@ void presenterModeOn();
 void todoListTicked(int items, int ticked);
 void outlinerFilter(std::string_view text);
 void texturesDropped(int assigned);
+void lessonChapterDone();
+void lessonFinished();
 } // namespace lila::ui::achievementRules

@@ -42,27 +42,27 @@ public:
                 .range(0, 1),
             notAnimatable({"twist", 0.5, "How strongly guides keep their groomed twist, 0-1 (mappable, per point)"}).range(0, 1),
             notAnimatable({"damping", 0.1, "How quickly swinging dies out, 0-1 (mappable, per point)"}).range(0, 1),
-            notAnimatable({"drag", 0.05, "Air drag, 0-1: slows the hair against the air (and carries it with the wind) "
+            notAnimatable({"drag", 0.05, "Air drag, 0-1: slows the hair against the air (and moves it with the wind) "
                                          "(mappable, per point)"})
                 .range(0, 1),
-            notAnimatable({"mass", 1.0, "How heavy the hair is (mappable, per point): the air (drag, wind) and other hair "
-                                        "move heavier hair less, and along a guide its heavier points move less; gravity "
+            notAnimatable({"mass", 1.0, "How heavy the hair is (mappable, per point). The air (drag, wind) and other hair "
+                                        "move heavier hair less, and along a guide its heavier points move less. Gravity "
                                         "pulls all hair alike"})
                 .atLeast(0.001)
                 .soft(0.1, 4),
-            notAnimatable({"strength", 1.0, "How much the hair is simulated, 0-1 (mappable, per point: paint which guides "
-                                            "move): 0 holds it to its input shape, moving with its root; in between, that "
-                                            "share of its simulated motion", "fraction"})
+            notAnimatable({"strength", 1.0, "How much the hair is simulated, 0-1 (mappable, per point, so you can paint which "
+                                            "guides move). At 0 it holds its input shape and moves with its root. Values in "
+                                            "between give that share of its simulated motion", "fraction"})
                 .range(0, 1),
             notAnimatable({"gravity", 980.0, "Gravity's pull, scene units per second squared (980 in centimeters)", "length"})
                 .soft(0, 2000),
             notAnimatable({"gravityDirection", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space)"}).world(),
             notAnimatable({"groomedUnderGravity", std::string("preload"),
                            "The groomed shape is how the hair rests under gravity at the start frame, kept while still. "
-                           "preload: the hair keeps its weight, its rest shape bent to carry it (soft hair that could not "
-                           "hold all of it upright takes what it can, the rest as weightless); weightless: gravity's pull "
-                           "at the start is taken away, only its change as the head tilts or turns over moves the hair; "
-                           "off: gravity pulls on the groomed shape",
+                           "With preload, the hair keeps its weight and its rest shape is bent to support it (soft hair that "
+                           "could not hold all of it upright takes what it can, the rest as weightless). With weightless, "
+                           "gravity's pull at the start is taken away, and only its change as the head tilts or turns over "
+                           "moves the hair. With off, gravity pulls on the groomed shape",
                            "", {"preload", "weightless", "off"}}),
             notAnimatable({"windSpeed", 0.0, "The wind's speed, scene units per second (0: still air): the hair drags toward it",
                            "length"})
@@ -84,7 +84,7 @@ public:
             notAnimatable({"rootStiffnessProfile", Ramp{{0.0f, 1.0f}, {0.2f, 0.0f}},
                            "rootStiffness along the length, root to tip: 1 attached, 0 free"}),
             notAnimatable({"inertia", 1.0, "How much of the head's motion the hair feels, 0-1 (0: carried rigidly by its "
-                                           "root; lower: less floppy)", "fraction"})
+                                           "root, lower is less floppy)", "fraction"})
                 .range(0, 1),
             notAnimatable({"collideScalp", true, "Keep the guides out of the scalp"}).in("Collisions"),
             notAnimatable({"collisionOffset", 0.05, "Distance kept from the scalp and the collider", "length"})
@@ -128,8 +128,8 @@ public:
                 .soft(-100, 500),
             notAnimatable({"seed", std::int64_t{0}, "Another wind with the same settings"}).in("Wind").adv(),
             notAnimatable({"cacheMode", std::string("live"),
-                           "live: playing or scrubbing past the cached frames simulates them; cached: only Simulate Range "
-                           "(or a bake) fills the cache, other frames pass the guides through",
+                           "With live, playing or scrubbing past the cached frames simulates them. With cached, only Simulate "
+                           "Range (or a bake) fills the cache and other frames pass the guides through",
                            "", {"live", "cached"}}),
             notAnimatable({"water", false, "Water: hair below the surface (waterLevel, or the mesh on the water input) "
                                            "floats, drags, drifts with the current and gets wet"})
@@ -165,7 +165,7 @@ public:
             notAnimatable({"wetWeight", 0.5, "How much heavier and limper wet hair is above the water, 0-1"})
                 .range(0, 1)
                 .in("Water"),
-            notAnimatable({"rain", 0.0, "Rain wetting the hair, 0-1 (1: soaked in about a second); no forces"})
+            notAnimatable({"rain", 0.0, "Rain wetting the hair, 0-1 (1: soaked in about a second). Adds no forces"})
                 .range(0, 1)
                 .in("Water"),
         };
@@ -205,7 +205,7 @@ public:
 void registerSimulateOperator(OperatorRegistry& registry) {
     registry.registerType(op::kSimulate,
                           {"motion",
-                           "Hair dynamics on the guides: gravity, wind, the head's motion, collisions. Play, or Simulate Range; bake for renders.",
+                           "Hair dynamics on the guides: gravity, wind, the head's motion, collisions. Play or use Simulate Range, and bake for renders.",
                            "simulation dynamics physics"},
                           [] { return std::make_unique<SimulateOp>(); });
 }

@@ -54,6 +54,7 @@ struct BrushToolSettings {
     BrushSettings brush;
     PlaceSettings place;         // new guides (group comes from brush.group)
     bool pressure = true;        // pen pressure scales strength (interactive)
+    bool ctrlOneMinus = false;   // Ctrl paints a gray map toward 1 - value (as Maya) instead of grayCtrlTarget
     float screenRadius = 60.0f;  // interactive tool radius, pixels
     bool selectedOnly = false;   // brush only the groom's selected guides, scaled by soft selection
     // Interactive: what the scalp hides from the camera gets no weight (guide points, part points,

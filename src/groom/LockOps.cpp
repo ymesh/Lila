@@ -64,21 +64,21 @@ std::vector<StyleParam> styleParams(Style k)
         num(number("widthScale", 0.55, "Sub-lock width as a fraction of its lock's.", 0.01), &StyleOptions::widthScale);
         break;
     case Style::Clump:
-        num(number("amount", 0.6, "How far locks pull toward their clump's middle, 0 to 1; painted clump adds to it.", 0.0, 1.0),
+        num(number("amount", 0.6, "How far locks pull toward their clump's middle, 0 to 1. Painted clump adds to it.", 0.0, 1.0),
             &StyleOptions::amount);
-        cnt(integer("count", 0, "Clumps; 0 groups by the clump attribute (each split lock's sub-locks).", 0.0), &StyleOptions::count);
+        cnt(integer("count", 0, "Clumps. 0 groups by the clump attribute (each split lock's sub-locks).", 0.0), &StyleOptions::count);
         break;
     case Style::Curl:
-        num(number("amount", 1.0, "Strength, 0 to 1; painted curl adds to it.", 0.0), &StyleOptions::amount);
+        num(number("amount", 1.0, "Strength, 0 to 1. Painted curl adds to it.", 0.0), &StyleOptions::amount);
         num(number("radius", 1.0, "Curl radius, cm.", 0.0), &StyleOptions::radius);
         num(number("frequency", 0.25, "Turns per cm.", 0.0), &StyleOptions::frequency);
         break;
     case Style::Wave:
-        num(number("amount", 1.0, "Wave height, cm; painted wave adds to it."), &StyleOptions::amount);
+        num(number("amount", 1.0, "Wave height, cm. Painted wave adds to it."), &StyleOptions::amount);
         num(number("frequency", 0.15, "Waves per cm.", 0.0), &StyleOptions::frequency);
         break;
     case Style::Frizz:
-        num(number("amount", 0.3, "Kink size, cm; painted frizz adds to it."), &StyleOptions::amount);
+        num(number("amount", 0.3, "Kink size, cm. Painted frizz adds to it."), &StyleOptions::amount);
         num(number("frequency", 1.5, "Kinks per cm.", 0.0), &StyleOptions::frequency);
         break;
     case Style::Noise:
@@ -146,7 +146,7 @@ public:
         for (const StyleParam& p : styleParams(mKind))
             out.push_back(p.spec);
         if (mKind != Style::Cut && mKind != Style::Length)
-            out.push_back(ParamSpec{"ramp", std::string(), "Strength from root to tip: keys \"t:value\"; empty uses the style's own."});
+            out.push_back(ParamSpec{"ramp", std::string(), "Strength from root to tip: keys \"t:value\". Empty uses the style's own."});
         if (mKind != Style::Cut)
             out.push_back(ParamSpec{"seed", std::int64_t(1), "Random seed."});
         return out;

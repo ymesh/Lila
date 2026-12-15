@@ -101,7 +101,7 @@ void registerPackMaps()
     registerMap({.id = "pack",
                  .label = "Channel Pack",
                  .suffix = "packed",
-                 .doc = "A texture composed per channel: options channels, four entries R G B A, each a constant number, a map id or "
+                 .doc = "A texture composed per channel. The option channels has four entries for R G B A. Each is a constant number, a map id or "
                         "{map, channel (0-3, or r g b a luminance max), options, invert}. The maps are baked with it at their own settings and copied in "
                         "after their finalize and padding.",
                  .pack = json::array({json{{"map", "ao"}}, json{{"map", "roughness"}}, json{{"map", "metallic"}}, 1.0})});

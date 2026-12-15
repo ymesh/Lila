@@ -145,7 +145,7 @@ json bindNet(Graph& g, NodeId hubId, NodeId bodyId, Node& layoutNode, BindOption
     // The knot frames ride the surface the net shapes, not its result, so a knot moves its lines once.
     const std::optional<PlugRef> upstream = g.source({bodyDeformer.id(), DeformerNode::kInMesh, -1});
     if (!upstream || upstream->node == bodyId)
-        throw CommandError("softNet: " + body.path() + " has nothing under the net to ride; add it after a skin, a modifier or the Panel Layout");
+        throw CommandError("softNet: " + body.path() + " has nothing under the net to ride. Add it after a skin, a modifier or the Panel Layout");
 
     // Knots: every junction a usable line touches, in id order (mirror images after their sources).
     std::map<uint32_t, const ResolvedJunction*> junctionById;
@@ -484,13 +484,13 @@ void registerSoftNetBindCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "softNet",
-        .doc = "Make a Soft Net on a mesh from its Panel Layout: the layout's lines become Bezier curves bound to the surface as it "
-               "is (no cuts), every junction a knot control riding the surface under the net, every line end a tangent handle "
-               "under its knot. Added on top of the stack, so it shapes the skinned mesh. meshes binds garments and props to the "
+        .doc = "Make a Soft Net on a mesh from its Panel Layout. The layout's lines become Bezier curves bound to the surface as it "
+               "is (no cuts). Each junction becomes a knot control that moves with the surface under the net, and each line end "
+               "becomes a tangent handle under its knot. Added on top of the stack, so it shapes the skinned mesh. meshes binds garments and props to the "
                "same lines. On a mesh that has a net already it rebinds it (softNetRebind). Returns {softNet, knotsGroup, knots, "
                "tangents, samples, meshes}.",
         .positionalDoc = "mesh",
-        .flags = {{"layout", "ly", T::String, nullptr, "The Panel Layout whose lines make the net; default the mesh's topmost."},
+        .flags = {{"layout", "ly", T::String, nullptr, "The Panel Layout whose lines make the net. Defaults to the mesh's topmost."},
                   {"meshes", "ms", T::List, nullptr, "Other meshes the same lines move: garments, props."},
                   {"reach", "r", T::Float, nullptr, "How far from a line the surface follows it, cm; 0 is a sixth of the mesh's size.", {}, {}, 0.0},
                   {"stiffness", "st", T::Float, nullptr, "How closely the surface meets the lines (default 1).", {}, {}, 0.0},
@@ -521,7 +521,7 @@ void registerSoftNetBindCommands()
             if (!layoutNode && hub != kNoNode)
                 layoutNode = g.find(g.node(hub)->as<std::string>(g.node(hub)->type().attrIndex("layout")));
             if (!layoutNode)
-                throw CommandError("softNet: " + mesh.path() + " has no Panel Layout; draw its lines with the Layout Pencil first");
+                throw CommandError("softNet: " + mesh.path() + " has no Panel Layout. Draw its lines with the Layout Pencil first");
             if (hub != kNoNode)
             {
                 const std::vector<NodeId> ms = netMeshes(g, hub);
@@ -536,8 +536,8 @@ void registerSoftNetBindCommands()
 
     ops::registerCommand({
         .name = "softNetRebind",
-        .doc = "Bind a Soft Net again after its Panel Layout changed: knot controls (with their values and keys) stay on the "
-               "junctions that are still there, knots are added for new junctions and removed with removed ones, and every bound "
+        .doc = "Bind a Soft Net again after its Panel Layout changed. Knot controls keep their values and keys on the "
+               "junctions that are still there. Knots are added for new junctions and removed with removed ones, and every bound "
                "mesh gets its samples again. Returns what softNet returns.",
         .positionalDoc = "net (its knots group, a knot, the deformer or a mesh it binds)",
         .flags = {{"layout", "ly", T::String, nullptr, "Bind from this Panel Layout instead of the one it was made from."},

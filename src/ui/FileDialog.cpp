@@ -1304,11 +1304,14 @@ void FileDialog::Impl::showListMenu(const QPoint& pos)
     const QModelIndex src = proxy->mapToSource(index);
     const QString path = index.isValid() ? fs->filePath(src) : dir;
     QMenu menu;
-    if (index.isValid() && fs->isDir(src))
-    {
+    const bool here = !index.isValid();
+    if (!here && fs->isDir(src))
         menu.addAction("Open", [this, path] { show(path, true); });
+    if (here ? !dir.isEmpty() : fs->isDir(src))
+    {
         const bool bookmarked = fdPrefList(kFdBookmarksPref).contains(path);
-        menu.addAction(icon(bookmarked ? "bookmark-minus" : "bookmark-plus"), bookmarked ? "Remove Bookmark" : "Bookmark",
+        menu.addAction(icon(bookmarked ? "bookmark-minus" : "bookmark-plus"),
+                       bookmarked ? "Remove Bookmark" : here ? "Bookmark This Folder" : "Bookmark",
                        [this, path, bookmarked] { bookmarkFolder(path, !bookmarked); });
         menu.addAction(icon("folder"), "Set as Workspace", [this, path] { setWorkspace(path); });
     }
@@ -1320,7 +1323,8 @@ void FileDialog::Impl::showListMenu(const QPoint& pos)
         menu.addAction(icon("copy"), "Copy\tCtrl+C", [this] { copyToClipboard(false); });
     }
     const QString into = index.isValid() && fs->isDir(src) ? path : dir;
-    if (moves && !into.isEmpty() && QApplication::clipboard()->mimeData()->hasUrls())
+    const QMimeData* clip = QApplication::clipboard()->mimeData();
+    if (moves && !into.isEmpty() && clip && clip->hasUrls())
         menu.addAction(icon("clipboard"), "Paste\tCtrl+V", [this, into] { paste(into); });
     if (index.isValid() && edit)
         menu.addAction(icon("pencil"), "Rename\tF2", [this, index] { view->edit(index.siblingAtColumn(0)); });
@@ -1333,13 +1337,6 @@ void FileDialog::Impl::showListMenu(const QPoint& pos)
         if (edit)
             menu.addAction(icon("folder-plus"), "New Folder", [this] { newFolder(); });
         menu.addAction("Open in File Manager", [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(dir)); });
-        if (!index.isValid())
-        {
-            const bool bookmarked = fdPrefList(kFdBookmarksPref).contains(dir);
-            menu.addAction(icon(bookmarked ? "bookmark-minus" : "bookmark-plus"),
-                           bookmarked ? "Remove Bookmark" : "Bookmark This Folder",
-                           [this, bookmarked] { bookmarkFolder(dir, !bookmarked); });
-        }
     }
     menu.exec(view->viewport()->mapToGlobal(pos));
 }
@@ -1445,7 +1442,7 @@ void FileDialog::Impl::deleteSelection()
     const int tracked = fileOps::trackedCount(paths);
     QApplication::restoreOverrideCursor();
     if (tracked > 0)
-        text += QString("\n\n%1 tracked by source control will be marked for delete instead; revert to get them back.")
+        text += QString("\n\n%1 tracked by source control will be marked for delete instead. Revert to get them back.")
                     .arg(tracked == 1 ? QString("1 file") : QString("%1 files").arg(tracked));
     const QString scene = QString::fromStdWString(io::currentPath().wstring());
     for (const QString& p : paths)
@@ -2036,7 +2033,7 @@ QString move(const QString& rawFrom, const QString& rawTo)
             groups[0].first->move(fsPath(from), fsPath(to));
             // Perforce moves only the tracked files of a folder; bring the rest along.
             if (QFileInfo::exists(from) && !mergeInto(from, to))
-                return "Moved the tracked files; some others in " + QDir::toNativeSeparators(from) + " were left behind";
+                return "Moved the tracked files, but some others in " + QDir::toNativeSeparators(from) + " were left behind";
             return {};
         }
         catch (const std::exception& e)
@@ -2116,7 +2113,7 @@ QString remove(const QStringList& paths)
     }
     for (const QString& p : paths)
         if (QFileInfo::exists(p) && !QFile::moveToTrash(p))
-            addError(&error, "Couldn't move " + QFileInfo(p).fileName() + " to the bin; nothing was deleted");
+            addError(&error, "Couldn't move " + QFileInfo(p).fileName() + " to the bin. Nothing was deleted");
     return error;
 }
 

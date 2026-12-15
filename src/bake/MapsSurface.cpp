@@ -487,14 +487,14 @@ std::shared_ptr<const std::vector<float>> highCurvature(const MeshSoup& soup)
 
 void registerSurfaceMaps()
 {
-    const char* curvatureOptions = "options source (mesh: the high's cotangent mean curvature; normals: derived from the baked normals, "
-                                   "no new rays), range (1/cm at full strength, 0 = auto: the 99th percentile), radius (texels, normals "
+    const char* curvatureOptions = "options source (mesh is the high's cotangent mean curvature, normals derives it from the baked normals "
+                                   "without new rays), range (1/cm at full strength, 0 = auto, the 99th percentile), radius (texels, normals "
                                    "source), highNormalMap (off).";
     registerMap({.id = "curvature",
                  .label = "Curvature",
                  .suffix = "curvature",
                  .doc = std::string("Signed mean curvature, 0.5 on flat surfaces, brighter on convex edges and darker in concave ones "
-                                    "(Painter's convention); meta curvatureRange decodes it. ") +
+                                    "(Painter's convention). meta curvatureRange decodes it. ") +
                         curvatureOptions,
                  .background = {0.5f, 0.5f, 0.5f, 1.0f},
                  .cpu = curvatureKernel,
@@ -503,7 +503,7 @@ void registerSurfaceMaps()
     registerMap({.id = "normalToCurvature",
                  .label = "Normal to Curvature",
                  .suffix = "ncurvature",
-                 .doc = "Curvature derived from the baked tangent normals (detail on the high relative to the low), no new rays. "
+                 .doc = "Curvature derived from the baked tangent normals (detail on the high relative to the low) without new rays. "
                         "options range, radius (texels), highNormalMap.",
                  .background = {0.5f, 0.5f, 0.5f, 1.0f},
                  .cpu = curvatureKernel,
@@ -532,7 +532,7 @@ void registerSurfaceMaps()
     registerMap({.id = "edgeWear",
                  .label = "Edge Wear",
                  .suffix = "edgewear",
-                 .doc = "A wear mask on convex edges from curvature (default source normals: no new rays): smoothstep from "
+                 .doc = "A wear mask on convex edges from curvature (default source normals, without new rays). It is a smoothstep from "
                         "threshold (0.1) over softness (0.4) of the normalised curvature, optionally broken up by noise (0-1) at "
                         "noiseScale (texels, 8). options source, range, radius as curvature.",
                  .background = {0.0f, 0.0f, 0.0f, 1.0f},
@@ -542,9 +542,9 @@ void registerSurfaceMaps()
     registerMap({.id = "thickness",
                  .label = "Thickness",
                  .suffix = "thickness",
-                 .doc = "Mean distance through the high from each point, along rays into the surface: white is thick, normalised "
+                 .doc = "Mean distance through the high from each point, along rays into the surface. White is thick, normalised "
                         "(meta thicknessRange). options rays (64), spread (degrees, 180 = cosine hemisphere, 0 = straight in), "
-                        "distance (cm: ray length and the value of white; 0 = auto, the thickest texel is white), invert, scope.",
+                        "distance (cm, the ray length and the value of white, 0 = auto, the thickest texel is white), invert, scope.",
                  .background = {0.0f, 0.0f, 0.0f, 1.0f},
                  .secondaryRays = true,
                  .cpu = thicknessKernel,
@@ -561,8 +561,8 @@ void registerSurfaceMaps()
     registerMap({.id = "roundedNormal",
                  .label = "Rounded Edges",
                  .suffix = "rounded",
-                 .doc = "A ray-traced bevel: the high's normals averaged over the surface within radius of each point, so hard "
-                        "edges bake as rounded ones without modelling the bevel. options radius (cm, 0 = 1% of the high's "
+                 .doc = "A ray-traced bevel. The high's normals are averaged over the surface within radius of each point, so hard "
+                        "edges bake as rounded ones without modelling the bevel. The options are radius (cm, 0 = 1% of the high's "
                         "bounds), rays (32), space (tangent or object), greenUp, flipX, scope (group).",
                  .background = {0.5f, 0.5f, 1.0f, 1.0f},
                  .secondaryRays = true,

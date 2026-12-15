@@ -103,7 +103,7 @@ QWidget* spacesPanel(NodeId id)
         row->addWidget(sw);
         auto* rm = new QToolButton;
         rm->setIcon(icon("trash"));
-        rm->setToolTip("Remove this space; times spent in it go back to the parent, keeping the pose");
+        rm->setToolTip("Remove this space. Times spent in it go back to the parent, keeping the pose");
         rm->setEnabled(s.index > 0);
         QObject::connect(rm, &QToolButton::clicked, rm, [node, i = s.index] { runUi("removeSpace", {{"args", {node}}, {"space", i}}); });
         row->addWidget(rm);
@@ -138,7 +138,7 @@ void registerSpaceActions()
         actions::add({.id = id, .label = label, .category = "Rig", .run = std::move(fn), .doc = doc, .python = python});
     };
     add("rig.addWorldSpace", "Add World Space", [] { runUi("addSpace", {{"space", "world"}}); }, "addSpace(space=\"world\")",
-        "Give the selected nodes a world space to animate in; switching to it keeps the pose.");
+        "Give the selected nodes a world space to animate in. Switching to it keeps the pose.");
     add("rig.addSpace", "Add Space", [] { runUi("addSpace"); }, "addSpace()",
         "Select the spaces, then the node last: the node can then be animated in any of them, switched from the channel box.");
     add("rig.removeSpace", "Remove Active Space", [] {

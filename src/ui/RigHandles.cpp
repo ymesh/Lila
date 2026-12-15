@@ -752,7 +752,7 @@ void registerRigHandles()
                       PrefStore::get().set("general", kShowAllLimits, !showAll());
                       viewportTools::requestRedraw();
                   },
-                  .doc = "Draws the IK limits of every joint that has them; the selected joints always show theirs, with handles to drag.",
+                  .doc = "Draws the IK limits of every joint that has them. The selected joints always show theirs, with handles to drag.",
                   .checked = showAll});
 }
 } // namespace lila::ui::rigHandles

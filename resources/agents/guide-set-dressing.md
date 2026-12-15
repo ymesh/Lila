@@ -6,7 +6,7 @@ Stagehand (an extension that ships enabled) dresses scenes with props: from the 
 
 1. `librarySearch("words", tags=[...], maxSize=cm)` to pick assets by id. Results carry `size` [x, y, z], `tags` and `physics`.
 2. Place or arrange (below).
-3. `dressCheck([meshes])`: `issues` lists `floating`, `overlapping` and `unstable` (would move if physics ran) per mesh; `ok` when clean.
+3. `dressCheck([meshes])`: `issues` lists `floating`, `overlapping` and `unstable` (would move if physics ran) per mesh; `ok` when clean. For pieces that stay put (walls, trims, kit modules), `contactCheck([meshes], gap=1)` lists pairs that cross, sit inside one another, touch, or stop short of meeting, and `moveToContact(obj, against="Wall", direction=(0, 0, -1))` closes a gap without computing coordinates.
 4. `capture_view` the area to look at it. Fix and repeat until `ok`.
 
 ## Placing single things

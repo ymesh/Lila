@@ -305,7 +305,7 @@ std::string lookExtras(const CardGltfSettings& s, const char* kind) {
                                   {{"baseColor", "RGB: the strands' color (sRGB); A: coverage (opacity, cut at alphaCutoff)"},
                                    {"orm", "R: ambient occlusion (1 open); G, B: 1 (the roughness and metallic factors apply as they are)"},
                                    {"tint", "_TINT (vertex attribute, linear RGB, 0..2, 1 none): each card's own strands' color over "
-                                            "its shared texture's; multiply baseColor's RGB by it"}}}}}};
+                                            "its shared texture's. Multiply baseColor's RGB by it"}}}}}};
     return extras.dump();
 }
 

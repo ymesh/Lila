@@ -165,7 +165,7 @@ struct Live
     void info(Graph& g, NodeId id, const std::string& into, bool world)
     {
         const std::string name = "Info" + std::to_string(++infos);
-        nodes.push_back({{"name", name}, {"type", "ObjectInfo"}, {"position", json::array({0, 160 * infos})},
+        nodes.push_back({{"name", name}, {"type", "ObjectInfo"},
                          {"props", {{"object", g.node(id)->path()}, {"transformSpace", world ? "world" : "original"}}}});
         links.push_back(name + ".geometry -> " + into);
     }
@@ -305,11 +305,11 @@ json runRoofing(const Args& a)
     in.capWeights = weightList(caps);
     const roof::Result r = roof::layout(in, o);
     if (r.regions.empty())
-        throw CommandError("roofing: no roof faces: select faces, or give hosts with faces within maxSlope of up");
+        throw CommandError("roofing: no roof faces. Select faces, or give hosts with faces within maxSlope of up");
 
     const std::string name = a.get<std::string>("name", g.node(hosts[0])->name() + "_Roofing");
     Live l;
-    l.nodes.push_back({{"name", "Roofing"}, {"type", nodes::kRoofingType}, {"position", json::array({400, 0})},
+    l.nodes.push_back({{"name", "Roofing"}, {"type", nodes::kRoofingType},
                        {"values",
                         {{"weights", weightsOf(cover)}, {"capWeights", weightsOf(caps)}, {"faces", gen::joinNumbers(std::vector<double>(faces.begin(), faces.end()))},
                          {"overlap", o.overlap}, {"sideOverlap", o.sideOverlap}, {"overhang", o.overhang}, {"scale", o.scale},
@@ -438,7 +438,7 @@ json runWindows(const Args& a)
 
     const std::string name = a.get<std::string>("name", g.node(hosts[0])->name() + "_Windows");
     Live l;
-    l.nodes.push_back({{"name", "Windows"}, {"type", nodes::kWindowsType}, {"position", json::array({400, 0})},
+    l.nodes.push_back({{"name", "Windows"}, {"type", nodes::kWindowsType},
                        {"values",
                         {{"glass", window::glassName(o.glass)}, {"interior", a.get<std::string>("interior", "room")}, {"roomMaterial", roomMaterial},
                          {"cardMaterial", cardMaterial}, {"frameInset", o.frameInset}, {"frameScale", o.frameScale}, {"columns", o.columns},
@@ -815,14 +815,14 @@ json runRooftop(const Args& a)
 
     const std::string name = a.get<std::string>("name", g.node(hosts[0])->name() + "_Rooftop");
     Live l;
-    l.nodes.push_back({{"name", "Rooftop"}, {"type", nodes::kRooftopType}, {"position", json::array({300, 0})},
+    l.nodes.push_back({{"name", "Rooftop"}, {"type", nodes::kRooftopType},
                        {"values",
                         {{"railingWeights", weightsOf(railings)}, {"towerWeights", weightsOf(towers)}, {"slopeMax", o.slopeMax}, {"minArea", o.minArea},
                          {"edgeMargin", o.edgeMargin}, {"railingChance", o.railings}, {"towerChance", o.towers}}}});
-    l.nodes.push_back({{"name", "Scatter"}, {"type", "ScatterProps"}, {"position", json::array({600, 0})},
+    l.nodes.push_back({{"name", "Scatter"}, {"type", "ScatterProps"},
                        {"values", {{"maxCount", a.get<int64_t>("maxCount", 200)}, {"slopeMax", o.slopeMax + 1.0}, {"mask", rooftop::kFreeAttr},
                                    {"turn", style == Style::Toon ? 0.0 : a.get<double>("turn", 180.0)}}}});
-    l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}, {"position", json::array({900, 0})}});
+    l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}});
     l.links.push_back("Rooftop.tops -> Scatter.surface");
     l.links.push_back("Scatter.instances -> Join.geometry");
     l.links.push_back("Rooftop.instances -> Join.geometry");
@@ -903,7 +903,7 @@ json runInteriorSend(const Args& a)
     }
     const json features = link::Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json("weatheringInteriors")) == features.end())
-        throw CommandError("windowInteriorSend: the LilaLink plugin in this editor is too old for interiors; rebuild it from Lila's ue/LilaLink");
+        throw CommandError("windowInteriorSend: the LilaLink plugin in this editor is too old for interiors. Update it with File > Install LilaLink in Project...");
     link::Link::get().waitIdle();
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
     if (!client)
@@ -921,21 +921,21 @@ json runInteriorSend(const Args& a)
 // ------------------------------------------------------------------------------------------------ registration
 
 FlagDef realizeFlag() { return {"realize", "rz", T::Bool, false, "Scene objects instead of a live result (the instances turned into objects)."}; }
-FlagDef seedFlag() { return {"seed", "s", T::Int, int64_t(1), "Another seed gives another result; the same seed always the same."}; }
+FlagDef seedFlag() { return {"seed", "s", T::Int, int64_t(1), "Another seed gives another result. The same seed always gives the same."}; }
 FlagDef nameFlag(const char* what) { return {"name", "n", T::String, nullptr, std::string("Name of the group made (default ") + what + ")."}; }
 
 void registerCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "roofing",
-        .doc = "Cover roofs with sheets, planks or tiles: laid in rows from the eave up, each row overlapping the one below, ridge "
-               "caps along ridges, then aged with missing pieces, lifted corners and a sagging middle.\n\n"
+        .doc = "Cover roofs with sheets, planks or tiles. They are laid in rows from the eave up, each row overlapping the one below, "
+               "with ridge caps along ridges. Then they are aged with missing pieces, lifted corners and a sagging middle.\n\n"
                "Covers the selected faces, or every face of the hosts within maxSlope of up (a Blockwork block's top, a house's "
                "roof). Pieces are yours (pieces=, caps=: meshes, groups, sets, library ids, tag:<word>, weighted), else the "
-               "placeholders for kind; each is fitted by its bounds (Y out of the roof, its longer side down the slope), so a "
-               "chunky toon tile lays the same way as a scanned one. neatness runs from a messy roof (0) to neat stylized rows "
-               "(1, the toon default). Live: a mesh whose geometry-nodes group follows the hosts, so extending or carving a block "
-               "re-lays it; realize=True makes scene objects. Returns group, mesh, modifier, gnGroup, count, pieces, caps, rows, "
+               "placeholders for kind. Each is fitted by its bounds (Y out of the roof, its longer side down the slope), so a "
+               "chunky toon tile lays the same way as a scanned one. The neatness runs from a messy roof (0) to neat stylized rows "
+               "(1, the toon default). The result is a live mesh whose geometry-nodes group follows the hosts, so extending or carving "
+               "a block re-lays it. realize=True makes scene objects. Returns group, mesh, modifier, gnGroup, count, pieces, caps, rows, "
                "regions, missing, lifted, used.",
         .positionalDoc = "roofs: meshes, Blockwork blocks or groups (default the selection)",
         .flags = {{"kind", "k", T::String, "sheets", "Placeholder pieces when pieces= is not given: sheets (corrugated), planks or tiles.", {"sheets", "planks", "tiles"}},
@@ -964,13 +964,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "fitWindows",
-        .doc = "Fill the openings in walls with windows: a frame along each side, a sill, glass (intact, cracked, broken, boarded or "
-               "mixed) and an interior behind (a generated room, a card with your image, or your own mesh).\n\n"
-               "Openings are found in the walls themselves: a Blockwork carve, a Masonry opening, any hole through a wall; arches "
-               "get a frame along their outline. Openings reaching the ground are doors, left alone unless doors=True. Pieces are "
-               "yours (frames=, sills=, panes=, cracked=, broken=, boards=, interiors=) else placeholders, fitted by their bounds: "
-               "frame members along X, sills along X out of the wall along Z, panes and boards X across. Live: carving another "
-               "hole adds a window. windowInteriorSend sends card interiors to Unreal as MF_LilaInterior instances. Returns group, "
+        .doc = "Fill the openings in walls with windows. Each has a frame along each side, a sill, glass (intact, cracked, broken, "
+               "boarded or mixed) and an interior behind (a generated room, a card with your image, or your own mesh).\n\n"
+               "Openings are found in the walls themselves, such as a Blockwork carve, a Masonry opening or any hole through a "
+               "wall. Arches get a frame along their outline. Openings reaching the ground are doors, left alone unless doors=True. "
+               "Pieces are yours (frames=, sills=, panes=, cracked=, broken=, boards=, interiors=) else placeholders. They are "
+               "fitted by their bounds, with frame members along X, sills along X out of the wall along Z, and panes and boards X "
+               "across. Carving another hole adds a window. windowInteriorSend sends card interiors to Unreal as MF_LilaInterior instances. Returns group, "
                "mesh, modifier, gnGroup, count, windows, openings (center, width, height, depth, normal, door), doorsSkipped, panes, "
                "cracked, broken, boarded, cardMaterial, used.",
         .positionalDoc = "walls: meshes, Blockwork blocks, Masonry walls or groups (default the selection)",
@@ -1028,8 +1028,8 @@ void registerCommands(ext::Context& ctx)
                   {"sagVariation", "sv", T::Float, 0.15, "Bundle: how much each wire's sag varies.", {}, {}, 0.0, 1.0},
                   {"radius", "r", T::Float, nullptr, "Wire radius, cm (default 0.8, toon 1.6).", {}, {}, 0.01},
                   {"drape", "dr", T::Bool, true, "Wires settle onto buildings they would pass through."},
-                  nodeFlag({"colliders", "col", T::List, nullptr, "Meshes wires stay out of (default the buildings given); four nearest per run."}, "mesh"),
-                  {"maxSpan", "mx", T::Float, 3000.0, "Longest span, cm; further anchors start a new run.", {}, {}, 1.0},
+                  nodeFlag({"colliders", "col", T::List, nullptr, "Meshes the wires avoid (default the buildings given). Four nearest per run."}, "mesh"),
+                  {"maxSpan", "mx", T::Float, 3000.0, "Longest span, cm. Further anchors start a new run.", {}, {}, 1.0},
                   {"cornerHeight", "ch", T::Float, 0.75, "Height of corner brackets, of the building's height.", {}, {}, 0.0, 1.0},
                   {"standoff", "st", T::Float, nullptr, "How far corner anchors stand off the wall, cm (default the bracket's length).", {}, {}, 0.0},
                   {"spacing", "spc", T::Float, 2500.0, "Along curves: distance between poles, cm.", {}, {}, 100.0},
@@ -1043,11 +1043,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "themedPile",
-        .doc = "Heap a themed pile (rubble, planks, bricks or mixed) on a point or an area, through Stagehand's pileProps, so it "
-               "settles with physics and Push, keep at rest and the Stagehand send work on it.\n\n"
+        .doc = "Heap a themed pile (rubble, planks, bricks or mixed) on a point or an area. It uses Stagehand's pileProps, so it "
+               "settles with physics, and Push, keep at rest and the Stagehand send work on it.\n\n"
                "items= takes your own pieces (weighted), else the placeholders for the theme in the style. Given an area mesh, the "
-               "pile sits on its top and lands on it. Returns pileProps' result with group (the scene group), theme and used.",
-        .positionalDoc = "area mesh the pile sits on (optional)",
+               "pile is dropped on its top. Returns pileProps' result with group (the scene group), theme and used.",
+        .positionalDoc = "area mesh the pile rests on (optional)",
         .flags = {{"theme", "th", T::String, "rubble", "rubble, planks, bricks or mixed.", {"rubble", "planks", "bricks", "mixed"}},
                   piecesFlag("items", "it", "Your pieces: meshes, groups, sets, library ids, tag:<word>, or {piece, weight}."),
                   styleFlag(),
@@ -1062,11 +1062,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "rooftopClutter",
-        .doc = "Dress flat roof tops: vents, AC units and pipes scattered (a Stagehand Scatter Props arrangement), railings along "
-               "some roof edges and a lattice tower on some roofs.\n\n"
+        .doc = "Dress flat roof tops. Vents, AC units and pipes are scattered (a Stagehand Scatter Props arrangement), with railings "
+               "along some roof edges and a lattice tower on some roofs.\n\n"
                "Only flat tops nothing stands over are used, kept clear of their edges and of towers. Pieces are yours (vents=, "
-               "acUnits=, pipes=, railings=, towers=) else placeholders; railings are fitted along each edge, towers stand at a "
-               "corner. Live: the arrangement follows the buildings. Returns group, mesh, modifier, gnGroup, count, tops, railings, "
+               "acUnits=, pipes=, railings=, towers=) else placeholders. Railings are fitted along each edge, and towers stand at "
+               "a corner. The arrangement follows the buildings. Returns group, mesh, modifier, gnGroup, count, tops, railings, "
                "towers.",
         .positionalDoc = "buildings: meshes, Blockwork blocks or groups (default the selection)",
         .flags = {piecesFlag("vents", "ve", "Vents."),
@@ -1096,11 +1096,11 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "curves (default the selection)",
         .flags = {{"chords", "ch", T::Int, int64_t(4), "Chords round the section.", {}, {}, 3.0, 12.0},
                   {"width", "w", T::Float, 60.0, "Side of the section at the start, cm.", {}, {}, 0.1},
-                  {"endWidth", "ew", T::Float, -1.0, "Side at the end, cm; negative keeps width."},
+                  {"endWidth", "ew", T::Float, -1.0, "Side at the end, cm. Negative keeps width."},
                   {"member", "m", T::Float, 4.0, "Side of each member, cm.", {}, {}, 0.05},
                   {"segment", "sg", T::Float, 80.0, "Distance between levels, cm.", {}, {}, 1.0},
                   {"bracing", "b", T::String, "x", "Diagonals: x (both), zigzag or none.", {"x", "zigzag", "none"}},
-                  {"unite", "u", T::Bool, true, "One closed mesh; off leaves overlapping beams (faster)."},
+                  {"unite", "u", T::Bool, true, "One closed mesh. Off leaves overlapping beams (faster)."},
                   nameFlag("<curve>_Truss")},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -1109,11 +1109,11 @@ void registerCommands(ext::Context& ctx)
             if (curves.empty())
                 throw CommandError("curveToTruss: give curves");
             Live l;
-            l.nodes.push_back({{"name", "Truss"}, {"type", nodes::kTrussType}, {"position", json::array({300, 0})},
+            l.nodes.push_back({{"name", "Truss"}, {"type", nodes::kTrussType},
                                {"props", {{"bracing", a.get<std::string>("bracing", "x")}}},
                                {"values", {{"chords", a.get<int64_t>("chords", 4)}, {"width", a.get<double>("width", 60.0)}, {"endWidth", a.get<double>("endWidth", -1.0)},
                                            {"member", a.get<double>("member", 4.0)}, {"segment", a.get<double>("segment", 80.0)}, {"unite", a.get<bool>("unite", true)}}}});
-            l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}, {"position", json::array({150, 0})}});
+            l.nodes.push_back({{"name", "Join"}, {"type", "JoinGeometry"}});
             l.links.push_back("Join.geometry -> Truss.curve");
             for (NodeId c : curves)
                 l.info(g, c, "Join.geometry", true);
@@ -1124,8 +1124,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "windowInteriorSend",
-        .doc = "Send the interior cards of windows to Unreal: each card's room image goes to <folder>/Textures, MF_LilaInterior "
-               "and the master M_LilaInterior on it are generated (or rebuilt with regenerateMaster), and each card material "
+        .doc = "Send the interior cards of windows to Unreal. Each card's room image goes to <folder>/Textures. MF_LilaInterior "
+               "and the master M_LilaInterior on it are generated (or rebuilt with regenerateMaster). Each card material "
                "gets its instance MI_<image>Interior, matching the card's material slot so sent window meshes pick it up. "
                "dryRun=True returns the plan without connecting.",
         .positionalDoc = "window meshes made by fitWindows (default the selection)",

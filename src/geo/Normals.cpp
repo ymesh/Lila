@@ -220,6 +220,37 @@ std::vector<glm::vec3> cornerNormals(const Mesh& mesh, const CornerNormalOptions
     return out;
 }
 
+void cornerNormalsAt(const Mesh& mesh, std::span<const Index> points, std::span<glm::vec3> out, const CornerNormalOptions& opts)
+{
+    LILA_ZONE();
+
+    const std::span<const bool> hard = hardEdges(mesh, opts);
+    tbb::enumerable_thread_specific<FanScratch> scratch;
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, points.size(), 256), [&](const tbb::blocked_range<size_t>& r) {
+        FanScratch& s = scratch.local();
+        std::vector<glm::dvec3> area;
+        for (size_t i = r.begin(); i < r.end(); ++i)
+        {
+            const Index p = points[i];
+            if (p >= mesh.pointCapacity() || !mesh.pointValid(p))
+                continue;
+            groupFans(mesh, p, hard, s);
+            const size_t k = s.corners.size();
+            area.resize(k);
+            s.sum.assign(k, glm::dvec3(0.0));
+            for (size_t j = 0; j < k; ++j)
+            {
+                const Index c = s.corners[j];
+                area[j] = mesh.faceAreaVector(mesh.cornerFace(c));
+                s.sum[s.find(Index(j))] += cornerContribution(mesh, c, area[j], opts.weight);
+            }
+            for (size_t j = 0; j < k; ++j)
+                if (const Index c = s.corners[j]; c < out.size())
+                    out[c] = glm::vec3(normalizeOr(s.sum[s.find(Index(j))], normalizeOr(area[j], glm::dvec3(0.0, 1.0, 0.0))));
+        }
+    });
+}
+
 void updateCornerNormals(Mesh& mesh, const CornerNormalOptions& opts)
 {
     LILA_ZONE();

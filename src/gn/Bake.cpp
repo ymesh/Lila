@@ -4,6 +4,7 @@
 #include "gn/GeometryIO.h"
 #include "gn/Gn.h"
 #include "gn/NodesCommon.h"
+#include "gn/Stateful.h"
 #include "gn/Zones.h"
 
 #include "core/Paths.h"
@@ -88,11 +89,11 @@ void bakeNode()
         .type = "Bake",
         .label = "Bake",
         .category = "Geometry",
-        .doc = "Saves what reaches it to disk, then gives that back instead of evaluating the nodes before it: freeze an expensive "
-               "result, or a simulation, so playing and editing downstream stay fast. Bake and Delete Bake are in the Node Editor's "
-               "side panel. Still saves one result; Animation saves one per frame over the playback range. Items carry values "
+        .doc = "Saves what reaches it to disk, then gives that back instead of evaluating the nodes before it. Use it to freeze an "
+               "expensive result or a simulation, so playing and editing downstream are fast. Bake and Delete Bake are in the Node Editor's "
+               "side panel. Still saves one result. Animation saves one per frame over the playback range. Items save values "
                "besides the geometry.",
-        .props = {prop("mode", {"still", "animation"}, "still", "still: one result for every frame; animation: one per frame.")},
+        .props = {prop("mode", {"still", "animation"}, "still", "still: one result for every frame. animation: one per frame.")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {
                 Sockets s;
@@ -133,7 +134,7 @@ void bakeNode()
                 }
                 std::shared_ptr<const Loaded> loaded = loadBake(file, items);
                 if (!loaded)
-                    throw ExecError(c.node.name + ": the baked file " + paths::toUtf8(file) + " is missing; bake again or delete the bake");
+                    throw ExecError(c.node.name + ": the baked file " + paths::toUtf8(file) + " is missing. Bake again or delete the bake");
                 c.out("geometry", loaded->geometry);
                 for (const ZoneItem& i : items)
                     if (int o = c.sockets.outputIndex(i.name); o >= 0)
@@ -228,10 +229,10 @@ void registerBakeCommands()
         .doc = "Bake a Bake node: evaluate a mesh running its group, save what reaches the node (once, or per frame in animation mode) "
                "and switch the node to reading the saved files. Returns the folder written.",
         .positionalDoc = "group node",
-        .flags = {{"start", "", Arg::Int, nullptr, "First frame (animation mode); defaults to the playback range's."},
-                  {"end", "", Arg::Int, nullptr, "Last frame (animation mode); defaults to the playback range's."},
-                  {"modifier", "", Arg::String, nullptr, "The modifier to evaluate when several meshes run the group; defaults to the first."},
-                  {"directory", "", Arg::String, nullptr, "Folder for the files; defaults to bakes/<group>_<node> next to the scene."}},
+        .flags = {{"start", "", Arg::Int, nullptr, "First frame (animation mode). Defaults to the playback range's."},
+                  {"end", "", Arg::Int, nullptr, "Last frame (animation mode). Defaults to the playback range's."},
+                  {"modifier", "", Arg::String, nullptr, "The modifier to evaluate when several meshes run the group. Defaults to the first."},
+                  {"directory", "", Arg::String, nullptr, "Folder for the files. Defaults to bakes/<group>_<node> next to the scene."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -276,6 +277,12 @@ void registerBakeCommands()
                 {
                     if (animation)
                         g.setTime(scene::anim::secondsOf(double(f)), false);
+                    // A simulation publishes a frame's state after an evaluation at it; capture once it has.
+                    for (int pass = 0; pass < 4 && !simulationStateReady(mod, g.time()); ++pass)
+                    {
+                        g.touch(mod);
+                        g.evaluate();
+                    }
                     capture.got = false;
                     g.touch(mod);
                     g.evaluateUpstream({scene::modifiers::meshOf(g, mod)});

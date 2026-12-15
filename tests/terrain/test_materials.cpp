@@ -340,7 +340,9 @@ TEST_CASE("ground cover: pieces keep their footprints clear, fit their biome and
     {
         const terrain::CoverPiece& a = r.pieces[i];
         unfit += a.fit < 0.05f;
-        offGround += std::abs(a.position.y - h.heightAt(a.position.x, a.position.z)) > 1e-6;
+        // On the ground or set into it on a slope (never above it), by at most half a cell's rise.
+        const double below = h.heightAt(a.position.x, a.position.z) - a.position.y;
+        offGround += below < -1e-6 || below > 200.0 + 1e-6;
         if (a.rule == 0)
             offBiome += h.maskAt("biome_meadow", a.position.x, a.position.z) < a.fit - 1e-5;
         if (a.rule == 2)

@@ -507,7 +507,7 @@ void registerUi(ext::Context& ctx)
     for (const Entry& e : entries)
         actions::add(ctx, {.id = e.id, .label = e.label, .category = cat, .run = e.run, .doc = e.doc});
 
-    panels::add(ctx, {.id = "foliageBlades", .title = "Foliage Blades", .create = makePanel, .icon = "plant-2", .open = false});
+    panels::add(ctx, {.id = "foliageBlades", .title = "Foliage Blades", .create = makePanel, .icon = "plant-2", .open = false, .docs = "trees"});
 
     menus::addItem(ctx, {.id = "foliageBlades.menu", .menu = "Mesh", .kind = menus::Kind::Submenu, .label = "Foliage Blades"});
     int sep = 0;

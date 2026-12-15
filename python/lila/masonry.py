@@ -125,7 +125,7 @@ def from_mesh(blockout: str, thickness: float = 0.0, band: float = 0.0, **settin
 
 
 def building(spec: dict, node: Optional[str] = None, **settings: Any) -> Build:
-    """A building from a spec (see lila://masonry/spec-schema); node= rebuilds an existing one."""
+    """A building from a spec (see lila://masonry/spec-schema). node= rebuilds an existing one."""
     if node is not None:
         settings["node"] = node
     return Build.of(ops.masonryBuilding(spec=spec, **settings))
@@ -141,7 +141,7 @@ def info(node: str) -> Build:
 
 
 def ruin(node, left: Optional[float] = None, collapse: Optional[float] = None, regions: Optional[Sequence[str]] = None, **settings: Any) -> RuinStats:
-    """Ruin a wall or building (or a list of hand-placed objects); only the settings given change."""
+    """Ruin a wall or building (or a list of hand-placed objects). Only the settings given change."""
     if left is not None:
         settings["left"] = left
     if collapse is not None:
@@ -175,7 +175,7 @@ def ship(node: str, mode: str = "hism", wait: bool = True, **settings: Any) -> S
 
 
 def wedge(node: str, count: int = 9, vary: Any = None, **settings: Any):
-    """count variants of node side by side in a contact sheet; wedge(node, count, apply=k) sets variant k on it."""
+    """Shows count variants of node side by side in a contact sheet. wedge(node, count, apply=k) sets variant k on it."""
     if vary is not None:
         settings["vary"] = vary
     r = ops.masonryWedge(node, count=count, **settings)

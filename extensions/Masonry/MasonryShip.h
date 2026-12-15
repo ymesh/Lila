@@ -25,7 +25,8 @@ struct ShipOptions
  * at three LODs, placed as one actor keyed "<wallKey>:<cx>_<cz>". The core is an asset and actor of its own in all three.
  * Low poly: an asset per shell (its chunk's whole wall as a box shell, the stones baked onto it), placed like merged,
  * and no core. Placements are in Unreal space.
- * {assets: [{name, contentPath, objectPath, kind (stone, chunk, core, shell), index}], groups: [{key, label, asset, mode,
+ * {assets: [{name, contentPath, objectPath, kind (stone, chunk, core, shell), index}], groups: [{key, label, asset, mode, small
+ * (true for instanced single stones),
  * placements}], chunks: [[cx, cz], ...], origins: [[x, y, z] per chunk, wall space], members: [[stone, ...] per chunk]}.
  */
 nlohmann::json shipPlan(const Built& b, const glm::dmat4& world, const std::string& wallKey, const std::string& name, const ShipOptions& o,

@@ -155,7 +155,7 @@ public:
     {
         for (const auto& [dst, src] : g.connections())
             if (g.isHeld(dst))
-                throw std::runtime_error("a changed value isn't keyed yet; key it or change the time before simulating");
+                throw std::runtime_error("a changed value isn't keyed yet. Key it or change the time before simulating");
         gSampling = true;
         UndoStack& undo = UndoStack::get();
         mUndo = undo.enabled();
@@ -422,7 +422,7 @@ void simulateLoop(Graph& g, NodeId node, Sim& s)
     s.frames.back() = std::move(last);
     if (!s.info.converged)
         log::write(LogLevel::Warning, g.node(node)->path() + ": the loop did not settle in " + std::to_string(s.info.passes) +
-                                          " passes; the seam's residual was cross-faded over " + std::to_string(fade) + " frames");
+                                          " passes, so the seam's residual was cross-faded over " + std::to_string(fade) + " frames");
 }
 
 /** Validates the cache up to `upTo` frames past the start, then simulates whatever is missing. */
@@ -1135,7 +1135,7 @@ void registerCommands()
         .flags = {
             {"start", "s", T::Int, nullptr, "First frame. Default: the loop period, else the playback range."},
             {"end", "e", T::Int, nullptr, "Last frame."},
-            {"tolerance", "tol", T::Float, 0.0, "0 keys every frame; above it, keys go while the curves stay this close.", {}, {}, 0.0},
+            {"tolerance", "tol", T::Float, 0.0, "0 keys every frame. Above it, keys are removed while the curves are this close.", {}, {}, 0.0},
             {"rotationTolerance", "rtol", T::Float, 0.1, "Degrees, for rotation keys when tolerance is above 0.", {}, {}, 0.0},
             {"joints", "j", T::List, nullptr, "Outputs to key. Default: all."},
             {"layer", "l", T::String, nullptr, "Layer name. Default: <node>_sim."},

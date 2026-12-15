@@ -33,7 +33,7 @@ const Input kWall[] = {
     {"bond", Input::String, 0, "running", 0, 0, 0, "Wall", "running, stack, english, flemish, header, gardenWall, herringbone, ashlar, rubble or dryStone."},
     {"height", Input::Float, 200.0, nullptr, 0, 1e7, 1000, "Wall", "Wall height above the ground, cm, where the footprint has no per-point wallHeight."},
     {"thickness", Input::Float, 21.5, nullptr, 1, 1e6, 200, "Wall", "Wall thickness at the base, cm. Under 1.5 stone depths the wall is one stone thick."},
-    {"cornerAngle", Input::Float, 30.0, nullptr, 1, 179, 90, "Wall", "Turns sharper than this, degrees, are corners; gentler ones curve the wall."},
+    {"cornerAngle", Input::Float, 30.0, nullptr, 1, 179, 90, "Wall", "Turns sharper than this, degrees, are corners. Gentler ones curve the wall."},
     {"batter", Input::Float, 0.0, nullptr, 0, 45, 10, "Wall", "Degrees each face leans in, so the wall thins upward."},
     {"bands", Input::String, 0, "", 0, 0, 0, "Wall", "String course heights above the lowest ground, cm: a JSON list such as [300, 600]."},
     {"cornice", Input::Int, 0, nullptr, 0, 16, 4, "Wall", "Top courses corbelled out, each further than the one below."},
@@ -42,13 +42,13 @@ const Input kWall[] = {
      "lintel|round|pointed|segmental|flat, \"kind\": door|window|niche, \"name\"}]."},
     {"stoneLength", Input::Float, 21.5, nullptr, 1, 1e5, 100, "Stones", "Stone length along the face, cm."},
     {"stoneHeight", Input::Float, 6.5, nullptr, 0.5, 1e5, 50, "Stones", "Stone height, cm. Courses are fitted to the wall height."},
-    {"stoneDepth", Input::Float, 10.25, nullptr, 0.5, 1e5, 50, "Stones", "Stone depth into the wall, cm; also a header's width on the face."},
+    {"stoneDepth", Input::Float, 10.25, nullptr, 0.5, 1e5, 50, "Stones", "Stone depth into the wall, cm. It is also a header's width on the face."},
     {"joint", Input::Float, 1.0, nullptr, 0, 1e4, 5, "Stones", "Mortar joint, cm."},
     {"recess", Input::Float, 0.6, nullptr, 0, 1e4, 3, "Stones", "How far the mortar sits behind the stone faces, cm."},
-    {"region", Input::String, 0, "", 0, 0, 0, "Wall", "Region name of the wall (ruin, masonryInfo and masonryCheck use it); empty is wall_0. More footprints are region_1, region_2, ..."},
+    {"region", Input::String, 0, "", 0, 0, 0, "Wall", "Region name of the wall (ruin, masonryInfo and masonryCheck use it). Empty is wall_0. More footprints are region_1, region_2, ..."},
 };
 const Input kBuilding[] = {
-    {"spec", Input::String, 0, "{}", 0, 0, 0, "Building", "The building as a JSON spec (masonrySpec reads it back; lila://masonry/spec-schema describes it)."},
+    {"spec", Input::String, 0, "{}", 0, 0, 0, "Building", "The building as a JSON spec (masonrySpec reads it back and lila://masonry/spec-schema describes it)."},
 };
 const Input kLook[] = {
     {"bevel", Input::Float, 0.5, nullptr, 0, 1e4, 3, "Look", "Stone edge chamfer, cm."},
@@ -58,21 +58,23 @@ const Input kLook[] = {
     {"variants", Input::Int, 6, nullptr, 1, 64, 16, "Look", "How many differently worn versions of each stone size."},
     {"detail", Input::Int, 0, nullptr, 0, 2, 2, "Look", "0 worn, 1 clean chamfer, 2 plain boxes (fast preview)."},
     {"tile", Input::Float, 100.0, nullptr, 1, 1e7, 1000, "Look", "Cm of stone per UV unit of the tiling texture."},
-    {"chips", Input::Float, 0.3, nullptr, 0, 1, 1, "Look", "Chips knocked out of stone edges and corners, 0 to 1; more on old, wet and damaged stones."},
+    {"chips", Input::Float, 0.3, nullptr, 0, 1, 1, "Look", "Chips knocked out of stone edges and corners, 0 to 1. There are more on old, wet and damaged stones."},
+    {"chipSize", Input::Float, 0.0, nullptr, 0, 1, 1, "Look", "Chip size as a share of the stone's smallest side, 0 to 1. 0 sizes them by chips."},
+    {"roundness", Input::Float, 0.0, nullptr, 0, 1, 1, "Look", "How rounded stone edges are, 0 to 1: 0 is the chamfer, 1 soft as clay, with rounded bites for chips. A stylised look."},
     {"seed", Input::Int, 1, nullptr, 0, 2147483647, 0, "Look", "Another seed gives other wander, wear and cut positions."},
 };
 const Input kRuin[] = {
     {"left", Input::Float, 1.0, nullptr, 0, 1, 1, "Ruin", "Share of the stone left standing, 0 to 1: 1 intact, 0.75, 0.5, 0.25 a stump."},
-    {"collapse", Input::Float, 0.0, nullptr, -360, 360, 360, "Ruin", "Direction it fell toward, degrees about Y from +X; it stands lowest there and rubble lies that way."},
+    {"collapse", Input::Float, 0.0, nullptr, -360, 360, 360, "Ruin", "Direction it fell toward, degrees about Y from +X. It stands lowest there and rubble lies that way."},
     {"slope", Input::Float, 0.5, nullptr, 0, 1, 1, "Ruin", "How much lower it stands toward the collapse side, 0 to 1."},
     {"roughness", Input::Float, 0.35, nullptr, 0, 1, 1, "Ruin", "How ragged the broken top is, 0 to 1."},
     {"gaps", Input::Int, 0, nullptr, 0, 64, 8, "Ruin", "Breaches cut down toward the ground."},
     {"survivors", Input::Float, 0.1, nullptr, 0, 1, 1, "Ruin", "Share of the stones just above the break that hang on."},
     {"loose", Input::Float, 0.4, nullptr, 0, 1, 1, "Ruin", "Share of the top stones tipped or slid."},
     {"tip", Input::Float, 40.0, nullptr, 0, 89, 89, "Ruin", "Most a loose stone tips, degrees."},
-    {"rubble", Input::Float, 0.6, nullptr, 0, 1, 1, "Ruin", "Share of the fallen stones lying at the foot; the rest are gone."},
+    {"rubble", Input::Float, 0.6, nullptr, 0, 1, 1, "Ruin", "Share of the fallen stones lying at the foot. The rest are gone."},
     {"settle", Input::Bool, 0, nullptr, 0, 0, 0, "Ruin", "Drop the rubble with the rigid-body solver (slower) instead of only heaping it."},
-    {"ruinRegions", Input::String, 0, "", 0, 0, 0, "Ruin", "Only these regions ruin, comma separated (north_wall, tower_1/door_1); empty is all."},
+    {"ruinRegions", Input::String, 0, "", 0, 0, 0, "Ruin", "Only these regions ruin, comma separated (north_wall, tower_1/door_1). Empty is all."},
     {"ruinSeed", Input::Int, 1, nullptr, 0, 2147483647, 0, "Ruin", "Another seed breaks it differently."},
     {"structural", Input::Bool, 0, nullptr, 0, 0, 0, "Ruin", "Also drop what can't stand under the rigid-body solver: arches without keystones, overhangs (slower)."},
     {"ruinStrokes", Input::String, 0, "", 0, 0, 0, "Ruin", "Painted damage as JSON [{points, radius, strength}]; ruinPaint and the Ruin Brush add to it."},
@@ -80,12 +82,13 @@ const Input kRuin[] = {
 const Input kAge[] = {
     {"age", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How old it looks, 0 to 1: moss, wear and staining in the material."},
     {"moss", Input::Float, 0.5, nullptr, 0, 1, 1, "Age", "How much moss grows where it is wet and exposed, 0 to 1."},
-    {"wetHeight", Input::Float, 0.0, nullptr, 0, 1e6, 500, "Age", "Damp band above the ground, cm; 0 is a fifth of the height."},
-    {"plaster", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much render coat is left on the outer faces, 0 to 1; it peels high up and where damaged."},
-    {"plasterThickness", Input::Float, 0.0, nullptr, 0, 1e4, 10, "Age", "Render coat thickness, cm; 0 is a third of a stone height."},
+    {"wetHeight", Input::Float, 0.0, nullptr, 0, 1e6, 500, "Age", "Damp band above the ground, cm. 0 is a fifth of the height."},
+    {"plaster", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much render coat is left on the outer faces, 0 to 1. It peels high up and where damaged."},
+    {"plasterThickness", Input::Float, 0.0, nullptr, 0, 1e4, 10, "Age", "Render coat thickness, cm. 0 is a third of a stone height."},
+    {"plasterPatch", Input::Float, 0.0, nullptr, 0, 1e5, 500, "Age", "Size of the coat's patches and holes, cm. 0 is five stone heights."},
     {"ivy", Input::Float, 0.0, nullptr, 0, 1, 1, "Age", "How much ivy climbs from the ground, 0 to 1."},
     {"ivyHeight", Input::Float, 0.7, nullptr, 0, 1, 1, "Age", "How far up the ivy reaches, 0 to 1."},
-    {"leaf", Input::Float, 0.0, nullptr, 0, 1e4, 50, "Age", "Ivy leaf size, cm; 0 is two thirds of a typical stone."},
+    {"leaf", Input::Float, 0.0, nullptr, 0, 1e4, 50, "Age", "Ivy leaf size, cm. 0 is two thirds of a typical stone."},
 };
 // clang-format on
 
@@ -179,21 +182,22 @@ std::vector<gn::SocketDecl> socketsOf(InputSet set)
 const std::vector<gn::SocketDecl> kBuiltOutputs = {geoSocket("geometry", "Stones, core, plaster and ivy together."), geoSocket("stones", "The stones, as instances."),
                                                    geoSocket("core", "The mortar core, a mesh."), geoSocket("dressing", "Plaster and ivy, a mesh.")};
 
-const char* kAttrDoc = "Stones are instances sharing a few meshes, with attributes stone, wall, course, role (0 stretcher, 1 header, 2 bat, "
-                       "3 closer, 4 filler, 5 voussoir, 6 keystone, 7 lintel, 8 sill, 9 jamb, 10 column, 11 step, 12 band, 13 slab, 14 rubble), "
-                       "face (0 outer, 1 inner, 2 through), region, random, variant, size, height, age, damage, wet, moss and loose. Lengths are cm.";
+const char* kAttrDoc = "Stones are instances sharing a few meshes. The attribute role is 0 stretcher, 1 header, 2 bat, "
+                       "3 closer, 4 filler, 5 voussoir, 6 keystone, 7 lintel, 8 sill, 9 jamb, 10 column, 11 step, 12 band, 13 slab, 14 rubble. "
+                       "face is 0 outer, 1 inner, 2 through. The others are stone, wall, course and region, random, variant, size and height, "
+                       "then age, damage, wet, moss and loose. Lengths are cm.";
 
 gn::NodeDecl wallDecl()
 {
-    std::vector<gn::SocketDecl> ins = {geoSocket("footprint", "Lines the wall stands on: curves, or a mesh's loose edges (point float wallHeight sets the height per point). Y is up; each point's Y is the ground.")};
+    std::vector<gn::SocketDecl> ins = {geoSocket("footprint", "Lines the wall stands on: curves, or a mesh's loose edges (point float wallHeight sets the height per point). Y is up, and each point's Y is the ground.")};
     for (gn::SocketDecl& s : socketsOf(InputSet::Wall))
         ins.push_back(std::move(s));
     return {
         .type = "MasonryWall",
         .label = "Masonry Wall",
         .category = "Masonry",
-        .doc = std::string("Lays stones in courses along footprint lines and builds the mortar core they sit in. Corners turn by "
-                           "alternating which wall runs through; courses step over sloping ground; openings get arches or lintels, "
+        .doc = std::string("Lays stones in courses along footprint lines and builds the mortar core around them. Corners turn by "
+                           "alternating which wall runs through. Courses step over sloping ground. Openings get arches or lintels, "
                            "sills and jambs. The Ruin and Age inputs break and weather it. ") + kAttrDoc,
         .sockets = {.inputs = ins, .outputs = kBuiltOutputs},
         .exec =
@@ -218,9 +222,9 @@ gn::NodeDecl buildingDecl()
         .type = "MasonryBuilding",
         .label = "Masonry Building",
         .category = "Masonry",
-        .doc = std::string("A whole masonry building from a JSON spec: walls with openings, buttresses, bands and cornices, columns, "
-                           "stairs, vaults, domes, arches and floors, each a named region. The Ruin and Age inputs break and weather it; "
-                           "floors break into pieces that fall where nothing holds them. ") + kAttrDoc,
+        .doc = std::string("Builds a masonry building from a JSON spec. It can have walls with openings, buttresses, bands and cornices. "
+                           "Columns, stairs, vaults, domes, arches and floors work too. Each part is a named region. The Ruin and Age "
+                           "inputs break and weather it. Floors break into pieces that fall where nothing holds them. ") + kAttrDoc,
         .sockets = {.inputs = socketsOf(InputSet::Building), .outputs = kBuiltOutputs},
         .exec =
             [](ExecContext& c) {
@@ -281,8 +285,8 @@ gn::NodeDecl ruinDecl()
         .type = "MasonryRuin",
         .label = "Masonry Ruin",
         .category = "Masonry",
-        .doc = "Ruins any instances as masonry: those above a ragged break fall (heaped at the foot as rubble, or gone), a few "
-               "survive, nothing is left floating, and top ones tip. Writes damage and loose. Other components pass through.",
+        .doc = "Ruins any instances as masonry. Those above a ragged break fall (heaped at the foot as rubble, or gone), but a few "
+               "remain. Top ones tip and none are left floating. Writes damage and loose. Other components pass through.",
         .sockets = {.inputs = ins, .outputs = {geoSocket("geometry", "What is left, rubble included.")}},
         .exec =
             [](ExecContext& c) {
@@ -588,6 +592,8 @@ BuildOptions optionsFromValues(const json& v)
     o.detail = Detail(i("detail"));
     o.tile = f("tile");
     o.chips = f("chips");
+    o.chipSize = f("chipSize");
+    o.roundness = f("roundness");
     return o;
 }
 
@@ -635,6 +641,7 @@ AgeParams ageFromValues(const json& v)
     a.wetHeight = f("wetHeight");
     a.plaster = f("plaster");
     a.plasterThickness = f("plasterThickness");
+    a.plasterPatch = f("plasterPatch");
     a.ivy = f("ivy");
     a.ivyHeight = f("ivyHeight");
     a.leaf = f("leaf");

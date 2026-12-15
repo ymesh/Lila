@@ -286,9 +286,11 @@ Path runPath(const PanelLayout& layout, const Run& run, const Surface& surface, 
 
 double defaultSpacing(const PanelLayout& layout, const Surface& surface)
 {
+    // Lines that only divide panels draw nothing, so their width doesn't call for finer samples.
     double narrowest = std::numeric_limits<double>::max();
     for (const Run& r : layout.runs)
-        narrowest = std::min(narrowest, layout.widthOf(r));
+        if (layout.setOf(r).output != Output::None)
+            narrowest = std::min(narrowest, layout.widthOf(r));
     const double s = surface.size();
     if (narrowest == std::numeric_limits<double>::max())
         narrowest = s / 400.0;

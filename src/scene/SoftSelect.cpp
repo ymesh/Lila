@@ -374,7 +374,7 @@ void registerCommands()
                   {"falloffMode", "fm", T::String, nullptr, "Distance measured through space or along the surface.", {"volume", "surface"}},
                   {"save", "", T::String, nullptr, "Save the current curve (after keys/preset) as a user preset with this name."},
                   {"remove", "", T::String, nullptr, "Delete the named user preset."},
-                  {"rename", "", T::String, nullptr, "User preset to rename; the new name goes in to."},
+                  {"rename", "", T::String, nullptr, "User preset to rename. Give the new name with to."},
                   {"to", "", T::String, nullptr, "New name for rename."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

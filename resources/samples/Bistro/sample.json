@@ -1,6 +1,7 @@
 {
     "name": "Lumberyard Bistro",
     "description": "A Paris street corner at day: 2.8 million triangles, 1,296 meshes and 132 textured PBR materials. A benchmark for drawing, shadows and texture memory.",
+    "category": "scenes",
     "url": "https://developer.nvidia.com/downloads/bistro",
     "size": 894377473,
     "diskSize": 1810000000,

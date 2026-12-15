@@ -17,6 +17,7 @@ enum class Kind : uint8_t
 {
     Autosave,
     Emergency,
+    Unsaved, // work that was open when File > Versions put a version in its place
     Backup,
     Increment,
     Revision, // source control
@@ -64,7 +65,7 @@ LILA_SCENE_API std::string stemFor(const fs::path& scene);
 
 /**
  * Names inside a history folder: <stem>.<timestamp>[-n].<tag>.lila for autosaves ("autosave") and emergency saves
- * ("emergency"), <stem>.<timestamp>[-n]<scene extension> for backups (empty tag).
+ * ("emergency"), likewise "unsaved", <stem>.<timestamp>[-n]<scene extension> for backups (empty tag).
  */
 struct ParsedName
 {

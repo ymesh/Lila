@@ -55,17 +55,17 @@ void registerBooleanCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "polyBoolean",
-        .doc = "Union, difference or intersection of meshes (Manifold: robust, watertight output), with the seam cleaned up: "
-               "slivers welded, the n-gons along the cut split into quads that carry on the edge loops, an optional rounded "
-               "fillet, and weighted normals. The first object keeps the result; the others are deleted unless keepCutters=True.",
+        .doc = "Union, difference or intersection of meshes, with robust, watertight output from Manifold. The seam is cleaned up. "
+               "Slivers are welded and the n-gons along the cut are split into quads that carry on the edge loops. It has an "
+               "optional rounded fillet and weighted normals. The first object keeps the result, and the others are deleted unless keepCutters=True.",
         .positionalDoc = "base cutters...",
         .flags = {{"operation", "", T::String, "difference", "union, difference or intersection.", {"union", "difference", "intersection"}},
                   {"keepCutters", "", T::Bool, false, "Keep the cutter objects (hidden)."},
                   {"live", "", T::Bool, false,
-                   "Keep it live instead of baking: a boolean modifier per cutter, so moving or editing a cutter updates the "
-                   "cut. The cutters go in a template display layer (BooleanCutters): grey wire you select from the outliner."},
+                   "Keep it live instead of baking. There is a boolean modifier per cutter, so moving or editing a cutter updates "
+                   "the cut. The cutters go in a template display layer (BooleanCutters). They show as grey wire you select from the outliner."},
                   {"cleanup", "", T::Bool, true, "Weld slivers and stray points along the seam."},
-                  {"snapDistance", "", T::Float, -1.0, "Weld distance for cleanup, cm; negative is a tenth of the median seam edge."},
+                  {"snapDistance", "", T::Float, -1.0, "Weld distance for cleanup, cm. Negative is a tenth of the median seam edge."},
                   {"splitNgons", "", T::Bool, true, "Cut the n-gons along the seam into quads (and triangles) that carry on the edge loops."},
                   {"quadBand", "", T::Bool, false,
                    "Remesh a band of faces around the seam into quads that follow it, welded back into the faces around it. "

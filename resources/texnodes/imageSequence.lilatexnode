@@ -33,7 +33,7 @@
     {
       "id": "alpha",
       "type": "gray",
-      "doc": "The frame's alpha; 1 where the files have none."
+      "doc": "The frame's alpha. 1 where the files have none."
     }
   ],
   "params": [
@@ -51,7 +51,7 @@
         "speed",
         "frame"
       ],
-      "doc": "speed: plays from Start Frame at Speed. frame: shows the sequence frame Frame names, and ignores Start Frame and Speed; key Frame (right-click > Make Keyable) to place the sequence over time."
+      "doc": "speed: plays from Start Frame at Speed. frame: shows the sequence frame Frame names, and ignores Start Frame and Speed. Key Frame (right-click > Make Keyable) to place the sequence over time."
     },
     {
       "id": "frame",
@@ -80,7 +80,7 @@
       "type": "int",
       "default": 0,
       "min": 0,
-      "doc": "How many frames play before looping or holding; 0 plays every file found."
+      "doc": "How many frames play before looping or holding. 0 plays every file found."
     },
     {
       "id": "speed",
@@ -108,9 +108,28 @@
       "default": "hold",
       "options": [
         "hold",
-        "blend"
+        "blend",
+        "motion"
       ],
-      "doc": "Between sequence frames, when Speed isn't a whole number. hold: shows the earlier frame. blend: crossfades into the next."
+      "doc": "Between sequence frames, when Speed isn't a whole number. hold: shows the earlier frame. blend: crossfades into the next. motion: works out how the texels move between the two frames and moves them partway, so slowed-down sequences move instead of fading. The motion is worked out once per pair of frames and kept in a .lilaflow folder beside the frames."
+    },
+    {
+      "id": "motionQuality",
+      "label": "Motion Quality",
+      "type": "enum",
+      "default": "fast",
+      "options": [
+        "fast",
+        "accurate"
+      ],
+      "doc": "With Interpolation on motion: fast works the motion out at up to 256 texels across, accurate at up to 640, finer and several times slower to work out. Either is worked out once per pair of frames."
+    },
+    {
+      "id": "showMotion",
+      "label": "Show Motion",
+      "type": "bool",
+      "default": false,
+      "doc": "With Interpolation on motion: shows the motion instead of the frames, for checking it. Red is motion to the right, green upwards, and mid grey is still."
     },
     {
       "id": "tiles",
@@ -177,12 +196,19 @@
       "default": 0,
       "hidden": true,
       "doc": "How much of next shows."
+    },
+    {
+      "id": "flow",
+      "type": "image",
+      "default": "",
+      "hidden": true,
+      "doc": "The motion between the two frames, in uv: rg from file to next, ba from next to file."
     }
   ],
   "cost": 4,
   "code": "float4 sequenceFrame(float4 a, float4 b, float mix, int colorSpace, int alphaMode)\n{\n    float4 c = mix > 0.0 ? lerp(a, b, mix) : a;\n    if (alphaMode == 1 && c.a > 0.0)\n        c.rgb /= c.a;\n    if (colorSpace != 1)\n        return c;\n    float3 lo = c.rgb / 12.92;\n    float3 hi = pow(max((c.rgb + 0.055) / 1.055, float3(0.0)), float3(2.4));\n    return float4(lerp(hi, lo, step(c.rgb, float3(0.04045))), c.a);\n}",
   "body": {
-    "out": "float2 at = coord.sample(uv).xy * float(p.tiles);\nfloat2 dx = texWrapDelta(coord.sample(uv + float2(texel().x, 0.0)).xy * float(p.tiles) - at);\nfloat2 dy = texWrapDelta(coord.sample(uv + float2(0.0, texel().y)).xy * float(p.tiles) - at);\nfloat4 a = file.sampleImage(coord.sample(uv).xy * float(p.tiles), p.wrap, p.filter, dx, dy);\nfloat4 b = next.sampleImage(coord.sample(uv).xy * float(p.tiles), p.wrap, p.filter, dx, dy);\nreturn sequenceFrame(a, b, p.mix, p.colorSpace, p.alphaMode);",
-    "alpha": "float2 at = coord.sample(uv).xy * float(p.tiles);\nfloat2 dx = texWrapDelta(coord.sample(uv + float2(texel().x, 0.0)).xy * float(p.tiles) - at);\nfloat2 dy = texWrapDelta(coord.sample(uv + float2(0.0, texel().y)).xy * float(p.tiles) - at);\nreturn lerp(file.sampleImage(coord.sample(uv).xy * float(p.tiles), p.wrap, p.filter, dx, dy).a, next.sampleImage(coord.sample(uv).xy * float(p.tiles), p.wrap, p.filter, dx, dy).a, p.mix);"
+    "out": "float2 at = coord.sample(uv).xy * float(p.tiles);\nfloat2 dx = texWrapDelta(coord.sample(uv + float2(texel().x, 0.0)).xy * float(p.tiles) - at);\nfloat2 dy = texWrapDelta(coord.sample(uv + float2(0.0, texel().y)).xy * float(p.tiles) - at);\n// Each frame is read where its texels came from: the earlier one back along its motion, the later one back along its own.\nfloat4 m = p.interpolation == 2 ? flow.sampleImage(at, p.wrap, 0, dx, dy) : float4(0.0, 0.0, 0.0, 0.0);\nif (p.showMotion)\n    return float4(saturate(0.5 + m.xy * 4.0), 0.5, 1.0);\nfloat4 a = file.sampleImage(at - p.mix * m.xy, p.wrap, p.filter, dx, dy);\nfloat4 b = next.sampleImage(at - (1.0 - p.mix) * m.zw, p.wrap, p.filter, dx, dy);\nreturn sequenceFrame(a, b, p.mix, p.colorSpace, p.alphaMode);",
+    "alpha": "float2 at = coord.sample(uv).xy * float(p.tiles);\nfloat2 dx = texWrapDelta(coord.sample(uv + float2(texel().x, 0.0)).xy * float(p.tiles) - at);\nfloat2 dy = texWrapDelta(coord.sample(uv + float2(0.0, texel().y)).xy * float(p.tiles) - at);\n// Each frame is read where its texels came from: the earlier one back along its motion, the later one back along its own.\nfloat4 m = p.interpolation == 2 ? flow.sampleImage(at, p.wrap, 0, dx, dy) : float4(0.0, 0.0, 0.0, 0.0);\nreturn lerp(file.sampleImage(at - p.mix * m.xy, p.wrap, p.filter, dx, dy).a, next.sampleImage(at - (1.0 - p.mix) * m.zw, p.wrap, p.filter, dx, dy).a, p.mix);"
   }
 }

@@ -4,7 +4,7 @@
   "type": "pixelProcessor",
   "label": "Pixel Processor",
   "category": "Utility",
-  "doc": "Runs a Slang function body per texel: it sees uv, inputs a and b (colours) and c and d (grays) as a.sample(uv), the values x, y, z and w as p.x, and texel(), and returns a float4. Editing the code recompiles; the values don't.",
+  "doc": "Runs a Slang function body per texel: it sees uv, inputs a and b (colours) and c and d (grays) as a.sample(uv), the values x, y, z and w as p.x, and texel(), and returns a float4. Editing the code recompiles it, but changing the values doesn't.",
   "inputs": [
     {
       "id": "a",

@@ -32,7 +32,7 @@ bool apply()
     std::error_code ec;
     if (!fs::is_regular_file(p, ec))
     {
-        log::warn("New Scene template {} is missing; started an empty scene", paths::toUtf8(p));
+        log::warn("New Scene template {} is missing, so an empty scene was started", paths::toUtf8(p));
         return false;
     }
     try

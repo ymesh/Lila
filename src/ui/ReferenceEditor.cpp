@@ -4,6 +4,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "core/Workspace.h"
+#include "io/FileTranslators.h"
 #include "io/References.h"
 #include "io/SceneFile.h"
 #include "scene/Graph.h"
@@ -45,7 +46,7 @@ ReferenceEditor::ReferenceEditor(QWidget* parent) : QWidget(parent)
         buttons->addWidget(b);
         return b;
     };
-    button("Create...", "<b>Create Reference</b><br>Reference a Lila or Maya scene.", [this] { createReferenceDialog(this); });
+    button("Create...", "<b>Create Reference</b><br>Reference a scene or mesh file, such as Lila, Maya, Blender, FBX, glTF or OBJ.", [this] { createReferenceDialog(this); });
     buttons->addSpacing(10);
     needSelection.push_back(button("Reload", "<b>Reload</b><br>Read the selected references from disk again.",
                                    [this] { runOnSelected("reloadReference"); }));
@@ -76,7 +77,7 @@ ReferenceEditor::ReferenceEditor(QWidget* parent) : QWidget(parent)
     mTree->header()->setSectionResizeMode(3, QHeaderView::Stretch);
     mTree->setRootIsDecorated(false);
     mTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    setEmptyHint(mTree, "No references. Click Create to reference a scene.");
+    setEmptyHint(mTree, "No references. Click Create to reference a file.");
     v->addWidget(mTree, 1);
     auto syncButtons = [this, needSelection] {
         const bool any = !mTree->selectedItems().isEmpty();
@@ -97,7 +98,7 @@ ReferenceEditor::ReferenceEditor(QWidget* parent) : QWidget(parent)
                     std::string ns = r.value("namespace", "");
                     if (PrefStore::get().value<bool>("general", "/references/autoReload", true))
                     {
-                        log::info("reference {} changed on disk; reloading", ns);
+                        log::info("reference {} changed on disk, reloading", ns);
                         ops::execute("reloadReference", {{"args", {ns}}}, CallSource::UI);
                     }
                     else if (!mChanged.contains(path))
@@ -203,13 +204,12 @@ void ReferenceEditor::createReferenceDialog(QWidget* parent)
     QString start = Workspace::get().isOpen() ? QString::fromStdWString(Workspace::get().root().wstring()) : QString();
     const ui::fileDialog::ContextScope scope("reference", "References");
     QString file = ui::fileDialog::getOpenFileName(parent, "Create Reference", start,
-                                                "Scenes (*.lila *.lilaa *.ma *.mb);;Lila scenes (*.lila *.lilaa);;Maya scenes (*.ma *.mb)");
+                                                QString::fromStdString(io::translators::referenceFilter("Scenes and meshes")));
     if (file.isEmpty())
         return;
-    bool maya = file.endsWith(".ma", Qt::CaseInsensitive) || file.endsWith(".mb", Qt::CaseInsensitive);
     try
     {
-        ops::execute(maya ? "mayaReference" : "createReference", {{"args", {file.toStdString()}}}, CallSource::UI);
+        ops::execute("createReference", {{"args", {file.toStdString()}}}, CallSource::UI);
     }
     catch (const CommandError& e)
     {

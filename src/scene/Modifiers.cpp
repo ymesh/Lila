@@ -13,6 +13,7 @@
 #include "scene/AttrBuilders.h"
 #include "scene/AutoBevel.h"
 #include "scene/Components.h"
+#include "scene/Debevel.h"
 #include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
@@ -29,6 +30,8 @@ using namespace attrdefs;
 
 /** TransferAttributes.cpp. */
 void registerTransferModifier();
+void registerProxyNormalsModifier();
+void registerOutlineModifier();
 void registerBooleanModifier();
 
 namespace
@@ -165,12 +168,13 @@ std::vector<ModifierType> modifierTypes()
 {
     return {
         {"mirrorModifier",
-         "Adds a mirrored copy across a plane through the object's origin and welds the seam. Model one half of a symmetrical "
-         "object and let this build the other.",
+         "Adds a mirrored copy across a plane and welds the seam. Model one half of a symmetrical object and let this build "
+         "the other.",
          {param("axis", PlugType::Enum, int64_t(0), "Object-space axis the mirror plane faces: x mirrors left to right."),
+          param("offset", PlugType::Float, 0.0, "Where the plane sits along the axis, in object space, cm."),
           param("direction", PlugType::Enum, int64_t(0),
-                "Which side builds the other: + to - keeps the positive side and replaces the negative one with its mirror, cutting "
-                "faces that cross the plane; - to + the reverse; both mirrors the whole mesh."),
+                "Which side builds the other. + to - keeps the positive side and replaces the negative one with its mirror, cutting "
+                "faces that cross the plane. - to + does the reverse, and both mirrors the whole mesh."),
           param("weld", PlugType::Bool, true, "Merge points on the plane with their mirror images so the halves join."),
           param("tolerance", PlugType::Float, 0.01, "Points this close to the plane are welded, cm.", 0.0)},
          [](const geo::Mesh& in, const Node& n) {
@@ -178,6 +182,7 @@ std::vector<ModifierType> modifierTypes()
              geo::MirrorOptions o;
              o.plane.normal = glm::dvec3(0.0);
              o.plane.normal[int(std::clamp<int64_t>(intOf(n, "axis"), 0, 2))] = 1.0;
+             o.plane.offset = numOf(n, "offset");
              o.direction = geo::MirrorDirection(std::clamp<int64_t>(intOf(n, "direction"), 0, 2));
              o.weld = flagOf(n, "weld");
              o.tolerance = numOf(n, "tolerance");
@@ -187,11 +192,11 @@ std::vector<ModifierType> modifierTypes()
         {"subdivisionModifier",
          "Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface.",
          {param("levels", PlugType::Int, int64_t(1), "Subdivision levels, 0 to 4. Each level about quadruples the face count; 0 passes the mesh through.", 0.0, 4.0),
-          param("keepHardEdges", PlugType::Bool, false, "Keep normals split along hard edges; off smooths the shading across them."),
+          param("keepHardEdges", PlugType::Bool, false, "Keep normals split along hard edges. When off, the shading is smoothed across them."),
           param("uvs", PlugType::Enum, int64_t(1),
                 "How island interiors get their uvs. fitSurface spreads them evenly over the smoothed surface, so rounded "
-                "bevels never squash into slivers; blend smooths them like the points."),
-          param("uvCorners", PlugType::Enum, int64_t(0), "Island corner uvs: keep holds them where the cage has them; smooth rounds them off with the border.")},
+                "bevels never squash into slivers. blend smooths them like the points."),
+          param("uvCorners", PlugType::Enum, int64_t(0), "Island corner uvs. keep leaves them where the cage has them, and smooth rounds them off with the border.")},
          [](const geo::Mesh& in, const Node& n) {
              geo::SubdivideOptions o;
              o.levels = int(std::clamp<int64_t>(intOf(n, "levels"), 0, 4));
@@ -220,14 +225,14 @@ std::vector<ModifierType> modifierTypes()
          "Repeats the mesh in a row, around a circle or in a grid, each copy stepped from the last. Use it for railings, "
          "stairs, tiles, gear teeth and bolts round a flange. Radial with weld on turns one modelled wedge into an exact "
          "N-fold whole.",
-         {param("mode", PlugType::Enum, int64_t(0), "linear steps each copy by offset; radial turns copies about the centre; grid fills rows, columns and layers."),
+         {param("mode", PlugType::Enum, int64_t(0), "linear steps each copy by offset, radial turns copies about the centre, and grid fills rows, columns and layers."),
           param("count", PlugType::Int, int64_t(3), "Copies including the original, 1 to 1000. In grid mode, copies along x.", 1.0, 1000.0),
           param("offset", PlugType::Vec3, glm::dvec3(110.0, 0.0, 0.0), "Linear: step from one copy to the next, in the centre's space, cm."),
           param("rotate", PlugType::Vec3, glm::dvec3(0.0), "Extra rotation per copy about the centre, degrees. A linear array with a rotation curves."),
           param("scale", PlugType::Vec3, glm::dvec3(1.0), "Scale per copy about the centre: each copy is this much the size of the last."),
           inCategory(param("axis", PlugType::Enum, int64_t(1), "The centre's axis radial copies turn about."), "Radial"),
           inCategory(param("angle", PlugType::Float, 360.0, "Degrees the copies span, or between neighbours when angleMode is step. A whole turn closes the ring."), "Radial"),
-          inCategory(param("angleMode", PlugType::Enum, int64_t(0), "total spreads count copies over angle; step puts angle between neighbours."), "Radial"),
+          inCategory(param("angleMode", PlugType::Enum, int64_t(0), "total spreads count copies over angle, and step puts angle between neighbours."), "Radial"),
           inCategory(param("rise", PlugType::Float, 0.0, "Distance each copy climbs along the axis, cm, for spirals and screw threads."), "Radial"),
           inCategory(param("countY", PlugType::Int, int64_t(3), "Grid copies along y, 1 to 1000.", 1.0, 1000.0), "Grid"),
           inCategory(param("countZ", PlugType::Int, int64_t(1), "Grid copies along z, 1 to 1000.", 1.0, 1000.0), "Grid"),
@@ -256,7 +261,7 @@ std::vector<ModifierType> modifierTypes()
          "Weights vertex normals by face area so big flat faces shade flat and the bevels take the curvature. Use it on "
          "bevelled hard-surface game meshes.",
          {param("mode", PlugType::Enum, int64_t(0), "What weighs a face: its area, its corner angle, or both."),
-          param("dominance", PlugType::Float, 0.5, "Faces under this fraction of the heaviest face in a fan are left out; 0 keeps all.", 0.0, 1.0),
+          param("dominance", PlugType::Float, 0.5, "Faces under this fraction of the heaviest face in a fan are left out. 0 keeps all.", 0.0, 1.0),
           param("keepHardEdges", PlugType::Bool, false, "Keep normals split along the mesh's hard edges. Leave off on a mesh you bake a normal map onto.")},
          [](const geo::Mesh& in, const Node& n) {
              geo::Mesh m = in;
@@ -276,10 +281,10 @@ std::vector<ModifierType> modifierTypes()
          "Reduces the triangle count while keeping the shape, silhouette, UVs and normals. Use it for LODs or to lighten "
          "scans and sculpts.",
          {param("ratio", PlugType::Float, 0.5, "Fraction of triangles to keep, 0 to 1.", 0.0, 1.0),
-          param("targetTriangles", PlugType::Int, int64_t(0), "Triangles to keep; above 0 it overrides ratio.", 0.0),
-          param("keepBorders", PlugType::Bool, true, "Open borders stay exactly where they are."),
-          param("keepHardEdges", PlugType::Bool, true, "Hard edges stay intact, as UV seams and material borders always do; off lets them collapse for a lower count."),
-          param("symmetry", PlugType::Enum, int64_t(0), "off, or reduce one half and mirror it so the result stays exactly symmetric across x, y or z."),
+          param("targetTriangles", PlugType::Int, int64_t(0), "Triangles to keep. Above 0 it overrides ratio.", 0.0),
+          param("keepBorders", PlugType::Bool, true, "Open borders don't move."),
+          param("keepHardEdges", PlugType::Bool, true, "Hard edges are kept, as UV seams and material borders always are. When off, they can collapse for a lower count."),
+          param("symmetry", PlugType::Enum, int64_t(0), "off, or reduce one half and mirror it so the result is exactly symmetric across x, y or z."),
           param("quads", PlugType::Bool, false, "Join triangle pairs back into quads where they make good ones.")},
          [](const geo::Mesh& in, const Node& n) { return decimate(in, n); }},
     };
@@ -405,7 +410,7 @@ MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in)
 {
     if (!in || isSubdivision(mod) || geo::hasFitSpacing(*in) || !feedsSubdivision(mod))
         return in;
-    auto m = std::make_shared<geo::Mesh>(*in);
+    auto m = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
     geo::addFitSpacing(*m);
     return m;
 }
@@ -426,6 +431,16 @@ std::pair<PlugRef, std::optional<PlugRef>> chainBase(Graph& g, NodeId mesh)
     return {plug, std::nullopt};
 }
 } // namespace
+
+bool editBakes(Graph& g, NodeId mesh)
+{
+    if (Node* n = g.node(mesh); !n || !n->type().isA("mesh"))
+        return false;
+    if (NodeId root = instancing::root(g, mesh); root != mesh)
+        return editBakes(g, root);
+    auto [base, src] = chainBase(g, mesh);
+    return src && !dynamic_cast<MeshSourceNode*>(g.node(src->node));
+}
 
 PlugRef editPlug(Graph& g, NodeId mesh)
 {
@@ -448,7 +463,18 @@ PlugRef editPlug(Graph& g, NodeId mesh)
     // A generator (or anything else) feeds the chain: freeze its current result into a stored source.
     g.evaluate();
     MeshPtr frozen = std::get<MeshPtr>(g.value(*src));
-    log::info("{}: baked {} into the mesh to edit it; its settings no longer apply", g.node(mesh)->path(), up->path());
+    // A materialSlots modifier at the bottom holds material edits made while the generator was live: baking takes them in.
+    if (Node* slots = g.node(base.node); slots && slots->type().name == "materialSlots")
+    {
+        const PlugRef out{slots->id(), asModifier(slots)->outAttr, -1};
+        frozen = std::get<MeshPtr>(g.value(out));
+        const std::vector<PlugRef> outs = g.destinations(out);
+        g.deleteNode(slots->id());
+        for (const PlugRef& d : outs)
+            g.connect(*src, d);
+        base = outs.front();
+    }
+    log::info("{}: baked {} into the mesh to edit it, so its settings no longer apply", g.node(mesh)->path(), up->path());
     // Other stacks it feeds (references) move onto the frozen source with this one, so they keep sharing it.
     std::vector<PlugRef> shared;
     for (const PlugRef& d : g.destinations(*src))
@@ -604,9 +630,12 @@ void registerTypes()
         types::registerType(std::move(t));
     }
     autoBevel::registerTypes();
+    debevel::registerTypes();
     extrudeModifier::registerTypes();
     splitRingsModifier::registerTypes();
     registerTransferModifier();
+    registerProxyNormalsModifier();
+    registerOutlineModifier();
     registerBooleanModifier();
 }
 
@@ -637,9 +666,29 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
             g.touch(id);
 }
 
+NodeId add(Graph& g, NodeId meshId, const std::string& kind, const json& params)
+{
+    Node& mesh = *g.node(instancing::root(g, meshId));
+    const NodeType* t = types::find(kind + "Modifier");
+    if (!t)
+        throw CommandError("addModifier: unknown kind '" + kind + "'");
+    Node* mod = g.createNode(*t, {}, kNoNode, true);
+    insert(g, *mod, mesh.id(), {mesh.id(), MeshNode::kInMesh, -1});
+    for (auto& [k, val] : params.items())
+    {
+        PlugRef p = g.plug(mod->path() + "." + k);
+        AttrDef def = g.attr(p);
+        if (p.component >= 0)
+            def.type = PlugType::Float;
+        g.setValue(p, fromJson(def, val));
+    }
+    return mod->id();
+}
+
 void registerCommands()
 {
     autoBevel::registerCommands();
+    debevel::registerCommands();
     splitRingsModifier::registerCommands();
     registerStackCommands();
     using T = ArgType;
@@ -659,32 +708,16 @@ void registerCommands()
             if (objs.empty() || !a.has("kind"))
                 throw CommandError("addModifier: give a mesh and kind=");
             Graph& g = Graph::current();
-            // On an instance it goes on the root's stack, which every member shares.
-            Node& mesh = *g.node(instancing::root(g, modifierMesh(objs.back(), "addModifier").id()));
-            const NodeType* t = types::find(a.get<std::string>("kind") + "Modifier");
-            if (!t)
-                throw CommandError("addModifier: unknown kind '" + a.get<std::string>("kind") + "'");
-
-            Node* mod = g.createNode(*t, {}, kNoNode, true);
-            insert(g, *mod, mesh.id(), {mesh.id(), MeshNode::kInMesh, -1});
-            if (a.has("params"))
-                for (auto& [k, val] : a.flags["params"].items())
-                {
-                    PlugRef p = g.plug(mod->path() + "." + k);
-                    AttrDef def = g.attr(p);
-                    if (p.component >= 0)
-                        def.type = PlugType::Float;
-                    g.setValue(p, fromJson(def, val));
-                }
-            return mod->path();
+            const NodeId mesh = modifierMesh(objs.back(), "addModifier").id();
+            return g.node(add(g, mesh, a.get<std::string>("kind"), a.has("params") ? a.flags["params"] : json::object()))->path();
         },
     });
 
     ops::registerCommand({
         .name = "arrayCenter",
-        .doc = "Set what an array modifier's copies turn and scale about. Give an object to centre on its transform (its "
-               "position and axes, kept live as it moves; run again after moving the arrayed mesh), pivot=True to copy the "
-               "mesh's pivot into centerPoint, or neither to go back to the object's origin.",
+        .doc = "Set what an array modifier's copies turn and scale about. Give an object to centre on its transform. Its "
+               "position and axes update live as it moves, but run this again after moving the arrayed mesh. Use pivot=True to copy "
+               "the mesh's pivot into centerPoint, or neither to go back to the object's origin.",
         .positionalDoc = "modifier, [object]",
         .flags = {{"pivot", "", T::Bool, nullptr, "Centre on the arrayed mesh's current pivot."}},
         .run = [](const Args& a) -> json {
@@ -704,7 +737,7 @@ void registerCommands()
                 if (!center || !center->type().isA("transform"))
                     throw CommandError("arrayCenter: " + objs.back() + " is not an object");
                 if (center->id() == mesh)
-                    throw CommandError("arrayCenter: centre on another object; pivot=True uses the mesh's own pivot");
+                    throw CommandError("arrayCenter: centre on another object. pivot=True uses the mesh's own pivot");
                 g.connect({center->id(), Transform::kWorldMatrix, -1}, at("centerMatrix"), true);
                 if (meshNode)
                     g.setValue(at("targetMatrix"), meshNode->as<glm::dmat4>(Transform::kWorldMatrix));
@@ -770,7 +803,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "applyModifier",
-        .doc = "Bake a modifier (and everything below it in the stack) into the base mesh.",
+        .doc = "Bake a modifier and those below it in the stack into the base mesh.",
         .positionalDoc = "modifier",
         .run = [unlink](const Args& a) -> json {
             Graph& g = Graph::current();

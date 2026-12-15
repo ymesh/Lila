@@ -18,6 +18,8 @@ export const MAX_BUNDLE = 25 * 1024 * 1024;
 export const MAX_SCREENSHOT = 8 * 1024 * 1024;
 // Each attachment's limit; together they stay under Cloudflare's 100 MB request body cap.
 export const MAX_FILE = 25 * 1024 * 1024;
+/** A performance trace comes in its own request after the report (POST /issues/trace), streamed to R2, so only Cloudflare's 100 MB body cap limits it. */
+export const MAX_TRACE = 95 * 1024 * 1024;
 export const SUPPORT_EMAIL = "lila3d.app@gmail.com";
 export const MAX_STATUS = 10;
 /** Daily limits per sender (by hashed IP) and across everyone; past the byte limits a report is filed without attachments. */
@@ -309,6 +311,13 @@ async function fileReport(request, env, fetcher) {
     if (f.size > u.max) return json({ error: `The ${u.label} is over ${sizeText(u.max)}. Email it to ${SUPPORT_EMAIL} instead.` }, 413);
     files.push({ ...u, name: u.name || attachmentName(f.name), file: f, size: f.size });
   }
+  const traceBytes = meta.traceBytes ?? 0;
+  if (!Number.isInteger(traceBytes) || traceBytes < 0) return json({ error: "bad traceBytes" }, 400);
+  if (traceBytes > MAX_TRACE)
+    return json({ error: `The performance trace is over ${sizeText(MAX_TRACE)}. Record fewer seconds, or email it to ${SUPPORT_EMAIL}.` }, 413);
+  if (traceBytes && files.some((f) => f.field === "trace")) return json({ error: "trace sent twice" }, 400);
+  // Announced here, so the issue body and daily limits count it; the bytes follow in POST /issues/trace.
+  if (traceBytes) files.push({ field: "trace", name: "trace.zip", label: "performance trace", type: "application/zip", size: traceBytes, later: true });
 
   const { senderKey, totalKey } = await dailyKeys(request);
   const sender = (await readJson(env, senderKey)) || { reports: 0, bytes: 0 };
@@ -320,22 +329,50 @@ async function fileReport(request, env, fetcher) {
   if (dropped) files.length = 0;
 
   const id = crypto.randomUUID();
-  for (const f of files) await env.REPORTS.put(`files/${id}/${f.name}`, f.file.stream(), { httpMetadata: { contentType: f.type } });
+  const now = files.filter((f) => !f.later);
+  const later = files.find((f) => f.later);
+  for (const f of now) await env.REPORTS.put(`files/${id}/${f.name}`, f.file.stream(), { httpMetadata: { contentType: f.type } });
 
   const labels = [report.kind, "Pending"];
   let issue;
   try {
     issue = await github(env, fetcher, "POST", `/repos/${REPO}/issues`, { title: report.title, body: issueBody(report, id, files, dropped), labels });
   } catch {
-    for (const f of files) await env.REPORTS.delete(`files/${id}/${f.name}`);
+    for (const f of now) await env.REPORTS.delete(`files/${id}/${f.name}`);
     return json({ error: "GitHub didn't take the report. Try again later." }, 502);
   }
   const kept = dropped ? 0 : size;
   await putJson(env, senderKey, { ...sender, reports: sender.reports + 1, bytes: sender.bytes + kept });
   if (kept) await putJson(env, totalKey, { bytes: total.bytes + kept });
   const token = randomToken();
-  await putJson(env, `issues/${issue.number}.json`, { id, tokenHash: await sha256(token), files: files.map((f) => f.name), at: new Date().toISOString() });
-  return json({ number: issue.number, url: issue.html_url, token, ...(dropped ? { dropped: true } : {}) });
+  await putJson(env, `issues/${issue.number}.json`, {
+    id,
+    tokenHash: await sha256(token),
+    files: now.map((f) => f.name),
+    ...(later ? { pendingTrace: later.size } : {}),
+    at: new Date().toISOString(),
+  });
+  return json({ number: issue.number, url: issue.html_url, token, ...(later ? { traceUpload: true } : {}), ...(dropped ? { dropped: true } : {}) });
+}
+
+/** The trace a report announced (traceBytes): the raw zip as the body, streamed to R2. Headers X-Report-Number and Authorization: Bearer <token>. */
+async function uploadTrace(request, env) {
+  const number = Number(request.headers.get("X-Report-Number"));
+  const token = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
+  const rec = await authorized(env, number, token);
+  if (!rec) return json({ error: "unknown report" }, 404);
+  if (!rec.pendingTrace) return json({ error: "this report expects no trace" }, 409);
+  const size = Number(request.headers.get("Content-Length"));
+  if (size !== rec.pendingTrace || !request.body) return json({ error: `expected ${rec.pendingTrace} bytes` }, 400);
+  const body = typeof FixedLengthStream === "function" ? request.body.pipeThrough(new FixedLengthStream(size)) : request.body;
+  try {
+    await env.REPORTS.put(`files/${rec.id}/trace.zip`, body, { httpMetadata: { contentType: "application/zip" } });
+  } catch {
+    return json({ error: "The trace didn't arrive whole. Try again." }, 400);
+  }
+  const { pendingTrace, ...rest } = rec;
+  await putJson(env, `issues/${number}.json`, { ...rest, files: [...rec.files.filter((f) => f !== "trace.zip"), "trace.zip"] });
+  return json({ ok: true });
 }
 
 async function readJson(env, key) {
@@ -467,6 +504,7 @@ export async function handleIssues(request, env, fetcher = fetch) {
   if (url.pathname === "/issues/new" && request.method === "POST") return fileReport(request, env, fetcher);
   if (url.pathname === "/issues/status" && request.method === "POST") return status(request, env, fetcher);
   if (url.pathname === "/issues/reply" && request.method === "POST") return postReply(request, env, fetcher);
+  if (url.pathname === "/issues/trace" && request.method === "POST") return uploadTrace(request, env);
   if (url.pathname === "/issues/file" && request.method === "GET") return attachment(request, env, url);
   return json({ error: "not found" }, 404);
 }

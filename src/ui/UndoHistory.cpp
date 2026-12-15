@@ -2,6 +2,8 @@
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "io/UndoRecord.h"
+#include "core/Events.h"
 #include "core/PrefStore.h"
 #include "ui/Actions.h"
 #include "ui/Hotkeys.h"
@@ -13,6 +15,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPointer>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -50,7 +53,7 @@ QString stepLabel(const std::string& raw, const std::unordered_map<std::string, 
     if (raw.empty())
         return "Edit";
     if (raw.find(' ') != std::string::npos || !ops::find(raw))
-        return niceName(raw);
+        return niceName(raw).simplified();
     if (auto it = actionLabels.find(raw); it != actionLabels.end() && !it->second.empty())
         return QString::fromStdString(it->second);
     return niceName(raw);
@@ -72,6 +75,11 @@ std::unordered_map<std::string, std::string> commandActionLabels()
 }
 } // namespace
 
+QString undoStepLabel(const std::string& raw)
+{
+    return stepLabel(raw, commandActionLabels());
+}
+
 UndoHistoryPanel::UndoHistoryPanel(QWidget* parent) : QWidget(parent)
 {
     auto* v = new QVBoxLayout(this);
@@ -83,8 +91,10 @@ UndoHistoryPanel::UndoHistoryPanel(QWidget* parent) : QWidget(parent)
     mList->setSelectionMode(QAbstractItemView::SingleSelection);
     Hotkeys::passThrough(mList);
     v->addWidget(mList, 1);
-    connect(mList, &QListWidget::itemClicked, this, [](QListWidgetItem* item) {
-        size_t position = item->data(Qt::UserRole).toULongLong();
+    auto jump = [this](QListWidgetItem* item) {
+        if (!item)
+            return;
+        const size_t position = item->data(Qt::UserRole).toULongLong();
         if (position == UndoStack::get().undoCount())
             return;
         try
@@ -93,8 +103,13 @@ UndoHistoryPanel::UndoHistoryPanel(QWidget* parent) : QWidget(parent)
         }
         catch (const CommandError&)
         {
+            // Nothing moved, so the highlight goes back to the step the scene is at.
+            scheduleRefresh();
         }
-    });
+    };
+    // The scene follows the highlight, however it moves: arrow keys, Home and End, a press or a drag.
+    connect(mList, &QListWidget::currentItemChanged, this, jump);
+    connect(mList, &QListWidget::itemClicked, this, jump);
 
     auto* footer = new QHBoxLayout;
     footer->setContentsMargins(2, 2, 0, 0);
@@ -114,6 +129,11 @@ UndoHistoryPanel::UndoHistoryPanel(QWidget* parent) : QWidget(parent)
     });
     footer->addWidget(mSteps);
     footer->addStretch(1);
+    mRecord = controls::push("edit.recordHistory", this, "Record");
+    mRecord->setObjectName("undoRecord");
+    mRecord->setCheckable(true);
+    mRecord->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    footer->addWidget(mRecord);
     QToolButton* flush = controls::overflow({"edit.flushUndo", "edit.flushRedo", "edit.flushAll"}, this);
     flush->setObjectName("undoFlush");
     flush->setText("Flush");
@@ -135,6 +155,11 @@ UndoHistoryPanel::UndoHistoryPanel(QWidget* parent) : QWidget(parent)
 
     QPointer<UndoHistoryPanel> self(this);
     UndoStack::get().addListener([self] {
+        if (self)
+            self->scheduleRefresh();
+    });
+    // Record History toggles send this without changing the stack.
+    events::subscribe(events::Event::UndoStackChanged, [self](const events::EventData&) {
         if (self)
             self->scheduleRefresh();
     });
@@ -169,6 +194,7 @@ void UndoHistoryPanel::refresh()
     const QColor dim = palette().color(QPalette::Disabled, QPalette::Text);
     const QColor faint = palette().color(QPalette::PlaceholderText);
 
+    const QSignalBlocker quiet(mList);
     mList->setUpdatesEnabled(false);
     mList->clear();
     // Row positions are the undo count after jumping there: the first row is the state before any step.
@@ -198,6 +224,10 @@ void UndoHistoryPanel::refresh()
     QString text = QString("%1 undo, %2 redo, %3").arg(u.undoCount()).arg(u.redoCount()).arg(formatBytes(u.memoryBytes()));
     if (u.byteBudget())
         text += " / " + formatBytes(u.byteBudget());
+    if (io::undoRecord::recording())
+        text += ", recorded " + formatBytes(size_t(io::undoRecord::storeBytes()));
     mFooter->setText(text);
+    const QSignalBlocker block(mRecord);
+    mRecord->setChecked(io::undoRecord::recording());
 }
 } // namespace lila::ui

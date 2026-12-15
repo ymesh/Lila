@@ -492,7 +492,7 @@ QString tipFor(Handle h, const Target& t)
     case Handle::Space:
         return s.space == Space::Local ? "Local space (8). Click: world" : s.space == Space::World ? "World space (9). Click: screen" : "Screen space (0). Click: local";
     case Handle::Discrete: return s.discrete ? "Discrete steps on" : "Discrete steps off";
-    case Handle::Pivot: return s.pivot ? "Pivot: move joints without their children" : "Pivot off: joints carry their children";
+    case Handle::Pivot: return s.pivot ? "Pivot: move joints without their children" : "Pivot off: joints move their children";
     case Handle::Context:
         if (t.foot)
             return s.footAlign ? "Reverse Foot Align: level the controller keeping the pose (right-click: Snap)"
@@ -506,9 +506,9 @@ QString tipFor(Handle h, const Target& t)
         return selectionShowsProxy() ? "Anim proxy shown: click for the real meshes. Right-click: the selected joint's real piece"
                                      : "Real meshes shown: click for the anim proxy. Right-click: the selected joint's real piece";
     case Handle::Breakdown:
-        return "Breakdown: left toward the previous key, right toward the next; down lags hands, feet and head, up leads (Shift: whole character)";
+        return "Breakdown: left toward the previous key, right toward the next. Down lags hands, feet and head, up leads (Shift: whole character)";
     case Handle::Plate: return "Drag the rim to move the Spinner (reset in its settings)";
-    case Handle::ModeDefault: return "Default: the rules pick per joint; moves bend the limb, turns are Forward";
+    case Handle::ModeDefault: return "Default: the rules pick per joint. Moves bend the limb, turns are Forward";
     case Handle::ModeFree: return "Free: the joint alone, its children keep their world rotation";
     case Handle::ModeForward: return "Forward: the joint turns, its children follow, pins below hold. Right-click: Forward All";
     case Handle::ModeBidirectional: return "Bidirectional: both sides swing about the joint. Right-click: All";
@@ -2230,10 +2230,10 @@ void registerSpinnerActions(ext::Context& ctx)
                        .doc = "The Spinner moves the selection."});
     actions::add(ctx, {.id = "puppeteer.spinner.rotate", .label = "Spinner Rotate", .category = cat,
                        .run = [] { toolOrAlternative(Tool::Rotate); },
-                       .doc = "The Spinner rotates the selection; again to toggle Inherit Rotate."});
+                       .doc = "The Spinner rotates the selection. Again to toggle Inherit Rotate."});
     actions::add(ctx, {.id = "puppeteer.spinner.scale", .label = "Spinner Scale", .category = cat,
                        .run = [] { toolOrAlternative(Tool::Scale); },
-                       .doc = "The Spinner scales the selection; again to toggle Toon Scale."});
+                       .doc = "The Spinner scales the selection. Again to toggle Toon Scale."});
     actions::add(ctx, {.id = "puppeteer.spinner.inheritRotate", .label = "Inherit Rotate", .category = cat,
                        .run =
                            [] {
@@ -2271,7 +2271,7 @@ void registerSpinnerActions(ext::Context& ctx)
                                summon().held = true;
                                viewportTools::requestRedraw();
                            },
-                       .doc = "While held, the Spinner follows the cursor; it stays where the key is let go."});
+                       .doc = "While held, the Spinner follows the cursor. It stays where you let go of the key."});
     actions::add(ctx, {.id = "puppeteer.spinner.summonUp", .label = "Summon Spinner Release", .category = cat,
                        .run =
                            [] {

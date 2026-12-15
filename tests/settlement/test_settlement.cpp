@@ -254,6 +254,46 @@ TEST_CASE("settlement: on a slope streets keep to the grade and buildings get fo
     CHECK(c["steepStreets"].get<int>() <= int(l.graph.edges.size() / 10));
 }
 
+TEST_CASE("settlement: no street crosses a cliff, and the shelf above it stays a quarter of its own")
+{
+    // Two flat shelves 40 m apart with a cliff between them along x = 0.
+    geo::Mesh m;
+    const int n = 200;
+    const double size = 60000.0;
+    std::vector<geo::Index> ids;
+    for (int z = 0; z <= n; ++z)
+        for (int x = 0; x <= n; ++x)
+        {
+            const double px = -size / 2 + size * x / n, pz = -size / 2 + size * z / n;
+            ids.push_back(m.addPoint({px, std::clamp(px / 400.0, 0.0, 1.0) * 4000.0, pz}));
+        }
+    for (int z = 0; z < n; ++z)
+        for (int x = 0; x < n; ++x)
+        {
+            const geo::Index a = ids[size_t(z * (n + 1) + x)], b = a + 1, c = a + geo::Index(n + 1), d = c + 1;
+            m.addFace({a, c, d, b});
+        }
+    const Ground ground = Ground::fromMesh(m, 200.0);
+    Site site;
+    site.outline = {{-25000, -25000}, {25000, -25000}, {25000, 25000}, {-25000, 25000}};
+    const Options o = withProfile("japaneseTown", 3);
+    const Layout l = build(site, ground, o);
+    const StreetGraph& g = l.graph;
+    int low = 0, high = 0;
+    for (size_t e = 0; e < g.edges.size(); ++e)
+    {
+        if (!g.isStreet(int(e)))
+            continue;
+        const double ya = ground.height(g.nodes[size_t(g.edges[e].a)].p), yb = ground.height(g.nodes[size_t(g.edges[e].b)].p);
+        CAPTURE(ya);
+        CAPTURE(yb);
+        CHECK(std::abs(ya - yb) < 2000.0);
+        (ya > 2000.0 ? high : low)++;
+    }
+    CHECK(low > 0);
+    CHECK(high > 0);
+}
+
 TEST_CASE("settlement: a river bounds blocks, only main roads bridge it, and no lot lies in it")
 {
     Site site;

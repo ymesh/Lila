@@ -33,6 +33,8 @@ using namespace detail;
 constexpr double kMinSlide = 0.2;
 /** Faces closer than this (1 - cosine of the angle between them) to lying flat on each other have no room for a strip. */
 constexpr double kFlatFold = 1e-6;
+/** Fan faces closer than this (1 - cosine) to the first face of a run count as one plane for a miter. */
+constexpr double kFlatRun = 1e-4;
 
 /** Corner attribute recipe from corners of the original faces. */
 struct Mix
@@ -556,6 +558,8 @@ std::vector<Index> bevel(Mesh& mesh, std::span<const Index> edgesIn, const Bevel
         double dist = 0.0; // per unit offset, along the edge
         Index point = kInvalid;
         double t = 0.0; // fraction of the edge from the bevelled point
+        bool miter = false; // placed at dir off the edge, shared by the edges of a flat run
+        glm::dvec3 dir{0.0};
     };
     std::map<std::pair<size_t, Index>, SlideAcc> slides;
     for (size_t vi = 0; vi < verts.size(); ++vi)
@@ -616,9 +620,53 @@ std::vector<Index> bevel(Mesh& mesh, std::span<const Index> edgesIn, const Bevel
     }
     for (auto& [key, acc] : slides)
         acc.dist = acc.sum / acc.count;
+    // Unbevelled edges between two bevelled ones across flat faces end at one miter point, so the strips meet there.
+    std::map<std::pair<size_t, Index>, std::pair<size_t, Index>> slideAlias;
+    for (size_t vi = 0; vi < verts.size(); ++vi)
+    {
+        Vert& v = verts[vi];
+        const size_t n = v.size();
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (v.kind[i] != FaceKind::SlideOut)
+                continue;
+            const glm::dvec3 normal = mesh.faceNormal(mesh.cornerFace(v.corners[i]));
+            auto flat = [&](size_t k) { return 1.0 - glm::dot(mesh.faceNormal(mesh.cornerFace(v.corners[k])), normal) < kFlatRun; };
+            size_t k = i + 1, keeps = 0;
+            for (; (v.closed || k < n) && keeps < n; ++k, ++keeps)
+                if (v.kind[k % n] != FaceKind::Keep || !flat(k % n))
+                    break;
+            if (!v.closed && k >= n)
+                continue;
+            k %= n;
+            if (keeps == 0 || k == i || v.kind[k] != FaceKind::SlideIn || v.outEdge(k) == v.inEdge(i) || !flat(k))
+                continue;
+            const glm::dvec3 pv = mesh.position(v.point);
+            const Index ca = v.corners[i], cb = v.corners[k];
+            const glm::dvec3 eIn = safeNormalize(mesh.position(mesh.cornerPoint(mesh.cornerPrev(ca))) - pv);
+            const glm::dvec3 eOut = safeNormalize(mesh.position(mesh.cornerNextPoint(cb)) - pv);
+            const glm::dvec3 perpIn = safeNormalize(glm::cross(eIn - normal * glm::dot(eIn, normal), normal));
+            const glm::dvec3 perpOut = safeNormalize(glm::cross(normal, eOut - normal * glm::dot(eOut, normal)));
+            const std::pair root{vi, v.outEdge(i)};
+            SlideAcc& acc = slides.at(root);
+            acc.miter = true;
+            acc.dir = (perpIn + perpOut) / std::max(1.0 + glm::dot(perpIn, perpOut), 0.05);
+            for (size_t j = i + 1; j % n != k; ++j)
+                slideAlias[{vi, v.outEdge(j % n)}] = root;
+            slides.erase({vi, v.inEdge(k)});
+            slideAlias[{vi, v.inEdge(k)}] = root;
+        }
+    }
+    auto slideKey = [&](size_t vi, Index e) {
+        auto it = slideAlias.find({vi, e});
+        return it != slideAlias.end() ? it->second : std::pair{vi, e};
+    };
     auto slideDir = [&](size_t vi, Index e) {
         const Index p = verts[vi].point;
-        return safeNormalize(mesh.position(mesh.edgeOtherPoint(e, p)) - mesh.position(p)) * slides.at({vi, e}).dist;
+        const SlideAcc& acc = slides.at(slideKey(vi, e));
+        if (acc.miter)
+            return acc.dir;
+        return safeNormalize(mesh.position(mesh.edgeOtherPoint(e, p)) - mesh.position(p)) * acc.dist;
     };
 
     // Chains: what replaces the point in each fan face, in face order.
@@ -629,7 +677,8 @@ std::vector<Index> bevel(Mesh& mesh, std::span<const Index> edgesIn, const Bevel
         for (size_t i = 0; i < v.size(); ++i)
         {
             const Index in = v.inEdge(i), out = v.outEdge(i);
-            const bool sIn = slides.count({vi, in}) != 0, sOut = slides.count({vi, out}) != 0;
+            const bool sIn = slides.count(slideKey(vi, in)) != 0, sOut = slides.count(slideKey(vi, out)) != 0;
+            const bool oneMiter = sIn && sOut && slideKey(vi, in) == slideKey(vi, out);
             std::vector<ChainPoint>& ch = v.chain[i];
             auto slide = [&](Index e, Index src) { ch.push_back({ChainKind::Slide, e, slideDir(vi, e), kInvalid, {}, src}); };
             auto offset = [&](Index src) { ch.push_back({ChainKind::Offset, kInvalid, v.offsetDir[i], kInvalid, {}, src}); };
@@ -658,6 +707,11 @@ std::vector<Index> bevel(Mesh& mesh, std::span<const Index> edgesIn, const Bevel
                 offset(out);
                 break;
             case FaceKind::Keep:
+                if (oneMiter)
+                {
+                    slide(out, out);
+                    break;
+                }
                 if (sIn)
                     slide(in, sOut ? kInvalid : in);
                 if (!(sIn && sOut))
@@ -800,6 +854,12 @@ std::vector<Index> bevel(Mesh& mesh, std::span<const Index> edgesIn, const Bevel
     for (auto& [key, acc] : slides)
     {
         const Index p = verts[key.first].point, w = mesh.edgeOtherPoint(key.second, p);
+        if (acc.miter)
+        {
+            acc.point = mesh.addPoint(mesh.position(p) + acc.dir * offset);
+            mesh.pointAttrs().copy(acc.point, p);
+            continue;
+        }
         acc.t = acc.dist * offset / mesh.edgeLength(key.second);
         acc.point = mesh.addPoint(glm::mix(mesh.position(p), mesh.position(w), acc.t));
         const Index src[2] = {p, w};
@@ -821,8 +881,13 @@ std::vector<Index> bevel(Mesh& mesh, std::span<const Index> edgesIn, const Bevel
                     break;
                 case ChainKind::Slide:
                 {
-                    const SlideAcc& acc = slides.at({vi, cp.edge});
+                    const SlideAcc& acc = slides.at(slideKey(vi, cp.edge));
                     cp.point = acc.point;
+                    if (acc.miter)
+                    {
+                        cp.mix = CornerTri::of(mesh, c).mix(mesh.position(cp.point));
+                        break;
+                    }
                     const bool isIn = cp.edge == v.inEdge(i);
                     cp.mix = Mix::two(c, isIn ? mesh.cornerPrev(c) : mesh.cornerNext(c), acc.t);
                     break;

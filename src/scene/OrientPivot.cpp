@@ -509,12 +509,12 @@ void registerCommand()
     ops::registerCommand({
         .name = "orientPivot",
         .doc = "Aim the pivot from the first picked component to the second, or along a single one.\n\n"
-               "The component selection splits into connected pieces (two edge loops are two pieces); with exactly two "
+               "The component selection splits into connected pieces (two edge loops are two pieces). With exactly two "
                "components picked, each is its own piece. With several pieces the aim runs from the first picked piece's "
-               "centre to the last's. One piece aims along itself: a face or face region along its normal (up from the first "
-               "face's longest edge), an edge from its first point to its second (up from its faces' normal), a closed loop "
-               "through its plane (up toward its first picked point), an open chain from the end nearer the first pick to "
-               "the other, a vertex along its normal (up along its longest edge).\n\n"
+               "centre to the last's. One piece aims along itself. A face or face region aims along its normal (up from the "
+               "first face's longest edge), and an edge from its first point to its second (up from its faces' normal). A "
+               "closed loop aims through its plane (up toward its first picked point). An open chain aims from the end "
+               "nearer the first pick to the other, and a vertex along its normal (up along its longest edge).\n\n"
                "A curve point aims along the curve, up along its normal. Picks on a mesh reached through a selected group turn the "
                "group. In object mode the other selected objects take the first one's pivot axes and position.",
         .flags = {
@@ -524,16 +524,16 @@ void registerCommand()
              "What the up axis leans toward: the selection's own up (component), worldUp (world), or the object's own matching "
              "axis (object). Falls back to the others where it lines up with the aim.",
              {"component", "world", "object"}},
-            {"worldUp", "", T::Vec3, nullptr, "Up direction for upReference='world'; the scene up when left out."},
+            {"worldUp", "", T::Vec3, nullptr, "Up direction for upReference='world'. Uses the scene up when left out."},
             {"position", "", T::String, "first",
              "Where the pivot goes: the first picked piece's centre (first), the centre of everything selected (center), or "
              "where it is (keep).",
              {"first", "center", "keep"}},
             {"mode", "", T::String, "transform",
-             "transform: turn and move the object itself onto the aim, the mesh moved back so it stays put (undoes a freeze's "
-             "lost rotation), so Object space then works along it. pivot: orient the object's pivot, leaving object and mesh "
-             "alone. manipulator: pin only the component manipulator's axes, through selection changes, until "
-             "resetComponentPivot.",
+             "transform turns and moves the object itself onto the aim without moving the mesh in the world (undoes a freeze's "
+             "lost rotation), so Object space then works along it. With pivot, the object's pivot is oriented and the object "
+             "and mesh are left alone. With manipulator, only the component manipulator's axes are pinned, through selection "
+             "changes, until resetComponentPivot.",
              {"pivot", "transform", "manipulator"}},
         },
         .run = [](const Args& a) -> json {

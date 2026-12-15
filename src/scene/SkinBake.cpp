@@ -436,7 +436,7 @@ FitResult fitSkinWeights(Graph& g, NodeId skin, const FitOptions& o)
     {
         poses = romPoses(g, joints, o.rom);
         if (poses.empty())
-            throw CommandError(g.node(skin)->name() + ": no joint can be posed for a range of motion (every one is keyed or driven); use source=\"animation\"");
+            throw CommandError(g.node(skin)->name() + ": no joint can be posed for a range of motion (every one is keyed or driven). Use source=\"animation\"");
     }
 
     Sampler sampler(g, skin, o.simulated || o.animation);
@@ -594,7 +594,7 @@ void registerCommands()
 
     std::vector<FlagDef> fitFlags = romFlags(20);
     fitFlags.insert(fitFlags.end(), {
-        {"source", "", T::String, "rangeOfMotion", "rangeOfMotion poses the joints; animation samples the scene's animation.", {"rangeOfMotion", "animation"}},
+        {"source", "", T::String, "rangeOfMotion", "rangeOfMotion poses the joints. animation samples the scene's animation.", {"rangeOfMotion", "animation"}},
         {"start", "", T::Int, nullptr, "animation: first frame (the playback start by default)."},
         {"end", "", T::Int, nullptr, "animation: last frame (the playback end by default)."},
         {"step", "", T::Int, 1, "animation: frames between samples.", {}, {}, 1.0},
@@ -607,7 +607,7 @@ void registerCommands()
         .name = "bakeSkinWeights",
         .doc = "Fit linear skin weights (SSDR, Dem Bones) to everything the mesh's stack does: centres of rotation and direct delta "
                "mush skinning, delta mush, wrap and other deformers after the skin. The skin goes linear and the deformers it replaces "
-               "are turned off, so the viewport shows what Unreal will get; keep=true stores the weights for export instead. Returns "
+               "are turned off, so the viewport shows what Unreal will get. keep=true stores the weights for export instead. Returns "
                "{rmse, maxError, linearRmse, frames, helpers, disabled}.",
         .positionalDoc = "mesh",
         .flags = fitFlags,
@@ -646,15 +646,15 @@ void registerCommands()
     });
 
     std::vector<FlagDef> morphFlags = {
-        {"angle", "", T::Float, 45.0, "Degrees each joint turns either way about its local axes; each pose gets a corrective.", {}, {}, 0.0, 180.0},
+        {"angle", "", T::Float, 45.0, "Degrees each joint turns either way about its local axes. Each pose gets a corrective.", {}, {}, 0.0, 180.0},
         {"axes", "", T::String, "xyz", "Local axes to turn about."},
         {"falloff", "", T::String, "smooth", "How each corrective's weight fades toward rest: linear | smooth | smoother", {"linear", "smooth", "smoother"}},
-        {"tolerance", "", T::Float, 1e-4, "Point offsets smaller than this (cm) are left out; a pose with none gets no corrective.", {}, {}, 0.0},
+        {"tolerance", "", T::Float, 1e-4, "Point offsets smaller than this (cm) are left out. A pose with none gets no corrective.", {}, {}, 0.0},
     };
     ops::registerCommand({
         .name = "bakeCorrectiveMorphs",
-        .doc = "Bake what the stack adds on top of linear skinning into corrective morph targets: each joint is turned about each "
-               "local axis both ways, the difference between the stack and linear skinning is taken back through the skin, and a pose "
+        .doc = "Bake what the stack adds on top of linear skinning into corrective morph targets. Each joint is turned about each "
+               "local axis both ways. The difference between the stack and linear skinning is taken back through the skin. A pose "
                "driver reading the joint drives the target (1 at the pose, 0 at rest). The skin goes linear and the deformers it "
                "replaces are turned off. Returns {targets, drivers, disabled, residual}.",
         .positionalDoc = "mesh",
@@ -753,9 +753,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "skinningMethod",
-        .doc = "Set how skinned meshes blend their joints: linear (what Unreal runs), dualQuaternion, centresOfRotation (Le and Hodgins: "
-               "keeps volume at bends and twists without dual quaternion bulges) or directDeltaMush (Le and Lewis: delta mush smoothing "
-               "in one pass). The last three export as fitted linear weights.",
+        .doc = "Set how skinned meshes blend their joints. linear is what Unreal runs. The others are dualQuaternion, centresOfRotation "
+               "(Le and Hodgins, keeps volume at bends and twists without dual quaternion bulges) and directDeltaMush (Le and Lewis, "
+               "delta mush smoothing in one pass). The last three export as fitted linear weights.",
         .positionalDoc = "meshes",
         .flags = {{"method", "m", T::String, "linear", "linear | dualQuaternion | centresOfRotation | directDeltaMush",
                    {"linear", "dualQuaternion", "centresOfRotation", "directDeltaMush"}}},

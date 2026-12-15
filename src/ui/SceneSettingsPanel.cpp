@@ -82,8 +82,8 @@ public:
         mEast = field("Easting", -1e10, 1e10, 3, " m", "The scene origin's easting in the CRS.");
         mNorth = field("Northing", -1e10, 1e10, 3, " m", "The scene origin's northing in the CRS.");
         mHeight = field("Height", -1e6, 1e6, 3, " m", "The scene origin's height in the CRS's vertical datum.");
-        mLat = field("Latitude", -90.0, 90.0, 7, QString::fromUtf8("°"), "The scene origin's latitude; setting it projects into the CRS.");
-        mLon = field("Longitude", -180.0, 180.0, 7, QString::fromUtf8("°"), "The scene origin's longitude; setting it projects into the CRS.");
+        mLat = field("Latitude", -90.0, 90.0, 7, QString::fromUtf8("°"), "The scene origin's latitude. Setting it projects into the CRS.");
+        mLon = field("Longitude", -180.0, 180.0, 7, QString::fromUtf8("°"), "The scene origin's longitude. Setting it projects into the CRS.");
         grid->setColumnStretch(1, 1);
 
         outer->addWidget(controls::section("Georeference", body, this, "/sceneSettings/sections"));

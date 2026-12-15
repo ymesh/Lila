@@ -704,7 +704,7 @@ FinalMap traceFaces(const geo::Mesh& cage, const Stack& stack)
     const std::span<const glm::vec3> outCentres = out.faceAttrs().get<glm::vec3>(kProbeCentre);
     if (outIds.empty() || outCentres.empty())
     {
-        map.warning = "the modifier stack drops face attributes; measured on the cage";
+        map.warning = "the modifier stack drops face attributes, so it was measured on the cage";
         return map;
     }
     const std::vector<int> src = sourceFaces(cage, out, outIds, outCentres);

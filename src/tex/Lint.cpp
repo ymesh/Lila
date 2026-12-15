@@ -1,6 +1,7 @@
 #include "tex/Lint.h"
 
 #include "core/Profile.h"
+#include "tex/GraphLayout.h"
 #include "tex/Evaluate.h"
 #include "tex/NodeDef.h"
 #include "tex/Plan.h"
@@ -201,7 +202,7 @@ Check metalColour(const Img& base, const Img& metal, const library::Meta& m)
     if (fvery > 0.10)
     {
         c.status = "fail";
-        c.message = std::format("{:.0f}% of metal texels are darker than 100 sRGB; metals reflect at least about 50%", fvery * 100.0);
+        c.message = std::format("{:.0f}% of metal texels are darker than 100 sRGB. Metals reflect at least about 50%", fvery * 100.0);
         return c;
     }
     if (fdim > 0.10)
@@ -261,7 +262,7 @@ Check metallicBinary(const Img& metal)
     if (f <= 0.01)
         return c;
     c.status = f > 0.05 ? "fail" : "warn";
-    c.message = std::format("{:.0f}% of metallic is neither 0 nor 1 away from metal edges; use 0 or 1 and a mask", f * 100.0);
+    c.message = std::format("{:.0f}% of metallic is neither 0 nor 1 away from metal edges. Use 0 or 1 and a mask", f * 100.0);
     return c;
 }
 
@@ -292,7 +293,7 @@ Check roughness(const Img& r, const library::Meta& m)
     if (fm > 0.25 && !glossy)
     {
         c.status = "warn";
-        c.message = std::format("{:.0f}% of roughness is below 0.02, a perfect mirror; real surfaces rarely go under 0.05", fm * 100.0);
+        c.message = std::format("{:.0f}% of roughness is below 0.02, a perfect mirror. Real surfaces rarely go under 0.05", fm * 100.0);
         return c;
     }
     c.message = std::format("roughness {:.2f} to {:.2f}", lo, hi);
@@ -359,7 +360,7 @@ Check normal(const Img& nrm, const Img& height)
         if (cx > 0.3 && cy < -0.3)
         {
             c.status = "warn";
-            c.message = "green runs opposite to the height: a DirectX (green down) normal; graphs make OpenGL normals and exports flip them";
+            c.message = "green runs opposite to the height: a DirectX (green down) normal. Graphs make OpenGL normals and exports flip them";
         }
     }
     if (fb > 0.01 || fi > 0.01)
@@ -539,11 +540,12 @@ std::string fixChannel(Graph& g, const std::string& channel, const json& levels)
     }
     const GLink src = in.front();
     std::erase_if(g.links, [&](const GLink& l) { return l.toNode == node && l.toSocket == socket; });
-    GNode lv{g.uniqueNodeName(name), "levels", g.node(node)->position + glm::dvec2(-180.0, 60.0), levels};
+    GNode lv{g.uniqueNodeName(name), "levels", {}, levels};
     g.links.push_back({src.fromNode, src.fromSocket, lv.name, "input"});
     g.links.push_back({lv.name, "out", node, socket});
     std::string made = lv.name;
     g.nodes.push_back(std::move(lv));
+    layout::insertBefore(g, node, made);
     return "added " + made + " on " + node + "." + socket;
 }
 } // namespace
@@ -642,11 +644,11 @@ std::vector<std::string> fix(Graph& g, const Report& r, const library::Meta& m)
     if (bad("height"))
         out.push_back(fixChannel(g, "height", json::object()));
     if (bad("metal"))
-        out.push_back("metal reflectance needs the material's own colours changed; not fixed");
+        out.push_back("metal reflectance was not fixed. It needs the material's own colours changed");
     if (bad("normal"))
-        out.push_back("normals need fixing in the graph (Normal Invert for green, Height to Normal to rebuild); not fixed");
+        out.push_back("normals were not fixed. Fix them in the graph (Normal Invert for green, Height to Normal to rebuild)");
     if (bad("seams"))
-        out.push_back("seams need a periodic graph (Make Tileable); not fixed");
+        out.push_back("seams were not fixed. They need a periodic graph (Make Tileable)");
     return out;
 }
 } // namespace lila::tex::lint

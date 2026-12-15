@@ -444,7 +444,7 @@ void registerRemixUi(ext::Context& ctx)
          .label = "Add Pin",
          .category = "Open World",
          .run = [] { warnOnThrow([] { actions::runWithOptions("remixPin", {{"args", {remixName()}}}); }); },
-         .doc = "Pin a point of the base map, still or moved; the land around follows without folding.",
+         .doc = "Pin a point of the base map, still or moved. The land around follows without folding.",
          .python = "remixPin('World', at=[0, 0], to=[-20000, 0])",
          .icon = "pin"});
     add({.id = "openworld.remixEdit",

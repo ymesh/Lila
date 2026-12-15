@@ -8,6 +8,7 @@
 #include "link/UnrealLink.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
 #include "scene/Node.h"
 #include "tex/TextureSet.h"
@@ -47,7 +48,8 @@ std::vector<std::string> exportedMaps(const std::string& channel)
 
 /**
  * Which of the set's exported maps each material takes: null for all of them (it uses the whole set), else the map
- * names its per-map picks come from (exportedMaps).
+ * names its per-map picks come from (exportedMaps). Instances that take the set from their parent are left out: in
+ * Unreal they take its textures the same way.
  */
 json materialMaps(scene::Graph& g, const std::vector<std::string>& users, const std::string& set)
 {
@@ -57,18 +59,22 @@ json materialMaps(scene::Graph& g, const std::vector<std::string>& users, const 
         scene::Node* m = scene::materials::find(g, name);
         if (!m)
             continue;
-        if (scene::materials::textureSet(*m) == set)
+        using namespace scene::material;
+        if (scene::materials::textureSet(*m) == set && !scene::materials::inherits(g, *m, kTextureSet))
         {
             out[name] = nullptr;
             continue;
         }
+        if (scene::materials::inherits(g, *m, kTextureSetMaps))
+            continue;
         json maps = json::array();
         for (const auto& [channel, picked] : scene::materials::textureSetMaps(*m))
             if (picked == set)
                 for (const std::string& map : exportedMaps(channel))
                     if (std::ranges::find(maps, json(map)) == maps.end())
                         maps.push_back(map);
-        out[name] = maps;
+        if (!maps.empty())
+            out[name] = maps;
     }
     return out;
 }
@@ -76,11 +82,16 @@ json materialMaps(scene::Graph& g, const std::vector<std::string>& users, const 
 /** The materials using the set, whole or for some of their maps. */
 std::vector<std::string> usersOf(scene::Graph& g, scene::Node& set) { return tex::materialsUsing(g, set.name()); }
 
-/** Mapped Lila nodes whose meshes use one of the materials, and every mapped node's Unreal static mesh. */
-void mappedUsers(scene::Graph& g, const std::vector<std::string>& slots, json& slotMeshes, json& meshes)
+/**
+ * Mapped Lila nodes whose meshes use one of the materials, every mapped node's Unreal static mesh, and the Unreal skeletal
+ * meshes using one of the materials.
+ */
+void mappedUsers(scene::Graph& g, const std::vector<std::string>& slots, json& slotMeshes, json& meshes, json* skeletal = nullptr)
 {
     slotMeshes = json::array();
     meshes = json::object();
+    if (skeletal)
+        *skeletal = json::array();
     for (const json& m : mappings())
     {
         if (!m.is_object())
@@ -91,9 +102,14 @@ void mappedUsers(scene::Graph& g, const std::vector<std::string>& slots, json& s
         if (m.value("kind", std::string("static")) == "static")
             meshes[n->path()] = m.value("contentPath", std::string());
         for (const json& mat : materialParams(g, {n->id()}))
-            if (std::ranges::find(slots, mat.value("name", std::string())) != slots.end() &&
-                std::ranges::find(slotMeshes, json(n->path())) == slotMeshes.end())
-                slotMeshes.push_back(n->path());
+            if (std::ranges::find(slots, mat.value("name", std::string())) != slots.end())
+            {
+                if (std::ranges::find(slotMeshes, json(n->path())) == slotMeshes.end())
+                    slotMeshes.push_back(n->path());
+                const json content = m.value("contentPath", std::string());
+                if (skeletal && m.value("kind", std::string()) == "skeletal" && std::ranges::find(*skeletal, content) == skeletal->end())
+                    skeletal->push_back(content);
+            }
     }
 }
 
@@ -115,7 +131,74 @@ struct Prepared
 {
     std::string set;
     json params;
+    /** textureStates params when the set has states and their atlas goes too; null otherwise. */
+    json states;
 };
+
+/** Unreal's object path of a texture the import names. */
+std::string assetPath(const std::string& folder, const std::string& name) { return folder + "/" + name + "." + name; }
+
+/**
+ * The states atlas textures (added to the import) and the textureStates call building MF_<set>_States over them and the
+ * set's own maps; null without states or when no atlas changed.
+ */
+json statesParams(const std::string& set, const json& exportResult, json& params, const json& skeletal, bool all, json* warnings)
+{
+    const json st = exportResult.value("states", json());
+    if (!st.is_object() || st.value("outputs", json::array()).empty())
+        return nullptr;
+    const json outputs = st["outputs"];
+    if (!all && std::ranges::none_of(outputs, [](const json& o) { return o.value("changed", true); }))
+        return nullptr;
+    const std::string folder = params.value("folder", std::string("/Game/Textures"));
+    const json atlases = textureImportParams({{"outputs", outputs}}, {{"folder", folder}}, warnings);
+    for (const json& t : atlases["textures"])
+        params["textures"].push_back(t);
+    const json baseOutputs = exportResult.value("outputs", json::array());
+    json maps = json::array();
+    for (const json& o : outputs)
+    {
+        const std::string map = o.value("map", std::string());
+        const int udim = o.value("udim", 1001);
+        const auto base = std::ranges::find_if(baseOutputs, [&](const json& b) {
+            return b.value("map", std::string()) == map && b.value("udim", 1001) == udim;
+        });
+        if (base == baseOutputs.end())
+            continue;
+        const json ts = textureSettings(map, o.value("colorSpace", std::string("linear")), o.value("format", std::string()), o.value("bits", 8));
+        maps.push_back({{"map", map},
+                        {"base", assetPath(folder, textureAssetName((*base)["file"].get<std::string>(), udim))},
+                        {"atlas", assetPath(folder, textureAssetName(o["file"].get<std::string>(), udim))},
+                        {"compression", ts.value("compression", std::string())},
+                        {"srgb", ts.value("srgb", false)}});
+    }
+    json states = json::array();
+    for (const json& s : st["states"])
+        states.push_back({{"name", s["name"]}, {"uv", s["uv"]}, {"atlas", s["atlas"]}});
+    json out = {{"set", set}, {"folder", params.value("materialFolder", folder)}, {"states", states}, {"maps", maps}, {"material", true}};
+    if (!skeletal.empty())
+        out["skeletalMeshes"] = skeletal;
+    return out;
+}
+
+void reportSetSend(const std::string& what, const RpcResult& r);
+
+/** Sends the states after their textures; Unreal builds the function only once the atlas assets exist. */
+void sendStates(RpcClient& client, const Prepared& p)
+{
+    if (p.states.is_null())
+        return;
+    const json features = Link::get().status().value("features", json::array());
+    if (!features.is_array() || std::ranges::find(features, json("textureStates")) == features.end())
+    {
+        mainq::post([set = p.set] {
+            log::warn("Unreal: {}: the LilaLink plugin in this editor predates texture states. Update it with File > Install LilaLink in Project...", set);
+        });
+        return;
+    }
+    RpcResult r = client.call("textureStates", p.states, importCallOptions());
+    mainq::post([what = p.set + " texture states", r] { reportSetSend(what, r); });
+}
 
 /** Exports the set and builds what goes to Unreal; textures is empty when nothing changed. */
 Prepared prepare(scene::Graph& g, scene::Node& set, const json& flags, bool all)
@@ -137,13 +220,15 @@ Prepared prepare(scene::Graph& g, scene::Node& set, const json& flags, bool all)
     for (const char* k : {"materialFolder", "save"})
         if (flags.contains(k))
             options[k] = flags[k];
-    json slotMeshes, meshes;
-    mappedUsers(g, users, slotMeshes, meshes);
+    json slotMeshes, meshes, skeletal;
+    mappedUsers(g, users, slotMeshes, meshes, &skeletal);
     options["slotMeshes"] = slotMeshes;
     options["materials"] = materialMaps(g, users, set.name());
+    options["related"] = relatedMaterials(g, users);
     options["meshes"] = meshes;
     json warnings = json::array();
-    Prepared p{set.name(), textureSetParams(result, materialInputs(g, slot), options, all, &warnings)};
+    Prepared p{set.name(), textureSetParams(result, materialInputs(g, slot), options, all, &warnings), nullptr};
+    p.states = statesParams(set.name(), result, p.params, skeletal, all, &warnings);
     for (const json& w : warnings)
         log::warn("Unreal: {}: {}", set.name(), w.get<std::string>());
     return p;
@@ -168,9 +253,12 @@ std::string unsupported(const json& params)
     const json features = Link::get().status().value("features", json::array());
     auto has = [&](const char* f) { return features.is_array() && std::ranges::find(features, json(f)) != features.end(); };
     if (!has("textures"))
-        return "the LilaLink plugin in this editor is too old for importTextures; rebuild it from Lila's ue/LilaLink";
+        return "the LilaLink plugin in this editor is too old for importTextures. Update it with File > Install LilaLink in Project...";
+    if (!has(kMaterialParentsFeature) &&
+        std::ranges::any_of(params.value("materials", json::array()), [](const json& m) { return m.contains("material"); }))
+        return "the LilaLink plugin in this editor predates material instances. Update it with File > Install LilaLink in Project...";
     if (params.value("materialParent", std::string()).starts_with("lila:") && !has("stylisedInstances"))
-        return "the LilaLink plugin in this editor can't make Painterly or Toon instances yet; rebuild it from Lila's ue/LilaLink";
+        return "the LilaLink plugin in this editor can't make Painterly or Toon instances yet. Update it with File > Install LilaLink in Project...";
     return {};
 }
 } // namespace
@@ -204,16 +292,28 @@ json textureSetParams(const json& exportResult, const json& material, const json
         outputs.push_back(std::move(o));
     }
 
-    json opts = {{"folder", options.value("folder", std::string("/Game/Textures"))}, {"materialMode", parent.empty() ? "none" : "instance"}};
+    const bool related = !options.value("related", json::object()).empty();
+    json opts = {{"folder", options.value("folder", std::string("/Game/Textures"))}, {"materialMode", parent.empty() && !related ? "none" : "instance"}};
     if (!parent.empty())
         opts["materialParent"] = parent;
-    for (const char* k : {"materialFolder", "save", "meshes"})
+    for (const char* k : {"materialFolder", "save", "meshes", "related"})
         if (options.contains(k))
             opts[k] = options[k];
     json params = textureImportParams({{"outputs", outputs}}, opts, warnings);
+    // Without a parent only the materials with their own place in a chain get an asset.
+    if (parent.empty())
+    {
+        json kept = json::array();
+        for (json& m : params["materials"])
+            if (m.contains("material"))
+                kept.push_back(std::move(m));
+        params["materials"] = std::move(kept);
+    }
     if (stylised)
         for (json& m : params["materials"])
         {
+            if (m.contains("material"))
+                continue;
             // The stylised masters only sample a base colour map; their other inputs are values.
             json p = json::object();
             if (m["parameters"].contains("BaseColorMap"))
@@ -279,6 +379,8 @@ int syncTextureSets()
             RpcResult r = client->call("importTextures", p.params, importCallOptions());
             const std::string what = p.set + " textures";
             mainq::post([what, r] { reportSetSend(what, r); });
+            if (r.ok)
+                sendStates(*client, p);
         }
     });
     return count;
@@ -292,16 +394,16 @@ void registerTextureSetCommands()
 
     ops::registerCommand({
         .name = "unrealSendTextureSet",
-        .doc = "Send a texture set to Unreal: exports it through the Unreal preset (only tiles and channels that changed since the last "
-               "export are rewritten and sent, unless all=True) and updates the textures and the material instance of the set's slot "
-               "(MI_<slot>), set on the slot of every mapped mesh using it. Painterly and Toon materials become instances of LilaLink's "
-               "stylised masters with their palette values; others need materialParent (or the unreal pref), else only textures go. "
+        .doc = "Send a texture set to Unreal. It is exported through the Unreal preset (only tiles and channels that changed since the last "
+               "export are rewritten and sent, unless all=True). Unreal updates the textures and the material instance of the set's "
+               "slot (MI_<slot>), and sets it on the slot of every mapped mesh using it. Painterly and Toon materials become instances "
+               "of LilaLink's stylised masters with their palette values. Others need materialParent (or the unreal pref), else only textures go. "
                "The set then also goes on every save. Returns {queued, textures} or, with wait=True, Unreal's {assets, warnings, errors}.",
         .positionalDoc = "set",
-        .flags = {{"folder", "fo", T::String, nullptr, "Content folder for the textures; the unreal pref /textureFolder, else /Game/Textures."},
-                  {"materialParent", "mp", T::String, nullptr, "Parent material for non-stylised sets; the unreal pref /materialParent."},
-                  {"materialFolder", "mf", T::String, nullptr, "Where the instance goes; the texture folder by default."},
-                  {"exportFolder", "ef", T::String, "textures", "Where the files are written; relative ones resolve like bake folders."},
+        .flags = {{"folder", "fo", T::String, nullptr, "Content folder for the textures. Defaults to the unreal pref /textureFolder, else /Game/Textures."},
+                  {"materialParent", "mp", T::String, nullptr, "Parent material for non-stylised sets. Defaults to the unreal pref /materialParent."},
+                  {"materialFolder", "mf", T::String, nullptr, "Where the instance goes. Defaults to the texture folder."},
+                  {"exportFolder", "ef", T::String, "textures", "Where the files are written. Relative ones resolve like bake folders."},
                   {"preset", "pr", T::String, "unreal", "Export preset (a bake target)."},
                   {"all", "a", T::Bool, false, "Send every texture, changed or not."},
                   {"remember", "rm", T::Bool, true, "Send this set on every save from now on."},
@@ -352,10 +454,22 @@ void registerTextureSetCommands()
                 RpcResult r = client->call("importTextures", p.params, importCallOptions());
                 if (!r.ok)
                     throw CommandError("unrealSendTextureSet: " + r.error);
+                if (!p.states.is_null())
+                {
+                    RpcResult sr = client->call("textureStates", p.states, importCallOptions());
+                    r.result["states"] = sr.ok ? sr.result : json{{"error", sr.error}};
+                }
                 return r.result;
             }
             const std::string what = set->name() + " textures";
-            client->callOnMain("importTextures", p.params, importCallOptions(), [what](RpcResult r) { reportSetSend(what, r); });
+            client->callOnMain("importTextures", p.params, importCallOptions(), [what, p](RpcResult r) {
+                reportSetSend(what, r);
+                if (r.ok && !p.states.is_null())
+                    Link::get().post([p] {
+                        if (std::shared_ptr<RpcClient> c = Link::get().client())
+                            sendStates(*c, p);
+                    });
+            });
             return {{"queued", true}, {"textures", p.params["textures"].size()}, {"materials", p.params["materials"].size()}};
         },
     });

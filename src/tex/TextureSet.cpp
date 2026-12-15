@@ -3,10 +3,13 @@
 #include "scene/Graph.h"
 #include "scene/Materials.h"
 #include "scene/Node.h"
+#include "tex/Layers.h"
 #include "tex/PageStore.h"
 #include "tex/PaintStrokes.h"
 
 #include <algorithm>
+#include <deque>
+#include <mutex>
 #include <stdexcept>
 
 namespace lila::tex
@@ -250,6 +253,32 @@ Graph readGraph(const Node& set)
     {
         throw std::invalid_argument(set.path() + ": " + e.what());
     }
+}
+
+std::shared_ptr<const StackState> readStack(const Node& set)
+{
+    struct Entry
+    {
+        std::string graph, settings, name;
+        std::shared_ptr<const StackState> state;
+    };
+    static std::mutex mutex;
+    static std::deque<Entry> entries;
+    constexpr size_t kKept = 6;
+    const std::string& graph = set.as<std::string>(attr(set, "graph"));
+    const std::string& settings = set.as<std::string>(attr(set, "settings"));
+    {
+        std::scoped_lock lock(mutex);
+        for (const Entry& e : entries)
+            if (e.graph == graph && e.settings == settings && e.name == set.name())
+                return e.state;
+    }
+    auto state = std::make_shared<const StackState>(readStack(readGraph(set), readSettings(set)));
+    std::scoped_lock lock(mutex);
+    entries.push_front({graph, settings, set.name(), state});
+    if (entries.size() > kKept)
+        entries.pop_back();
+    return state;
 }
 
 SetSettings readSettings(const Node& set)

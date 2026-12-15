@@ -191,3 +191,46 @@ Measured, defaults, count tolerance 0: head 5450 Z 6026 faces all quads 48 poles
 Measured, defaults, count tolerance 0: head 5450 Z 6026 faces all quads 48 poles; off 5502, 68; Mochi 6000 X 6216, 102; head 16000 Z at adaptivity 0.15 15898, 78; at 0.25 16106, 84; open bust Z 5934, 68; off 5469, 99 (all unchanged). Flat-based bust at 5450: Z 5800 faces all quads 68 poles (was 5462, 80, 4 triangles); off 5821 all quads 64 (was 5792, 94). Its poles over 5200/5450/5700/16000: off 72/64/62/101 (was 79/94/121/202), Z 78/68/44/100 (was 78/80/44/126). Suites retopo, rig, uv, bake pass.
 
 Still open: the neck knot at 16000; the kept-cap layout crossing the rim at 5700; open torso's slots; tips with symmetry, on open shapes and with two creases; starPrism's count and tip triangles.
+
+# Quad Remesh: hard surface holds its creases (main, 2026-12-14)
+
+Rob's report (GitHub #13): rims of holes, bosses and discs came out rounded. Measured with a crease-held share (crease samples with a result edge along them within 8% of an edge): stepped disc 27%, short wide cylinder 0.7%, drilled box 94%, transmission 11%.
+
+## What was wrong
+
+- Not the crease constraints themselves: with adaptivity 0 the disc and short cylinder hold 100%. Two other faults.
+- Rounding: the vendored MixedIntegerLeastSquares rounded every integer variable at once after one continuous solve. On a drilled plate (40 five-edge poles round the holes) that folded the cover (112 flipped triangles at even sizes), the integer grid couldn't close, and the library's extraction, which ignores creases, rounded every edge, the box's straight ones too (10% held).
+- Sizes: a crease shares one spacing along it between both sides, so a size jump or steep change across a crease loop (flat cap 3x coarser than a curved wall) can't be laid out. The short cylinder's wall flipped 3600 of its triangles and only a quarter of the quads asked for were laid. Capping the size range and slowing growth only moved the failure around (chaotic case to case).
+
+## Decisions
+
+- New Work::hardSurface: closed, not organic, and under 20% curved both ways or creased length times quad size over 5% of the area. Transmission 30x, plain cylinder 3.5x, female body 1.6x (it is 35% curved, so the curved test alone also leaves it out). Everything below runs only there; head, head 8000, head adaptivity 0, Mochi 6000 and female body 4000 are byte-identical in metrics with it on and off. LILA_QR_NO_HARD_SURFACE=1 turns it off.
+- Gradual rounding (CoverConstraints::roundingFraction, MixedIntegerLeastSquares::setRoundingFraction): each pass rounds the 20% of free integers closest to whole, re-solving between. Drilled box at even sizes 112 flips -> 6, 10% -> 87% held. 0.4 per pass lost the drilled box at 1500 (84%). Costs up to twice the cover time on large parts. LILA_QR_ROUND sets the fraction (0 off).
+- Sizes evened when the grid can't close: the cover is solved again with every face at the area-weighted geometric mean size before falling back to the library's extraction. A middle step at half the spread rarely closed (3 of 3 short cylinder and disc runs went on to even), so it was dropped. LILA_QR_NO_FLATTEN=1 skips.
+- Crease sizes (fitCreaseLoops): a closed crease loop gets at least edgesAround quads round it, a crease run from corner to corner at least one quad along it; then the growth limit. Transmission 14% -> 20% at 6000. LILA_QR_NO_LOOP_SIZES=1 skips.
+- Only closed shapes: gradual rounding made the corpus' open spiralFace sheet come out coarser with a stray point (hausdorff 0.0363 over the 0.035 bar).
+- Tried and dropped: moving field poles within 1.25 quads of a crease out to 2 (LCQRemesh's rim clearance, prescribed through prescribeSingularities). Moved 24 of 48 poles on the drilled box, flips unchanged, transmission and drilled box slightly worse. On the drilled box Lila's shell total read -31 where the AutoRemesher field had -32, so the prescription was refused on 2 of 3 runs.
+
+## Measured (Hard Surface preset, symmetry off)
+
+- 1500 faces, held before -> after: short cylinder 0.7% -> 100%, stepped disc 27% -> 99%, tall cylinder 100% -> 100%, drilled box 94% -> 97%. At 4000: 23/30/2/78% -> 100/100/100/100%, run times about the same.
+- Transmission 6000: 11% -> 20% (70-110 degree creases 14.5% -> 26%). 20000: 29.5% at 28222 faces; before 38% but at 66269 faces (the finer retries overshot).
+- New test "hard surface keeps closed crease loops with no corners as edge loops" (short cylinder, stepped disc): fails without the change, passes with it. Suite retopo passes.
+
+## Left
+
+- The transmission's bolts (about 1 unit at a 0.7 quad size) and toothed rings hold little at 6000: their creases are finer than the quads. Its thin washer (0.1 thick) and toothed ring still fold even at even sizes.
+- Narrow faces between two creases (chamfers, rib tops) closer than a quad: two integer isolines can't fit. Needs anisotropic sizes across such strips or dropping the weaker crease.
+- Facet edges of coarse cylinders (30-45 degrees) count as creases at the preset's 30 degrees. Tried on the transmission: sharpAngle 50 holds 22% (70-110 degree creases 28%), 70 holds 16%; the preset's 30 stays.
+- Tried and dropped: holding a narrow face between two creases to one quad across (twice the distance from its middle to the nearer crease). It touched only 23-90 points on the transmission: 21% held with strips over 0.6 quads, 13% over 0.3. Narrow strips aren't what loses its creases.
+- Per part, the transmission's losses are its bolts (about 430 crease edges on a part 1 unit across) and toothed rings: at 6000 faces the quad is 0.7 units. Holding them needs a higher Target Faces or a per-part budget that gives small detailed parts more (the shelved per-part budget made large parts worse).
+
+# Quad Remesh: hard-surface assemblies part by part, paired-quad fallback (main, 2026-12-16)
+
+Not acceptable yet (Jared, 2026-12-16): shipped for the release only. Rob's transmission at 6000 comes out whole but holds 18.7% of its creases, takes 290-400 s (was about 130) and gives 7517 faces.
+
+- Part by part: a hard-surface assembly (more than one connected part) is remeshed one part at a time (remeshParts), faces shared by area with at least 24 per part. Together, close and thin parts' working triangles landed on each other's surfaces: tears, missing parts. LILA_QR_WHOLE=1 keeps it whole.
+- Paired quads (quadPairRemesh, after Blossom-Quad, Remacle et al. 2012): isotropic triangles about three quads across with creases as edges, paired into quads across soft edges squarest first, every face split once. All quads, creases kept; flow less regular. Used when a hard-surface part's flow layout fails or has flaws and the pairs have fewer. LILA_QR_PAIRS=1 forces it; LILA_QR_NO_PAIRS=1 never. On the transmission 4 of 45 parts take it. QEM triangles instead of isotropic ones (LILA_QR_PAIRS_QEM) pair badly (half single) and lost cube creases.
+- The retry picker counted flaws but not missing surface, so an attempt missing a part could win; the pairs count uncovered surface too.
+- Patch remesher (src/retopo/PatchRemesh.cpp, LILA_QR_PATCHES=1, off): creases and curves traced in the field from poles and concave crease corners along mesh edges, repaired until every patch is a disc with 2 to 6 corners, edge counts by integer least squares, Takayama patterns per patch. Works on the cube; poles near hole rims give wandering curves and patches with 7 to 11 corners on the drilled box, so it falls back. Left: pole placement clear of creases, candidate selection, layout cleanup, count.
+- Left: run time, face count over target (the per-part floor), a cleaner layout than pairs where the flow layout fails, the flange's jagged holes.

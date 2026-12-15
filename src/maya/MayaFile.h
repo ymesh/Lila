@@ -75,6 +75,8 @@ struct AttrValue
     std::shared_ptr<const MeshData> mesh; // polyFaces (faces only) or a binary mesh blob (everything)
     int size = -1; // -s
     int lock = -1; // -l: 1 on, 0 off, -1 not given
+    int keyable = -1; // -k, the same way
+    int channelBox = -1; // -cb, the same way
 };
 
 /**
@@ -95,6 +97,7 @@ struct AddedAttr
     std::string parent; // -p: a child of this compound
     std::optional<double> defaultValue, min, max, softMin, softMax;
     std::vector<std::string> enumNames; // -en "a:b:c", or "a=0:b=2"
+    std::optional<bool> keyable; // -k; unknown when the file format doesn't say
 };
 
 struct Node

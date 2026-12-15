@@ -1164,12 +1164,12 @@ void registerCageCommands()
 
     ops::registerCommand({
         .name = "bakeAutoPaintCage",
-        .doc = "Auto paint a bake group's cage in one step: paints bakeOffset on its lows so every texel's ray starts just outside "
-               "the high and meets it, and sets the group's frontal and rear distances (an editable cage moves to the result). "
+        .doc = "Auto paint a bake group's cage in one step. It paints bakeOffset on its lows so every texel's ray starts just outside "
+               "the high and meets it. It also sets the group's frontal and rear distances (an editable cage moves to the result). "
                "Checks itself by tracing the lows as a bake would, growing the cage where rays still miss. One undo step. "
                "A low whose modifiers change its points gets the result painted on its base points (listed in mapped) and its "
                "coverage measured again through the stack. Returns the miss rates before and after.",
-        .positionalDoc = "group (or its low; default the selection)",
+        .positionalDoc = "group (or its low, default the selection)",
         .flags = {presetFlag({"resolution", "res", T::Int, 512, "Texels per side of the coverage check.", {}, {}, 16.0, 8192.0}, kTextureSizePresets),
                   {"iterations", "it", T::Int, 4, "Coverage passes that may grow the cage.", {}, {}, 0.0, 32.0},
                   {"margin", "mg", T::Float, 0.004, "Gap kept between cage and high, as a fraction of each low's bounds diagonal.", {}, {}, 0.0, 1.0},
@@ -1195,7 +1195,7 @@ void registerCageCommands()
         .name = "bakeCageCoverage",
         .doc = "How many of a bake group's rays miss its highs as it would bake now (one sample per texel): samples, misses, "
                "backfaces and missRate.",
-        .positionalDoc = "group (or its low; default the selection)",
+        .positionalDoc = "group (or its low, default the selection)",
         .flags = {presetFlag({"resolution", "res", T::Int, 512, "Texels per side.", {}, {}, 16.0, 8192.0}, kTextureSizePresets)},
         .run = [groupOf](const Args& a) -> json {
             scene::Node& grp = groupOf(a, "bakeCageCoverage");

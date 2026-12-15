@@ -264,16 +264,6 @@ float& component(groomlab::Vec3f& v, int axis)
     return axis == 0 ? v.x : axis == 1 ? v.y : v.z;
 }
 
-/** The scalp as a Lila surface for the lock mesher. */
-std::unique_ptr<Surface> surfaceOf(const geo::Mesh& m, const glm::dmat4& matrix)
-{
-    geo::Mesh out = m;
-    for (geo::Index p = 0; p < out.pointCapacity(); ++p)
-        if (out.pointValid(p))
-            out.setPosition(p, D3(matrix * glm::dvec4(out.position(p), 1.0)));
-    return std::make_unique<Surface>(std::move(out));
-}
-
 /** The Cards nodes' cards as a mesh: quads, uv0 the atlas cell, uv1 the unique world layout. */
 geo::Mesh cardsMesh(const groomlab::CardMesh& c)
 {
@@ -462,8 +452,20 @@ public:
                 if (made)
                     for (const groomlab::Guide& guide : made->guides())
                         lockCurves.push_back(lockSplineOf(guide, o));
+                // Locks rest on the colliders as well as the scalp.
+                if (const size_t key = collidersKey(*this); key != mCollidersKey)
+                {
+                    mCollidersKey = key;
+                    mSurface.reset();
+                }
                 if (!mSurface && m && m->numFaces() > 0)
-                    mSurface = surfaceOf(*m, matrix);
+                {
+                    geo::Mesh world = *m;
+                    for (geo::Index p = 0; p < world.pointCapacity(); ++p)
+                        if (world.pointValid(p))
+                            world.setPosition(p, D3(matrix * glm::dvec4(world.position(p), 1.0)));
+                    mSurface = std::make_unique<Surface>(withColliders(*this, std::move(world), glm::dmat4(1.0)));
+                }
                 Splines resolved = resolveLocks(lockCurves, mSurface.get(), o, &warnings);
                 LockMesh lm = lockMesh(resolved, o);
                 setOutput(idx(*this, "lockCount"), int64_t(lm.locks));
@@ -825,6 +827,7 @@ private:
     glm::dmat4 mScalpMatrix{0.0};
     std::shared_ptr<const groomlab::ScalpMesh> mScalp;
     std::unique_ptr<Surface> mSurface;
+    size_t mCollidersKey = 0;
     std::string mHierarchyText;
     std::shared_ptr<const groomlab::GuideHierarchy> mHierarchy;
     DataPtr mCurvesFrom;

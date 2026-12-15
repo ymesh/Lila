@@ -83,17 +83,17 @@ void registerImport()
 {
     ops::registerCommand({
         .name = "importDxf",
-        .doc = "Import a DXF file (ASCII or binary): lines, polylines with their arcs, arcs, circles, ellipses and splines as exact "
-               "curves, and 3D faces, polyface meshes and MESH entities as meshes, with blocks expanded where they are inserted. One "
-               "curve and one mesh per layer, under a group named after the file. Returns the curve and mesh names.",
+        .doc = "Import a DXF file (ASCII or binary). Lines, polylines with their arcs, arcs, circles, ellipses and splines become "
+               "exact curves. 3D faces, polyface meshes and MESH entities become meshes, and blocks are expanded where they are "
+               "inserted. You get one curve and one mesh per layer, under a group named after the file. Returns the curve and mesh names.",
         .positionalDoc = "path",
-        .flags = {{"unit", "", T::String, "auto", "The file's length unit; auto reads it from the file, and takes mm when it has none.",
+        .flags = {{"unit", "", T::String, "auto", "The file's length unit. auto reads it from the file, and takes mm when it has none.",
                    {"auto", "mm", "cm", "m", "in", "ft"}},
-                  {"upAxis", "", T::String, "z", "The file's up axis; converted to the scene's.", {"y", "z"}},
+                  {"upAxis", "", T::String, "z", "The file's up axis. It is converted to the scene's.", {"y", "z"}},
                   {"merge", "", T::Bool, false, "One curve and one mesh for the whole file instead of one per layer."},
                   {"polylines", "", T::Bool, false, "Turn every curve into straight segments, within tolerance."},
                   {"tolerance", "tol", T::Float, 0.01, "cm the segments may stray from the curve, with polylines on.", {}, {}, 1e-5},
-                  {"name", "n", T::String, nullptr, "Name of the group; the file name by default."}},
+                  {"name", "n", T::String, nullptr, "Name of the group. Defaults to the file name."}},
         .run = [](const Args& a) -> json {
             if (a.positional.empty() || !a.positional[0].is_string())
                 throw CommandError("importDxf: path required");
@@ -216,11 +216,11 @@ void registerExport()
     ops::registerCommand({
         .name = "exportDxf",
         .doc = "Write curves and meshes to a DXF file, one layer per object. R2000 writes curves as splines and polylines and meshes "
-               "as polyface meshes; R12 writes everything as polylines, for older laser and CNC software. Defaults to the selection "
-               "and everything under it.",
+               "as polyface meshes. R12 writes everything as polylines, for older laser and CNC software. Defaults to the selection "
+               "and its descendants.",
         .positionalDoc = "path nodes...",
         .flags = {{"unit", "", T::String, "mm", "The file's length unit, recorded in the file.", {"mm", "cm", "m", "in", "ft"}},
-                  {"upAxis", "", T::String, "z", "The file's up axis; converted from the scene's.", {"y", "z"}},
+                  {"upAxis", "", T::String, "z", "The file's up axis. It is converted from the scene's.", {"y", "z"}},
                   {"version", "", T::String, "2000", "DXF version: 2000 or r12.", {"2000", "r12"}},
                   {"splines", "", T::Bool, true, "R2000: curves as SPLINE entities. Off writes them as polylines within tolerance."},
                   {"tolerance", "tol", T::Float, 0.01, "cm, for curves written as polylines.", {}, {}, 1e-5}},
@@ -321,7 +321,7 @@ void registerDxfCommands()
     if (!io::translators::find("dxf"))
         io::translators::add({.id = "dxf",
                               .label = "DXF",
-                              .doc = "AutoCAD Drawing Exchange: curves in as exact splines and faces as meshes; curves and meshes out.",
+                              .doc = "AutoCAD Drawing Exchange. Imports curves as exact splines and faces as meshes, and exports curves and meshes.",
                               .extensions = {".dxf"},
                               .import = {.command = "importDxf"},
                               .exportSelection = {.command = "exportDxf"}});

@@ -388,12 +388,12 @@ gn::NodeDecl solverDecl()
         .label = "Rigid Body Solver",
         .category = "Destruction",
         .doc = "Simulates pieces falling, colliding and breaking apart, the same on every machine. Pieces are instances (from "
-               "Fracture or Mesh to Pieces); links are two-point curves (from Connect Pieces) that hold pieces together until "
-               "the force through them passes their strength; a link's strength can change over time, and 0 cuts it. Pieces with "
-               "active = 0 follow their own transform until it turns 1. The simulation is cached frame by frame; changing anything upstream re-simulates from the first frame it "
-               "affects.",
+               "Fracture or Mesh to Pieces). Links are two-point curves (from Connect Pieces) that hold pieces together until "
+               "the force through them passes their strength. A link's strength can change over time, and 0 cuts it. Pieces with "
+               "active = 0 follow their own transform until it turns 1. The simulation is cached frame by frame. Changing anything "
+               "upstream re-simulates from the first frame it affects.",
         .sockets = {.inputs = {geo("pieces", "The pieces, as instances."), geo("links", "Links holding pieces together, as two-point curves."),
-                               geo("colliders", "Things pieces hit: instances move with their transforms, a mesh stays put."),
+                               geo("colliders", "Things pieces hit. Instances move with their transforms, a mesh doesn't move."),
                                geo("blasts", "Explosions, as points with frame, speed (cm/s) and radius (cm) attributes: join Explosion nodes here."),
                                in("startFrame", Socket::Int, 1, "Frame the simulation starts on."),
                                in("substeps", Socket::Int, 4, "Physics steps per frame. More is more accurate and slower.", 1, 32),
@@ -405,13 +405,13 @@ gn::NodeDecl solverDecl()
                                in("sleep", Socket::Bool, true, "Pieces that come to rest stop being simulated."),
                                in("strength", Socket::Float, 1.0, "Multiplies every link's strength: lower breaks more.", 0.0),
                                in("blastCenter", Socket::Vector, vec(0, 0, 0), "Where a blast pushes pieces out from, cm."),
-                               in("blastSpeed", Socket::Float, 0.0, "Speed given to pieces at the blast centre, cm/s; 0 for none."),
+                               in("blastSpeed", Socket::Float, 0.0, "Speed given to pieces at the blast centre, cm/s. 0 for none."),
                                in("blastRadius", Socket::Float, 100.0, "Pieces this far away or more aren't pushed, cm.", 1e-3),
                                in("blastFrame", Socket::Int, 1, "Frame the blast happens on."),
                                in("guideStiffness", Socket::Float, 2.0,
                                   "How fast pieces with a guide attribute (0 to 1) are pulled toward their own animated transform, Hz.", 0.0)},
-                    .outputs = {geo("pieces", "The pieces where the simulation put them; velocity and active attributes."),
-                                geo("links", "The links, moved with their pieces; broken = 1 once broken."),
+                    .outputs = {geo("pieces", "The pieces where the simulation put them, with velocity and active attributes."),
+                                geo("links", "The links, moved with their pieces. broken is 1 once a link has broken."),
                                 geo("breaks", "A point where each link broke so far: frame, impulse, pieceA, pieceB.")}},
         .stateful = stateful,
     };

@@ -37,7 +37,7 @@ void registerUnreal(ext::Context& ctx)
         .name = "weatheringUnreal",
         .doc = "Build the weathering material functions in the linked Unreal project (MF_LilaGroundTint and the others "
                "weathering ships), each with a generated material built on it, so meshes sent with weathering colour sets "
-               "shade the same there. Made when missing or older; regenerate=True rebuilds. Anything this LilaLink can't "
+               "shade the same there. Made when missing or older. regenerate=True rebuilds. Anything this LilaLink can't "
                "build is listed under skipped with the reason. Returns built and skipped.",
         .flags = {{"regenerate", "rg", ArgType::Bool, false, "Rebuild them even when they are current."}},
         .undoable = false,

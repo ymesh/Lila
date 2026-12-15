@@ -109,14 +109,14 @@ void connectPiecesNode()
         .label = "Connect Pieces",
         .category = "Destruction",
         .doc = "Links every pair of pieces that touch (within Distance), for the Rigid Body Solver to hold together until they "
-               "break. A link's strength is Strength times the area the two pieces share. Fracture makes these links itself; "
+               "break. A link's strength is Strength times the area the two pieces share. Fracture makes these links itself, so "
                "this is for pieces from anywhere else.",
         .props = {prop("type", linkTypes(), "glue",
-                       "glue holds rigidly until it breaks; spring bends first; hard never breaks.")},
+                       "glue holds rigidly until it breaks, spring bends first, hard never breaks.")},
         .sockets = {.inputs = {geoIn("pieces", "Pieces, as instances."),
                                bounded(in("distance", T::Float, 0.5, "Gap still counted as touching, cm."), 0.0),
                                bounded(in("strength", T::Float, 20.0, "N per cm2 of shared area."), 0.0),
-                               bounded(in("maxLinks", T::Int, 12, "Most links per piece; the largest contacts are kept."), 1)},
+                               bounded(in("maxLinks", T::Int, 12, "Most links per piece. The largest contacts are kept."), 1)},
                     .outputs = {geoOut("links")}},
         .exec =
             [](ExecContext& c) {
@@ -205,7 +205,7 @@ void anchorPiecesNode()
         .category = "Destruction",
         .doc = "Ties the pieces resting on the ground to the world, so a wall stands until something breaks it free. Adds the "
                "anchors to the links coming in.",
-        .props = {prop("type", linkTypes(), "glue", "glue breaks free under force; hard never lets go.")},
+        .props = {prop("type", linkTypes(), "glue", "glue breaks free under force, hard never does.")},
         .sockets = {.inputs = {geoIn("pieces", "Pieces, as instances."), geoIn("links", "Links to add the anchors to."),
                                in("height", T::Float, 0.0, "The ground, cm: pieces reaching down to it are anchored."),
                                bounded(in("tolerance", T::Float, 1.0, "How close to the ground counts, cm."), 0.0),
@@ -273,7 +273,7 @@ void meshToPiecesNode()
         .category = "Destruction",
         .doc = "Turns a mesh into pieces the Rigid Body Solver can move: one per separate part, or one per value of an integer "
                "attribute. Each piece's origin is the centre of its bounds, and every point gets a piece attribute.",
-        .props = {prop("by", {"parts", "attribute"}, "parts", "parts: each connected part; attribute: faces sharing a value.")},
+        .props = {prop("by", {"parts", "attribute"}, "parts", "parts: each connected part. attribute: faces sharing a value.")},
         .sockets = {.inputs = {geoIn("mesh"), in("attribute", T::String, "piece", "Integer face or point attribute, for by = attribute.")},
                     .outputs = {geoOut("pieces")}},
         .exec =
@@ -440,8 +440,8 @@ void explosionNode()
         .type = "Explosion",
         .label = "Explosion",
         .category = "Destruction",
-        .doc = "One explosion for the Rigid Body Solver's blasts: on its frame, pieces within Radius are thrown outward, hardest "
-               "at the centre. Join several with Join Geometry. Invisible: add your own flash or smoke.",
+        .doc = "One explosion for the Rigid Body Solver's blasts. On its frame, pieces within Radius are thrown outward, hardest "
+               "at the centre. Join several with Join Geometry. It is invisible, so add your own flash or smoke.",
         .sockets = {.inputs = {in("position", T::Vector, vec(0, 0, 0), "Its centre, cm."), in("frame", T::Int, 1, "Frame it goes off."),
                                in("speed", T::Float, 1500.0, "Speed given to pieces at the centre, cm/s."),
                                bounded(in("radius", T::Float, 300.0, "Pieces this far away or more aren't pushed, cm."), 0.0)},
@@ -489,8 +489,8 @@ void collapsePiecesNode()
         .type = "CollapsePieces",
         .label = "Collapse",
         .category = "Destruction",
-        .doc = "Gives way from one side to the other, like ground or a floor failing under structural damage. Pieces hold still "
-               "until the failure reaches them, rumble harder as it nears, then come loose and fall: their links are cut and "
+        .doc = "Breaks pieces loose from one side to the other, like ground or a floor failing under structural damage. Pieces don't "
+               "move until the failure gets near, rumble harder as it approaches, then come loose and fall. Their links are cut and "
                "they start simulating. Connect Scene Time's frame to Frame.",
         .sockets = {.inputs = {geoIn("pieces", "Pieces, as instances."), geoIn("links", "Their links."),
                                in("frame", T::Float, 1.0, "The current frame: connect Scene Time."),
@@ -499,7 +499,7 @@ void collapsePiecesNode()
                                in("direction", T::Vector, vec(1, 0, 0), "Which way the failure travels."),
                                bounded(in("rumble", T::Float, 2.0, "How far pieces shake just before they fall, cm."), 0.0),
                                bounded(in("lead", T::Float, 30.0, "Frames of rumbling before a piece falls."), 1e-6),
-                               bounded(in("raggedness", T::Float, 0.25, "0 is a straight front; 1 drops pieces in any order."), 0.0, 1.0),
+                               bounded(in("raggedness", T::Float, 0.25, "0 is a straight front. 1 drops pieces in any order."), 0.0, 1.0),
                                in("seed", T::Int, 0, "Another seed gives another ragged front.")},
                     .outputs = {geoOut("pieces"), geoOut("links")}},
         .exec =

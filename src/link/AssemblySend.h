@@ -21,7 +21,7 @@ struct AssemblyInstance
 };
 
 /**
- * A USD Nanite Assembly (UE 5.7+): a root prim with NaniteAssemblyRootAPI holding a point instancer whose prototypes
+ * A USD Nanite Assembly (UE 5.8): a root prim with NaniteAssemblyRootAPI holding a point instancer whose prototypes
  * are parts with NaniteAssemblyExternalRefAPI pointing at the given static mesh object paths. Importing the file makes
  * one static mesh drawing every instance.
  */

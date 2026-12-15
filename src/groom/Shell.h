@@ -23,6 +23,10 @@ struct ShellOptions
     double voxelSize = 0.3;
     /** Smooth union radius between locks, cm: larger fills the gaps between them. */
     double blend = 0.6;
+    /** Smooth union at the tips, cm: locks join by blend at the root, easing to this at the tip. Negative keeps blend. */
+    double tipBlend = -1.0;
+    /** Draw tapered tips back out to a point, which the lattice would round off. */
+    bool sharpTips = true;
     /** Grows every lock, cm. */
     double inflate = 0.0;
     /** Round cones per lock; 0 uses one per resolved ring. */
@@ -52,5 +56,6 @@ public:
 private:
     std::unique_ptr<clay::Mesher> mMesher;
     std::shared_ptr<const geo::Mesh> mLastIn, mLastOut;
+    bool mLastSharp = false;
 };
 } // namespace lila::groom

@@ -1,0 +1,45 @@
+{
+  "goals": [
+    {"id": "texture.bake", "area": "texture", "title": "Bake maps", "summary": "Bake normal maps and other maps from a high poly onto the game mesh.", "keywords": ["bake", "normal map", "ao", "ambient occlusion", "cage", "high poly", "low poly", "marmoset"], "layout": "Bake", "panel": "baker", "docs": "baking",
+     "steps": [
+       {"action": "bake.newProject", "why": "Start a bake project with the low and high poly meshes."},
+       {"action": "bake.autoGroup", "why": "Pair the meshes by name so each part bakes only from its own high poly."},
+       {"action": "bake.showCage", "why": "Check the cage covers the high poly."},
+       {"action": "bake.lint", "why": "Finds setup problems before you wait on a bake."},
+       {"action": "bake.bake", "why": "Bake the maps."}
+     ]},
+    {"id": "texture.layers", "area": "texture", "title": "Texture with layers", "summary": "Build materials from fill layers, masks and paint, then export the maps.", "keywords": ["texture", "painter", "substance", "layers", "pbr", "material", "paint", "masks"], "layout": "Texture", "panel": "textureSets", "docs": "texture-layers",
+     "steps": [
+       {"action": "texture.newSet", "why": "Start a texture set for the selected meshes."},
+       {"action": "textureSets.addFillLayer", "why": "Add a layer with a material, such as metal or paint."},
+       {"action": "textureSets.addMask", "why": "Mask the layer to where it belongs."},
+       {"action": "tex.paint", "why": "Paint on the model by hand.", "docs": "texture-painting"},
+       {"action": "texture.exportMaps", "why": "Export the maps for your engine."}
+     ]},
+    {"id": "texture.smart", "area": "texture", "title": "Use Painter smart materials", "summary": "Bring in your Substance Painter smart materials and use them on texture sets.", "keywords": ["painter", "substance", "spsm", "smart material", "library"], "layout": "Texture", "docs": "painter-smart-materials",
+     "steps": [
+       {"action": "texture.importPainterSmart", "why": "Import smart materials from Painter."},
+       {"action": "window.materialBrowser", "why": "Find them in the material browser and drop them on a set."}
+     ]},
+    {"id": "texture.trims", "area": "texture", "title": "Trim sheets", "summary": "Map many meshes to one tiling texture by placing their UVs on its strips.", "keywords": ["trim", "trim sheet", "atlas", "modular", "architecture", "tiling"], "layout": "UV", "panel": "levelToolkit", "docs": "trim-sheets", "extension": "TrimSheets",
+     "steps": [
+       {"action": "trims.editor", "why": "Lay out the strips of the sheet."},
+       {"action": "trims.bake", "why": "Bake the sheet's textures from its high poly."},
+       {"action": "trims.auto", "why": "Map the selected faces to the strips that fit them best."},
+       {"action": "trims.cycle", "why": "Step a face through other strips that also fit."},
+       {"action": "trims.send", "why": "Send the sheet and its material function to Unreal."}
+     ]},
+    {"id": "texture.vertexColor", "area": "texture", "title": "Vertex colour", "summary": "Bake occlusion and curvature into vertex colour, or paint it, to get masks without textures.", "keywords": ["vertex color", "vertex colour", "vcolor", "mask", "ao"], "panel": "vertexColorToolkit",
+     "steps": [
+       {"action": "vcolor.bakeAO", "why": "Bake occlusion into the vertices."},
+       {"action": "vcolor.bakeCurvature", "why": "Bake curvature for edge wear masks."},
+       {"action": "vcolor.paint", "why": "Paint vertex colour by hand."},
+       {"action": "vcolor.gradient", "why": "Add a gradient, for example dirt rising from the ground."}
+     ]},
+    {"id": "texture.unreal", "area": "texture", "title": "Materials in Unreal", "summary": "Send texture sets to Unreal as materials or material instances.", "keywords": ["unreal", "material instance", "mic", "send", "material function"], "layout": "Texture", "docs": "material-instances",
+     "steps": [
+       {"action": "material.createInstance", "why": "Make an instance of a material to vary its parameters."},
+       {"action": "texture.sendToUnreal", "why": "Send the texture set and its material to Unreal."}
+     ]}
+  ]
+}

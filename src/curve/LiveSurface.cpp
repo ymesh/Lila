@@ -17,8 +17,8 @@ void registerLiveSurfaceCommands()
 {
     ops::registerCommand({
         .name = "conformCurve",
-        .doc = "Keep curves on a mesh surface: their points are placed on it, lifted by offset, whenever the curve or the mesh "
-               "changes, so moving points slides them along it (Maya's Make Live for curves). release=True lets them go again, "
+        .doc = "Keep curves on a mesh surface. Their points are placed on it, lifted by offset, whenever the curve or the mesh "
+               "changes. Moving points slides them along it (Maya's Make Live for curves). Set release=True to let them go again, "
                "back to where they were last moved. Returns the curves.",
         .positionalDoc = "curves (default: the selected curves)",
         .flags = {nodeFlag({"mesh", "m", T::String, nullptr, "The surface (default: the selected mesh)."}, "mesh"),

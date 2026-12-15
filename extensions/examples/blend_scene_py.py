@@ -30,7 +30,7 @@ _PRIMITIVES = {"char": "b", "uchar": "B", "int8_t": "b", "uint8_t": "B", "short"
 
 
 class Struct:
-    """One struct in the file. Fields are read by name; pointers come back as addresses for Blend.deref."""
+    """One struct in the file. Fields are read by name. Pointers come back as addresses for Blend.deref."""
 
     def __init__(self, blend, type_name, data, offset=0):
         self._blend, self._type, self._data, self._offset = blend, type_name, data, offset

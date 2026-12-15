@@ -235,7 +235,7 @@ void registerToolCommands()
         .doc = "Flag a geometry-nodes group as a tool, so it runs on the selected meshes from the Mesh Tools menu and search, or "
                "clear the flag.",
         .positionalDoc = "group",
-        .flags = {{"tool", "", T::Bool, true, "On makes it a tool; off makes it a modifier group only."}},
+        .flags = {{"tool", "", T::Bool, true, "On makes it a tool. Off makes it a modifier group only."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = toolGroupNode(g, a, "gnSetTool");
@@ -249,10 +249,10 @@ void registerToolCommands()
     ops::registerCommand({
         .name = "gnRunTool",
         .doc = "Run a tool group on meshes (the selected ones by default), replacing each base mesh with what the group makes. In a "
-               "component mode the selection reaches the group's Selection node and Set Selection writes it back; the pointer and "
+               "component mode the selection reaches the group's Selection node and Set Selection writes it back. The pointer and "
                "view flags feed Mouse Position and Viewport Transform. Returns the meshes edited.",
         .positionalDoc = "group",
-        .flags = {{"targets", "", T::List, nullptr, "Mesh names; the selected meshes when left out."},
+        .flags = {{"targets", "", T::List, nullptr, "Mesh names. Default: the selected meshes."},
                   {"mouse", "", T::List, nullptr, "[x, y] pointer position in viewport pixels from the top-left."},
                   {"region", "", T::List, nullptr, "[width, height] of the viewport in pixels."},
                   {"rayOrigin", "", T::Vec3, nullptr, "World-space start of the pointer's ray."},

@@ -855,7 +855,7 @@ json toGeoJson(const Layout& l, const RoadNetwork& net, const std::string& name)
                                     {"tags", p.tags}}));
     return {{"type", "FeatureCollection"},
             {"name", name},
-            {"lila", {{"format", "lila.settlement.geojson"}, {"version", 1}, {"units", "m"}, {"axes", "x east, -z north; heights are world Y in cm"}, {"profile", l.profile.name}}},
+            {"lila", {{"format", "lila.settlement.geojson"}, {"version", 1}, {"units", "m"}, {"axes", "x east, -z north. Heights are world Y in cm"}, {"profile", l.profile.name}}},
             {"features", features}};
 }
 

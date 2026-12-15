@@ -128,11 +128,11 @@ void registerGhostingUi()
     add("anim.toggleGhosts", "Ghosting", [] { runUi("ghosting", {{"enable", !generalPref(gh::kEnabled, false)}}); },
         "Show the selected characters faintly at the keys (or frames) around the current time.", "ghosting(enable=True)");
     add("anim.ghostMode.keys", "Ghost at Keys", [] { runUi("ghosting", {{"mode", "keys"}, {"enable", true}}); },
-        "Ghosts sit at the previous and next keys.", "ghosting(mode=\"keys\")");
+        "Show ghosts at the previous and next keys.", "ghosting(mode=\"keys\")");
     add("anim.ghostMode.frames", "Ghost Every N Frames", [] { runUi("ghosting", {{"mode", "frames"}, {"enable", true}}); },
         "Ghosts sit every step frames before and after the current time.", "ghosting(mode=\"frames\")");
     add("anim.ghostShow.mesh", "Ghost Meshes", [] { runUi("ghosting", {{"show", "mesh"}, {"enable", true}}); },
-        "Ghosts show the evaluated (skinned) meshes; skeletons without a mesh still show their bones.", "ghosting(show=\"mesh\")");
+        "Ghosts show the evaluated (skinned) meshes. Skeletons without a mesh still show their bones.", "ghosting(show=\"mesh\")");
     add("anim.ghostShow.skeleton", "Ghost Skeletons", [] { runUi("ghosting", {{"show", "skeleton"}, {"enable", true}}); },
         "Ghosts show only the bones.", "ghosting(show=\"skeleton\")");
     add("anim.ghostShow.both", "Ghost Meshes and Skeletons", [] { runUi("ghosting", {{"show", "both"}, {"enable", true}}); },

@@ -577,11 +577,18 @@ TEST_CASE("settlement: grading stamps lots and squares into the terrain's City l
     CHECK(graded.contains("revision"));
     const json stamps = run("terrainStamps", {{"args", {ground}}});
     const json city = stamps["layers"]["City"];
-    CHECK(int(city.size()) == graded["pads"].get<int>() + graded.value("regions", 0));
+    CHECK(int(city.size()) == graded["pads"].get<int>() + graded.value("yards", 0) + graded.value("regions", 0) + graded.value("junctionMasks", 0));
     int terraced = 0;
+    int masked = 0;
     for (const json& s : city)
+    {
         terraced += s.value("mode", std::string()) == "terraced";
+        masked += s.value("mode", std::string()) == "mask";
+    }
     CHECK(terraced == graded["pads"].get<int>());
+    // Each built lot's yard is marked as town without being graded.
+    CHECK(graded.value("yards", 0) > 0);
+    CHECK(masked == graded.value("yards", 0) + graded.value("junctionMasks", 0));
 
     // Without the buildings, grading again removes every pad.
     run("setAttr", {{"args", {made["modifier"].get<std::string>() + ".blocks", false}}});
@@ -590,5 +597,5 @@ TEST_CASE("settlement: grading stamps lots and squares into the terrain's City l
     CHECK(again["errors"].empty());
     CHECK(again["pads"].get<int>() == 0);
     CHECK(again["removed"].get<int>() >= graded["pads"].get<int>());
-    CHECK(run("terrainStamps", {{"args", {ground}}})["layers"]["City"].size() == size_t(again["regions"].get<int>()));
+    CHECK(run("terrainStamps", {{"args", {ground}}})["layers"]["City"].size() == size_t(again["regions"].get<int>() + again.value("junctionMasks", 0)));
 }

@@ -148,7 +148,7 @@ TEST_CASE("settlement meshes: sidewalks stand a curb above the road, junctions m
     const auto street = m.faceAttrs().get<int32_t>("street");
     const auto& names = m.materialNames();
     auto slot = [&](const char* name) { return int32_t(std::find(names.begin(), names.end(), name) - names.begin()); };
-    const int32_t asphalt = slot("Settlement_Asphalt"), sidewalk = slot("Settlement_Sidewalk"), concrete = slot("Settlement_Concrete");
+    const int32_t asphalt = slot("Settlement_Asphalt"), sidewalk = slot("Settlement_Sidewalk"), curbs = slot("Settlement_Curb");
     const int32_t dirt = slot("Settlement_Dirt");
 
     // Up-facing faces lie flat at one height per surface on flat ground; curbs stand between the two.
@@ -178,7 +178,7 @@ TEST_CASE("settlement meshes: sidewalks stand a curb above the road, junctions m
         // On flat ground every face is level or upright: anything between is a fold or a sliver standing up.
         const bool level = n.y > (1.0 - 1e-9) * glm::length(n), upright = std::abs(n.y) < 1e-6 * glm::length(n);
         slanted += level || upright ? 0 : 1;
-        if (mat[f] == concrete && upright)
+        if (mat[f] == curbs && upright)
         {
             ++kerbs;
             junctionKerbs += street[f] < 0 ? 1 : 0;
@@ -350,6 +350,33 @@ TEST_CASE("settlement ground: ribbons drape on the quad split the heightfield re
     const Ground g = Ground::fromMesh(quad, 10.0);
     CHECK(g.surfaceHeight({50.0, 50.0}) == doctest::Approx(10.0));
     CHECK(g.surfaceHeight({75.0, 25.0}) == doctest::Approx(0.25 * 0.0 + 0.5 * 50.0 + 0.25 * 20.0));
+}
+
+TEST_CASE("settlement furniture: vacant lots take one use each, inside the lot, bare-ground uses only on open lots")
+{
+    Layout l = mexicanCity(60000.0, 4);
+    std::set<int> cleared;
+    for (size_t k = 0; k < l.envelopes.size() && cleared.size() < 6; ++k)
+        if (l.envelopes[k].lot >= 0 && l.lots[size_t(l.envelopes[k].lot)].area > 100.0)
+            cleared.insert(l.envelopes[k].lot);
+    std::erase_if(l.envelopes, [&](const Envelope& e) { return cleared.contains(e.lot); });
+    REQUIRE(cleared.size() == 6);
+    std::vector<FurnitureSet> sets = furnitureSets(false);
+    sets.push_back({"vacant", {{"parkedCar", 260.0, "kerb", "both", 560.0}, {"weeds", 330.0, "kerb", "both", 330.0}, {"cropRow", 330.0, "back", "both", 95.0}}});
+    std::map<int, std::set<std::string>> kindsByLot;
+    for (const FurniturePlacement& p : placeFurniture(l, roadNetwork(l, Ground::plane()), Ground::plane(), sets))
+        if (p.profile == "vacant")
+            for (int lot : cleared)
+                if (contains(l.lots[size_t(lot)].outline.pts, {p.p.x, p.p.z}))
+                    kindsByLot[lot].insert(p.kind);
+    CAPTURE(kindsByLot.size());
+    CHECK(kindsByLot.size() >= 5);
+    // The cleared lots were built on, not open: no crop rows (a back rule) on them.
+    for (const auto& [lot, kinds] : kindsByLot)
+    {
+        CHECK(kinds.size() == 1);
+        CHECK_FALSE(kinds.contains("cropRow"));
+    }
 }
 
 TEST_CASE("settlement furniture: trees in parks and behind houses, none with empty park and yard sets")

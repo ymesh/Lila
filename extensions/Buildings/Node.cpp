@@ -154,6 +154,37 @@ uint64_t styleHash(const Style& s)
     return fnv(s.toJson().dump());
 }
 
+/**
+ * Scales a slot's frame so a model made at its type's footprint fills the module: openings (windows, doors, shutters, shopfronts,
+ * grilles) in width and height, lot walls and roof railings along their run.
+ */
+void fitToModule(glm::dmat4& frame, const Module& m)
+{
+    const slots::SlotType* t = slots::resolveType(m.type);
+    if (!t || t->footprint.x < 1e-6 || t->footprint.y < 1e-6)
+        return;
+    const std::string_view kind = std::string_view(m.type).substr(0, m.type.find('.'));
+    const bool opening = kind == "window" || kind == "door" || kind == "shutter" || kind == "grille" || m.type == "shopfront";
+    if (opening || m.type.starts_with("wall.perimeter") || m.type == "roof.railing" || m.type == "roof.gutter" || m.type == "balcony.laundry" || m.type == "door.canopy")
+        frame[0] *= m.size.x / t->footprint.x;
+    if (opening)
+        frame[1] *= m.size.y / t->footprint.y;
+    else if (const double nominal = m.data.is_object() ? m.data.value("nominalHeight", 0.0) : 0.0; nominal > 1.0)
+        frame[1] *= m.size.y / nominal;
+    // A sign wider than its facade's span shrinks to fit, whole, so its text keeps its proportions.
+    if (m.type.starts_with("sign.") && m.type != "sign.blade" && m.size.x < t->footprint.x)
+    {
+        const double k = m.size.x / t->footprint.x;
+        frame[0] *= k, frame[1] *= k, frame[2] *= k;
+    }
+    // Ivy keeps its leaves' shape: a shorter patch is a smaller one, not a squashed one.
+    if (m.type == "roof.ridgeEnd" || m.type == "facade.ivy")
+    {
+        const double k = m.size.y / t->footprint.y;
+        frame[0] *= k, frame[1] *= k, frame[2] *= k;
+    }
+}
+
 bool setsVisual(const slots::Payload& p)
 {
     return !p.item.empty() || !p.pool.empty() || !p.poolTag.empty() || !p.mesh.empty() || !p.placeholder.empty() || (p.hidden && *p.hidden);
@@ -270,10 +301,20 @@ void exec(ExecContext& c)
         });
     }
     pub->generated = int(todo.size());
+    // The cache holds at least every building the scene shows, so a big town never evicts the ones its other cells need.
+    size_t shown = 0;
+    {
+        std::lock_guard lock(gPubMutex);
+        for (const auto& [id, p] : gPub)
+            if (id != owner && p)
+                shown += p->results.size();
+    }
+    shown += n;
     {
         std::lock_guard lock(gGenMutex);
         for (size_t i : todo)
             gGen[keys[i]] = {pub->results[i], gTick};
+        gCacheFloor = std::max(gCacheFloor, shown + shown / 2);
         if (gGen.size() > std::max(kCacheMax, gCacheFloor))
         {
             std::vector<std::pair<uint64_t, uint64_t>> ages;
@@ -328,6 +369,42 @@ void exec(ExecContext& c)
             total += pub->results[i]->modules.size();
         slotList.reserve(total);
         shell.reserve(4096);
+        // Neighbouring lots whose walls meet both put a post where they meet: one stands there, not two inside each other.
+        std::vector<glm::dvec3> posts;
+        // A neighbour's lot wall or hedge can stand where one building's clutter reaches: what stands on the ground keeps out
+        // of every wall in the cell, not only its own building's.
+        struct Rect
+        {
+            glm::dvec2 c, ax[2];
+            double e[2];
+        };
+        auto rectOf = [](const Module& m, double depth) {
+            const glm::dvec2 x = glm::normalize(glm::dvec2(m.x.x, m.x.z) + glm::dvec2(1e-12, 0.0));
+            const glm::dvec2 z = glm::normalize(glm::dvec2(m.z.x, m.z.z) + glm::dvec2(0.0, 1e-12));
+            return Rect{{m.origin.x, m.origin.z}, {x, z}, {m.size.x * 0.5, depth * 0.5}};
+        };
+        auto meet = [](const Rect& a, const Rect& b) {
+            for (const Rect* r : {&a, &b})
+                for (const glm::dvec2& L : r->ax)
+                {
+                    const double ra = a.e[0] * std::abs(glm::dot(a.ax[0], L)) + a.e[1] * std::abs(glm::dot(a.ax[1], L));
+                    const double rb = b.e[0] * std::abs(glm::dot(b.ax[0], L)) + b.e[1] * std::abs(glm::dot(b.ax[1], L));
+                    if (std::abs(glm::dot(b.c - a.c, L)) >= ra + rb)
+                        return false;
+                }
+            return true;
+        };
+        std::vector<Rect> lotWalls;
+        for (size_t i = 0; i < n; ++i)
+            for (const Module& m : pub->results[i]->modules)
+                if (m.type.starts_with("wall.perimeter") || m.type == "wall.post" || m.type == "gate")
+                    lotWalls.push_back(rectOf(m, m.type == "wall.perimeter.hedge" ? std::max(m.size.z, 75.0) : m.size.z));
+        auto inLotWall = [&](const Module& m) {
+            if (!m.type.starts_with("prop.") && !(m.type.starts_with("plant.") && !m.type.starts_with("plant.garden.tree")))
+                return false;
+            const Rect r = rectOf(m, m.size.z);
+            return std::ranges::any_of(lotWalls, [&](const Rect& w) { return meet(r, w); });
+        };
         for (size_t i = 0; i < n; ++i)
         {
             const Result& r = *pub->results[i];
@@ -346,6 +423,14 @@ void exec(ExecContext& c)
             for (size_t k = 0; k < r.modules.size(); ++k)
             {
                 const Module& m = r.modules[k];
+                if (inLotWall(m))
+                    continue;
+                if (m.type == "wall.post")
+                {
+                    if (std::ranges::any_of(posts, [&](const glm::dvec3& q) { return glm::length(glm::dvec2(q.x - m.origin.x, q.z - m.origin.z)) < 40.0; }))
+                        continue;
+                    posts.push_back(m.origin);
+                }
                 slots::Slot s;
                 s.id = slots::makeId(r.id, m.path);
                 s.type = m.type;
@@ -360,12 +445,20 @@ void exec(ExecContext& c)
                         s.tags.push_back("entry");
                 }
                 s.transform = m.frame();
-                if (m.shell && anyChange)
+                // A swapped model is made at its type's footprint and scaled to the module; the generator's own placeholder
+                // and shell are already built at the module's size.
+                bool swapped = false;
+                if (anyChange)
                 {
                     bool check = st->overrides.count(s.id) > 0;
                     for (size_t p = 0; p < rulePatterns.size() && !check; ++p)
                         check = slots::typeMatches(rulePatterns[p], m.type);
-                    if (check && setsVisual(slots::resolve(s, *st).payload))
+                    swapped = check && setsVisual(slots::resolve(s, *st).payload);
+                }
+                if (swapped)
+                {
+                    fitToModule(s.transform, m);
+                    if (m.shell)
                         dropped[k] = 1;
                 }
                 if (lod == "near" && withModules && !cut)
@@ -769,18 +862,18 @@ size_t readCache(const std::filesystem::path& scene)
     stream.read(bytes.data(), 24);
     if (!stream || ec || std::memcmp(bytes.data(), kCacheMagic, sizeof kCacheMagic) != 0)
     {
-        lila::log::info("Buildings: {} is not a building cache; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: {} is not a building cache, so the buildings regenerate", file.generic_string());
         return 0;
     }
     if (get(bytes, 8) != generatorId())
     {
-        lila::log::info("Buildings: the building cache {} was made by another build of Buildings; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: the building cache {} was made by another build of Buildings, so the buildings regenerate", file.generic_string());
         return 0;
     }
     const uint64_t n = get(bytes, 16);
     if (n > (fileSize - 24) / 24)
     {
-        lila::log::info("Buildings: the building cache {} is damaged; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: the building cache {} is damaged, so the buildings regenerate", file.generic_string());
         return 0;
     }
     bytes.resize(size_t(24 + n * 24));
@@ -805,7 +898,7 @@ size_t readCache(const std::filesystem::path& scene)
     }
     if (!stream)
     {
-        lila::log::info("Buildings: the building cache {} could not be read; the buildings regenerate", file.generic_string());
+        lila::log::info("Buildings: the building cache {} could not be read, so the buildings regenerate", file.generic_string());
         return 0;
     }
     const std::string_view in(bytes);
@@ -874,10 +967,10 @@ void registerCache(lila::ext::Context& ctx)
     ctx.track("building cache writer", [] { joinWriter(); });
     ctx.registerCommand({
         .name = "buildingCache",
-        .doc = "The building cache beside the saved scene (<scene>_cache/buildings.bin): every generated building, written after a "
-               "save that changed buildings and read when the scene opens, so reopening skips generating buildings whose spec, "
-               "style and edits are unchanged; the rest regenerate. With no flags, reports the file. write= writes it now for the "
-               "current scene (waits for a write in progress). clearMemory= forgets the generated buildings held in memory, so "
+        .doc = "The building cache beside the saved scene (<scene>_cache/buildings.bin). It has every generated building. It is written "
+               "after a save that changed buildings and read when the scene opens. Reopening then only generates buildings whose spec, "
+               "style or edits changed. With no flags, reports the file. write= writes it now for the "
+               "current scene (waits for a write in progress). The clearMemory= flag forgets the generated buildings held in memory, so "
                "the next evaluation reads them from the cache or generates them again.",
         .flags = {{"write", "w", T::Bool, false, "Write the cache for the current scene now."},
                   {"clearMemory", "cm", T::Bool, false, "Forget the generated buildings held in memory."}},

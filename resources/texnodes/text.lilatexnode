@@ -4,7 +4,7 @@
   "type": "text",
   "label": "Text",
   "category": "Pattern",
-  "doc": "Words drawn in a font: a mask that is 1 on the letters and 0 around them, and the letters in a colour over a background. Size is the letter height as a fraction of the texture's height, so the letters keep their shape on a non-square texture. Position is where the alignment point sits, in uv; the block of lines is centred on it vertically. With Tile, letters crossing an edge come back in at the opposite one, so the texture still tiles.",
+  "doc": "Words drawn in a font: a mask that is 1 on the letters and 0 around them, and the letters in a colour over a background. Size is the letter height as a fraction of the texture's height, so the letters keep their shape on a non-square texture. Position is where the alignment point sits, in uv. The block of lines is centred on it vertically. With Tile, letters crossing an edge come back in at the opposite one, so the texture still tiles.",
   "keywords": [
     "font",
     "letters",
@@ -40,7 +40,7 @@
       "type": "string",
       "default": "Lila",
       "editor": "multiline",
-      "doc": "The words; a new line starts a new line of text."
+      "doc": "The words. A new line starts a new line of text."
     },
     {
       "id": "font",

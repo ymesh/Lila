@@ -723,7 +723,7 @@ void registerPipelineCommands()
                           {"args", {{"changedOnly", true}, {"assign", false}}}};
     PrefStore::get().setDefaults("batchRun", "bake:presets", {{"presets", {{"Bake all projects", bakeAll}}}});
 
-    const FlagDef projectFlag{"project", "pj", T::String, nullptr, "The bake project; defaults to the scene's only one."};
+    const FlagDef projectFlag{"project", "pj", T::String, nullptr, "The bake project. Defaults to the scene's only one."};
 
     ops::registerCommand({
         .name = "bakeAssign",
@@ -738,7 +738,7 @@ void registerPipelineCommands()
             Node& project = projectArg(g, a, "bakeAssign");
             const json r = lastOrManifest(project);
             if (!r.is_object() || r.value("outputs", json::array()).empty())
-                throw CommandError("bakeAssign: " + project.name() + " has no bake to assign; bake it first");
+                throw CommandError("bakeAssign: " + project.name() + " has no bake to assign. Bake it first");
             return assignOutputs(g, r, a.get<bool>("create", true), a.has("channels") ? a.flags["channels"] : json::object());
         },
     });
@@ -834,7 +834,7 @@ void registerPipelineCommands()
                "baked, reason, outputs, misses, seconds}].",
         .flags = {{"changedOnly", "co", T::Bool, false, "Skip projects that are up to date."},
                   {"assign", "as", T::Bool, false, "Run bakeAssign after each bake."},
-                  {"backend", "be", T::String, nullptr, "Where to bake; the GPU when one is registered, else cpu."}},
+                  {"backend", "be", T::String, nullptr, "Where to bake. Defaults to the GPU when one is registered, else cpu."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

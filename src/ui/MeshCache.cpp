@@ -16,9 +16,12 @@
 #include <algorithm>
 #include <cstring>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
+#include <span>
 #include <thread>
 #include <tuple>
 #include <optional>
@@ -178,6 +181,16 @@ void rememberLayout(uint64_t key, const Entry& e)
  * Tangents from the triangles' uv gradients, accumulated per render vertex and made orthogonal to its normal, the
  * bitangent sign kept from the full build. Close to MikkTSpace on a deforming surface at a fraction of its cost.
  */
+/** A vertex's tangent from its summed triangle tangents, square to its normal; the build's tangent where they cancel. */
+glm::vec4 tangentFrom(const glm::vec3& acc, const glm::vec3& nrm, const glm::vec4& was)
+{
+    glm::vec3 t = acc - nrm * glm::dot(nrm, acc);
+    if (glm::dot(t, t) < 1e-20f)
+        t = glm::vec3(was) - nrm * glm::dot(nrm, glm::vec3(was));
+    const float len = glm::length(t);
+    return glm::vec4(len > 1e-12f ? t / len : glm::vec3(1, 0, 0), was.w);
+}
+
 void fastTangents(const geo::RenderMesh& layout, const std::vector<glm::vec3>& pos, const std::vector<glm::vec3>& nrm, std::vector<glm::vec4>& out)
 {
     LILA_ZONE();
@@ -200,14 +213,7 @@ void fastTangents(const geo::RenderMesh& layout, const std::vector<glm::vec3>& p
         acc[c] += tangent;
     }
     out.resize(n);
-    tbb::parallel_for(size_t(0), n, [&](size_t v) {
-        const glm::vec4 was = v < layout.tangents.size() ? layout.tangents[v] : glm::vec4(1, 0, 0, 1);
-        glm::vec3 t = acc[v] - nrm[v] * glm::dot(nrm[v], acc[v]);
-        if (glm::dot(t, t) < 1e-20f)
-            t = glm::vec3(was) - nrm[v] * glm::dot(nrm[v], glm::vec3(was));
-        const float len = glm::length(t);
-        out[v] = glm::vec4(len > 1e-12f ? t / len : glm::vec3(1, 0, 0), was.w);
-    });
+    tbb::parallel_for(size_t(0), n, [&](size_t v) { out[v] = tangentFrom(acc[v], nrm[v], v < layout.tangents.size() ? layout.tangents[v] : glm::vec4(1, 0, 0, 1)); });
 }
 
 /**
@@ -218,6 +224,11 @@ struct Live
 {
     std::shared_ptr<render::DynamicVertices> vertices;
     uint64_t key = 0;
+    /** For updating a few moved points in place: triangles per vertex of the layout, and scratch. */
+    std::vector<uint32_t> vertexTriOffsets, vertexTris;
+    std::vector<glm::vec3> cornerNormals;
+    std::vector<uint32_t> pointStamp, vertexStamp;
+    uint32_t stamp = 0;
 };
 
 std::map<std::pair<scene::NodeId, uint64_t>, Live>& lives()
@@ -328,6 +339,186 @@ void fillGrunge(const geo::Mesh& m, const geo::RenderMesh& layout, render::Rende
     });
 }
 
+/** The box around the points that are valid numbers: one NaN would otherwise spread to the whole box. */
+std::pair<glm::vec3, glm::vec3> finiteBounds(const glm::vec3* points, size_t n)
+{
+    using Bounds = std::pair<glm::vec3, glm::vec3>;
+    const Bounds none{glm::vec3{std::numeric_limits<float>::max()}, glm::vec3{std::numeric_limits<float>::lowest()}};
+    const Bounds all = tbb::parallel_reduce(
+        tbb::blocked_range<size_t>(0, n, 1 << 16), none,
+        [&](const tbb::blocked_range<size_t>& r, Bounds b) {
+            for (size_t i = r.begin(); i < r.end(); ++i)
+                if (std::isfinite(points[i].x) && std::isfinite(points[i].y) && std::isfinite(points[i].z))
+                    b = {glm::min(b.first, points[i]), glm::max(b.second, points[i])};
+            return b;
+        },
+        [](const Bounds& a, const Bounds& b) { return Bounds(glm::min(a.first, b.first), glm::max(a.second, b.second)); });
+    return all.first.x <= all.second.x ? all : Bounds(glm::vec3(0.0f), glm::vec3(0.0f));
+}
+
+/** How a new evaluation of a deforming mesh differs from what its owner's live buffer holds. */
+enum class LiveChange
+{
+    None,
+    Some,
+    All,
+};
+
+/**
+ * Brings the owner's live buffer up to date when few points moved (a weight dab, a sculpt of a deformed mesh): only the
+ * moved vertices, and the normals and tangents around them, are redone and rewritten in the buffer; out gets the
+ * buffer's vertices. All when there is no buffer to start from or too much moved: out is left for the caller.
+ */
+LiveChange updateLive(const geo::Mesh& m, const geo::RenderMesh& layout, bool tangents, scene::NodeId owner, uint64_t key,
+                      const std::vector<glm::vec3>& pos, std::span<render::MeshVertex> out)
+{
+    LILA_ZONE();
+
+    auto it = lives().find({owner, key});
+    if (it == lives().end() || !it->second.vertices)
+        return LiveChange::All;
+    Live& live = it->second;
+    render::DynamicVertices& dv = *live.vertices;
+    std::scoped_lock lock(dv.mutex);
+    const size_t n = pos.size();
+    if (dv.vertices.size() != n || out.size() != n || layout.vertexPoint.size() != n || layout.vertexCorner.size() != n)
+        return LiveChange::All;
+    // Stored corner normals move with their own points, and can turn on a point that stays (one on a joint's pivot).
+    std::span<const glm::vec3> cornerN = m.cornerAttrs().get<glm::vec3>(geo::attr::kNormal);
+    const bool stored = cornerN.size() == m.cornerCapacity();
+    std::vector<uint8_t> movedFlag(n, 0);
+    tbb::parallel_for(size_t(0), n, [&](size_t v) {
+        movedFlag[v] = dv.vertices[v].pos != pos[v] || (stored && dv.vertices[v].normal != cornerN[layout.vertexCorner[v]]);
+    });
+    std::vector<uint32_t> moved;
+    for (size_t v = 0; v < n; ++v)
+        if (movedFlag[v])
+            moved.push_back(uint32_t(v));
+    if (moved.empty())
+    {
+        std::copy(dv.vertices.begin(), dv.vertices.end(), out.begin());
+        return LiveChange::None;
+    }
+    if (moved.size() > n / 8)
+        return LiveChange::All;
+
+    if (live.pointStamp.size() != m.pointCapacity())
+        live.pointStamp.assign(m.pointCapacity(), 0);
+    if (live.vertexStamp.size() != n)
+        live.vertexStamp.assign(n, 0);
+    // Two stamps per call: one marks points and vertices whose normals are redone, the next those whose tangents are.
+    if (live.stamp > ~uint32_t(0) - 4)
+    {
+        std::fill(live.pointStamp.begin(), live.pointStamp.end(), 0);
+        std::fill(live.vertexStamp.begin(), live.vertexStamp.end(), 0);
+        live.stamp = 0;
+    }
+    const uint32_t normalMark = ++live.stamp, tangentMark = ++live.stamp;
+
+    // Computed normals also change on the points sharing a face with a moved one.
+    std::vector<geo::Index> points;
+    auto addPoint = [&](geo::Index p) {
+        if (p < live.pointStamp.size() && live.pointStamp[p] != normalMark)
+        {
+            live.pointStamp[p] = normalMark;
+            points.push_back(p);
+        }
+    };
+    for (uint32_t v : moved)
+        addPoint(layout.vertexPoint[v]);
+    if (!stored)
+    {
+        const size_t movedPoints = points.size();
+        for (size_t i = 0; i < movedPoints; ++i)
+            m.forEachPointCorner(points[i], [&](geo::Index c) { m.forEachFaceCorner(m.cornerFace(c), [&](geo::Index c2) { addPoint(m.cornerPoint(c2)); }); });
+        if (live.cornerNormals.size() != m.cornerCapacity())
+            live.cornerNormals.assign(m.cornerCapacity(), glm::vec3(0.0f));
+        geo::cornerNormalsAt(m, points, live.cornerNormals);
+        cornerN = live.cornerNormals;
+    }
+    std::vector<uint32_t> changed;
+    for (geo::Index p : points)
+        m.forEachPointCorner(p, [&](geo::Index c) {
+            if (c >= layout.cornerVertex.size())
+                return;
+            const geo::Index v = layout.cornerVertex[c];
+            if (v < n && live.vertexStamp[v] != normalMark)
+            {
+                live.vertexStamp[v] = normalMark;
+                changed.push_back(v);
+            }
+        });
+    for (uint32_t v : moved)
+        if (live.vertexStamp[v] != normalMark)
+        {
+            live.vertexStamp[v] = normalMark;
+            changed.push_back(v);
+        }
+    for (uint32_t v : changed)
+    {
+        render::MeshVertex mv = dv.vertices[v];
+        mv.pos = pos[v];
+        mv.normal = cornerN[layout.vertexCorner[v]];
+        dv.vertices[v] = mv;
+    }
+
+    if (tangents)
+    {
+        const auto& uv = layout.uvs[0];
+        const size_t tris = layout.indices.size() / 3;
+        if (live.vertexTriOffsets.size() != n + 1)
+        {
+            live.vertexTriOffsets.assign(n + 1, 0);
+            for (size_t i = 0; i < tris * 3; ++i)
+                ++live.vertexTriOffsets[layout.indices[i] + 1];
+            for (size_t v = 1; v <= n; ++v)
+                live.vertexTriOffsets[v] += live.vertexTriOffsets[v - 1];
+            live.vertexTris.resize(tris * 3);
+            std::vector<uint32_t> fill(live.vertexTriOffsets.begin(), live.vertexTriOffsets.end() - 1);
+            for (size_t i = 0; i < tris * 3; ++i)
+                live.vertexTris[fill[layout.indices[i]]++] = uint32_t(i / 3);
+        }
+        // A tangent sums the triangles around its vertex, so any vertex of a triangle with a moved corner changes.
+        std::vector<uint32_t> redo, more;
+        auto addTangent = [&](uint32_t v) {
+            if (live.vertexStamp[v] == tangentMark)
+                return;
+            if (live.vertexStamp[v] != normalMark)
+                more.push_back(v);
+            live.vertexStamp[v] = tangentMark;
+            redo.push_back(v);
+        };
+        for (uint32_t v : changed)
+            addTangent(v);
+        for (uint32_t v : moved)
+            for (uint32_t k = live.vertexTriOffsets[v]; k < live.vertexTriOffsets[v + 1]; ++k)
+                for (int c = 0; c < 3; ++c)
+                    addTangent(layout.indices[size_t(live.vertexTris[k]) * 3 + c]);
+        for (uint32_t v : redo)
+        {
+            glm::vec3 acc(0.0f);
+            for (uint32_t k = live.vertexTriOffsets[v]; k < live.vertexTriOffsets[v + 1]; ++k)
+            {
+                const size_t t = live.vertexTris[k];
+                const geo::Index a = layout.indices[t * 3], b = layout.indices[t * 3 + 1], c = layout.indices[t * 3 + 2];
+                const glm::vec3 e1 = pos[b] - pos[a], e2 = pos[c] - pos[a];
+                const glm::vec2 d1 = uv[b] - uv[a], d2 = uv[c] - uv[a];
+                const float det = d1.x * d2.y - d2.x * d1.y;
+                if (std::abs(det) >= 1e-20f)
+                    acc += (e1 * d2.y - e2 * d1.y) / det;
+            }
+            render::MeshVertex mv = dv.vertices[v];
+            mv.tangent = tangentFrom(acc, mv.normal, v < layout.tangents.size() ? layout.tangents[v] : glm::vec4(1, 0, 0, 1));
+            dv.vertices[v] = mv;
+        }
+        changed.insert(changed.end(), more.begin(), more.end());
+    }
+    for (uint32_t v : changed)
+        dv.write(v, dv.vertices[v]);
+    std::copy(dv.vertices.begin(), dv.vertices.end(), out.begin());
+    return LiveChange::Some;
+}
+
 /**
  * A copy of `from`'s render data for a mesh with the same layout key: new positions, normals and tangents only. With
  * an owner node, the vertices go to that node's GPU copy in place instead of a new upload.
@@ -341,37 +532,34 @@ Entry rebuildPositions(const scene::MeshPtr& source, const Entry& from, scene::N
     const size_t n = layout.positions.size();
     std::vector<glm::vec3> pos(n);
     tbb::parallel_for(size_t(0), n, [&](size_t v) { pos[v] = glm::vec3(m.position(layout.vertexPoint[v])); });
-    const std::vector<glm::vec3> nrm = vertexNormals(m, layout);
-    std::vector<glm::vec4> tangents;
-    if (from.tangents && !layout.tangents.empty() && !layout.uvs.empty())
-        fastTangents(layout, pos, nrm, tangents);
 
     auto out = std::make_shared<render::RenderMesh>(*from.built);
     fillGrunge(m, layout, *out);
     // The renderer uploads a live buffer's masks once, so meshes carrying them take a new key with their new masks.
     if (!out->grunge.empty())
         owner = scene::kNoNode;
-    tbb::parallel_for(size_t(0), n, [&](size_t v) {
-        render::MeshVertex& mv = out->vertices[v];
-        mv.pos = pos[v];
-        mv.normal = nrm[v];
-        if (!tangents.empty())
-            mv.tangent = tangents[v];
-    });
+    const bool tangents = from.tangents && !layout.tangents.empty() && !layout.uvs.empty();
+    const LiveChange change = owner != scene::kNoNode ? updateLive(m, layout, tangents, owner, from.built->key, pos, out->vertices) : LiveChange::All;
+    if (change == LiveChange::All)
+    {
+        const std::vector<glm::vec3> nrm = vertexNormals(m, layout);
+        std::vector<glm::vec4> tangentsOut;
+        if (tangents)
+            fastTangents(layout, pos, nrm, tangentsOut);
+        tbb::parallel_for(size_t(0), n, [&](size_t v) {
+            render::MeshVertex& mv = out->vertices[v];
+            mv.pos = pos[v];
+            mv.normal = nrm[v];
+            if (!tangentsOut.empty())
+                mv.tangent = tangentsOut[v];
+        });
+    }
     tbb::parallel_for(geo::Index(0), m.pointCapacity(), [&](geo::Index p) {
         out->edgePoints[p] = m.pointValid(p) ? glm::vec3(m.position(p)) : glm::vec3(0.0f);
     });
     if (n)
     {
-        using Bounds = std::pair<glm::vec3, glm::vec3>;
-        std::tie(out->boundsMin, out->boundsMax) = tbb::parallel_reduce(
-            tbb::blocked_range<size_t>(0, n, 1 << 16), Bounds(pos[0], pos[0]),
-            [&](const tbb::blocked_range<size_t>& r, Bounds b) {
-                for (size_t i = r.begin(); i < r.end(); ++i)
-                    b = {glm::min(b.first, pos[i]), glm::max(b.second, pos[i])};
-                return b;
-            },
-            [](const Bounds& a, const Bounds& b) { return Bounds(glm::min(a.first, b.first), glm::max(a.second, b.second)); });
+        std::tie(out->boundsMin, out->boundsMax) = finiteBounds(pos.data(), n);
     }
     if (owner != scene::kNoNode)
     {
@@ -389,6 +577,7 @@ Entry rebuildPositions(const scene::MeshPtr& source, const Entry& from, scene::N
             live.vertices = std::make_shared<render::DynamicVertices>();
             live.key = render::RenderMesh::nextKey();
         }
+        if (change == LiveChange::All)
         {
             std::scoped_lock lock(live.vertices->mutex);
             live.vertices->vertices.assign(out->vertices.begin(), out->vertices.end());
@@ -453,15 +642,7 @@ Entry build(const scene::MeshPtr& source, bool tangents)
     tbb::parallel_for(size_t(0), rm.lineIndices.size(), [&](size_t i) { out->edgeIndices[i] = rm.vertexPoint[rm.lineIndices[i]]; });
     if (n)
     {
-        using Bounds = std::pair<glm::vec3, glm::vec3>;
-        std::tie(out->boundsMin, out->boundsMax) = tbb::parallel_reduce(
-            tbb::blocked_range<size_t>(0, n, 1 << 16), Bounds(rm.positions[0], rm.positions[0]),
-            [&](const tbb::blocked_range<size_t>& r, Bounds b) {
-                for (size_t i = r.begin(); i < r.end(); ++i)
-                    b = {glm::min(b.first, rm.positions[i]), glm::max(b.second, rm.positions[i])};
-                return b;
-            },
-            [](const Bounds& a, const Bounds& b) { return Bounds(glm::min(a.first, b.first), glm::max(a.second, b.second)); });
+        std::tie(out->boundsMin, out->boundsMax) = finiteBounds(rm.positions.data(), n);
     }
     return {source, out, pick, tangents};
 }
@@ -521,7 +702,7 @@ const Entry* entryFor(const scene::MeshPtr& mesh, bool tangents = false, scene::
     catch (const std::bad_alloc&)
     {
         failed = mesh;
-        log::error("not enough memory to draw a mesh of {} faces; free some memory and change the mesh to try again", mesh->numFaces());
+        log::error("not enough memory to draw a mesh of {} faces. Free some memory and change the mesh to try again", mesh->numFaces());
         return nullptr;
     }
 }
@@ -565,6 +746,42 @@ void prewarmRenderMeshes(const std::vector<std::pair<scene::MeshPtr, bool>>& mes
             rememberLayout(keys[i], *built[i]);
             c[todo[i].first.get()] = std::move(*built[i]);
         }
+}
+
+namespace
+{
+struct Detached
+{
+    Entry entry;
+};
+} // namespace
+
+std::shared_ptr<void> buildRenderMeshDetached(const scene::MeshPtr& mesh, bool tangents)
+{
+    if (!mesh || mesh->numFaces() == 0)
+        return nullptr;
+    try
+    {
+        auto d = std::make_shared<Detached>();
+        d->entry = build(mesh, tangents);
+        return d;
+    }
+    catch (const std::bad_alloc&)
+    {
+        // entryFor tries this one again on its own and reports it.
+        return nullptr;
+    }
+}
+
+void adoptRenderMesh(const scene::MeshPtr& mesh, const std::shared_ptr<void>& built)
+{
+    auto* d = static_cast<Detached*>(built.get());
+    if (!mesh || !d)
+        return;
+    auto& c = cache();
+    if (auto it = c.find(mesh.get()); it != c.end() && it->second.source.lock() == mesh)
+        return;
+    c[mesh.get()] = std::move(d->entry);
 }
 
 std::shared_ptr<const render::RenderMesh> renderMeshFor(const scene::MeshPtr& mesh, bool tangents, scene::NodeId owner)
@@ -811,6 +1028,8 @@ namespace
 /** Whether the meshes have the same edges between the same point ids, as a stack of deformers alone leaves them. */
 bool sameEdges(const geo::Mesh& a, const geo::Mesh& b)
 {
+    if (a.topologyId() == b.topologyId())
+        return true;
     if (a.edgeCapacity() != b.edgeCapacity() || a.pointCapacity() != b.pointCapacity())
         return false;
     for (geo::Index e = 0; e < a.edgeCapacity(); ++e)

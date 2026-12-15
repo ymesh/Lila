@@ -1,6 +1,7 @@
 #include "ui/KnifeTool.h"
 
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
@@ -11,11 +12,16 @@
 #include "scene/Modifiers.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
+#include "ui/Controls.h"
+#include "ui/Panels.h"
 #include "ui/ToolColors.h"
 #include "ui/ViewportToolMath.h"
 
 #include <QApplication>
+#include <QDockWidget>
+#include <QPointer>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
@@ -51,10 +57,68 @@ double raySegmentParam(const glm::dvec3& o, const glm::dvec3& d, const glm::dvec
     return std::clamp((b * ee - c * dd) / denom, 0.0, 1.0);
 }
 
+} // namespace
+
 double snapStepFraction()
 {
     const double pct = PrefStore::get().value<double>("general", "/knife/snapStep", 10.0);
     return std::clamp(pct, 0.1, 50.0) / 100.0;
+}
+
+namespace
+{
+constexpr const char* kLoopPaletteId = "insertLoopPalette";
+constexpr int kSelectedEdge = 0, kRelative = 1, kEqualDistance = 2;
+
+/** The Insert Loop tool's palette: its Mode strip, so the drag modes can be left without placing a loop. */
+class InsertLoopPalette final : public QWidget
+{
+public:
+    explicit InsertLoopPalette(QWidget* parent) : QWidget(parent)
+    {
+        auto* v = new QVBoxLayout(this);
+        v->setContentsMargins(8, 8, 8, 8);
+        mModes = new controls::Segmented(this);
+        mModes->add("Selected Edge", {}, "Loops across the selected edge's ring. Fraction, Count and Spacing place them.", kSelectedEdge);
+        mModes->add("Relative", {}, "Drag along an edge. The loop keeps the same fraction of every edge in the ring.", kRelative);
+        mModes->add("Equal Distance", {}, "Drag along an edge. The loop keeps the same distance from the nearer side.", kEqualDistance);
+        v->addWidget(mModes);
+        QObject::connect(mModes, &controls::Segmented::picked, this, [](int id) { pickLoopMode(id); });
+    }
+
+    void sync(KnifeTool::LoopMode mode) { mModes->setCurrent(mode == KnifeTool::LoopMode::EqualDistance ? kEqualDistance : kRelative); }
+
+    /** Remembers the mode as Insert Loop's; Selected Edge leaves the tool and runs on the selection when there is one. */
+    static void pickLoopMode(int id)
+    {
+        static const char* names[] = {"selected", "relative", "equalDistance"};
+        ops::options::setValue("polyInsertLoop", "mode", names[id]);
+        QTimer::singleShot(0, [id] {
+            if (id == kSelectedEdge)
+            {
+                viewportTools::set(nullptr);
+                if (scene::components::mode() == scene::ComponentMode::Edge && !scene::components::selected(scene::ComponentMode::Edge).empty())
+                    actions::runWithOptions("polyInsertLoop", json::object());
+                else
+                    log::info("Insert Loop: Selected Edge mode. Select an edge and run Insert Loop");
+                return;
+            }
+            viewportTools::set(std::make_unique<KnifeTool>(id == kEqualDistance ? KnifeTool::LoopMode::EqualDistance : KnifeTool::LoopMode::Relative));
+        });
+    }
+
+private:
+    controls::Segmented* mModes = nullptr;
+};
+
+QPointer<InsertLoopPalette> gLoopPalette;
+
+QDockWidget* loopPaletteDock()
+{
+    for (QWidget* w = gLoopPalette; w; w = w->parentWidget())
+        if (auto* d = qobject_cast<QDockWidget*>(w))
+            return d;
+    return nullptr;
 }
 
 /** Keys reach the hotkeys before the viewport, so the tool's own keys are taken here first. */
@@ -130,7 +194,7 @@ glm::dvec3 viewForward(const ViewInfo& view)
 }
 } // namespace
 
-KnifeTool::KnifeTool() = default;
+KnifeTool::KnifeTool(LoopMode loop) : mLoop(loop) {}
 
 KnifeTool::~KnifeTool() = default;
 
@@ -139,12 +203,23 @@ void KnifeTool::activate()
     mFilter = std::make_unique<KnifeKeyFilter>(this);
     qApp->installEventFilter(mFilter.get());
     refresh();
-    log::info("Knife: click points to cut, Enter or RMB finishes, Ctrl+click an edge inserts a loop, Ctrl+Shift+click an edge deletes it, Ctrl+Alt+click deletes its loop, "
+    if (mLoop != LoopMode::Off)
+    {
+        panels::show(kLoopPaletteId);
+        panels::placeToolPalette(loopPaletteDock());
+        if (gLoopPalette)
+            gLoopPalette->sync(mLoop);
+        log::info("Insert Loop: drag along an edge to place a loop, Shift snaps, X picks hidden edges too, Esc exits");
+        return;
+    }
+    log::info("Knife: click points to cut, Enter or RMB finishes, Ctrl+click an edge inserts a loop. Ctrl+Alt+click snaps it, Ctrl+Shift+click an edge deletes it, Ctrl+Shift+Alt+click deletes its loop. "
               "Shift snaps, A angle, X cut through, Backspace or Z removes a point, Shift+Z puts it back, Esc cancels or exits");
 }
 
 void KnifeTool::deactivate()
 {
+    if (QDockWidget* d = mLoop != LoopMode::Off ? loopPaletteDock() : nullptr)
+        d->hide();
     if (mFilter)
         qApp->removeEventFilter(mFilter.get());
     mFilter.reset();
@@ -153,10 +228,10 @@ void KnifeTool::deactivate()
 bool KnifeTool::deleting() const
 {
     const Qt::KeyboardModifiers m = QGuiApplication::queryKeyboardModifiers();
-    return mPoints.empty() && (m & Qt::ControlModifier) && (m & (Qt::ShiftModifier | Qt::AltModifier));
+    return mPoints.empty() && (m & Qt::ControlModifier) && (m & Qt::ShiftModifier);
 }
 
-std::optional<QCursor> KnifeTool::cursor() const { return deleting() ? deleteCursor() : QCursor(Qt::CrossCursor); }
+std::optional<QCursor> KnifeTool::cursor() const { return mLoop == LoopMode::Off && deleting() ? deleteCursor() : QCursor(Qt::CrossCursor); }
 
 void KnifeTool::refresh()
 {
@@ -430,6 +505,59 @@ void KnifeTool::insertLoop(const Spot& spot)
     refresh();
 }
 
+double KnifeTool::loopDistance(const Target& t, const Spot& spot, bool& fromEnd)
+{
+    const geo::Mesh& m = *t.mesh;
+    fromEnd = spot.point.t > 0.5;
+    const double len = glm::length(glm::dmat3(t.world) * (m.position(m.edgePoint(spot.point.id, 1)) - m.position(m.edgePoint(spot.point.id, 0))));
+    return len * (fromEnd ? 1.0 - spot.point.t : spot.point.t);
+}
+
+geo::KnifePlan KnifeTool::loopPlan(const Target& t, const Spot& spot) const
+{
+    const geo::Mesh& m = *t.mesh;
+    if (spot.point.kind != PointKind::Edge || !m.edgeValid(spot.point.id))
+        return {};
+    const geo::SymmetryMap* sym = t.symmetry ? &*t.symmetry : nullptr;
+    if (mLoop == LoopMode::EqualDistance)
+    {
+        bool fromEnd = false;
+        const double d = loopDistance(t, spot, fromEnd);
+        return geo::knifeLoopPlanAtDistance(m, spot.point.id, d, fromEnd, sym, glm::dmat3(t.world));
+    }
+    return geo::knifeLoopPlan(m, spot.point.id, spot.point.t, sym);
+}
+
+void KnifeTool::placeLoop(scene::NodeId node, const Spot& spot)
+{
+    const Target* t = target(node);
+    scene::Node* n = scene::Graph::current().node(node);
+    if (!t || !n || spot.point.kind != PointKind::Edge || !t->mesh->edgeValid(spot.point.id))
+        return;
+    // Through polyInsertLoop, so the adjust popup offers its settings and modes for the loop just placed.
+    json call = {{"mesh", n->path()}, {"edge", spot.point.id}};
+    if (mLoop == LoopMode::EqualDistance)
+    {
+        bool fromEnd = false;
+        call["mode"] = "equalDistance";
+        call["distance"] = loopDistance(*t, spot, fromEnd);
+        call["fromEnd"] = fromEnd;
+    }
+    else
+    {
+        call["mode"] = "relative";
+        call["fraction"] = spot.point.t;
+    }
+    try
+    {
+        ops::execute("polyInsertLoop", call, CallSource::UI);
+    }
+    catch (const CommandError& e)
+    {
+        log::error("{}", e.what());
+    }
+}
+
 bool KnifeTool::mousePress(QMouseEvent* e, const ViewInfo& view)
 {
     refresh();
@@ -447,14 +575,25 @@ bool KnifeTool::mousePress(QMouseEvent* e, const ViewInfo& view)
     }
     if (e->button() != Qt::LeftButton)
         return false;
+    if (mLoop != LoopMode::Off)
+    {
+        if (auto h = pick(e->position(), view, mods & Qt::ShiftModifier, true); h && h->second.point.kind == PointKind::Edge)
+        {
+            mLoopDrag = h;
+            mNode = h->first;
+            mHover.reset();
+            viewportTools::requestRedraw();
+        }
+        return true;
+    }
     if (mods & Qt::ControlModifier)
     {
-        const bool delEdge = mods & Qt::ShiftModifier, delLoop = !delEdge && (mods & Qt::AltModifier);
+        const bool del = mods & Qt::ShiftModifier, delLoop = del && (mods & Qt::AltModifier), snap = !del && (mods & Qt::AltModifier);
         if (mPoints.empty())
-            if (auto h = pick(e->position(), view, false, delEdge || delLoop); h && h->second.point.kind == PointKind::Edge)
+            if (auto h = pick(e->position(), view, snap, true); h && h->second.point.kind == PointKind::Edge)
             {
                 mHover = h;
-                if (delEdge || delLoop)
+                if (del)
                     deleteEdge(h->second, delLoop);
                 else
                     insertLoop(h->second);
@@ -487,6 +626,29 @@ bool KnifeTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
     refresh();
     const Qt::KeyboardModifiers mods = e->modifiers();
     mHoverFirst = false;
+    if (mLoop != LoopMode::Off)
+    {
+        const Target* t = mLoopDrag ? target(mLoopDrag->first) : nullptr;
+        if (t && (e->buttons() & Qt::LeftButton) && t->mesh->edgeValid(mLoopDrag->second.point.id))
+        {
+            // The loop slides along the pressed edge, wherever the cursor goes.
+            const geo::Mesh& m = *t->mesh;
+            const Index edge = mLoopDrag->second.point.id;
+            const glm::dvec3 a = glm::dvec3(t->world * glm::dvec4(m.position(m.edgePoint(edge, 0)), 1.0));
+            const glm::dvec3 b = glm::dvec3(t->world * glm::dvec4(m.position(m.edgePoint(edge, 1)), 1.0));
+            glm::dvec3 o, d;
+            view.ray(e->position(), o, d);
+            double s = raySegmentParam(o, d, a, b);
+            if (mods & Qt::ShiftModifier)
+                s = std::round(s / snapStepFraction()) * snapStepFraction();
+            s = std::clamp(s, 0.0, 1.0);
+            mLoopDrag->second = Spot{KnifePoint::edge(edge, s), glm::mix(a, b, s)};
+        }
+        else
+            mHover = pick(e->position(), view, mods & Qt::ShiftModifier, true);
+        viewportTools::requestRedraw();
+        return true;
+    }
     if (mDragging && (e->buttons() & Qt::LeftButton) && !mPoints.empty())
     {
         const size_t at = mPoints.size() - 1;
@@ -502,13 +664,29 @@ bool KnifeTool::mouseMove(QMouseEvent* e, const ViewInfo& view)
             mHoverFirst = true;
     const bool ctrl = mods & Qt::ControlModifier;
     const QPointF at = ctrl ? e->position() : constrained(e->position(), view, mPoints.size());
-    mHover = pick(at, view, !ctrl && (mods & Qt::ShiftModifier), deleting());
+    const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
+    mHover = pick(at, view, ctrl ? alt && !shift : shift, ctrl);
     viewportTools::requestRedraw();
     return true;
 }
 
 bool KnifeTool::mouseRelease(QMouseEvent* e, const ViewInfo&)
 {
+    if (mLoop != LoopMode::Off)
+    {
+        if (e->button() == Qt::LeftButton && mLoopDrag)
+        {
+            const auto [node, spot] = *mLoopDrag;
+            mLoopDrag.reset();
+            mNode = scene::kNoNode;
+            // A loop at the pressed edge's very end would only run along existing edges.
+            if (spot.point.t > 1e-6 && spot.point.t < 1.0 - 1e-6)
+                placeLoop(node, spot);
+            refresh();
+            viewportTools::requestRedraw();
+        }
+        return e->button() == Qt::LeftButton;
+    }
     if (e->button() == Qt::LeftButton && mDragging)
     {
         mDragging = false;
@@ -528,6 +706,8 @@ bool KnifeTool::keyPress(QKeyEvent* e, const ViewInfo& view)
 
 bool KnifeTool::hotkey(const QKeyEvent& e, std::string_view action)
 {
+    if (mLoop != LoopMode::Off)
+        return false;
     // Cuts, loops and deletes are already in the scene's history, so with no points pending undo and redo reach it.
     switch (mHistory.route(e.key(), action))
     {
@@ -571,6 +751,20 @@ bool KnifeTool::key(int key, Qt::KeyboardModifiers mods)
 {
     if (!KnifeKeyFilter::owns(key, mods))
         return false;
+    if (mLoop != LoopMode::Off)
+    {
+        if (key == Qt::Key_X)
+            mThrough = !mThrough;
+        else if (key == Qt::Key_Escape && mLoopDrag)
+        {
+            mLoopDrag.reset();
+            mNode = scene::kNoNode;
+        }
+        else if (key == Qt::Key_Escape)
+            QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
+        viewportTools::requestRedraw();
+        return true;
+    }
     switch (key)
     {
     case Qt::Key_Return:
@@ -598,13 +792,18 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
     LILA_ZONE();
 
     refresh();
+    if (mLoop != LoopMode::Off)
+    {
+        drawLoop(p, view);
+        return;
+    }
     const Qt::KeyboardModifiers mods = QGuiApplication::queryKeyboardModifiers();
     const bool here = view.camera == mCursorView;
     const bool ctrl = mods & Qt::ControlModifier;
     const bool del = deleting();
     // The hover depends on Ctrl, Shift and Alt, which change without the mouse moving.
     if (here && mPoints.empty() && ctrl)
-        mHover = pick(mCursor, view, false, del);
+        mHover = pick(mCursor, view, !del && (mods & Qt::AltModifier), true);
     const scene::NodeId node = mNode != scene::kNoNode ? mNode : mHover ? mHover->first : scene::kNoNode;
     const Target* t = target(node);
     auto toWorld = [&](const glm::dvec3& local) { return glm::dvec3(t->world * glm::dvec4(local, 1.0)); };
@@ -654,7 +853,7 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
             const KnifePoint& k = mHover->second.point;
             if (k.kind == PointKind::Edge && m.edgeValid(k.id))
             {
-                const bool wholeLoop = del && !(mods & Qt::ShiftModifier);
+                const bool wholeLoop = del && (mods & Qt::AltModifier);
                 const std::vector<geo::Index> marked = wholeLoop ? geo::edgeLoop(m, k.id) : std::vector<geo::Index>{k.id};
                 for (geo::Index e : marked)
                 {
@@ -691,8 +890,48 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
                     .fields = {{"snap", QString("%1%").arg(snapStepFraction() * 100.0, 0, 'g', 3)}},
                     .flags = {{"angle", mAngle}, {"through", mThrough}},
                     .prompt = "click to cut",
-                    .keys = {{"Enter", "finish"}, {"Ctrl+click edge", "loop"}, {"Ctrl+Shift+click edge", "delete"}, {"Ctrl+Alt+click edge", "delete loop"}, {"Shift", "snap"},
+                    .keys = {{"Enter", "finish"}, {"Ctrl+click edge", "loop"}, {"Ctrl+Alt+click edge", "snapped loop"}, {"Ctrl+Shift+click edge", "delete"}, {"Ctrl+Shift+Alt+click edge", "delete loop"}, {"Shift", "snap"},
                              {"Z", "remove point"}, {"Shift+Z", "restore point"}, {"A", "angle"}, {"X", "through"}, {"Esc", "cancel"}}});
+}
+
+void KnifeTool::drawLoop(OverlayPainter& p, const ViewInfo& view)
+{
+    const bool here = view.camera == mCursorView;
+    const std::optional<std::pair<scene::NodeId, Spot>> spot = mLoopDrag ? mLoopDrag : here ? mHover : std::nullopt;
+    const Target* t = spot ? target(spot->first) : nullptr;
+    if (t && spot->second.point.kind == PointKind::Edge && t->mesh->edgeValid(spot->second.point.id))
+    {
+        const geo::Mesh& m = *t->mesh;
+        auto toWorld = [&](const glm::dvec3& local) { return glm::dvec3(t->world * glm::dvec4(local, 1.0)); };
+        const KnifePoint& k = spot->second.point;
+        auto a = view.project(toWorld(m.position(m.edgePoint(k.id, 0)))), b = view.project(toWorld(m.position(m.edgePoint(k.id, 1))));
+        if (a && b)
+            p.line(*a, *b, 2.5f, kHotColor);
+        for (const geo::KnifeSegment& seg : loopPlan(*t, spot->second).segments)
+        {
+            auto sa = view.project(toWorld(geo::knifePosition(m, seg.a))), sb = view.project(toWorld(geo::knifePosition(m, seg.b)));
+            if (sa && sb)
+                p.line(*sa, *sb, seg.mirrored ? 1.5f : 2.0f, seg.mirrored ? kMirror : kCut);
+        }
+        if (auto s = view.project(spot->second.world))
+        {
+            p.disc(*s, 5.5f, kHandleRim, 16);
+            p.disc(*s, 3.5f, kHotColor, 16);
+            QString label = QString("%1%").arg(k.t * 100.0, 0, 'f', 0);
+            if (mLoop == LoopMode::EqualDistance)
+            {
+                bool fromEnd = false;
+                label = QString("%1 cm").arg(loopDistance(*t, spot->second, fromEnd), 0, 'g', 4);
+            }
+            p.label(*s + QPointF(12, -10), label);
+        }
+    }
+    drawToolStatus(p, view,
+                   {.tool = "Insert Loop",
+                    .mode = mLoop == LoopMode::EqualDistance ? "Equal Distance" : "Relative",
+                    .flags = {{"through", mThrough}},
+                    .prompt = "drag along an edge",
+                    .keys = {{"Shift", "snap"}, {"X", "through"}, {"Esc", "exit"}}});
 }
 
 void registerKnifeActions()
@@ -702,9 +941,40 @@ void registerKnifeActions()
         .label = "Knife",
         .category = "Mesh",
         .run = [] { viewportTools::set(std::make_unique<KnifeTool>()); },
-        .doc = "Multi-cut knife: click points across a mesh to cut it, snapping to vertices and edges (Shift: snap step), Ctrl+click an "
-               "edge for an edge loop, Ctrl+Shift+click an edge to delete it, Ctrl+Alt+click to delete its loop, Enter or RMB finishes, A angle constraint, X cut through, Esc exits.",
+        .doc = "Multi-cut knife. Click points across a mesh to cut it, snapping to vertices and edges (Shift for "
+               "snap step). Ctrl+click an edge for an edge loop (Ctrl+Alt snaps it). Ctrl+Shift+click deletes an "
+               "edge, and Ctrl+Shift+Alt+click deletes its loop. Enter or RMB finishes, A constrains the angle, X "
+               "cuts through and Esc exits.",
         .python = "lila.ui.run_action(\"mesh.knife\")",
+    });
+    panels::add({.id = kLoopPaletteId,
+                 .title = "Insert Loop",
+                 .create = [](QWidget* parent) -> QWidget* { return gLoopPalette = new InsertLoopPalette(parent); },
+                 .area = Qt::LeftDockWidgetArea,
+                 .icon = "separator-vertical",
+                 .open = false,
+                 .place = [](QDockWidget* d) { d->setProperty(panels::kOwnSizeProperty, true); },
+                 .floatFirst = true,
+                 .toolPalette = true});
+    actions::add({
+        .id = "mesh.insertLoop",
+        .label = "Insert Edge Loop",
+        .category = "Mesh",
+        .run =
+            [] {
+                const std::string mode = ops::options::values("polyInsertLoop").value("mode", std::string("selected"));
+                if (mode == "relative")
+                    viewportTools::set(std::make_unique<KnifeTool>(KnifeTool::LoopMode::Relative));
+                else if (mode == "equalDistance")
+                    viewportTools::set(std::make_unique<KnifeTool>(KnifeTool::LoopMode::EqualDistance));
+                else
+                    actions::runWithOptions("polyInsertLoop", json::object());
+            },
+        .doc = "Adds edge loops across the ring of the selected edge. With several, Fraction slides the group and Spacing sets the gap. "
+               "The Relative and Equal Distance modes are a tool instead: drag along any edge to place a loop.",
+        .python = "lila.ui.run_action(\"mesh.insertLoop\")",
+        .command = "polyInsertLoop",
+        .call = json::object(),
     });
 }
 } // namespace lila::ui

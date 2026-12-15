@@ -273,7 +273,7 @@ void duplicate()
         .type = "DuplicateElements",
         .label = "Duplicate Elements",
         .category = "Geometry",
-        .doc = "Copies each selected element amount times; faces become separate pieces. Duplicate Index counts the copies from 0.",
+        .doc = "Copies each selected element amount times. Faces become separate pieces. Duplicate Index counts the copies from 0.",
         .props = {prop("domain", {"point", "face", "curve", "instance"}, "point")},
         .sockets = {.inputs = {geoIn(), selectionIn(), bounded(fin("amount", T::Int, 1), 0, 100000)}, .outputs = {geoOut(), fout("duplicateIndex", T::Int)}},
         .exec =
@@ -420,7 +420,7 @@ void instanceOnPoints()
         .type = "InstanceOnPoints",
         .label = "Instance on Points",
         .category = "Instances",
-        .doc = "Places a copy of the instance geometry on every selected point. Point attributes carry over to the instances.",
+        .doc = "Places a copy of the instance geometry on every selected point. Point attributes are copied to the instances.",
         .sockets = {.inputs = {geoIn("points"), selectionIn(), geoIn("instance"), in("pickInstance", T::Bool, false, "Pick one of the instance geometry's own instances per point."),
                                fin("instanceIndex", T::Int, nullptr, Implicit::Id), fin("rotation", T::Rotation, vec(0, 0, 0)), fin("scale", T::Vector, vec(1, 1, 1))},
                     .outputs = {geoOut("instances")}},
@@ -553,8 +553,8 @@ void attributes()
         .label = "Store Named Attribute",
         .category = "Attribute",
         .doc = "Writes a field into a named attribute on a domain. Vector values written to an existing uv or colour layer keep its layout. "
-               "Colors (and vectors named Col, Cd or color:<set>) become a vertex colour set on the corners, which FBX exports; "
-               "point and face values spread to the corners.",
+               "Colors (and vectors named Col, Cd or color:<set>) become a vertex colour set on the corners, which FBX exports. "
+               "Point and face values spread to the corners.",
         .props = {prop("dataType", dataTypes(), "float"), prop("domain", meshDomains(), "point")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {

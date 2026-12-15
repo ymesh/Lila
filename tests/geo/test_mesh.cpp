@@ -1,6 +1,7 @@
 #include "TestUtil.h"
 
 #include "geo/Mesh.h"
+#include "geo/Normals.h"
 #include "geo/Primitives.h"
 #include "geo/Topology.h"
 
@@ -355,4 +356,25 @@ TEST_CASE("mesh: fromPolygons builds in parallel what addFace builds")
     for (Index f = 0; f < serial.faceCapacity(); ++f)
         same = same && parallel.faceCorner(f) == serial.faceCorner(f) && parallel.faceSize(f) == serial.faceSize(f);
     CHECK(same);
+}
+
+TEST_CASE("mesh: append keeps shading when only one side stores split normals")
+{
+    // A mesh with stored normals appended to one without (and the other way round): no corner ends up with a zero normal.
+    for (bool storedFirst : {false, true})
+    {
+        Mesh plain = makeSphere({50, 8, 6});
+        Mesh stored = makeSphere({20, 8, 6});
+        updateCornerNormals(stored);
+        Mesh out = storedFirst ? stored : plain;
+        out.append(storedFirst ? plain : stored);
+        std::span<const glm::vec3> n = std::as_const(out).cornerAttrs().get<glm::vec3>(attr::kNormal);
+        REQUIRE_FALSE(n.empty());
+        Index zero = 0;
+        for (Index c = 0; c < out.cornerCapacity(); ++c)
+            if (out.cornerValid(c))
+                zero += glm::length(n[c]) < 0.5f;
+        INFO("storedFirst " << storedFirst);
+        CHECK(zero == 0);
+    }
 }

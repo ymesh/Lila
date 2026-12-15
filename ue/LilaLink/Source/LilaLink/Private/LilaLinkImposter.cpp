@@ -199,7 +199,7 @@ UStaticMesh* ImportCard(const FImposterRequest& R, TArray<FString>& OutErrors)
 	{
 		return Existing;
 	}
-	OutErrors.Add(TEXT("The card FBX imported no static mesh; see the editor log"));
+	OutErrors.Add(TEXT("The card FBX imported no static mesh. See the editor log"));
 	return nullptr;
 }
 

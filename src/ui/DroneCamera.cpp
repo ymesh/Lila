@@ -35,6 +35,7 @@ using drone::speed;
 namespace
 {
 constexpr const char* kSpeedPref = "/viewport/drone/speed";
+constexpr const char* kEditKeysPref = "/viewport/drone/editKeys";
 constexpr double kDefaultSpeed = 1000.0; // cm/s
 constexpr double kMinSpeed = 1.0, kMaxSpeed = 1e7;
 constexpr double kSpeedStep = 1.41421356237;
@@ -171,9 +172,11 @@ public:
     /** The view's own cursor again, once the flight is no longer listed for it. */
     void restoreCursor() { mView->updateCursor(); }
 
-    /** The active tool edits through the flight: it keeps the left button and the keys, flying needs the right button. */
+    /** Selection or the active tool edits through the flight: it keeps the left button and the keys, flying needs the right button. */
     static bool editing()
     {
+        if (drone::editKeys())
+            return true;
         const ViewportTool* t = viewportTools::active();
         return t && t->editsWhileFlying();
     }
@@ -565,6 +568,10 @@ double speed() { return std::clamp(generalPref(kSpeedPref, kDefaultSpeed), kMinS
 
 void setSpeed(double cmPerSecond) { PrefStore::get().set("general", kSpeedPref, std::clamp(cmPerSecond, kMinSpeed, kMaxSpeed)); }
 
+bool editKeys() { return generalPref(kEditKeysPref, true); }
+
+void setEditKeys(bool on) { PrefStore::get().set("general", kEditKeysPref, on); }
+
 void enter(ViewportWidget* view)
 {
     if (!view || active(view))
@@ -695,8 +702,9 @@ void registerActions(std::function<ViewportWidget*()> activeView)
                           if (ViewportWidget* v = activeView())
                               toggle(v);
                       },
-                  .doc = "Fly the view through the scene with Unreal's viewport keys, listed in the view while flying. Nothing can be "
-                         "edited until you leave, except with tools that edit while flying, such as Blockwork. Shift-click the button for speed and smoothing.",
+                  .doc = "Fly the view through the scene with Unreal's viewport keys, listed in the view while flying. Selection and W/E/R "
+                         "work as in Unreal, with right drag + WASD flying. Set Keys to Fly in the options to fly without the right button. "
+                         "Shift-click the button for speed and keys.",
                   .checked =
                       [activeView] {
                           ViewportWidget* v = activeView();

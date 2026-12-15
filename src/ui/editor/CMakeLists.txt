@@ -6,6 +6,7 @@ lila_module(lila_editor UI
     EditorPalette.cpp EditorPalette.h
     EditorTypes.h
     FindBar.cpp FindBar.h
+    FlagText.cpp FlagText.h
     Interpreter.cpp Interpreter.h
     LspClient.cpp LspClient.h
     OutputView.cpp OutputView.h

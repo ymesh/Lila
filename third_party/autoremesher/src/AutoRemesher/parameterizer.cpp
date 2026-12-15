@@ -488,6 +488,7 @@ bool Parameterizer::parameterize()
     constraints.featureEdges = m_featureEdges;
     constraints.pinnedVertices = m_pinnedVertices;
     constraints.forcedCorners = m_forcedCorners;
+    constraints.roundingFraction = m_roundingFraction;
     // Each quad is a unit square of the cover, so its area in uv is the count it will give. The curl correction and the
     // rounding move that off the count the scaling asked for, so the cover is solved again at a corrected scaling.
     const bool limited = m_faceSizeLimit && m_faceSizeLimit->size() == faceScalingField.size();

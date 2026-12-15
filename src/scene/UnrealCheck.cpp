@@ -336,7 +336,7 @@ std::string messageOf(Graph& g, const Mismatch& m)
     std::string msg = std::string("Unreal can't match this joint: its skin is off by up to ") + buf;
     if (m.scaledAncestor != kNoNode)
         msg += ". It inherits the non-uniform scale of " + g.node(m.scaledAncestor)->path() +
-               " under a rotation, a shear Unreal has no way to hold; bake with scaleSafe, or keep that scale on joints with no deform children";
+               " under a rotation, a shear Unreal has no way to hold. Bake with scaleSafe, or keep that scale on joints with no deform children";
     return msg;
 }
 
@@ -479,16 +479,16 @@ void registerCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "unrealCheck",
-        .doc = "Evaluate skeletons (default all) as they export, under Unreal's transform rules (scale handed down per axis, "
-               "no shear), and compare their skins with Lila's deformed meshes every frame of the range. Each joint past the "
-               "tolerance becomes an error on that joint; exportFbx, exportGltf and unrealSync run the same check and refuse "
+        .doc = "Evaluate skeletons (default all) as they export, under Unreal's transform rules (scale handed down per axis "
+               "without shear), and compare their skins with Lila's deformed meshes every frame of the range. Each joint past the "
+               "tolerance becomes an error on that joint. exportFbx, exportGltf and unrealSync run the same check and refuse "
                "while a joint fails. Returns the worst drift and the "
                "mismatched joints.",
         .positionalDoc = "a joint of each skeleton",
         .flags = {
-            {"start", "st", T::Float, nullptr, "Seconds; default the playback start."},
-            {"end", "et", T::Float, nullptr, "Seconds; default the playback end."},
-            {"fps", "fps", T::Float, nullptr, "Frames per second; default the scene's.", {}, {}, 1.0},
+            {"start", "st", T::Float, nullptr, "Seconds. Defaults to the playback start."},
+            {"end", "et", T::Float, nullptr, "Seconds. Defaults to the playback end."},
+            {"fps", "fps", T::Float, nullptr, "Frames per second. Defaults to the scene's.", {}, {}, 1.0},
             {"tolerance", "tol", T::Float, 0.01, "cm a skinned point may drift.", {}, {}, 0.0},
             {"suffix", "sfx", T::String, "_bake", "A baked copy's name suffix, to find the skin of its original joints."},
             {"report", "rp", T::Bool, true, "Replace the check's issues with this run's."},

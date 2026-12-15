@@ -57,7 +57,7 @@ std::vector<AttrDef> cloudAttrs()
     at(PointCloud::kColor) = {.name = "color", .type = PlugType::Vec3, .defaultValue = glm::dvec3(0.8), .flags = AttrInput | AttrStorable | AttrColor,
                               .doc = "Colour in single mode (linear)."};
     at(PointCloud::kBudget) = {.name = "pointBudget", .type = PlugType::Float, .defaultValue = 8.0, .flags = AttrInput | AttrStorable,
-                               .doc = "Most points drawn, in millions; the nearest detail is drawn first."};
+                               .doc = "Most points drawn, in millions. The nearest detail is drawn first."};
     at(PointCloud::kDetail) = {.name = "detail", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrInput | AttrStorable,
                                .doc = "Level of detail: points a pixel apart at 1, coarser below, finer above (up to the budget)."};
     at(PointCloud::kClipBoxes) = {.name = "clipBoxes", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
@@ -282,7 +282,7 @@ json importCloud(const Args& a)
         fs::path next;
         for (int n = 2; n < 100 && (next.empty() || fs::exists(next, ec)); ++n)
             next = fs::path(cache).replace_filename(cache.stem().string() + "-" + std::to_string(n) + ".lilapc");
-        log::info("importPointCloud: {} is in use; building {} instead", cache.filename().string(), next.filename().string());
+        log::info("importPointCloud: {} is in use, so it is building {} instead", cache.filename().string(), next.filename().string());
         cache = next;
     }
     if (!reuse)
@@ -402,12 +402,12 @@ void registerCommands()
     ops::registerCommand({
         .name = "importPointCloud",
         .doc = "Import a LAS, LAZ or E57 scan as a point cloud. Its points are sorted into a level-of-detail cache (.lilapc, beside "
-               "the scan) that the view streams from, so clouds of hundreds of millions of points open at once; a cache newer than "
+               "the scan) that the view streams from, so clouds of hundreds of millions of points open at once. A cache newer than "
                "the scan is reused.\n\n"
-               "A CRS in the file (or a .prj beside it) sets the scene's georeference or moves the cloud into it; without one the "
+               "A CRS in the file (or a .prj beside it) sets the scene's georeference or moves the cloud into it. Without one the "
                "cloud is read as metres, Z up, rebased on its centre. The log says which. Returns the node, cache and counts.",
         .positionalDoc = "path",
-        .flags = {{"name", "n", T::String, nullptr, "Node name; the file's by default."},
+        .flags = {{"name", "n", T::String, nullptr, "Node name. The file's by default."},
                   {"cache", "", T::String, nullptr, "Where the cache goes, instead of beside the scan."},
                   {"rebuild", "", T::Bool, false, "Build the cache again even when it is up to date."},
                   {"georeference", "", T::Bool, true, "Place it by its CRS."},
@@ -438,7 +438,7 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "pointCloudClipBox",
-        .doc = "Add a clip box to a point cloud, around its middle half, and select it. Move, turn and scale it like any object; "
+        .doc = "Add a clip box to a point cloud, around its middle half, and select it. Move, turn and scale it like any object. "
                "clipMode on the cloud keeps the inside or cuts it away. Returns the box's name.",
         .positionalDoc = "pointCloud",
         .run = [](const Args& a) -> json {
@@ -481,7 +481,7 @@ void registerCommands()
             const Node& n = cloudNamed(g, cloudArg(a, "pointCloudExtract"), "pointCloudExtract");
             std::vector<RawPoint> pts = gather(g, n, a.get<double>("spacing"), a.get<bool>("clip"));
             if (pts.size() > size_t(a.get<int64_t>("maxPoints")))
-                throw CommandError("pointCloudExtract: " + std::to_string(pts.size()) + " points; raise spacing or maxPoints");
+                throw CommandError("pointCloudExtract: " + std::to_string(pts.size()) + " points. Raise spacing or maxPoints");
             geo::Mesh mesh;
             std::vector<glm::vec4> colors;
             colors.reserve(pts.size());
@@ -526,7 +526,7 @@ void registerCommands()
                 throw CommandError("not connected to Unreal");
             const json features = link::Link::get().status().value("features", json::array());
             if (std::ranges::find(features, json("pointClouds")) == features.end())
-                throw CommandError("unrealSendPointCloud: the LilaLink plugin predates point clouds; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSendPointCloud: the LilaLink plugin predates point clouds. Update it with File > Install LilaLink in Project...");
             json out;
             if (json geo = scene::georef::exportJson(); !geo.is_null())
                 out["georeference"] = client->call("setGeoreference", geo, link::placementTimeoutMs(0)).result;
@@ -557,7 +557,7 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "exportPointCloud",
-        .doc = "Write a point cloud to LAS or LAZ (by extension), cut by its clip boxes and thinned to spacing: in the scene's CRS at "
+        .doc = "Write a point cloud to LAS or LAZ (by extension), cut by its clip boxes and thinned to spacing. It is in the scene's CRS at "
                "its real coordinates when the scene is georeferenced (the WKT goes in the file), else in metres Z up. Unreal's LiDAR "
                "Point Cloud plugin reads it. Returns {path, points}.",
         .positionalDoc = "path pointCloud",

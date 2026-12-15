@@ -70,9 +70,9 @@ void registerEditorActions()
                       if (!closeShownWindow<UserMenuEditor>())
                           openUserMenuEditor();
                   },
-                  nullptr, "Build your own menus for the menu bar or inside any menu; they tear off and show in Shift+T"});
+                  nullptr, "Build your own menus for the menu bar or inside any menu. They tear off and show in Shift+T"});
     actions::add({"help.hotkeyCheatSheet", "Hotkey Cheat Sheet", "Help", [] { HotkeyCheatSheet::open(); }, nullptr,
-                  "Show the hotkeys live in the focused panel: hold to peek, tap to keep it open and filter"});
+                  "Show the hotkeys that work in the focused panel. Hold to peek, tap to keep it open and filter"});
     actions::add({"help.hotkeyCheatSheetClose", "Close Hotkey Cheat Sheet", "Help", [] { HotkeyCheatSheet::released(); },
                   nullptr, "Hide the hotkey cheat sheet"});
     installMenuHotkeyHook();

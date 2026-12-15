@@ -42,6 +42,9 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <ranges>
+
 namespace lila::ui
 {
 namespace
@@ -143,9 +146,9 @@ ScriptEditor::ScriptEditor(QWidget* parent) : QWidget(parent)
         connect(button, &QToolButton::clicked, this, fn);
         bar->addWidget(button);
     };
-    addMenuButton("Open", "folder-open", "Open file (Ctrl+O); the arrow lists scene, project and global scripts", [this] { openFileDialog(); },
+    addMenuButton("Open", "folder-open", "Open file (Ctrl+O). The arrow lists scene, project and global scripts", [this] { openFileDialog(); },
                   &ScriptEditor::fillOpenMenu);
-    addMenuButton("Save", "device-floppy", "Save (Ctrl+S, Ctrl+Shift+S to save as); the arrow picks where", [this] { saveTab(mTabs->currentIndex()); },
+    addMenuButton("Save", "device-floppy", "Save (Ctrl+S, Ctrl+Shift+S to save as). The arrow picks where", [this] { saveTab(mTabs->currentIndex()); },
                   &ScriptEditor::fillSaveMenu);
     bar->addSeparator();
     add("Run", "player-play", "Run the selection or the whole tab (Ctrl+Enter, numpad Enter)", [this] { runCurrent(false); });
@@ -154,7 +157,7 @@ ScriptEditor::ScriptEditor(QWidget* parent) : QWidget(parent)
     add("Batch Run", "file-stack", "Batch Script Execution: run a script over many scene files in background workers",
         [this] { Q_EMIT batchRunRequested(); });
     bar->addSeparator();
-    addMenuButton("Format", "align-left", "Format the selection or the tab with ruff (Ctrl+Alt+L); the arrow has imports and fixes",
+    addMenuButton("Format", "align-left", "Format the selection or the tab with ruff (Ctrl+Alt+L). The arrow has imports, fixes and Maya translation",
                   [this] {
                       if (CodeEditor* e = currentEditor())
                           e->formatDocument();
@@ -324,6 +327,9 @@ void ScriptEditor::fillFormatMenu(QMenu* menu)
     menu->addAction("Organize Imports\tCtrl+Alt+O", e, &CodeEditor::organizeImports);
     menu->addAction("Fix All (safe fixes)", e, &CodeEditor::fixAll);
     menu->addAction("Show Quick Fixes\tAlt+Enter", e, &CodeEditor::showQuickFixes);
+    menu->addSeparator();
+    menu->addAction("Translate Maya Script", this, &ScriptEditor::translateMaya)
+        ->setToolTip("Opens this tab's Maya script rewritten for Lila in a new tab. The output lists the calls left on maya.cmds and why");
 }
 
 void ScriptEditor::setEditorFont(const QFont& font)
@@ -445,7 +451,7 @@ void ScriptEditor::updateTabTitle(CodeEditor* editor)
         const scene::scripts::Script* s = scene::scripts::find(name.toStdString());
         tip = QString("Scene script '%1', stored in the scene file").arg(name);
         if (!s)
-            tip += " (not in the open scene; saving adds it)";
+            tip += " (not in the open scene, saving adds it)";
         else if (s->runOnOpen)
             tip += ", runs when the scene opens";
         break;
@@ -1096,6 +1102,40 @@ void ScriptEditor::run(CodeEditor* editor, QString code, int firstLine)
     achievementRules::scriptEditorRan();
     // Leading newlines keep traceback line numbers equal to the tab's own.
     python::run((QString(firstLine, '\n') + code).toStdString(), filename.toStdString());
+}
+
+void ScriptEditor::translateMaya()
+{
+    LILA_ZONE();
+
+    CodeEditor* source = currentEditor();
+    if (!source || source->toPlainText().trimmed().isEmpty())
+        return;
+    if (!python::initialized())
+    {
+        log::error("Python is not available");
+        return;
+    }
+    // JSON's strings are Python's too.
+    const auto quoted = [](const QString& s) { return nlohmann::json(s.toStdString()).dump(); };
+    const python::Result made = python::evalJson("__import__('maya.translate', fromlist=['x']).for_editor(" + quoted(source->toPlainText()) + ", " +
+                                                 quoted(source->runFilename()) + ")");
+    const nlohmann::json result = made.ok ? nlohmann::json::parse(made.value, nullptr, false) : nlohmann::json();
+    if (!result.is_object())
+    {
+        log::error("Translate Maya Script: {}", made.value);
+        return;
+    }
+    log::write(LogLevel::Output, result.value("report", "") + "\n");
+    if (!result.value("changed", false))
+        return;
+    const QString stem = QFileInfo(source->displayName()).completeBaseName() + "_lila";
+    QString name = stem;
+    for (int n = 2; std::ranges::any_of(std::views::iota(0, mTabs->count()), [&](int i) { return editorAt(i)->displayName() == name; }); ++n)
+        name = QString("%1_%2").arg(stem).arg(n);
+    CodeEditor* editor = addEditor(QString(), QString::fromStdString(result.value("text", "")), true);
+    editor->setUntitledName(name);
+    updateTabTitle(editor);
 }
 
 void ScriptEditor::jumpToTrace(const QString& file, int line)

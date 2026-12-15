@@ -23,6 +23,8 @@ namespace fs = std::filesystem;
 inline constexpr const char* kConsentFile = "crash-consent.json";
 /** Under the telemetry folder: {"url", "event"} per running Lila, for sendCrashedSession(). */
 inline constexpr const char* kCrashEventsDir = "crash-events";
+/** Set in a crash-events file once the watchdog has seen that process crash. */
+inline constexpr const char* kCrashSeen = "crashSeen";
 
 struct Consent
 {
@@ -43,8 +45,14 @@ LILA_CRASHKIT_API void setSend(const fs::path& consentFile, bool on);
  */
 LILA_CRASHKIT_API std::string sanitize(std::string_view reportText, const std::vector<std::string>& secrets);
 
+/**
+ * Overwrites, with the same number of bytes, the user's folder name in every path under Users or home and each of `names`
+ * where it is a whole path segment or an environment variable's value. Works on a minidump's bytes: UTF-8 and UTF-16 text.
+ */
+LILA_CRASHKIT_API void maskUserNames(std::string& bytes, const std::vector<std::string>& names);
+
 #ifdef _WIN32
-/** POSTs reportDir's minidump and sanitized report. Writes reportDir/.sent with Sentry's event id on success. */
+/** POSTs reportDir's minidump and report, both with the user's name taken out. Writes reportDir/.sent with Sentry's event id on success. */
 LILA_CRASHKIT_API bool send(const fs::path& reportDir, std::string* eventId = nullptr, std::string* error = nullptr);
 LILA_CRASHKIT_API bool alreadySent(const fs::path& reportDir);
 
@@ -54,7 +62,7 @@ LILA_CRASHKIT_API bool postJson(const std::string& url, const std::string& body,
 /**
  * The crashed session's usage event, which Lila keeps ready in <telemetryDir>/crash-events/<pid>.json while usage
  * statistics are on. POSTs it and, on success, removes it and Lila's session file so the next start doesn't send it again.
- * Returns false when there is nothing to send or the send failed.
+ * Returns false when there is nothing to send or the send failed; the file is then marked kCrashSeen for the next start.
  */
 LILA_CRASHKIT_API bool sendCrashedSession(const fs::path& telemetryDir, unsigned long pid, std::string* error = nullptr);
 #endif

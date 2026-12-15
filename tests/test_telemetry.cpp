@@ -139,6 +139,8 @@ TEST_CASE("telemetry sessions left by a gone process become crashed session ends
     gone.startedMs = 1'000'000;
     gone.updatedMs = 1'000'000 + 90'000;
     gone.activeMinutes = 1;
+    gone.gpuDriver = "AMD proprietary driver 26.11.2 (LLPC)";
+    gone.pathTracer = "built";
     tel::countCommand(gone, "polyCube", true, "ui");
     tel::countCommand(gone, "studioSecretTool", false, "python");
     store.writeSession(gone);
@@ -155,12 +157,14 @@ TEST_CASE("telemetry sessions left by a gone process become crashed session ends
     CHECK(store.takeStaleSessions(333, alive).empty());
     CHECK(store.takeStaleSessions(222, [](int64_t, int64_t) { return true; }).size() == 1);
 
-    json e = tel::sessionEndEvent(stale[0], "install", true);
+    json e = tel::sessionEndEvent(stale[0], "install", "crash");
     CHECK(e["event"] == "session_end");
     CHECK(e["distinct_id"] == "install");
     const json& p = e["properties"];
     CHECK(p["crashed"] == true);
     CHECK(p["duration_s"] == 90);
+    CHECK(p["gpu_driver"] == "AMD proprietary driver 26.11.2 (LLPC)");
+    CHECK(p["path_tracer"] == "built");
     CHECK(p["commands"]["polyCube"] == 1);
     CHECK_FALSE(p["commands"].contains("studioSecretTool"));
     CHECK(p["other_commands"] == 1);
@@ -168,7 +172,55 @@ TEST_CASE("telemetry sessions left by a gone process become crashed session ends
     CHECK(p["command_sources"]["python"] == 1);
     CHECK(p["$geoip_disable"] == true);
     CHECK(e["uuid"].get<std::string>().size() == 36);
-    CHECK(tel::sessionEndEvent(stale[0], "install", true)["uuid"] != e["uuid"]);
+}
+
+TEST_CASE("telemetry says how a session ended, once, under the version that ran it")
+{
+    fs::path dir = telemetryDir("ended");
+    tel::Store store(dir);
+    tel::Session s;
+    s.id = "7d9f6b1c-3f0e-4c55-9b0a-0d5f3c1a2b4e";
+    s.pid = 444;
+    s.version = "0.1.0";
+    s.gpu = "Some GPU";
+    s.first = true;
+    tel::markTiming(s, "first_edit_s", 12);
+    tel::markTiming(s, "first_edit_s", 90);
+    auto gone = [](int64_t, int64_t) { return false; };
+    auto reread = [&] {
+        std::vector<tel::Session> stale = store.takeStaleSessions(1, gone);
+        REQUIRE(stale.size() == 1);
+        return tel::sessionEndEvent(stale[0], "install", tel::staleEnd(stale[0]));
+    };
+
+    store.writeSession(s);
+    json killed = reread();
+    CHECK(killed["properties"]["version"] == "0.1.0");
+    CHECK(killed["properties"]["gpu"] == "Some GPU");
+    CHECK(killed["properties"]["first_session"] == true);
+    CHECK(killed["properties"]["first_edit_s"] == 12);
+    CHECK(killed["uuid"] == tel::sessionEndEvent(s, "install", "crash")["uuid"]);
+    CHECK(killed["uuid"].get<std::string>().size() == 36);
+
+    s.ended = "shutdown";
+    store.writeSession(s);
+    json shutdown = reread();
+    CHECK(shutdown["properties"]["ended"] == "shutdown");
+    CHECK(shutdown["properties"]["crashed"] == false);
+
+#ifdef _WIN32
+    CHECK(killed["properties"]["ended"] == "interrupted");
+    CHECK(killed["properties"]["crashed"] == false);
+
+    // The watchdog saw a crash but nothing listens there, so the next start reports it.
+    s.ended.clear();
+    store.writeSession(s);
+    store.writeCrashEvent(s.pid, "http://127.0.0.1:1/e", tel::sessionEndEvent(s, "install", "crash"));
+    CHECK_FALSE(crash::upload::sendCrashedSession(dir, 444));
+    json crashed = reread();
+    CHECK(crashed["properties"]["ended"] == "crash");
+    CHECK(crashed["properties"]["crashed"] == true);
+#endif
 }
 
 TEST_CASE("telemetry keeps a crashed session end for the watchdog and clears it with the session")
@@ -179,7 +231,7 @@ TEST_CASE("telemetry keeps a crashed session end for the watchdog and clears it 
     s.id = "c";
     s.pid = 444;
     store.writeSession(s);
-    store.writeCrashEvent(s.pid, "http://127.0.0.1:1/e", tel::sessionEndEvent(s, "install", true));
+    store.writeCrashEvent(s.pid, "http://127.0.0.1:1/e", tel::sessionEndEvent(s, "install", "crash"));
     fs::path pending = dir / crash::upload::kCrashEventsDir / "444.json";
     REQUIRE(fs::exists(pending));
 
@@ -195,7 +247,7 @@ TEST_CASE("telemetry keeps a crashed session end for the watchdog and clears it 
     CHECK_FALSE(fs::exists(pending));
 
     store.writeSession(s);
-    store.writeCrashEvent(s.pid, "http://127.0.0.1:1/e", tel::sessionEndEvent(s, "install", true));
+    store.writeCrashEvent(s.pid, "http://127.0.0.1:1/e", tel::sessionEndEvent(s, "install", "crash"));
     CHECK(store.takeStaleSessions(1, [](int64_t, int64_t) { return false; }).size() == 1);
     CHECK_FALSE(fs::exists(pending));
 }
@@ -223,6 +275,39 @@ TEST_CASE("crash report upload strips identifying details")
     CHECK(out.find("11:02:48.001 undo") != std::string::npos);
     CHECK(out.find("version: 0.1.0") != std::string::npos);
     CHECK(out.find("tool: move") != std::string::npos);
+}
+
+TEST_CASE("a minidump's paths lose the user's name and keep their length")
+{
+    auto wide = [](std::string_view s) {
+        std::string out;
+        for (char c : s)
+            out += {c, '\0'};
+        return out;
+    };
+    const std::string nul(1, '\0');
+    auto masked = [&](const std::string& in) {
+        std::string out = in;
+        crash::upload::maskUserNames(out, {"jdoe", "JANE-PC"});
+        CHECK(out.size() == in.size());
+        return out;
+    };
+
+    // The profile folder is often not the account name.
+    const std::string module = R"(C:\Users\Jane Doe\AppData\Local\Programs\Lila\Qt6Core.dll)";
+    const std::string clean = R"(C:\Users\xxxxxxxx\AppData\Local\Programs\Lila\Qt6Core.dll)";
+    CHECK(masked(module + nul) == clean + nul);
+    CHECK(masked(wide(module) + nul + nul) == wide(clean) + nul + nul);
+    CHECK(masked("!" + wide(module) + nul + nul) == "!" + wide(clean) + nul + nul);
+    CHECK(masked(R"({"f":"C:\\Users\\Jane Doe\\a.lila"})") == R"({"f":"C:\\Users\\xxxxxxxx\\a.lila"})");
+    CHECK(masked(R"(c:/users/jane/x)") == R"(c:/users/xxxx/x)");
+    CHECK(masked(wide(R"(D:\JDoe\work)")) == wide(R"(D:\xxxx\work)"));
+    CHECK(masked(wide("USERNAME=jdoe") + nul + nul) == wide("USERNAME=xxxx") + nul + nul);
+    CHECK(masked(R"(\\JANE-PC\share)") == R"(\\xxxxxxx\share)");
+
+    // Only whole names in paths: the same letters in code or other words are left alone.
+    for (const char* other : {"jdoe", R"(C:\Lila\jdoe.dll)", R"(C:\jdoes\a)", "Users"})
+        CHECK(masked(other) == other);
 }
 
 TEST_CASE("crash consent round trip, and sending without asking writes the prefs")
@@ -298,17 +383,23 @@ TEST_CASE("updater compares versions and reads the manifest")
     CHECK(up::parseManifest(json::array()).version.empty());
 }
 
-TEST_CASE("welcome changelog card reads the newest release section")
+TEST_CASE("welcome changelog card reads the newest release sections")
 {
-    const auto r = ui::news::latestRelease("# Changelog\r\n\r\nIntro.\r\n\r\n## 0.2.0 - 2026-12-01\r\n\r\n"
-                                           "- **Texture painting** in the [Texture Set](texturing.md#sets) dock\r\n"
-                                           "- `polyBridge` keeps snake_case names\r\n\r\n## 0.1.0 - 2026-11-20\r\n- First\r\n");
+    const auto releases = ui::news::latestReleases("# Changelog\r\n\r\nIntro.\r\n\r\n## 0.2.0 - 2026-12-01\r\n\r\n"
+                                                   "- **Texture painting** in the [Texture Set](texturing.md#sets) dock\r\n"
+                                                   "- `polyBridge` keeps snake_case names\r\n\r\n## 0.1.0 - 2026-11-20\r\n- First\r\n"
+                                                   "\r\n## 0.0.1 - 2026-11-01\r\n- Older\r\n",
+                                                   2);
+    REQUIRE(releases.size() == 2);
+    const auto& r = releases[0];
     CHECK(r.version == "0.2.0");
     CHECK(r.date == "2026-12-01");
     REQUIRE(r.changes.size() == 2);
     CHECK(r.changes[0] == "Texture painting in the Texture Set dock");
     CHECK(r.changes[1] == "polyBridge keeps snake_case names");
-    CHECK(ui::news::latestRelease("# Changelog\n").version.empty());
+    CHECK(releases[1].version == "0.1.0");
+    CHECK(releases[1].changes == std::vector<std::string>{"First"});
+    CHECK(ui::news::latestReleases("# Changelog\n", 3).empty());
 }
 
 TEST_CASE("welcome news opens on the newest unseen item and rotates the showcase")

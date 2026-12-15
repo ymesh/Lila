@@ -39,7 +39,7 @@ TEST_CASE("preference sections collapse their rows and remember it")
     delete dialog;
 }
 
-TEST_CASE("the Interface page follows General and holds the chrome toggles")
+TEST_CASE("the Interface page follows General and holds the window toggles")
 {
     ui::PreferencesDialog dialog;
     auto* tabs = dialog.findChild<QTabWidget*>();
@@ -48,8 +48,8 @@ TEST_CASE("the Interface page follows General and holds the chrome toggles")
     CHECK(tabs->tabText(0) == "General");
     CHECK(tabs->tabText(1) == "Interface");
     CHECK(dialog.width() >= 840);
-    bool chrome = false;
+    bool window = false;
     for (QToolButton* b : tabs->widget(1)->findChildren<QToolButton*>())
-        chrome |= b->text() == "Chrome";
-    CHECK(chrome);
+        window |= b->text() == "Window";
+    CHECK(window);
 }

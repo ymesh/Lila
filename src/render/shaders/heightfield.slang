@@ -58,7 +58,7 @@ struct HfParams
     HfLayer layers[kMaxLayers];
 };
 
-HfParams* hf() { return (HfParams*)pc.edgeMask; }
+HfParams* hf() { return (HfParams*)uint64_t(pc.edgeMask); }
 
 int2 hfSize()
 {
@@ -250,7 +250,9 @@ float3 hfLayerSample(HfLayer l, float2 uv, float2 dx, float2 dy, float3 t, float
         c *= sampleTable(l.baseMap, uv, dx, dy).rgb;
     if (l.normalMap != 0xffff)
     {
-        float3 tn = sampleTable(l.normalMap, uv, dx, dy).xyz * 2.0 - 1.0;
+        // Z rebuilt from X and Y: a two-channel (BC5) map has none, and a full one gives the same.
+        float3 tn = float3(sampleTable(l.normalMap, uv, dx, dy).xy * 2.0 - 1.0, 0.0);
+        tn.z = sqrt(saturate(1.0 - dot(tn.xy, tn.xy)));
         normal += normalize(t * tn.x + b * tn.y + n * max(tn.z, 1e-3)) * w;
     }
     return c;

@@ -1,0 +1,14 @@
+{
+    "id": "Panels",
+    "name": "Panels",
+    "version": "0.1.0",
+    "vendor": "Lila",
+    "description": "Hard-surface panels from Panel Layouts: thick plates with gaps, bevels and lips for armour and vehicles, random panel fills, per-panel heights, fasteners along the lines and pressed surface patterns.",
+    "sdk": "1.0",
+    "entry": {
+        "windows": "Panels.dll",
+        "linux": "Panels.so",
+        "macos": "Panels.dylib"
+    },
+    "enabledByDefault": true
+}

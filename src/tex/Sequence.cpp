@@ -1,9 +1,11 @@
 #include "tex/Sequence.h"
 
+#include "core/Log.h"
 #include "core/Paths.h"
 #include "scene/Anim.h"
 #include "tex/Evaluate.h"
 #include "tex/Expressions.h"
+#include "tex/OpticalFlow.h"
 
 #include <algorithm>
 #include <cctype>
@@ -169,6 +171,17 @@ std::string driverName(std::string_view node, std::string_view param)
 
 namespace
 {
+/** The cached motion from frame a to b; empty, after a warning, when it can't be worked out, so the pair crossfades. */
+std::string motionBetween(const std::string& a, const std::string& b, const json& quality)
+{
+    std::string err;
+    std::string path = flow::cached(a, b, quality == "accurate" ? flow::Quality::Accurate : flow::Quality::Fast, &err);
+    if (path.empty())
+        log::warn("Image Sequence: no motion between {} and {} ({}), so they crossfade", paths::toUtf8(paths::fromUtf8(a).filename()),
+                  paths::toUtf8(paths::fromUtf8(b).filename()), err);
+    return path;
+}
+
 /** Node types with a hidden time parameter that evaluation fills with the scene time in seconds. */
 bool takesTime(const std::string& type) { return type == "time" || type == "panner" || type == "rotator"; }
 } // namespace
@@ -225,6 +238,7 @@ bool followTime(Graph& g, scene::Graph& scene, const scene::Node& set, double se
         {
             put(n, "next", std::string());
             put(n, "mix", 0.0);
+            put(n, "flow", std::string());
             continue;
         }
         double played = number(valueOf(n, "frame"), 0.0);
@@ -239,10 +253,11 @@ bool followTime(Graph& g, scene::Graph& scene, const scene::Node& set, double se
         const json interp = valueOf(n, "interpolation");
         // Rounded so a position a hair under a whole frame, from summing speeds, doesn't show the frame before.
         const Frames f = framesAt(std::round(position * 4096.0) / 4096.0, count, loop.is_string() ? loop.get<std::string>() : std::string("loop"),
-                                  interp == "blend");
+                                  interp == "blend" || interp == "motion");
         put(n, "file", all[size_t(f.first)]);
         put(n, "next", f.mix > 0.0 ? all[size_t(f.second)] : std::string());
         put(n, "mix", f.mix);
+        put(n, "flow", interp == "motion" && f.mix > 0.0 ? motionBetween(all[size_t(f.first)], all[size_t(f.second)], valueOf(n, "motionQuality")) : std::string());
     }
     return changed;
 }

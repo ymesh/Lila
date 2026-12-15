@@ -32,6 +32,9 @@ curve::Splines splinesOf(const std::string& name)
     return curve::splinesOf(n->value(curve::CurveShape::kWorldSpace));
 }
 
+/** The first spline's points, held: a loop over a member of splinesOf's result would outlive it. */
+std::vector<D3> pointsOf(const std::string& name) { return splinesOf(name)[0].points; }
+
 double polyLength(const std::vector<D3>& pts)
 {
     double l = 0.0;
@@ -242,14 +245,14 @@ TEST_CASE("conformCurve keeps a curve live on its surface until released")
     std::string plane = run("polyPlane", {{"width", 200}, {"depth", 200}})[0];
     std::string c = run("curve", {{"type", "poly"}, {"points", pts({D3(-20, 15, 0), D3(0, -6, 4), D3(20, 30, 0)})}, {"name", "OnPlane"}});
     run("conformCurve", {{"args", {c}}, {"mesh", plane}, {"offset", 1.5}});
-    for (const curve::Splines s = splinesOf(c); const D3& p : s[0].points) // s keeps the splines alive for the loop
+    for (const D3& p : pointsOf(c))
         CHECK(p.y == doctest::Approx(1.5));
     // Moving the surface carries the curve; moving a point slides it along.
     run("move", {{"args", {plane}}, {"by", {0, 10, 0}}});
-    for (const curve::Splines s = splinesOf(c); const D3& p : s[0].points) // s keeps the splines alive for the loop
+    for (const D3& p : pointsOf(c))
         CHECK(p.y == doctest::Approx(11.5));
     run("setAttr", {{"args", {c + ".surfaceOffset", 0.0}}});
-    for (const curve::Splines s = splinesOf(c); const D3& p : s[0].points) // s keeps the splines alive for the loop
+    for (const D3& p : pointsOf(c))
         CHECK(p.y == doctest::Approx(10.0));
     // Undo takes the offset change back.
     run("undo");
@@ -257,9 +260,31 @@ TEST_CASE("conformCurve keeps a curve live on its surface until released")
 
     run("conformCurve", {{"args", {c}}, {"release", true}});
     run("move", {{"args", {plane}}, {"by", {0, 10, 0}}});
-    for (const curve::Splines s = splinesOf(c); const D3& p : s[0].points) // s keeps the splines alive for the loop
+    for (const D3& p : pointsOf(c))
         CHECK(p.y == doctest::Approx(11.5));
     CHECK_THROWS_AS(run("conformCurve", {{"args", {c}}}), CommandError);
+}
+
+TEST_CASE("a curve conforms to a mesh parented under it, in either order")
+{
+    for (const bool parentFirst : {true, false})
+    {
+        run("newScene");
+        std::string plane = run("polyPlane", {{"width", 200}, {"depth", 200}})[0];
+        std::string c = run("curve", {{"type", "poly"}, {"points", pts({D3(-20, 15, 0), D3(0, -6, 4), D3(20, 30, 0)})}, {"name", "OnPlane"}});
+        if (parentFirst)
+            plane = run("parent", {{"args", {plane, c}}})[0];
+        run("conformCurve", {{"args", {c}}, {"mesh", plane}, {"offset", 1.5}});
+        if (!parentFirst)
+            plane = run("parent", {{"args", {plane, c}}})[0];
+        REQUIRE(pointsOf(c).size() == 3);
+        for (const D3& p : pointsOf(c))
+            CHECK(p.y == doctest::Approx(1.5));
+        // The curve's own move carries the plane under it, and the curve stays on the plane.
+        run("move", {{"args", {c}}, {"by", {0, 10, 0}}});
+        for (const D3& p : pointsOf(c))
+            CHECK(p.y == doctest::Approx(11.5));
+    }
 }
 
 TEST_CASE("contour and section commands are live history")

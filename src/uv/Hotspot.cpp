@@ -321,24 +321,44 @@ void placeChart(Chart& chart, const HotspotTrim& t, bool rotate, const HotspotOp
         kind = size.x >= size.y ? TrimKind::StripU : TrimKind::StripV;
 
     glm::dvec2 scale(1.0), origin(rmin);
+    // uv per cm at the trim's own world size. An island under half the trim's size takes it at that scale, from the middle
+    // of the trim, instead of squeezing the whole trim (its bevels and profile) onto a small face such as a board's end.
+    // Within that, fitting edge to edge is what hotspotting wants.
+    constexpr double kSqueeze = 2.0;
+    const glm::dvec2 trueScale = room / glm::max(t.worldSize, glm::dvec2(1e-9)) * kSqueeze;
+    const bool worldSized = t.worldSize.x > 0.0 && t.worldSize.y > 0.0;
     if (fit == TrimFit::Fill)
         scale = room / size;
     else if (fit == TrimFit::Seamless && kind == TrimKind::StripU)
     {
         scale = glm::dvec2(room.y / size.y);
+        double y0 = rmin.y;
+        if (worldSized && trueScale.y < scale.y)
+        {
+            scale = glm::dvec2(trueScale.y / kSqueeze);
+            y0 = rmin.y + (room.y - size.y * scale.y) * 0.5;
+        }
         // Unslid islands sit centred on the strip, so an end face shows the motif in the middle and a long face is symmetric.
         const double centred = (t.min.x + t.max.x - size.x * scale.x) * 0.5;
-        origin = glm::dvec2(opts.randomOffset ? rmin.x + rand0 * (t.max.x - t.min.x) : centred, rmin.y);
+        origin = glm::dvec2(opts.randomOffset ? rmin.x + rand0 * (t.max.x - t.min.x) : centred, y0);
     }
     else if (fit == TrimFit::Seamless && kind == TrimKind::StripV)
     {
         scale = glm::dvec2(room.x / size.x);
+        double x0 = rmin.x;
+        if (worldSized && trueScale.x < scale.x)
+        {
+            scale = glm::dvec2(trueScale.x / kSqueeze);
+            x0 = rmin.x + (room.x - size.x * scale.x) * 0.5;
+        }
         const double centred = (t.min.y + t.max.y - size.y * scale.y) * 0.5;
-        origin = glm::dvec2(rmin.x, opts.randomOffset ? rmin.y + rand0 * (t.max.y - t.min.y) : centred);
+        origin = glm::dvec2(x0, opts.randomOffset ? rmin.y + rand0 * (t.max.y - t.min.y) : centred);
     }
     else
     {
         scale = glm::dvec2(std::min(room.x / size.x, room.y / size.y));
+        if (worldSized && scale.x > std::min(trueScale.x, trueScale.y))
+            scale = glm::dvec2(std::min(trueScale.x, trueScale.y) / kSqueeze);
         origin = rmin + (room - size * scale) * 0.5;
     }
     for (glm::dvec2& p : chart.uv)

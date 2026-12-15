@@ -732,18 +732,18 @@ public:
                 .soft(-1, 1),
             {"profile", Ramp{{0.0f, 0.0f}, {0.4f, 0.5f}, {1.0f, 1.0f}}, "Pull along the length, root to tip"},
             ParamSpec{"centersFrom", std::string("pick"),
-                      "Where the clumps' centers come from: pick: it picks them among the strands (clumpBy), each axis "
-                      "the picked strand, and a centers input is ignored; inputPoints: the centers input (guides or "
-                      "strands: a Scatter, guides, single points) only says where the clumps are (their roots), each "
-                      "axis the strand it gathers nearest its center's root (the hair as grown there); inputCurves: each "
+                      "Where the clumps' centers come from. With pick it picks them among the strands (clumpBy). Each axis "
+                      "is the picked strand, and a centers input is ignored. With inputPoints the centers input (guides or "
+                      "strands, such as a Scatter or single points) only says where the clumps are (their roots). Each "
+                      "axis is the strand it gathers nearest its center's root (the hair as grown there). With inputCurves each "
                       "axis is the center curve itself (groomed clump curves, a Noise on the centers waving each clump "
-                      "as one). Connecting centers in the Graph Editor sets inputPoints (a Guides node: inputCurves)",
+                      "as one). Connecting centers in the Graph Editor sets inputPoints (inputCurves for a Guides node)",
                       "", {"pick", "inputPoints", "inputCurves"}},
             ParamSpec{"clumpBy", std::string("count"),
-                      "The clumps it picks among the strands: count: about `count` of them, whatever the scalp's size "
-                      "(re-fitted to the scalp's area: an edit that changes it by more than 1% moves every clump); size: "
-                      "clumps about `size` apart, as many as the scalp holds (a whole body gets more than a head, of the "
-                      "same size; an edit of the scalp changes the clumps only near it)",
+                      "The clumps it picks among the strands. With count it picks about `count` of them, whatever the scalp's size "
+                      "(re-fitted to the scalp's area, so an edit that changes it by more than 1% moves every clump). With size it picks "
+                      "clumps about `size` apart, as many as the scalp has room for. A whole body gets more than a head, of "
+                      "the same size, and an edit of the scalp changes the clumps only near it",
                       "", {"count", "size"}}
                 .when("centersFrom", {"pick"}),
             notAnimatable({"count", std::int64_t{300}, "About how many clumps (clumpBy count); 0: none (the strands as they "
@@ -757,10 +757,10 @@ public:
                 .soft(0, 5)
                 .when("clumpBy", {"size"}),
             notAnimatable({"randomness", kCenterRandomness,
-                           "How random the centers it picks are: 0 evenly spread (blue noise, every one about the average "
-                           "spacing from its neighbors), 1 at random (some side by side); in between each center moves "
-                           "smoothly from its even spot toward its random one (the same clumps, their borders shifting), "
-                           "past 1 on beyond it, up to 2. As Scatter's", "fraction"})
+                           "How random the centers it picks are. 0 is evenly spread (blue noise, every one about the average "
+                           "spacing from its neighbors) and 1 is at random (some side by side). In between, each center moves "
+                           "smoothly from its even spot toward its random one (the same clumps, their borders shifting). "
+                           "Past 1 it moves on beyond it, up to 2. As Scatter's", "fraction"})
                 .range(0, kMaxCenterRandomness)
                 .soft(0, 1)
                 .when("centersFrom", {"pick"}),
@@ -770,38 +770,38 @@ public:
                 .when("centersFrom", {"pick"})
                 .adv(),
             ParamSpec{"pastTip", std::string("gather"),
-                      "A strand longer than its clump's axis: gather: its points past the axis's tip gather at the tip; "
-                      "extend: they go on past it, along the axis's last direction, so long hair keeps its length",
+                      "What a strand longer than its clump's axis does. With gather, its points past the axis's tip gather at the tip. "
+                      "With extend, they go on past it, along the axis's last direction, so long hair keeps its length",
                       "", {"gather", "extend"}},
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Per-strand channel receiving the clump's number, from its center's ID (the same while that center "
-                      "is; empty: none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
+                      "is, empty for none). Chained Clumps each want their own (lockId, then clumpId), for a Twist, Cards or "
                       "HairColor's clumpShare to follow the one it names"}
                 .writesChannel(),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the centers it picks and the per-clump variation"}).adv(),
             {"respectParts", true, "Never clump toward a center on the other side of a part"},
             ParamSpec{"regionChannel", std::string("region"),
-                      "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands clump "
+                      "Channel numbering each strand's region (an Interpolate's regionMap writes region). Strands clump "
                       "only toward centers of their own region (a center's region is its strand's, its own value of the "
-                      "channel, or else the nearest strand's), and a region without a center stays unclumped; empty, or "
-                      "a channel the strands lack: across regions"}
+                      "channel, or else the nearest strand's). A region without a center isn't clumped. With it empty, or "
+                      "a channel the strands lack, they clump across regions"}
                 .adv()
                 .readsChannel(true),
             ParamSpec{"followTubes", true,
-                      "Strands filling tube guides (an Interpolate's fillTubes: tubeId, tubeU and tubeV) clump inside "
-                      "their own tube: each tube's centers are picked among its strands (as far apart as clumpBy says "
-                      "for the whole scalp) and a strand gathers toward its tube's nearest, so the clumps flatten, "
-                      "twist and taper with the tube; strands in no tube clump as ever. Off: by root across tubes. "
-                      "Strands without those channels clump as ever either way"}
+                      "Strands filling tube guides (an Interpolate's fillTubes, with tubeId, tubeU and tubeV) clump inside "
+                      "their own tube. Each tube's centers are picked among its strands (as far apart as clumpBy says "
+                      "for the whole scalp). A strand gathers toward its tube's nearest, so the clumps flatten, "
+                      "twist and taper with the tube. Strands in no tube clump as usual. When off, they clump by root across "
+                      "tubes. Strands without those channels clump as usual either way"}
                 .when("centersFrom", {"pick"}),
             ParamSpec{"lockRadius", 0.0, "Lock radius: strands gather into a round lock this thick around the center "
-                                         "(dreads, wet strings; a Twist node after it turns them into ropes); 0: onto the "
+                                         "(dreads, wet strings). A Twist node after it turns them into ropes. 0 gathers them onto the "
                                          "center", "length"}
                 .atLeast(0)
                 .soft(0, 1),
-            ParamSpec{"repelRadius", 0.5, "With a negative strength: how far from its center a strand is pushed out to at "
-                                          "least (the part's half width): those within twice it move out, the nearest "
-                                          "to it, keeping their order; those farther away stay as they are", "length"}
+            ParamSpec{"repelRadius", 0.5, "With a negative strength, how far from its center a strand is pushed out to at "
+                                          "least (the part's half width). Those within twice it move out, the nearest "
+                                          "to it, keeping their order. Those farther away don't move", "length"}
                 .atLeast(0)
                 .soft(0, 2)
                 .adv(),
@@ -809,8 +809,8 @@ public:
                       "fraction"}
                 .range(0, 1),
             {"flatAlong", std::string("surface"),
-             "Which way a flat clump lies: surface: flat along the scalp; random: turned at random per clump; direction: "
-             "its width along flatDirection", "", {"surface", "random", "direction"}},
+             "Which way a flat clump lies. surface: flat along the scalp. random: turned at random per clump. "
+             "direction: its width along flatDirection", "", {"surface", "random", "direction"}},
             ParamSpec{"flatDirection", Vec3f{1.0f, 0.0f, 0.0f}, "Flatten direction: the way a ribbon's width runs (world space)"}
                 .world()
                 .when("flatAlong", {"direction"}),
@@ -1041,7 +1041,7 @@ private:
             if (const GuidesPtr guides = valueAs<GuidesPtr>(inputs.at(1))) guideCenters(guides);
             // Strands as centers: their preview core (preview_core.h), the same at every preview density.
             if (const StrandsPtr strands = valueAs<StrandsPtr>(inputs.at(1))) strandCenters(strands, coreStrands(*strands), nullptr);
-            if (!linked) ctx.note("no clumps: connect centers (guides or strands) or set centersFrom to pick; the strands pass through");
+            if (!linked) ctx.note("no clumps: connect centers (guides or strands) or set centersFrom to pick. The strands pass through");
         }
         // centersFrom pick: centers of its own, picked among the strands (the ones centerWeight
         // lets through), each the strand `chosen` names (kept when the choice is by roots).
@@ -1102,7 +1102,7 @@ private:
         if (given.empty() || in->empty()) {
             if (incremental) return false;
             if (own && sizing.none()) {
-                ctx.note("no clumps: set a count or size above 0 (or centersFrom inputPoints with centers connected); the "
+                ctx.note("no clumps: set a count or size above 0 (or centersFrom inputPoints with centers connected). The "
                          "strands pass through");
             }
             *result = unclumped(in);
@@ -1117,7 +1117,7 @@ private:
         // inputPoints), else the center's own curve (a center of its own is a strand).
         const bool fromStrands = from == "inputPoints";
         if (fromStrands && strength.isConstant() && strength.maximum() < 0.0f) {
-            ctx.note("parts the strands around the strands nearest its centers (centersFrom inputPoints); inputCurves "
+            ctx.note("parts the strands around the strands nearest its centers (centersFrom inputPoints). inputCurves "
                      "parts them around the center curves themselves (whiskers, horns)");
         }
 
@@ -1645,7 +1645,7 @@ public:
                                             "preview holds (all of a small or unthinned set)", "fraction"})
                 .range(0, 1),
             notAnimatable({"seed", std::int64_t{0}, "Random seed for the choice"}).adv(),
-            {"channels", true, "Carry strand channels over as guide attributes (point channels as per-point layers)"},
+            {"channels", true, "Copy strand channels over as guide attributes (point channels as per-point layers)"},
             ParamSpec{"color", Vec3f(0.25f, 0.85f, 0.55f), "The color these guides draw in when they are shown as guides "
                                                           "(a Sculpt node after this one), linear RGB", "color"}.adv(),
         };
@@ -1706,14 +1706,14 @@ public:
                 .soft(0, 20),
             ParamSpec{"octaves", std::int64_t{1}, "Fractal octaves"}.range(1, 8).adv().formerDefault(2, std::int64_t{2}),
             {"profile", Ramp::linear(0.0f, 1.0f), "Amplitude along the length, root to tip"},
-            {"space", std::string("strand"), "strand: independent per strand; world: coherent across strands", "",
+            {"space", std::string("strand"), "strand: independent per strand. world: coherent across strands", "",
              {"strand", "world"}},
             ParamSpec{"fraction", 1.0, "Share of the strands that get it, 0-1 (mappable): a few, at a high frequency, "
                                        "for frizz", "fraction"}
                 .soft(0, 1),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
             {"mode", std::string("smooth"),
-             "smooth: waves; kinky: sharp kinks, straight between random offsets frequency apart (scraggle, frizz)", "",
+             "smooth makes waves. kinky makes sharp kinks, straight between random offsets frequency apart (scraggle, frizz)", "",
              {"smooth", "kinky"}},
         };
     }
@@ -1766,7 +1766,7 @@ private:
             if (uniform >= 2) octaveWeights(frequency / static_cast<float>(uniform - 1), 1, &base);
             if (base == 0.0f) {
                 ctx.note("frequency " + std::to_string(frequency) + " is finer than the strands' " + std::to_string(uniform - 1) +
-                         " segments draw: the noise fades out; raise Resample's segments or lower the frequency");
+                         " segments draw, so the noise fades out. Raise Resample's segments or lower the frequency");
             }
         }
         // look.slang's NoiseCS, the GPU preview's own (look_cpu.h): in full, or the strands the input
@@ -1800,8 +1800,8 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"name", std::string("attr"),
-                      "The attribute's name: the per-strand channel this node writes (an attribute map, an expression, "
-                      "a renderer reads it by name; a name made upstream is overwritten)"}
+                      "The attribute's name, which is the per-strand channel this node writes. An attribute map, an expression or "
+                      "a renderer reads it by name. A name made upstream is overwritten"}
                 .writesChannel(),
             ParamSpec{"value", 1.0,
                       "The value per strand (mappable: a number, a map, or an expression such as fit(rand, 0.2, 0.8) for "
@@ -2113,7 +2113,7 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"blend", 0.0, "Where a and b meet, strands this close to the other side take on its shape, "
-                                    "meeting halfway at the seam (0: no blending; nothing on b: a passes through)", "length"}
+                                    "meeting halfway at the seam. 0 is no blending. With nothing on b, a passes through", "length"}
                 .soft(0, 2),
             ParamSpec{"strength", 1.0, "How far the shapes meet at the seam, 0-1", "fraction"}.range(0, 1),
         };
@@ -2438,8 +2438,8 @@ private:
         StrandsPtr a = requireStrands(inputs, 0, op::kBlend);
         StrandsPtr b = requireStrands(inputs, 1, op::kBlend);
         if (a->strandCount() != b->strandCount() || a->ids() != b->ids()) {
-            throw GraphError("Blend: a and b must be the same strands (branch both from one node, e.g. Interpolate; "
-                             "no Scatter, Length cut or Merge in between)");
+            throw GraphError("Blend: a and b must be the same strands (branch both from one node, e.g. Interpolate, "
+                             "without a Scatter, Length cut or Merge in between)");
         }
         // The same strands with points of their own (a Curl adding points to tight curls on one
         // side): each strand resampled by arc length to the more points either side has.
@@ -2694,7 +2694,7 @@ void registerToGuidesOperator(OperatorRegistry& registry) {
 void registerNoiseOperator(OperatorRegistry& registry) {
     registry.registerType(op::kNoise,
                           {"look",
-                           "Random displacement; on a fraction of the strands at a high frequency, frizz.",
+                           "Random displacement. On a fraction of the strands at a high frequency, it makes frizz.",
                            "frizz random jitter"},
                           [] { return std::make_unique<NoiseOp>(); });
 }

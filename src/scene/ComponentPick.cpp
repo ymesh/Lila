@@ -247,8 +247,14 @@ const char* name(Kind k)
     case Kind::Locator: return "locator";
     case Kind::Other: return "other";
     case Kind::Light: return "light";
+    case Kind::Collision: return "collision";
     }
     return "other";
+}
+
+bool isCollisionName(std::string_view name)
+{
+    return name.starts_with("UCX_") || name.starts_with("UBX_") || name.starts_with("USP_") || name.starts_with("UCP_");
 }
 
 std::string prefKey(Kind k)
@@ -290,7 +296,9 @@ Kind kindOf(const Node& node)
 {
     const NodeType& t = node.type();
     // Cameras and lights derive from locator but are not what the locator mask means.
-    return t.isA("mesh") ? Kind::Mesh : t.isA("curve") ? Kind::Curve : t.isA("joint") ? Kind::Joint : t.isA("light") ? Kind::Light : t.isA("camera") ? Kind::Other
+    if (t.isA("mesh"))
+        return isCollisionName(node.name()) ? Kind::Collision : Kind::Mesh;
+    return t.isA("curve") ? Kind::Curve : t.isA("joint") ? Kind::Joint : t.isA("light") ? Kind::Light : t.isA("camera") ? Kind::Other
          : t.isA("locator") ? Kind::Locator : Kind::Other;
 }
 

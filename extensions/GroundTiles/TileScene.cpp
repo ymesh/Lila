@@ -1021,10 +1021,10 @@ void registerCommands(ext::Context& ctx)
         .name = "groundTileGenerate",
         .doc = "Scatter the source meshes into a seamlessly tiling ground tile group with the given settings (a preset's when values is "
                "partial). Returns {group, instances, warnings}; group is null when nothing could be built.",
-        .flags = {{"values", "v", T::Any, nullptr, "Settings, as groundTileParameters lists them; missing ones come from the preset."},
+        .flags = {{"values", "v", T::Any, nullptr, "Settings, as groundTileParameters lists them. Missing ones come from the preset."},
                   {"sources", "s", T::List, nullptr, "[{name, weight, objectId, heightOffset, enabled, lengthAxis, baseEnd}, ...]."},
                   {"preset", "p", T::String, nullptr, "Preset the settings start from and the group is named after."},
-                  {"palette", "", T::Any, nullptr, "{\"<id>\": [r, g, b]} ID colours; default the saved palette."},
+                  {"palette", "", T::Any, nullptr, "{\"<id>\": [r, g, b]} ID colours. Default is the saved palette."},
                   {"export", "", T::Any, nullptr, "{path, name, material} stamped on the group for Export FBX Pair."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1044,11 +1044,11 @@ void registerCommands(ext::Context& ctx)
         .name = "groundTileRegenerate",
         .doc = "Delete a generated group and build it again, from its stored settings or the ones given. Returns as groundTileGenerate.",
         .positionalDoc = "group (default the selection)",
-        .flags = {{"values", "v", T::Any, nullptr, "Settings to change; the rest stay as stored."},
+        .flags = {{"values", "v", T::Any, nullptr, "Settings to change. The rest keep their stored values."},
                   {"sources", "s", T::List, nullptr, "Replacement source list."},
                   {"preset", "p", T::String, nullptr, "Preset name to store."},
-                  {"palette", "", T::Any, nullptr, "ID colours; default the stored ones."},
-                  {"export", "", T::Any, nullptr, "Export settings; default the stored ones."}},
+                  {"palette", "", T::Any, nullptr, "ID colours. Default is the stored ones."},
+                  {"export", "", T::Any, nullptr, "Export settings. Default is the stored ones."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             Node* grp = groupArg(g, a, "groundTileRegenerate");
@@ -1080,8 +1080,8 @@ void registerCommands(ext::Context& ctx)
         .name = "groundTileCreateBakePlane",
         .doc = "A tile-sized plane with 0-1 UVs and its own material to bake onto, at the lowest height layer. Inside the generated "
                "group when one is given or selected, taking its settings. Returns the plane.",
-        .positionalDoc = "group (default the selection; none for a loose plane)",
-        .flags = {{"values", "v", T::Any, nullptr, "Settings for the tile size, up axis and layers; default the group's or the preset's."},
+        .positionalDoc = "group (default the selection, or none for a loose plane)",
+        .flags = {{"values", "v", T::Any, nullptr, "Settings for the tile size, up axis and layers. Default is the group's or the preset's."},
                   {"preset", "p", T::String, nullptr, "Preset the plane is named after."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1096,11 +1096,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "groundTileBakeIdMap",
-        .doc = "Bake the Object ID colours of a generated group straight down onto its bake plane's UVs and write the image: exact "
-               "palette values, one colour per texel, no filtering, black where nothing is over the tile. Returns the path.",
+        .doc = "Bake the Object ID colours of a generated group straight down onto its bake plane's UVs and write the image. Each "
+               "texel is one unfiltered palette colour, or black where nothing is over the tile. Returns the path.",
         .positionalDoc = "group (default the selection)",
-        .flags = {{"path", "", T::String, nullptr, "Image file; default <export path>/<name>_id.png."},
-                  {"resolution", "r", T::Int, nullptr, "Pixels per side; default the group's Bake Map Size.", {}, {}, 1.0}},
+        .flags = {{"path", "", T::String, nullptr, "Image file. Default is <export path>/<name>_id.png."},
+                  {"resolution", "r", T::Int, nullptr, "Pixels per side. Default is the group's Bake Map Size.", {}, {}, 1.0}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1159,9 +1159,9 @@ void registerCommands(ext::Context& ctx)
                "space, with <name>_ids.json and, when missing, <name>_colours.json for the Painter stack plugin. The plane's material "
                "is named material for the export only. Returns {high, low, ids, colours}.",
         .positionalDoc = "group (default the selection)",
-        .flags = {{"path", "", T::String, nullptr, "Folder; default the group's export path."},
-                  {"name", "n", T::String, nullptr, "File name stem; default the group's."},
-                  {"material", "m", T::String, nullptr, "Bake plane material name for the export; default the group's."}},
+        .flags = {{"path", "", T::String, nullptr, "Folder. Default is the group's export path."},
+                  {"name", "n", T::String, nullptr, "File name stem. Default is the group's."},
+                  {"material", "m", T::String, nullptr, "Bake plane material name for the export. Default is the group's."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             Node* grp = groupArg(g, a, "groundTileExport");
@@ -1242,10 +1242,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "groundTileTextureSet",
-        .doc = "Make a texture set for a generated group, painted natively instead of through Painter's stack script: a bake project from "
-               "the exported tile (its ID palette, terrainMasks colour set, AO and the measured height range), then layers bound to them: "
-               "a ground fill, the baked height, and per Object ID a folder masked by ID Select with the ID's colour recipe (base, root, "
-               "per instance, tip, occlusion; the colours sidecar when exported). Export FBX Pair first for the mesh maps. Returns {set, "
+        .doc = "Make a texture set for a generated group, painted natively instead of through Painter's stack script. It makes a bake "
+               "project from the exported tile (its ID palette, terrainMasks colour set, AO and the measured height range), then layers "
+               "bound to them. The layers are a ground fill, the baked height, and a folder per Object ID. Each folder is masked by ID "
+               "Select. It has the ID's colour recipe (base, root, per instance, tip, occlusion), or the colours sidecar "
+               "when exported. Export FBX Pair first for the mesh maps. Returns {set, "
                "bakeProject, ids, layers, warnings}.",
         .positionalDoc = "group (default the selection)",
         .flags = {{"name", "", T::String, nullptr, "Set name; <Preset>_Tex by default."},

@@ -484,11 +484,11 @@ void registerTypesImpl()
     NodeType t;
     t.name = kType;
     t.icon = "pin";
-    t.doc = "A world frame riding a curve, a vertex, an edge, a face or a mesh's surface; drives a pin locator that objects and "
+    t.doc = "A world frame that follows a curve, a vertex, an edge, a face or a mesh's surface. It drives a pin locator that objects and "
             "joints are constrained to.";
     t.ownAttrs = {
         enumAttr("source", kSurface, kSources, "What the pin rides."),
-        enumAttr("shape", 0, kShapes, "Meshes: ride the final deformed shape or the rest shape (before deformers and skinning)."),
+        enumAttr("shape", 0, kShapes, "For meshes, follow the final deformed shape or the rest shape (before deformers and skinning)."),
         attr("weight", PlugType::Float, 1.0, kKeyable, "This pin's share when several pins drive one object."),
         attr("roll", PlugType::Float, 0.0, kKeyable, "Turn of the frame, degrees: about the curve on curves, about the normal on meshes."),
         attr("rebindByUv", PlugType::Bool, true, kStored,
@@ -508,11 +508,11 @@ void registerTypesImpl()
                  "Curve"),
         attr("upVector", PlugType::Vec3, D3(0, 1, 0), kKeyable, "Up for upMode upVector, and where curve frames start.", "Curve"),
         attr("index", PlugType::Int, int64_t(0), kStored, "The vertex, edge or face id.", "Mesh"),
-        attr("neighbor", PlugType::Int, int64_t(-1), kStored, "Vertex: the point x aims toward; -1 is along the first edge.", "Mesh"),
+        attr("neighbor", PlugType::Int, int64_t(-1), kStored, "Vertex: the point x aims toward. -1 is along the first edge.", "Mesh"),
         attr("fraction", PlugType::Float, 0.5, kKeyable, "Edge: how far from its first point to its second.", "Mesh"),
         enumAttr("faceMode", 0, kFaceModes, "Face: its centre, or the bound point inside it.", "Mesh"),
         enumAttr("surfaceMode", 0, kSurfaceModes,
-                 "Surface: find the point by uv every evaluation (survives topology changes), or keep the triangle bound when made.", "Mesh"),
+                 "For surfaces, find the point by uv every evaluation (works after topology changes), or keep the triangle bound when made.", "Mesh"),
         attr("uvSet", PlugType::String, std::string("uv0"), kStored, "The uv set the pin reads.", "Mesh"),
         attr("u", PlugType::Float, 0.5, kKeyable, "U of the pin, surface uv mode.", "Mesh"),
         attr("v", PlugType::Float, 0.5, kKeyable, "V of the pin, surface uv mode.", "Mesh"),
@@ -522,7 +522,7 @@ void registerTypesImpl()
         attr("bindV", PlugType::Float, 0.0, kHiddenStored, "V where the pin sat when made, for rebinding."),
         attr("bindPoints", PlugType::Int, int64_t(0), kHiddenStored, "The mesh's point count when made."),
         attr("bindFaces", PlugType::Int, int64_t(0), kHiddenStored, "The mesh's face count when made."),
-        attr("bindSize", PlugType::Float, 0.0, kHiddenStored, "The source's local size when made; outScale is the size now over it."),
+        attr("bindSize", PlugType::Float, 0.0, kHiddenStored, "The source's local size when made. outScale is the size now over it."),
         attr("restScale", PlugType::Vec3, D3(1.0), kHiddenStored, "The pinned object's scale when made (follow full)."),
         attr("outMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrOutput, "The pin's world frame."),
         attr("outTranslate", PlugType::Vec3, D3(0.0), AttrOutput, "Drives the pin locator's translate."),
@@ -1247,7 +1247,7 @@ void recordSocket(Graph& g, NodeId prop, const std::string& joint)
         attr = g.addAttr(prop, {.name = kSocketAttr,
                                 .type = PlugType::String,
                                 .defaultValue = std::string(),
-                                .doc = "The joint this prop attaches to in Unreal, with no offset (bakePin)."});
+                                .doc = "The joint this prop attaches to in Unreal without an offset (bakePin)."});
     g.setValue({prop, attr, -1}, joint);
 }
 
@@ -1396,19 +1396,20 @@ void registerCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "pin",
-        .doc = "Pin objects or joints to a curve, a vertex, an edge, a face or a mesh's surface: each gets a pin locator riding the "
+        .doc = "Pin objects or joints to a curve, a vertex, an edge, a face or a mesh's surface. Each gets a pin locator that follows the "
                "source and is constrained to it. Pinning one object several times blends the pins by weight, like a parent "
-               "constraint with several targets. Give the objects first and the curve or mesh last; with no objects one pin is "
+               "constraint with several targets. Give the objects first and the curve or mesh last. With no objects one pin is "
                "made. Returns the pin locators.",
         .positionalDoc = "objects..., curve or mesh",
         .flags = {
-            {"source", "src", T::String, "auto", "auto | curve | vertex | edge | face | surface. auto: curve for a curve; for a mesh the selected component kind, else surface.",
+            {"source", "src", T::String, "auto", "auto | curve | vertex | edge | face | surface. auto picks curve for a curve. For a mesh it picks the "
+                                                 "selected component kind, else surface.",
              {"auto", "curve", "vertex", "edge", "face", "surface"}},
             {"follow", "fo", T::String, "translateRotate", "translate | translateRotate | full. full also scales with the source.",
              {"translate", "translateRotate", "full"}},
-            {"maintainOffset", "mo", T::Bool, true, "Keep each object where it is relative to its pin; off snaps it onto the pin."},
+            {"maintainOffset", "mo", T::Bool, true, "Keep each object where it is relative to its pin. Off snaps it onto the pin."},
             {"weight", "w", T::Float, 1.0, "The pin's share when the object has several.", {}, {}, 0.0},
-            {"shape", "sh", T::String, "final", "final | rest: ride the deformed mesh or its shape before deformers.", {"final", "rest"}},
+            {"shape", "sh", T::String, "final", "final | rest: follow the deformed mesh or its shape before deformers.", {"final", "rest"}},
             {"rebindByUv", "ruv", T::Bool, true, "Find the pin again by uv when the mesh's topology changes."},
             {"curveMode", "cm", T::String, "fraction", "parameter | length | fraction: how along reads.", {"parameter", "length", "fraction"}},
             {"along", "al", T::Float, nullptr, "Where on the curve, in curveMode's units. Default: nearest each object."},
@@ -1436,15 +1437,15 @@ void registerCommands()
     ops::registerCommand({
         .name = "bakePin",
         .doc = "Turn pins into joints for Unreal. A pinned joint gets its pinned channels keyed every frame and lets go of the pins. "
-               "A pin driving nothing, or a pinned prop, gets a joint under the joint carrying the source (the heaviest skin "
-               "influence there, or the joint above the curve or mesh): a socket when it holds still relative to that joint over "
-               "the range, else a bone keyed every frame. A prop's joint sits where the prop is, so it attaches with no offset; the "
+               "A pin driving nothing, or a pinned prop, gets a joint under the joint that moves the source (the heaviest skin "
+               "influence there, or the joint above the curve or mesh). It is a socket when it doesn't move relative to that joint over "
+               "the range, else a bone keyed every frame. A prop's joint is where the prop is, so it attaches with no offset. The "
                "prop records it in unrealSocket, which FBX exports write and the Unreal link turns into a socket on the character's "
                "skeletal mesh. Returns the joints.",
         .positionalDoc = "pins, pin locators or pinned objects",
-        .flags = {{"start", "st", T::Float, nullptr, "Seconds; default the playback start."},
-                  {"end", "et", T::Float, nullptr, "Seconds; default the playback end."},
-                  {"fps", "fps", T::Float, nullptr, "Frames per second; default the scene's.", {}, {}, 1.0},
+        .flags = {{"start", "st", T::Float, nullptr, "Seconds. Default is the playback start."},
+                  {"end", "et", T::Float, nullptr, "Seconds. Default is the playback end."},
+                  {"fps", "fps", T::Float, nullptr, "Frames per second. Default is the scene's.", {}, {}, 1.0},
                   {"name", "n", T::String, nullptr, "Name for the joint (one pin). Default: <locator or prop>_socket or _bone."}},
         .run = bakePins,
     });

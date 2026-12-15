@@ -96,7 +96,7 @@ std::string MaterialWriter::assetPath(const std::string& lilaPath)
     const fs::path src = utf8Path(resolved);
     std::error_code ec;
     if (!fs::exists(src, ec))
-        warnings.push_back(std::format("texture {} not found; written as given", resolved));
+        warnings.push_back(std::format("texture {} not found, so its path is written as given", resolved));
     const fs::path dir = mFile.parent_path();
     std::string out;
     auto uniqueIn = [&](const std::string& folder) {
@@ -173,7 +173,7 @@ void MaterialWriter::writeUnlit(const UsdShadeMaterial& m, UsdShadeShader surfac
         input("opacityThreshold", SdfValueTypeNames->Float).Set(float(n.as<double>(mat::kOpacityMaskClip)));
     setLilaData(m.GetPrim(), "unlit", VtValue(true));
     if (!n.as<std::string>(mat::kEmissiveMap).empty())
-        warnings.push_back(std::format("material {}: UsdPreviewSurface has no room for an unlit material's emissive map; left out", slot));
+        warnings.push_back(std::format("material {}: UsdPreviewSurface has no room for an unlit material's emissive map, so it was left out", slot));
 }
 
 UsdShadeMaterial MaterialWriter::material(const std::string& slot)
@@ -334,7 +334,7 @@ void MaterialWriter::writePreview(const UsdShadeMaterial& m, const scene::Node* 
         input("emissiveColor", SdfValueTypeNames->Color3f).Set(vec3f(e));
     }
     if (mat::ShadingModel(n->as<int64_t>(mat::kShadingModel)) != mat::ShadingModel::DefaultLit)
-        warnings.push_back(std::format("material {}: its {} shading is kept for Lila only; other tools see the default lit inputs", slot,
+        warnings.push_back(std::format("material {}: its {} shading is kept for Lila only, and other tools see the default lit inputs", slot,
                                        n->type().attrs[mat::kShadingModel].enumNames[size_t(n->as<int64_t>(mat::kShadingModel))]));
 }
 
@@ -538,7 +538,7 @@ std::string MaterialReader::slot(const UsdShadeMaterial& m)
                 break;
     if (!surface || shaderId(surface) != kPreviewSurface)
     {
-        skipped.push_back(std::format("material {}: its surface {} has no Lila mapping; imported with default settings", name,
+        skipped.push_back(std::format("material {}: its surface {} has no Lila mapping, so it was imported with default settings", name,
                                       surface ? shaderId(surface).GetString() : std::string("(none)")));
         return name;
     }
@@ -665,7 +665,7 @@ std::string MaterialReader::slot(const UsdShadeMaterial& m)
         }
         if (!packed)
             warnings.push_back(std::format("material {}: occlusion, roughness and metallic share a texture in an order Lila has no "
-                                           "layout for; each is read as its own map's red channel",
+                                           "layout for, so each is read as its own map's red channel",
                                            name));
     }
     auto single = [&](const TextureUse& t, const char* input, int mapAttr, int valueAttr, double fallback, const char* role) {

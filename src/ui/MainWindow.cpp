@@ -1,4 +1,8 @@
+#include "ui/ParticleUi.h"
 #include "ui/SceneSettingsPanel.h"
+#include "ui/Apprentice.h"
+#include "ui/GuideDrawer.h"
+#include "ui/InkPanel.h"
 #include "ui/ConnectPopover.h"
 #include "ui/MainWindowDetail.h"
 
@@ -23,6 +27,8 @@ MainWindow::MainWindow()
     mViewports = new ViewportLayout(this);
     setCentralWidget(mViewports);
     toolBox::install(this, [this](const std::string& id) { return viewportActionState(id, mViewports->active()); });
+    guideDrawer::install(this);
+    apprentice::install(this, [this] { return mViewports->active(); }, [this] { return confirmDiscard(); });
 
     registerPanels();
     for (panels::Panel* p : panels::registry().allInOrder())
@@ -52,6 +58,7 @@ MainWindow::MainWindow()
     connect(mLayoutTimer, &QTimer::timeout, this, &MainWindow::saveLayout);
 
     registerActions();
+    particleUi::registerUi();
     optionBox::install();
     mLayouts = new LayoutController(this, mSidebars, mViewports, [this] { resetLayout(); });
     buildMenus();
@@ -77,6 +84,7 @@ MainWindow::MainWindow()
         PrefStore& p = PrefStore::get();
         UndoStack::get().setLimit(p.value<bool>("general", "/undo/infinite", true) ? 0 : size_t(std::max(1.0, p.value<double>("general", "/undo/steps", 500.0))));
         UndoStack::get().setByteBudget(size_t(std::max(0.0, p.value<double>("general", "/undo/memoryMB", 2048.0)) * 1024.0 * 1024.0));
+        io::undoRecord::setRecordByDefault(p.value<bool>("general", io::undoRecord::kRecordByDefaultPref, false));
     };
     applyUndoLimit();
     PrefStore::get().onChanged([self = QPointer<MainWindow>(this), applyUndoLimit](const std::string& file) {
@@ -141,7 +149,7 @@ void MainWindow::registerPanels()
                  .place = [this](QDockWidget* shelf) {
                      shelf->setFeatures(shelf->features() & ~QDockWidget::DockWidgetVerticalTitleBar);
                      QWidget* grip = ShelfPanel::dockTitleBar(shelf);
-                     grip->setToolTip("Drag to move the shelf; right-click to collapse, float or close it");
+                     grip->setToolTip("Drag to move the shelf. Right-click to collapse, float or close it.");
                      grip->setContextMenuPolicy(Qt::CustomContextMenu);
                      connect(grip, &QWidget::customContextMenuRequested, this, [this, shelf, grip](const QPoint& at) {
                          QMenu menu;
@@ -161,6 +169,7 @@ void MainWindow::registerPanels()
     panels::add({.id = kDisplayLayersDock, .title = "Layers", .create = make([](QWidget* p) { return new DisplayLayersPanel(p); }),
                  .area = Qt::RightDockWidgetArea, .icon = "stack-2"});
     registerAnimLayersPanel();
+    inkPanel::registerPanel();
     registerSceneSettingsPanel();
     issues::registerUi();
     registerOffsetsPanel();
@@ -240,6 +249,10 @@ void MainWindow::registerPanels()
                  .area = Qt::LeftDockWidgetArea, .icon = "tool"});
     panels::add({.id = kCurveToolkitDock, .title = "Curves", .create = make([](QWidget* p) { return new CurveToolkit(p); }),
                  .area = Qt::LeftDockWidgetArea, .icon = "vector-bezier-2", .open = false});
+    panels::add({.id = kVertexColorToolkitDock, .title = "Vertex Colors", .create = make([](QWidget* p) { return new VertexColorToolkit(p); }),
+                 .area = Qt::LeftDockWidgetArea, .icon = "palette", .open = false, .toggleAction = "window.vertexColorToolkit"});
+    panels::add({.id = kSkinToolkitDock, .title = "Skin", .create = make([](QWidget* p) { return new SkinToolkit(p); }),
+                 .area = Qt::LeftDockWidgetArea, .icon = "bone", .open = false, .toggleAction = "window.skinToolkit", .docs = "rigging"});
     panels::add({.id = kTopologyToolkitDock, .title = "Topology", .create = make([](QWidget* p) { return new TopologyToolkit(p); }),
                  .area = Qt::LeftDockWidgetArea, .icon = "grid-dots", .open = false, .docs = "topology"});
     panels::add({.id = kLevelToolkitDock, .title = "Level", .create = make([](QWidget* p) { return new LevelToolkit(p); }),
@@ -281,7 +294,7 @@ void MainWindow::arrangeDefaultDocks()
     if (!tools || !outliner || !channels)
         return;
     moveTo(tools, Qt::LeftDockWidgetArea);
-    for (const char* name : {kTopologyToolkitDock, kCurveToolkitDock, kLevelToolkitDock, kRenderToolkitDock, "tailorToolkit", "blockworkToolkit", "stagehand.library", "textureSets", "baker",
+    for (const char* name : {kTopologyToolkitDock, kCurveToolkitDock, kVertexColorToolkitDock, kSkinToolkitDock, kLevelToolkitDock, kRenderToolkitDock, "tailorToolkit", "blockworkToolkit", "stagehand.library", "textureSets", "baker",
                              "materialBrowser", "sourceControl", kReferenceEditorDock})
         if (QDockWidget* d = dock(name))
         {
@@ -332,6 +345,8 @@ void MainWindow::createPanelDock(const panels::Panel& p)
         d->setProperty(kPanelIconProperty, QString::fromStdString(p.icon));
     if (!p.docs.empty())
         setDockDocs(d, p.docs);
+    if (p.floatFirst)
+        dockOnlyWithCtrl(d);
     if (p.ownColumn)
         keepOwnColumn(d);
     // A saved window state that predates this dock never places it, so it joins its side's tab group now instead of a split of its own.

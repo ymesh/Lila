@@ -247,9 +247,9 @@ void registerCommands()
         .flags = {
             nodeFlag({"startJoint", "sj", T::String, nullptr, "First joint."}, "joint"),
             nodeFlag({"endJoint", "ej", T::String, nullptr, "End effector."}, "joint"),
-            {"solver", "sol", T::String, nullptr, "IK solver; default ik2BoneSolver for three joints, else FABRIK."},
-            {"name", "n", T::String, nullptr, "Chain name; default <effector>_ik."},
-            {"poleVector", "pv", T::Vec3, nullptr, "Bend direction from the start joint; default the chain's current bend."},
+            {"solver", "sol", T::String, nullptr, "IK solver. Default ik2BoneSolver for three joints, else FABRIK."},
+            {"name", "n", T::String, nullptr, "Chain name. Default <effector>_ik."},
+            {"poleVector", "pv", T::Vec3, nullptr, "Bend direction from the start joint. Defaults to the chain's current bend."},
             parentFlag,
         },
         .run = createChainCmd,
@@ -263,9 +263,9 @@ void registerCommands()
         .positionalDoc = "ankle or its IK chain",
         .flags = {
             {"ankle", "an", T::String, nullptr, "The ankle."},
-            nodeFlag({"ball", "b", T::String, nullptr, "Ball joint; default the ankle's first child joint."}, "joint"),
-            nodeFlag({"toe", "to", T::String, nullptr, "Toe joint; default the ball's first child joint."}, "joint"),
-            {"name", "n", T::String, nullptr, "Name; default <ankle>_reverseFoot."},
+            nodeFlag({"ball", "b", T::String, nullptr, "Ball joint. Defaults to the ankle's first child joint."}, "joint"),
+            nodeFlag({"toe", "to", T::String, nullptr, "Toe joint. Defaults to the ball's first child joint."}, "joint"),
+            {"name", "n", T::String, nullptr, "Name. Default <ankle>_reverseFoot."},
             {"pivots", "pvs", T::Any, nullptr, "World positions {heel, ball, toe, inner, outer}, dropped onto the sole."},
             parentFlag,
         },
@@ -328,7 +328,7 @@ void registerCommands()
         .positionalDoc = "reverse feet, their chains or ankles",
         .flags = {
             {"pivot", "pv", T::String, nullptr, "Which pivot.", {"heel", "ball", "toe", "inner", "outer"}},
-            {"position", "p", T::Vec3, nullptr, "World position; its height is dropped onto the sole."},
+            {"position", "p", T::Vec3, nullptr, "World position. Its height is dropped onto the sole."},
         },
         .run = footPivotCmd,
     });
@@ -391,8 +391,8 @@ void registerCommands()
                "without state. Returns each chain's new state.",
         .positionalDoc = "IK chains, their controllers or joints in them",
         .flags = {
-            {"time", "t", T::Float, nullptr, "Seconds; default the current time."},
-            {"state", "s", T::Bool, nullptr, "Locked or not; default the opposite of now."},
+            {"time", "t", T::Float, nullptr, "Seconds. Defaults to the current time."},
+            {"state", "s", T::Bool, nullptr, "Locked or not. Defaults to the opposite of the current state."},
         },
         .run = lockCmd,
     });
@@ -405,10 +405,10 @@ void registerCommands()
         .flags = {
             {"aimAxis", "aa", T::String, "x", "Joint axis that aims."},
             {"upAxis", "ua", T::String, "y", "Joint axis leaned toward upVector."},
-            {"upVector", "uv", T::Vec3, nullptr, "World up; default +Y."},
+            {"upVector", "uv", T::Vec3, nullptr, "World up. Default +Y."},
             {"distance", "d", T::Float, 50.0, "How far in front of the joint the looker starts, cm.", {}, {}, 0.0},
             {"weight", "w", T::Float, 1.0, "Blend of the aim over the joint's own rotation.", {}, {}, 0.0, 1.0},
-            {"name", "n", T::String, nullptr, "Name; default <joint>_looker."},
+            {"name", "n", T::String, nullptr, "Name. Default <joint>_looker."},
             parentFlag,
         },
         .run = [](const Args& a) -> json {
@@ -430,13 +430,13 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "twistDriver",
-        .doc = "Drive twist joints from another joint's twist about the bone: a twist joint under the upper arm or thigh "
-               "counters its parent's twist (source = the parent), one under the forearm or calf takes the hand's or foot's "
+        .doc = "Drive twist joints from another joint's twist about the bone. A twist joint under the upper arm or thigh "
+               "counters its parent's twist (source = the parent). One under the forearm or calf takes the hand's or foot's "
                "(source = that joint). The default weight is how far along the bone the twist joint sits. Returns the drivers.",
         .positionalDoc = "twist joints",
         .flags = {
-            nodeFlag({"source", "src", T::String, nullptr, "Joint whose twist is read; default the twist joint's parent."}, "joint"),
-            {"weight", "w", T::Float, nullptr, "Share of the twist; negative counters it."},
+            nodeFlag({"source", "src", T::String, nullptr, "Joint whose twist is read. Defaults to the twist joint's parent."}, "joint"),
+            {"weight", "w", T::Float, nullptr, "Share of the twist. Negative counters it."},
         },
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -460,14 +460,14 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "bakeToDeformSkeleton",
-        .doc = "Make a clean copy of the deform joints (names plus suffix, hierarchy closed over non-deform joints) keyed every "
-               "frame with the evaluated world transform of each original, so IK, spaces, layers, constraints and physics end "
+        .doc = "Make a clean copy of the deform joints (names plus suffix, hierarchy closed over non-deform joints). It is keyed "
+               "every frame with the evaluated world transform of each original. IK, spaces, layers, constraints and physics end "
                "up as plain translate, rotate and scale keys, as exporters write them. Returns the copy's top joints.",
         .positionalDoc = "a joint of each skeleton (default the selection)",
         .flags = {
-            {"start", "st", T::Float, nullptr, "Seconds; default the playback start."},
-            {"end", "et", T::Float, nullptr, "Seconds; default the playback end."},
-            {"fps", "fps", T::Float, nullptr, "Frames per second; default the scene's.", {}, {}, 1.0},
+            {"start", "st", T::Float, nullptr, "Seconds. Defaults to the playback start."},
+            {"end", "et", T::Float, nullptr, "Seconds. Defaults to the playback end."},
+            {"fps", "fps", T::Float, nullptr, "Frames per second. Defaults to the scene's.", {}, {}, 1.0},
             {"suffix", "sfx", T::String, "_bake", "Added to each copied joint's name."},
             {"scaleSafe", "ss", T::Bool, true,
              "Where a joint with deform children scales non-uniformly, write it as an unscaled driver (name_drv) its children "

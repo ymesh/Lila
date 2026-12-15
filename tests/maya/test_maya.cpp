@@ -21,6 +21,7 @@
 #include "scene/LodGroup.h"
 #include "scene/Instancing.h"
 #include "scene/Materials.h"
+#include "scene/Measure.h"
 #include "scene/MeshNodes.h"
 #include "scene/Rig.h"
 #include "scene/Skin.h"
@@ -432,6 +433,12 @@ TEST_CASE("maya import: units, DAG paths, namespaces and custom attributes")
     CHECK_FALSE(contains(r.skipped, "barrel.health"));
     CHECK(std::get<double>(g.value(g.plug("props:barrel.health"))) == doctest::Approx(7.0));
     CHECK(std::get<double>(g.value(g.plug("props:barrel.hp"))) == doctest::Approx(7.0));
+    // Keyable, channel box or neither, as addAttr -k and setAttr -k / -cb left them.
+    const auto flags = [&](const char* attr) { return g.attr(g.plug(std::string("props:barrel.") + attr)).flags; };
+    CHECK((flags("health") & scene::AttrKeyable) != 0);
+    CHECK((flags("level") & scene::AttrKeyable) == 0);
+    CHECK((flags("level") & scene::AttrChannelBox) != 0);
+    CHECK((flags("secret") & (scene::AttrKeyable | scene::AttrChannelBox)) == 0);
     // Not centimetres, so the cube is baked at its size rather than kept as a live generator.
     MeshPtr box = outMesh(g, "props:box");
     CHECK(box->bounds().size().x == doctest::Approx(200.0));
@@ -516,6 +523,75 @@ TEST_CASE("maya import: animation curves follow Maya's samples")
             CHECK(cy.evaluate(frame / 24.0) == doctest::Approx(value).epsilon(0.05));
         }
     }
+}
+
+TEST_CASE("maya import: vertex tweaks on a cube or plane with history land on Maya's points")
+{
+    Graph& g = fresh();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_tweaked_cube.ma";
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\ncreateNode transform -n \"c\";\n"
+             "createNode mesh -n \"cShape\" -p \"c\";\n\tsetAttr \".pt[2]\" -type \"float3\" 0 3 0 ;\n"
+             "createNode polyCube -n \"pc\";\nconnectAttr \"pc.out\" \"cShape.i\";\n";
+    }
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK_FALSE(contains(r.warnings, "vertex tweaks"));
+    const scene::MeshPtr mesh = std::get<scene::MeshPtr>(g.value({node(g, "c")->id(), scene::MeshNode::kOutMesh}));
+    REQUIRE(mesh);
+    // Maya's cube numbers its third point at (-0.5, 0.5, 0.5).
+    bool moved = false;
+    for (geo::Index p = 0; p < mesh->pointCapacity(); ++p)
+        moved = moved || glm::length(mesh->position(p) - glm::dvec3(-0.5, 3.5, 0.5)) < 1e-6;
+    CHECK(moved);
+    std::filesystem::remove(path);
+
+    // A plane's first point is on its -x, +z corner.
+    fresh();
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\ncreateNode transform -n \"p\";\n"
+             "createNode mesh -n \"pShape\" -p \"p\";\n\tsetAttr \".pt[0]\" -type \"float3\" 0 1 0 ;\n"
+             "createNode polyPlane -n \"pp\";\n\tsetAttr \".w\" 2;\n\tsetAttr \".h\" 2;\n\tsetAttr \".sw\" 2;\n\tsetAttr \".sh\" 2;\n"
+             "connectAttr \"pp.out\" \"pShape.i\";\n";
+    }
+    r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK_FALSE(contains(r.warnings, "vertex tweaks"));
+    const scene::MeshPtr plane = std::get<scene::MeshPtr>(g.value({node(g, "p")->id(), scene::MeshNode::kOutMesh}));
+    REQUIRE(plane);
+    moved = false;
+    for (geo::Index p = 0; p < plane->pointCapacity(); ++p)
+        moved = moved || glm::length(plane->position(p) - glm::dvec3(-1.0, 1.0, 1.0)) < 1e-6;
+    CHECK(moved);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("maya import: curves that drive nothing come in as curve nodes")
+{
+    Graph& g = fresh();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "lila_maya_loose_curves.ma";
+    {
+        std::ofstream f(path);
+        f << "//Maya ASCII scene\ncurrentUnit -l centimeter -a degree -t film;\n"
+             "createNode animCurveTL -n \"CURVE1\";\n\tsetAttr -s 3 \".ktv[0:2]\"  1 0 10 5 20 0;\n\tsetAttr \".pst\" 3;\n"
+             "createNode animCurveTA -n \"CURVE2\";\n\tsetAttr -s 2 \".ktv[0:1]\"  1 0 10 90;\n\tsetAttr -s 2 \".kit[0:1]\"  2 2;\n";
+    }
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    CHECK(r.curves == 2);
+    const anim::Curve a = anim::curveOf(*node(g, "CURVE1"));
+    REQUIRE(a.keys.size() == 3);
+    CHECK(a.keys[1].time == doctest::Approx(10.0 / 24.0));
+    CHECK(a.keys[1].value == doctest::Approx(5.0));
+    CHECK(a.post == anim::Infinity::Cycle);
+    const anim::Curve b = anim::curveOf(*node(g, "CURVE2"));
+    REQUIRE(b.keys.size() == 2);
+    CHECK(b.keys[1].value == doctest::Approx(90.0));
+    CHECK(b.keys[0].in == anim::Tangent::Linear);
+    CHECK(node(g, "CURVE2")->type().name == "animCurveTA");
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("maya import: cameras and image planes from .ma and .mb")
@@ -1361,4 +1437,86 @@ TEST_CASE("maya import: a mesh with hundreds of history steps still evaluates")
     MeshPtr m = outMesh(g, "tri");
     REQUIRE(m->numPoints() == 3);
     checkVec(m->position(0), {steps * 0.01, 0, 0});
+}
+
+TEST_CASE("maya import: distance and angle dimensions and annotations become live measures")
+{
+    Graph& g = fresh();
+    const std::string text = "//Maya ASCII 2026 scene\n"
+                             "requires maya \"2026\";\n"
+                             "currentUnit -l centimeter -a degree -t film;\n"
+                             "createNode transform -n \"locA\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 1 2 3 ;\n"
+                             "createNode locator -n \"locAShape\" -p \"locA\";\n"
+                             "createNode transform -n \"locB\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 4 6 3 ;\n"
+                             "createNode locator -n \"locBShape\" -p \"locB\";\n"
+                             "createNode transform -n \"distanceDimension1\";\n"
+                             "createNode distanceDimShape -n \"distanceDimensionShape1\" -p \"distanceDimension1\";\n"
+                             "createNode transform -n \"angleDimension1\";\n"
+                             "createNode angleDimension -n \"angleDimensionShape1\" -p \"angleDimension1\";\n"
+                             "\tsetAttr \".sp\" -type \"double3\" 10 0 0 ;\n"
+                             "\tsetAttr \".mp\" -type \"double3\" 0 0 0 ;\n"
+                             "\tsetAttr \".ep\" -type \"double3\" 0 10 0 ;\n"
+                             "createNode transform -n \"annotation1\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 0 20 0 ;\n"
+                             "createNode annotationShape -n \"annotationShape1\" -p \"annotation1\";\n"
+                             "\tsetAttr \".txt\" -type \"string\" \"Door goes here\";\n"
+                             "createNode transform -n \"annotation2\";\n"
+                             "createNode annotationShape -n \"annotationShape2\" -p \"annotation2\";\n"
+                             "\tsetAttr \".txt\" -type \"string\" \"Free note\";\n"
+                             "connectAttr \"locAShape.wp\" \"distanceDimensionShape1.sp\";\n"
+                             "connectAttr \"locBShape.wp\" \"distanceDimensionShape1.ep\";\n"
+                             "createNode transform -n \"noteLoc\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 5 0 0 ;\n"
+                             "createNode locator -n \"noteLocShape\" -p \"noteLoc\";\n"
+                             "\tsetAttr \".los\" -type \"double3\" 3 3 3 ;\n"
+                             "createNode transform -n \"noteText\" -p \"noteLoc\";\n"
+                             "\tsetAttr \".t\" -type \"double3\" 0 10 0 ;\n"
+                             "createNode annotationShape -n \"noteTextShape\" -p \"noteText\";\n"
+                             "\tsetAttr \".txt\" -type \"string\" \"Folded\";\n"
+                             "connectAttr \"locB.wm\" \"annotationShape1.dom\" -na;\n"
+                             "connectAttr \"noteLocShape.wm\" \"noteTextShape.dom\" -na;\n";
+    fs::path path = fs::temp_directory_path() / "lila_maya_measures.ma";
+    std::ofstream(path, std::ios::binary) << text;
+    maya::ImportResult r = maya::importMaya(g, path, maya::ImportOptions{});
+    REQUIRE(r.ok);
+    fs::remove(path);
+    CHECK_FALSE(contains(r.skipped, "distanceDimensionShape1"));
+    CHECK_FALSE(contains(r.skipped, "annotationShape1"));
+    g.evaluate();
+
+    scene::Node* dist = node(g, "distanceDimension1");
+    CHECK(dist->type().name == "distanceMeasure");
+    CHECK(dist->as<double>(DistanceMeasure::kDistance) == doctest::Approx(5.0));
+    g.setValue({node(g, "locB")->id(), Transform::kTranslate, -1}, glm::dvec3(1, 2, 13));
+    g.evaluate();
+    CHECK(dist->as<double>(DistanceMeasure::kDistance) == doctest::Approx(10.0));
+
+    scene::Node* angle = node(g, "angleDimension1");
+    CHECK(angle->type().name == "angleMeasure");
+    CHECK(angle->as<double>(AngleMeasure::kAngle) == doctest::Approx(90.0));
+
+    scene::Node* note = node(g, "annotation1");
+    CHECK(note->type().name == "annotation");
+    CHECK(note->as<std::string>(Annotation::kText) == "Door goes here");
+    CHECK(note->as<bool>(Annotation::kShowArrow));
+    CHECK_FALSE(note->as<bool>(Annotation::kShowLocator));
+    checkVec(note->as<glm::dvec3>(Annotation::kTextOffset), {0, 0, 0});
+
+    // Maya's annotate pair, a locator with the note under it pointing back, is one Lila annotation.
+    scene::Node* folded = node(g, "noteLoc");
+    CHECK(folded->type().name == "annotation");
+    CHECK(folded->as<std::string>(Annotation::kText) == "Folded");
+    CHECK(folded->as<bool>(Annotation::kShowLocator));
+    CHECK(folded->as<double>(Annotation::kLocatorSize) == doctest::Approx(3.0));
+    checkVec(folded->as<glm::dvec3>(Annotation::kTextOffset), {0, 10, 0});
+    CHECK_FALSE(g.find("noteText"));
+    CHECK_FALSE(contains(r.skipped, "noteTextShape"));
+    checkVec(glm::dvec3(note->as<glm::dmat4>(Annotation::kTargetMatrix)[3]), {1, 2, 13});
+    checkVec(glm::dvec3(note->as<glm::dmat4>(Transform::kWorldMatrix)[3]), {0, 20, 0});
+
+    scene::Node* free = node(g, "annotation2");
+    CHECK(free->as<std::string>(Annotation::kText) == "Free note");
+    CHECK_FALSE(free->as<bool>(Annotation::kShowArrow));
 }

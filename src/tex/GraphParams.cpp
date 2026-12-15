@@ -155,8 +155,8 @@ void registerParamCommands()
                "and stored in its presets, or of a node group (\"Set/Group\"), set on each Group node running it. Returns the "
                "parameter's name, made unique.",
         .positionalDoc = "graph node.param",
-        .flags = {{"name", "", T::String, nullptr, "Wanted name; the parameter's id when left out."},
-                  {"label", "", T::String, nullptr, "Shown instead of the name; the node parameter's label when left out."}},
+        .flags = {{"name", "", T::String, nullptr, "Wanted name. Uses the parameter's id when left out."},
+                  {"label", "", T::String, nullptr, "Shown instead of the name. Uses the node parameter's label when left out."}},
         .run = [](const Args& a) -> json {
             const std::string address = paramArg(a, 0, "texExposeParam", "graph");
             const std::string plug = paramArg(a, 1, "texExposeParam", "node.param");
@@ -176,7 +176,7 @@ void registerParamCommands()
                     throw CommandError("texExposeParam: " + plug + " is already the parameter '" + in.name + "'");
             const std::string base = a.get<std::string>("name", id);
             if (!validParamName(base))
-                throw CommandError("texExposeParam: '" + base + "' can't name a parameter (no / or ., no leading @)");
+                throw CommandError("texExposeParam: '" + base + "' can't name a parameter (it can't contain / or . or start with @)");
             GraphInput in;
             in.name = uniqueParamName(g, base);
             in.param = true;
@@ -208,7 +208,7 @@ void registerParamCommands()
             const std::string name = paramArg(a, 1, "texUnexposeParam", "name");
             Graph g = readParamGraph(address, "texUnexposeParam");
             if (!paramNamed(g, name, "texUnexposeParam").param)
-                throw CommandError("texUnexposeParam: '" + name + "' is a socket input; remove it with texRemoveInput");
+                throw CommandError("texUnexposeParam: '" + name + "' is a socket input. Remove it with texRemoveInput");
             std::erase_if(g.inputs, [&](const GraphInput& in) { return in.name == name; });
             for (json& p : g.presets)
                 if (p.contains("values") && p["values"].is_object())
@@ -220,7 +220,7 @@ void registerParamCommands()
 
     ops::registerCommand({
         .name = "texSetGraphParam",
-        .doc = "Set a graph parameter's value. On a texture set's graph it sets every node parameter it drives; on a node group it "
+        .doc = "Set a graph parameter's value. On a texture set's graph it sets every node parameter it drives. On a node group it "
                "sets the default its Group nodes use.",
         .positionalDoc = "graph name value",
         .run = [](const Args& a) -> json {
@@ -239,8 +239,8 @@ void registerParamCommands()
     ops::registerCommand({
         .name = "texGraphParams",
         .doc = "A graph's parameters and presets: {params: [{name, label, kind, type, value, targets, options, min, max, softMin, "
-               "softMax, step, description}], presets: [names], active, seed}. active names the first preset whose values all match "
-               "the parameters now; empty when none does. seed: a set's graph seed (texSetGraphSeed).",
+               "softMax, step, description}], presets: [names], active, seed}. The active name is the first preset whose values all "
+               "match the parameters now, or empty when none does. seed is a set's graph seed (texSetGraphSeed).",
         .positionalDoc = "graph",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -364,7 +364,7 @@ void registerParamCommands()
         .run = [](const Args& a) -> json {
             const std::string address = paramArg(a, 0, "texSetGraphSeed", "texture set");
             if (!isSetGraph(address))
-                throw CommandError("texSetGraphSeed: the seed belongs to the set; give \"" + splitAddress(address).set + "\"");
+                throw CommandError("texSetGraphSeed: the seed belongs to the set. Give \"" + splitAddress(address).set + "\"");
             Graph g = readParamGraph(address, "texSetGraphSeed");
             if (a.get<bool>("random", false))
             {

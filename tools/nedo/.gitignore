@@ -1,0 +1,7 @@
+# Checkpoints stay out of the repository: ours are exported to resources/models/nedo.lilanet, and the reference
+# checkpoint (non-commercial training data) must never be committed.
+*.pt
+*.pth
+*.ckpt
+runs/
+__pycache__/

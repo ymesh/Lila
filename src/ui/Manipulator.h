@@ -122,7 +122,7 @@ private:
         bool alongNormal = false; // each component point moves along its own normal by the N axis distance
         bool componentPivot = false; // Edit Pivot on components: moves or orients the transient component pivot
         bool surfaceSlide = false; // Ctrl+MMB off the handles: the pivot follows the surface under the cursor
-        bool clone = false;        // a clone drag (Y held): saved holds the copies made on press
+        bool clone = false;        // a clone drag: saved holds the copies made on press
         std::string cloneCommand;  // what made them: duplicate for objects, polyExtrude for faces and edges
         nlohmann::json cloneCall;  // the call that made them, run again on release
         QPointF linearDir;

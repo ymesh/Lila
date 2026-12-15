@@ -549,10 +549,10 @@ json send(const Args& a)
     g.evaluate();
     const double scale = scaleArg(a, "gozSend");
     if (a.get<bool>("launch", true) && !zbrushRunning())
-        throw CommandError("gozSend: ZBrush isn't open; start ZBrush, then send again");
+        throw CommandError("gozSend: ZBrush isn't open. Start ZBrush, then send again");
     // ZBrush reads GoZApps as it starts, and one that doesn't know Lila quits on the send.
     if (!installed())
-        throw CommandError("gozSend: Lila isn't one of ZBrush's GoZ applications yet; run gozInstall(), restart ZBrush, then send again");
+        throw CommandError("gozSend: Lila isn't one of ZBrush's GoZ applications yet. Run gozInstall(), restart ZBrush, then send again");
     install(lilaExe(), true);
     const fs::path project = projectDir();
     const bool fresh = a.get<bool>("newSubtools");
@@ -612,14 +612,14 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "gozReceive",
         .doc = "Bring in what ZBrush last sent with GoZ. A mesh named like a subtool takes its shape (and its polypaint, mask and "
-               "polygroups): the same topology moves the points and keeps UVs, materials and hard edges; new topology replaces "
-               "the base mesh. Other subtools come in as new meshes. Runs on its own when ZBrush sends to Lila. Returns "
+               "polygroups). If the topology is the same, only the points move and UVs, materials and hard edges are kept. New "
+               "topology replaces the base mesh. Other subtools come in as new meshes. Runs on its own when ZBrush sends to Lila. Returns "
                "{updated, created}.",
         .flags = {{"scale", "", T::Float, kDefaultScale, "ZBrush units per cm, as sent."},
                   {"force", "", T::Bool, false, "Read the files even when ZBrush hasn't sent anything since Lila last sent."}},
         .run = [](const Args& a) -> json {
             if (!a.get<bool>("force") && readText(sentStamp()) == listStamp())
-                throw CommandError("gozReceive: ZBrush hasn't sent anything since Send to ZBrush; press GoZ in ZBrush, with Lila as the "
+                throw CommandError("gozReceive: ZBrush hasn't sent anything since Send to ZBrush. Press GoZ in ZBrush, with Lila as the "
                                    "target in Preferences > GoZ");
             std::vector<fs::path> files = objectList();
             std::erase_if(files, [](const fs::path& p) { return !fs::exists(p); });
@@ -652,7 +652,7 @@ void registerCommands(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "exportGoZ",
-        .doc = "Export meshes to a .GoZ file, in world space; several meshes go out as one. Returns the path.",
+        .doc = "Export meshes to a .GoZ file, in world space. Several meshes are combined into one. Returns the path.",
         .positionalDoc = "path, meshes (default the selection)",
         .flags = {{"scale", "", T::Float, kDefaultScale, "ZBrush units per cm."}},
         .undoable = false,

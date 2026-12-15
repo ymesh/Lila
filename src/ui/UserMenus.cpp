@@ -214,7 +214,7 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "setUserMenu",
-        .doc = "Adds a user menu, or replaces the one with the same title. parent empty puts it on the menu bar; a menu path such "
+        .doc = "Adds a user menu, or replaces the one with the same title. An empty parent puts it on the menu bar. A menu path such "
                "as \"Mesh\" puts it in that menu, as a submenu or, with as=\"section\", as a titled section. Items take an action id, "
                "{\"python\": code} or {\"command\": name, \"args\": {}} as their action, or separator, section or submenu. "
                "Returns the stored menu.",

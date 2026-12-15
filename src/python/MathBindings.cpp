@@ -337,7 +337,7 @@ template <typename T> void defBulkTransforms(nb::class_<T>& cls)
         .def(
             "transform_positions_in_place",
             [](const T& t, IoArray a) { mapRowsInPlace(a, [&](const Vector& p) { return t.transformPosition(p); }); },
-            nb::arg("points").noconvert(), "Overwrites a writable (N, 3) float64 array, no copy.")
+            nb::arg("points").noconvert(), "Overwrites a writable (N, 3) float64 array without a copy.")
         .def(
             "transform_vectors_in_place",
             [](const T& t, IoArray a) { mapRowsInPlace(a, [&](const Vector& p) { return t.transformVector(p); }); },
@@ -641,7 +641,7 @@ void bindRotator(nb::module_& m)
     nb::class_<Rotator> c(m, "Rotator",
                           "Pitch, yaw, roll in degrees with Unreal's meaning on Lila's FORWARD/RIGHT/UP axes: yaw "
                           "turns forward toward right, pitch turns forward toward up, roll turns up toward right. "
-                          "Positional order is (pitch, yaw, roll) like FRotator; note unreal.Rotator in UE's Python is "
+                          "Positional order is (pitch, yaw, roll) like FRotator. Note unreal.Rotator in UE's Python is "
                           "(roll, pitch, yaw), so prefer keywords when porting.");
     c.def(nb::init<double, double, double>(), "pitch"_a = 0.0, "yaw"_a = 0.0, "roll"_a = 0.0)
         .def(nb::init<const Rotator&>())
@@ -689,7 +689,7 @@ void bindRotator(nb::module_& m)
 void bindQuat(nb::module_& m)
 {
     nb::class_<Quat> c(m, "Quat",
-                       "Unit quaternion (x, y, z, w), right-handed in Lila space. a * b applies b first, then a; "
+                       "Unit quaternion (x, y, z, w), right-handed in Lila space. a * b applies b first, then a. "
                        "quat * vector rotates the vector.");
     c.def(nb::init<double, double, double, double>(), "x"_a = 0.0, "y"_a = 0.0, "z"_a = 0.0, "w"_a = 1.0)
         .def(nb::init<const Quat&>())
@@ -861,7 +861,7 @@ void bindMatrix(nb::module_& m)
 void bindTransform(nb::module_& m)
 {
     nb::class_<Transform> c(m, "Transform",
-                            "Rotation (Quat), translation and scale3d; applies scale, rotation, translation. "
+                            "Rotation (Quat), translation and scale3d. Applies scale, rotation, translation. "
                             "a * b applies a first, then b (child * parent). Fields return copies, as in UE's Python.");
     // Exact-type overloads first: the general form takes any object for rotation.
     c.def(nb::init<const Transform&>()).def(nb::init<const Matrix&>(), "matrix"_a);
@@ -879,7 +879,7 @@ void bindTransform(nb::module_& m)
          },
          "rotation"_a = nb::none(), "translation"_a = nb::none(), "scale3d"_a = nb::none(), nb::kw_only(),
          "location"_a = nb::none(), "scale"_a = nb::none(),
-         "rotation accepts a Quat or a Rotator; location/scale are keyword aliases as in UE's Python.");
+         "rotation accepts a Quat or a Rotator. location/scale are keyword aliases as in UE's Python.");
     c.attr("__hash__") = nb::none();
     c.def_prop_ro_static("IDENTITY", [](nb::handle) { return Transform::identity(); })
         .def_prop_rw(
@@ -978,7 +978,7 @@ void bindColors(nb::module_& m)
                     "Hue in degrees, saturation and value 0..1.")
         .def("lerp", &LinearColor::lerp, "b"_a, "alpha"_a)
         .def("equals", &LinearColor::equals, "b"_a, "tolerance"_a = 1.0e-4f)
-        .def("to_color", &LinearColor::toColor, "srgb"_a = true, "To 8-bit; srgb encodes the rgb channels.")
+        .def("to_color", &LinearColor::toColor, "srgb"_a = true, "To 8-bit. srgb encodes the rgb channels.")
         .def("to_fcolor", &LinearColor::toColor, "srgb"_a = true)
         .def("quantize", &LinearColor::quantize)
         .def("quantize_round", &LinearColor::quantizeRound)
@@ -1137,7 +1137,7 @@ void bindFunctions(nb::module_& m)
         .def("from_unreal", nb::overload_cast<const Transform&>(&fromUnreal), "t"_a)
         .def("from_unreal", nb::overload_cast<const Matrix&>(&fromUnreal), "m"_a)
         .def("from_unreal", nb::overload_cast<const Box&>(&fromUnreal), "b"_a)
-        .def("scale_to_unreal", &scaleToUnreal, "scale3d"_a, "Per-axis scale; permutes without sign.")
+        .def("scale_to_unreal", &scaleToUnreal, "scale3d"_a, "Per-axis scale. Permutes without sign.")
         .def("scale_from_unreal", &scaleFromUnreal, "scale3d"_a)
         .def(
             "to_unreal_array",

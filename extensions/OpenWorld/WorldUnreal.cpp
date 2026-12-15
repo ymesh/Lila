@@ -284,10 +284,10 @@ json sendWorldToUnreal(const std::string& world, const json& built, const json& 
             out["partitioned"] = partitioned;
             if (level.guid.empty())
                 out["levelNote"] = "this LilaLink doesn't report level GUIDs, so a level made again under the same path is taken to hold the last build's "
-                                   "settlements and zones; rebuild the plugin";
+                                   "settlements and zones. Rebuild the plugin";
         }
         if (!hasFeature(features, "placementHashes"))
-            out["note"] = "this LilaLink predates placementHashes: every group is sent again and the world's stale groups can't be found; rebuild the plugin";
+            out["note"] = "this LilaLink predates placementHashes, so every group is sent again and the world's stale groups can't be found. Rebuild the plugin";
         return out;
     });
     if (!linked)
@@ -486,7 +486,7 @@ json sendWorldToUnreal(const std::string& world, const json& built, const json& 
     // does (a site or building taken out of the spec).
     step("export.unreal.stale", [&]() -> json {
         if (!hasFeature(features, "placementHashes"))
-            return {{"removed", 0}, {"skipped", "this LilaLink can't list the level's groups (placementHashes); rebuild the plugin"}};
+            return {{"removed", 0}, {"skipped", "this LilaLink can't list the level's groups (placementHashes). Rebuild the plugin"}};
         auto c = link::Link::get().client();
         if (!c)
             throw std::runtime_error("not connected");

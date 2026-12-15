@@ -46,7 +46,7 @@ PtexFaces ptexFaces(const geo::Mesh& m, const std::string& command)
         if (q.sides == 0 && (n == 3 || n == 4))
             q.sides = n;
         if (n != q.sides)
-            throw CommandError(command + ": Ptex needs an all-quad or all-triangle mesh; face " + std::to_string(q.faces.size()) + " has " +
+            throw CommandError(command + ": Ptex needs an all-quad or all-triangle mesh, but face " + std::to_string(q.faces.size()) + " has " +
                                std::to_string(n) + " sides" + (q.sides ? " where the first has " + std::to_string(q.sides) : std::string()));
         std::array<geo::Index, 4> c{geo::kInvalid, geo::kInvalid, geo::kInvalid, geo::kInvalid};
         c[0] = m.faceCorner(f);
@@ -439,7 +439,7 @@ void registerPtexCommands()
                "through the mesh's uvs. The mesh must be all quads or all triangles. Returns {file, faces, channels}.",
         .positionalDoc = "set",
         .flags = {{"mesh", "", T::String, nullptr, "The mesh the set paints (node path)."},
-                  {"file", "", T::String, nullptr, "The .ptx to write; relative paths are under the workspace."},
+                  {"file", "", T::String, nullptr, "The .ptx to write. Relative paths are under the workspace."},
                   {"channel", "", T::String, "baseColor", "The set's channel."},
                   {"faceResolution", "", T::Int, 6, "Texels per face side as a power of two: 6 is 64 x 64.", {}, {}, 0.0, 12.0}},
         .undoable = false,
@@ -453,8 +453,8 @@ void registerPtexCommands()
         .flags = {{"mesh", "", T::String, nullptr, "The mesh the file was painted on (node path)."},
                   {"file", "", T::String, nullptr, "The .ptx to read."},
                   {"channel", "", T::String, "baseColor", "The set's channel the layer fills."},
-                  {"name", "", T::String, nullptr, "Layer name; the file's name when left out."},
-                  {"folder", "", T::String, nullptr, "Where the baked image goes; textures/<set> under the workspace by default."}},
+                  {"name", "", T::String, nullptr, "Layer name. Default is the file's name."},
+                  {"folder", "", T::String, nullptr, "Where the baked image goes. Default is textures/<set> under the workspace."}},
         .undoable = false,
         .run = importPtex,
     });

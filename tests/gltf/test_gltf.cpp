@@ -636,3 +636,56 @@ TEST_CASE("added attributes export as glTF node extras named Component.attr")
     CHECK((*crate)["extras"]["hp"] == 150.5);
     CHECK((*crate)["extras"]["Look.tint"] == json::array({0.25, 0.5, 1.0}));
 }
+
+TEST_CASE("an imported material of a name already in the scene is reused only when it shows the same image")
+{
+    // Two sign files whose faces share the material name SignText but print different text, and a third with the same text
+    // as the first.
+    const fs::path dir = tempDir("signs");
+    const std::string slow = (dir / "slow.png").generic_string(), stop = (dir / "stop.png").generic_string();
+    pngBytes(slow, 4, 4, [](int x, int) { return glm::vec4(float(x) / 3.0f, 0.0f, 0.0f, 1.0f); });
+    pngBytes(stop, 4, 4, [](int, int y) { return glm::vec4(0.0f, float(y) / 3.0f, 0.0f, 1.0f); });
+    using namespace material;
+    auto sign = [&](const std::string& image, const std::string& name) {
+        run("newScene");
+        Graph& g = graph();
+        addMesh(g, "Sign", decoratedCube(50.0));
+        Node* m = materials::create(g, "SignText");
+        g.setValue({m->id(), kBaseColorMap, -1}, image);
+        run("assignMaterial", {{"args", {"SignText", "Sign"}}});
+        const fs::path file = dir / (name + ".glb");
+        run("exportGltf", {{"args", {file.string(), "Sign"}}});
+        return file.string();
+    };
+    const std::string a = sign(slow, "a"), b = sign(stop, "b"), c = sign(slow, "c");
+    run("newScene");
+    for (const std::string& f : {a, b, c})
+        run("importGltf", {{"args", {f}}});
+    int signTexts = 0;
+    for (const auto& n : graph().nodes())
+        if (Node* x = graph().node(n); x && x->type().isA("material") && x->name().rfind("SignText", 0) == 0)
+            ++signTexts;
+    CHECK(signTexts == 2);
+}
+
+TEST_CASE("a tinted base color map exports its tint as the base color factor")
+{
+    const Textures tex = writeTextures();
+    run("newScene");
+    Graph& g = graph();
+    addMesh(g, "Leaf", decoratedCube(10.0));
+    using namespace material;
+    Node* m = materials::create(g, "M_Leaf");
+    g.setValue({m->id(), kBaseColorMap, -1}, tex.base);
+    g.setValue({m->id(), kBaseColor, -1}, glm::dvec3(0.1, 0.3, 0.05));
+    g.setValue({m->id(), kTintBaseColorMap, -1}, true);
+    run("assignMaterial", {{"args", {"M_Leaf", "Leaf"}}});
+    const fs::path file = tempDir("tint") / "tint.gltf";
+    run("exportGltf", {{"args", {file.string(), "Leaf"}}});
+    const json doc = json::parse(readAll(file));
+    const json& f = doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"];
+    REQUIRE(f.is_array());
+    CHECK(f[0].get<double>() == doctest::Approx(0.1));
+    CHECK(f[1].get<double>() == doctest::Approx(0.3));
+    CHECK(f[2].get<double>() == doctest::Approx(0.05));
+}

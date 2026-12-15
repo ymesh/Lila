@@ -124,7 +124,7 @@ private:
 };
 
 /**
- * Registers the sculpt actions (window.sculpt, sculpt.tool, sculpt.enter, sculpt.exit, sculpt.cancel, the level and duplicate actions, sculpt.brush.*,
+ * Registers the sculpt actions (window.sculpt, sculpt.tool, sculpt.enter, sculpt.exit, the level and duplicate actions, sculpt.brush.*,
  * sculpt.mask*, sculpt.freezeClear, mesh.relaxKeepForm, mesh.reproject, mesh.transferShape), the sculptBrush command and the viewport drawer.
  */
 LILA_UI_API void registerSculptUi();

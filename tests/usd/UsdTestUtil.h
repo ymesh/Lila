@@ -6,6 +6,7 @@
 #include "geo/Primitives.h"
 #include "math/MathCore.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
@@ -89,14 +90,15 @@ inline bool listed(const json& list, const std::string& part)
     return false;
 }
 
-/** Every attribute of the named material as JSON, by attribute name. */
+/** Every input of the named material as JSON, by attribute name, without its identity and its parent link. */
 inline std::map<std::string, json> materialValues(const std::string& name)
 {
     std::map<std::string, json> out;
     scene::Node* n = scene::materials::find(graph(), name);
     REQUIRE_MESSAGE(n, name);
     for (size_t a = 0; a < n->type().attrs.size(); ++a)
-        out[n->type().attrs[a].name] = scene::toJson(n->value(int(a)));
+        if (scene::materials::inheritable(int(a)))
+            out[n->type().attrs[a].name] = scene::toJson(n->value(int(a)));
     return out;
 }
 

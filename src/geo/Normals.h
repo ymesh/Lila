@@ -37,6 +37,12 @@ struct CornerNormalOptions
 
 /** Split normals per corner capacity: one smooth fan per run of soft edges around each point. Parallel. */
 LILA_SCENE_API std::vector<glm::vec3> cornerNormals(const Mesh& mesh, const CornerNormalOptions& opts = {});
+/**
+ * cornerNormals for the corners of the given points only, written into out (corner capacity long); every other corner
+ * is left as it is. For a few moved points of a large mesh: pass them and the points sharing a face with them.
+ */
+LILA_SCENE_API void cornerNormalsAt(const Mesh& mesh, std::span<const Index> points, std::span<glm::vec3> out,
+                                    const CornerNormalOptions& opts = {});
 
 /** Writes cornerNormals() into the corner "normal" attribute. */
 LILA_SCENE_API void updateCornerNormals(Mesh& mesh, const CornerNormalOptions& opts = {});

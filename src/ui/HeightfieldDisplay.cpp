@@ -207,17 +207,17 @@ std::optional<render::HeightfieldDraw> drawFor(scene::Graph& g, scene::NodeId id
                     layer.color = *c;
             layer.roughness = float(std::clamp(l.value("roughness", 0.8), 0.0, 1.0));
             layer.tiling = float(std::max(l.value("tiling", 400.0), 1.0));
-            auto map = [&](const char* key, bool srgb) -> render::TexturePtr {
+            auto map = [&](const char* key, bool srgb, textures::Usage usage) -> render::TexturePtr {
                 const std::string path = l.value(key, std::string());
                 if (path.empty())
                     return nullptr;
-                render::TexturePtr t = textures::get(path, srgb);
+                render::TexturePtr t = textures::get(path, srgb, false, usage);
                 if (!t && pendingMaps && textures::error(path).empty())
                     ++*pendingMaps;
                 return t;
             };
-            layer.baseColorMap = map("baseColor", true);
-            layer.normalMap = map("normal", false);
+            layer.baseColorMap = map("baseColor", true, textures::Usage::Color);
+            layer.normalMap = map("normal", false, textures::Usage::Normal);
             d.layers.push_back(std::move(layer));
         }
     }
@@ -237,9 +237,9 @@ void registerCommands()
 {
     ops::registerCommand({
         .name = "terrainDisplay",
-        .doc = "How the viewport shows terrains: drawn from their heights (the heightfield draw: level of detail for 8K to 16K grids, "
-               "paint layers) or as their mesh, and the terrain display options, which only the heightfield draw shows: a mask "
-               "over the surface in a colour ramp, height contour lines and flow arrows down the slopes. A display option "
+        .doc = "How the viewport shows terrains, either from their heights (the heightfield draw, with level of detail for 8K to 16K "
+               "grids and paint layers) or as their mesh. Also sets the terrain display options, which only the heightfield draw "
+               "shows. They are a mask over the surface in a colour ramp, height contour lines and flow arrows down the slopes. A display option "
                "switches terrains to the heightfield draw while it is on. Returns the settings and, per terrain, its grid and masks.",
         .flags =
             {
@@ -317,7 +317,7 @@ void registerCommands()
                "color ('#rrggbb' or [r, g, b] 0 to 1), roughness, baseColor (image file), normal (image file, DirectX), tiling "
                "(cm per repeat of the maps, seen from above)}. Without layers, the list is returned with each mask's coverage. "
                "Stored on the terrain's mesh as the terrainLayers attribute (JSON), which layer rules may write directly.",
-        .positionalDoc = "The terrain: its mesh or its geometry-nodes modifier; the selection when none.",
+        .positionalDoc = "The terrain, as its mesh or its geometry-nodes modifier. The selection when none.",
         .flags =
             {
                 {"layers", "l", T::Any, nullptr, "The layers, replacing the ones there: a list of {name, mask, color, roughness, baseColor, normal, tiling}."},
@@ -381,7 +381,7 @@ void registerActions()
                           const double back = p.value<double>(kPrefFile, "/viewport/terrainContoursLast", 1000.0);
                           ops::execute("terrainDisplay", {{"contours", interval > 0.0 ? 0.0 : back}});
                       },
-                  .doc = "Height contour lines over terrains; set the interval with terrainDisplay(contours=...).",
+                  .doc = "Height contour lines over terrains. Set the interval with terrainDisplay(contours=...).",
                   .checked = [] { return settings().contourInterval > 0.0f; }});
     actions::add({.id = "viewport.terrain.flowArrows",
                   .label = "Flow Arrows",

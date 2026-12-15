@@ -378,9 +378,9 @@ void File::readHeaderAndBlocks()
     else
     {
         if (d[7] == '_')
-            throw std::runtime_error("saved by a 32-bit Blender; open and save it in a current Blender first");
+            throw std::runtime_error("saved by a 32-bit Blender. Open and save it in a current Blender first");
         if (d[8] == 'V')
-            throw std::runtime_error("saved on a big-endian machine; open and save it in a current Blender first");
+            throw std::runtime_error("saved on a big-endian machine. Open and save it in a current Blender first");
         if (d[7] != '-' || d[8] != 'v')
             throw std::runtime_error("unknown Blender file header");
         mVersion = std::atoi(std::string(reinterpret_cast<const char*>(d + 9), 3).c_str());

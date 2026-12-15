@@ -8,13 +8,18 @@
 #include "geo/Normals.h"
 #include "geo/Primitives.h"
 #include "scene/AttrBuilders.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "deform/DeformUtil.h"
+#include "geo/Triangulate.h"
 #include "uv/Guided.h"
 
 #include <tbb/parallel_for.h>
 
+#include <numeric>
+#include <queue>
 #include <sstream>
 
 namespace lila::scene
@@ -61,13 +66,19 @@ struct Options
     std::string targetColorSet; // empty: the source set's own name
     bool keepShape = false; // guided: keep each island's transferred shape instead of relaxing it
     bool separateUnmatched = true; // guided: faces with no source counterpart get islands of their own
+    std::vector<uint8_t> faceMask; // per target face: transfer onto it; empty means every face
 };
 
-/** Where a target sample lands on the source: triangle + barycentrics, or nothing within range. */
+bool masked(const Options& o, Index f) { return !o.faceMask.empty() && (f >= o.faceMask.size() || !o.faceMask[f]); }
+
+/** Where a target sample lands on the source: the triangle's source corners + barycentrics, or nothing within range. */
 struct SurfaceSample
 {
     Index triangle = geo::kInvalid;
+    Index face = geo::kInvalid;
+    std::array<Index, 3> corners{};
     glm::dvec3 bary{0.0};
+    double distance = 0.0;
 };
 
 /** The source's lookup structure. Depends only on the source mesh and whether sampling is in UV space. */
@@ -98,10 +109,14 @@ public:
             mBvh.build(mUvMesh);
         }
         else
+        {
             mBvh.build(source);
+            buildUvNeighbours(source);
+        }
     }
 
     bool uvSpace() const { return mUvSpace; }
+    bool hasUvNeighbours() const { return !mNbrFirst.empty(); }
 
     SurfaceSample at(const glm::dvec3& p, const glm::dvec3& dir, const Options& o) const
     {
@@ -114,34 +129,120 @@ public:
             if (hf || hb)
             {
                 const geo::BvhHit& h = (hf && (!hb || fwd.t <= back.t)) ? fwd : back;
-                s.triangle = h.triangle;
-                s.bary = h.bary;
+                fill(s, h.triangle, h.bary);
+                s.distance = glm::distance(p, h.point);
                 return s;
             }
         }
         geo::BvhClosest c;
         if (mBvh.closestPoint(p, c, limit))
         {
-            s.triangle = c.triangle;
-            s.bary = c.bary;
+            fill(s, c.triangle, c.bary);
+            s.distance = c.distance;
         }
         return s;
     }
 
-    /** Source corner ids of a sampled triangle, in the source mesh's numbering. */
-    std::array<Index, 3> corners(Index triangle) const
+    /**
+     * The closest source point to p reached by walking from start's face across edges whose uvs agree, never climbing
+     * more than slack farther from p than the best so far. The walk stops at uv seams, so it can't jump to the other
+     * side of one the way a plain closest-point search does where the two surfaces don't quite coincide.
+     */
+    SurfaceSample along(const glm::dvec3& p, const SurfaceSample& start, double slack) const
     {
-        const Index* c = &mBvh.triangles().corners[size_t(triangle) * 3];
-        if (mUvSpace)
-            return {mUvCornerOf[mUvMesh.cornerPoint(c[0])], mUvCornerOf[mUvMesh.cornerPoint(c[1])], mUvCornerOf[mUvMesh.cornerPoint(c[2])]};
-        return {c[0], c[1], c[2]};
+        struct Item
+        {
+            double distance;
+            Index face;
+            bool operator<(const Item& o) const { return distance > o.distance; }
+        };
+        SurfaceSample best;
+        best.distance = std::numeric_limits<double>::max();
+        std::vector<Index> seen{start.face};
+        std::priority_queue<Item> open;
+        open.push({faceDistance(p, start.face, best), start.face});
+        while (!open.empty() && seen.size() < 512)
+        {
+            Item item = open.top();
+            open.pop();
+            if (item.distance > best.distance + slack)
+                break;
+            for (Index k = mNbrFirst[item.face]; k < mNbrFirst[item.face + 1]; ++k)
+            {
+                Index n = mNbr[k];
+                if (std::find(seen.begin(), seen.end(), n) != seen.end())
+                    continue;
+                seen.push_back(n);
+                open.push({faceDistance(p, n, best), n});
+            }
+        }
+        return best;
     }
 
 private:
+    void fill(SurfaceSample& s, Index triangle, const glm::dvec3& bary) const
+    {
+        const Index* c = &mBvh.triangles().corners[size_t(triangle) * 3];
+        s.triangle = triangle;
+        s.face = mBvh.triangles().faces[triangle];
+        s.bary = bary;
+        if (mUvSpace)
+            s.corners = {mUvCornerOf[mUvMesh.cornerPoint(c[0])], mUvCornerOf[mUvMesh.cornerPoint(c[1])], mUvCornerOf[mUvMesh.cornerPoint(c[2])]};
+        else
+            s.corners = {c[0], c[1], c[2]};
+    }
+
+    /** Distance from p to the source face, updating best when it is the closest yet. */
+    double faceDistance(const glm::dvec3& p, Index face, SurfaceSample& best) const
+    {
+        const geo::Triangulation& tris = mBvh.triangles();
+        double nearest = std::numeric_limits<double>::max();
+        for (Index t = tris.faceFirst[face]; t < Index(tris.faces.size()) && tris.faces[t] == face; ++t)
+        {
+            glm::dvec3 a, b, c, bary;
+            mBvh.trianglePoints(t, a, b, c);
+            double d = glm::distance(p, deform::closestOnTriangle(p, a, b, c, bary));
+            nearest = std::min(nearest, d);
+            if (d < best.distance)
+            {
+                fill(best, t, bary);
+                best.distance = d;
+            }
+        }
+        return nearest;
+    }
+
+    /** Faces next to each source face across an edge whose uv0 agrees on both sides. */
+    void buildUvNeighbours(const geo::Mesh& source)
+    {
+        auto uv = source.cornerAttrs().get<glm::vec2>("uv0");
+        if (uv.empty())
+            return;
+        auto same = [&](Index a, Index b) { return glm::distance(uv[a], uv[b]) < 1e-6f; };
+        mNbrFirst.assign(size_t(source.faceCapacity()) + 1, 0);
+        for (Index f = 0; f < source.faceCapacity(); ++f)
+        {
+            mNbrFirst[f] = Index(mNbr.size());
+            if (!source.faceValid(f))
+                continue;
+            source.forEachFaceCorner(f, [&](Index c) {
+                for (Index r = source.cornerRadial(c); r != c; r = source.cornerRadial(r))
+                {
+                    bool aligned = source.cornerPoint(r) == source.cornerPoint(c);
+                    Index r0 = aligned ? r : source.cornerNext(r), r1 = aligned ? source.cornerNext(r) : r;
+                    if (same(c, r0) && same(source.cornerNext(c), r1))
+                        mNbr.push_back(source.cornerFace(r));
+                }
+            });
+        }
+        mNbrFirst.back() = Index(mNbr.size());
+    }
+
     bool mUvSpace = false;
     geo::Mesh mUvMesh;
     std::vector<Index> mUvCornerOf;
     geo::MeshBvh mBvh;
+    std::vector<Index> mNbrFirst, mNbr;
 };
 
 template <class T> T blend(std::span<const T> values, const std::array<Index, 3>& c, const glm::dvec3& w)
@@ -152,7 +253,7 @@ template <class T> T blend(std::span<const T> values, const std::array<Index, 3>
 /** Copies a corner layer by sampling the source per target corner. */
 template <class T>
 void transferCornerLayer(const geo::Mesh& src, geo::Mesh& dst, std::string_view name, const std::vector<SurfaceSample>& cornerSamples,
-                         const Sampler& sampler, std::string_view toName = {})
+                         std::string_view toName = {})
 {
     auto from = src.cornerAttrs().get<T>(name);
     if (from.empty())
@@ -161,7 +262,52 @@ void transferCornerLayer(const geo::Mesh& src, geo::Mesh& dst, std::string_view 
     tbb::parallel_for(Index(0), dst.cornerCapacity(), [&](Index c) {
         const SurfaceSample& s = cornerSamples[c];
         if (s.triangle != geo::kInvalid && dst.cornerValid(c))
-            to[c] = blend<T>(from, sampler.corners(s.triangle), s.bary);
+            to[c] = blend<T>(from, s.corners, s.bary);
+    });
+}
+
+/**
+ * Corners sampled one by one land a hair apart where faces meet, which would split every edge into a seam. Corners
+ * of a point whose uvs differ by less than half the shortest uv edge beside them take their average; real seams jump
+ * much further and stay split.
+ */
+void weldSampledUvs(geo::Mesh& dst, std::string_view name, const std::vector<SurfaceSample>& cornerSamples)
+{
+    auto uv = dst.cornerAttrs().get<glm::vec2>(name);
+    if (uv.empty())
+        return;
+    auto sampled = [&](Index c) { return c < cornerSamples.size() && cornerSamples[c].triangle != geo::kInvalid; };
+    auto reach = [&](Index c) {
+        return 0.5f * std::min(glm::distance(uv[c], uv[dst.cornerNext(c)]), glm::distance(uv[c], uv[dst.cornerPrev(c)]));
+    };
+    tbb::parallel_for(Index(0), dst.pointCapacity(), [&](Index p) {
+        if (!dst.pointValid(p))
+            return;
+        std::vector<Index> corners;
+        dst.forEachPointCorner(p, [&](Index c) {
+            if (sampled(c))
+                corners.push_back(c);
+        });
+        std::vector<Index> group(corners.size());
+        std::iota(group.begin(), group.end(), Index(0));
+        auto root = [&](Index i) {
+            while (group[i] != i)
+                i = group[i] = group[group[i]];
+            return i;
+        };
+        for (size_t i = 0; i < corners.size(); ++i)
+            for (size_t j = i + 1; j < corners.size(); ++j)
+                if (glm::distance(uv[corners[i]], uv[corners[j]]) < std::min(reach(corners[i]), reach(corners[j])))
+                    group[root(Index(j))] = root(Index(i));
+        std::vector<glm::vec2> sum(corners.size(), glm::vec2(0.0f));
+        std::vector<int> count(corners.size(), 0);
+        for (size_t i = 0; i < corners.size(); ++i)
+        {
+            sum[root(Index(i))] += uv[corners[i]];
+            ++count[root(Index(i))];
+        }
+        for (size_t i = 0; i < corners.size(); ++i)
+            uv[corners[i]] = sum[root(Index(i))] / float(count[root(Index(i))]);
     });
 }
 
@@ -232,8 +378,21 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
     if (o.space == TransferSpace::Component)
     {
         // Same topology: copy by id. Layers line up as long as both meshes are compacted the same way.
+        std::vector<uint8_t> pointOn, cornerOn;
+        if (!o.faceMask.empty())
+        {
+            pointOn.assign(dst.pointCapacity(), 0);
+            cornerOn.assign(dst.cornerCapacity(), 0);
+            for (Index f = 0; f < dst.faceCapacity(); ++f)
+                if (dst.faceValid(f) && !masked(o, f))
+                    dst.forEachFaceCorner(f, [&](Index c) { cornerOn[c] = pointOn[dst.cornerPoint(c)] = 1; });
+        }
+        auto on = [&](geo::Domain d, size_t k) {
+            const std::vector<uint8_t>& m = d == geo::Domain::Corner ? cornerOn : pointOn;
+            return m.empty() || (k < m.size() && m[k]);
+        };
         for (Index p = 0; p < std::min(dst.pointCapacity(), src.pointCapacity()); ++p)
-            if (o.positions && dst.pointValid(p) && src.pointValid(p))
+            if (o.positions && dst.pointValid(p) && src.pointValid(p) && on(geo::Domain::Point, p))
                 dst.setPosition(p, src.position(p));
         auto copyLayers = [&](geo::Domain d, auto&& wanted) {
             const geo::AttributeSet& from = src.attributes(d);
@@ -245,7 +404,8 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
                     continue;
                 geo::Attribute& b = to.add(a.name(), a.type());
                 for (size_t k = 0; k < std::min(a.size(), b.size()); ++k)
-                    std::memcpy(b.raw(k), a.raw(k), a.stride());
+                    if (on(d, k))
+                        std::memcpy(b.raw(k), a.raw(k), a.stride());
             }
         };
         bool mappedUvs = o.uvs && o.sourceUvSet >= 0;
@@ -259,13 +419,17 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
             if (auto from = src.cornerAttrs().get<glm::vec2>(geo::attr::uvName(o.sourceUvSet)); !from.empty())
             {
                 auto to = dst.cornerAttrs().getOrAdd<glm::vec2>(geo::attr::uvName(o.targetUvSet >= 0 ? o.targetUvSet : o.sourceUvSet));
-                std::copy_n(from.begin(), std::min(from.size(), to.size()), to.begin());
+                for (size_t k = 0; k < std::min(from.size(), to.size()); ++k)
+                    if (on(geo::Domain::Corner, k))
+                        to[k] = from[k];
             }
         for (const auto& [from, to] : colorPairs)
         {
             auto a = geo::colors::values(src, from);
             auto b = geo::colors::values(dst, to);
-            std::copy_n(a.begin(), std::min(a.size(), b.size()), b.begin());
+            for (size_t k = 0; k < std::min(a.size(), b.size()); ++k)
+                if (on(geo::Domain::Corner, k))
+                    b[k] = a[k];
             geo::colors::settle(dst, to);
         }
         return;
@@ -278,13 +442,24 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
     auto dstNormals = o.positions ? geo::pointNormals(dst) : std::vector<glm::vec3>{};
     auto dstUv = dst.cornerAttrs().get<glm::vec2>("uv0");
 
-    // Corner samples sit a hair inside their face, so a corner on a UV seam picks the island its face belongs to.
     std::vector<SurfaceSample> cornerSamples(dst.cornerCapacity());
     tbb::parallel_for(Index(0), dst.faceCapacity(), [&](Index f) {
-        if (!dst.faceValid(f))
+        if (!dst.faceValid(f) || masked(o, f))
             return;
         glm::dvec3 centre = dst.faceCentroid(f);
         glm::dvec3 n = dst.faceNormal(f);
+        // Corners walk from the source face under the face's centre without crossing a uv seam, so where the two
+        // surfaces drift apart a corner near a seam can't take the far side's uvs and stretch the face across the layout.
+        SurfaceSample middle;
+        double radius = 0.0;
+        glm::dvec3 middleAt = flip(glm::dvec3(toSource * glm::dvec4(centre, 1.0)));
+        if (o.uvs && sampler.hasUvNeighbours())
+        {
+            middle = sampler.at(middleAt, glm::normalize(normalToSource * n), o);
+            dst.forEachFaceCorner(f, [&](Index c) {
+                radius = std::max(radius, glm::distance(middleAt, flip(glm::dvec3(toSource * glm::dvec4(dst.position(dst.cornerPoint(c)), 1.0)))));
+            });
+        }
         dst.forEachFaceCorner(f, [&](Index c) {
             glm::dvec3 p;
             if (o.space == TransferSpace::Uv)
@@ -294,7 +469,8 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
             }
             else
                 p = glm::dvec3(toSource * glm::dvec4(glm::mix(dst.position(dst.cornerPoint(c)), centre, 1e-3), 1.0));
-            cornerSamples[c] = sampler.at(flip(p), glm::normalize(normalToSource * n), o);
+            cornerSamples[c] = middle.triangle != geo::kInvalid ? sampler.along(flip(p), middle, 0.1 * radius)
+                                                                 : sampler.at(flip(p), glm::normalize(normalToSource * n), o);
         });
     });
 
@@ -313,17 +489,25 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
         guided.uvs = uv::guidedUvs(src, dst, mirror * toSource, g);
         if (o.sourceUvSet < 0)
             for (int set = 1; set < 8; ++set)
-                transferCornerLayer<glm::vec2>(src, dst, geo::attr::uvName(set), cornerSamples, sampler);
+                transferCornerLayer<glm::vec2>(src, dst, geo::attr::uvName(set), cornerSamples);
     }
     else if (o.uvs && o.sourceUvSet >= 0)
-        transferCornerLayer<glm::vec2>(src, dst, geo::attr::uvName(o.sourceUvSet), cornerSamples, sampler,
-                                       geo::attr::uvName(o.targetUvSet >= 0 ? o.targetUvSet : o.sourceUvSet));
+    {
+        const std::string to = geo::attr::uvName(o.targetUvSet >= 0 ? o.targetUvSet : o.sourceUvSet);
+        transferCornerLayer<glm::vec2>(src, dst, geo::attr::uvName(o.sourceUvSet), cornerSamples, to);
+        if (o.space != TransferSpace::Uv)
+            weldSampledUvs(dst, to, cornerSamples);
+    }
     else if (o.uvs)
         for (int set = 0; set < 8; ++set)
-            transferCornerLayer<glm::vec2>(src, dst, geo::attr::uvName(set), cornerSamples, sampler);
+        {
+            transferCornerLayer<glm::vec2>(src, dst, geo::attr::uvName(set), cornerSamples);
+            if (o.space != TransferSpace::Uv && !src.cornerAttrs().get<glm::vec2>(geo::attr::uvName(set)).empty())
+                weldSampledUvs(dst, geo::attr::uvName(set), cornerSamples);
+        }
     for (const auto& [from, to] : colorPairs)
     {
-        transferCornerLayer<glm::vec4>(src, dst, geo::colors::layerName(from), cornerSamples, sampler, geo::colors::layerName(to));
+        transferCornerLayer<glm::vec4>(src, dst, geo::colors::layerName(from), cornerSamples, geo::colors::layerName(to));
         geo::colors::settle(dst, to);
     }
     if (o.normals)
@@ -334,7 +518,7 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
             const SurfaceSample& s = cornerSamples[c];
             if (s.triangle == geo::kInvalid || !dst.cornerValid(c))
                 return;
-            glm::dvec3 n(blend<glm::vec3>(srcNormals, sampler.corners(s.triangle), s.bary));
+            glm::dvec3 n(blend<glm::vec3>(srcNormals, s.corners, s.bary));
             if (o.flipAxis >= 0)
                 n[o.flipAxis] = -n[o.flipAxis];
             to[c] = glm::vec3(glm::normalize(normalToTarget * n));
@@ -345,10 +529,10 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
         if (const geo::Attribute* a = src.cornerAttrs().find(name))
             switch (a->type())
             {
-            case geo::AttrType::Float: transferCornerLayer<float>(src, dst, name, cornerSamples, sampler); break;
-            case geo::AttrType::Float2: transferCornerLayer<glm::vec2>(src, dst, name, cornerSamples, sampler); break;
-            case geo::AttrType::Float3: transferCornerLayer<glm::vec3>(src, dst, name, cornerSamples, sampler); break;
-            case geo::AttrType::Float4: transferCornerLayer<glm::vec4>(src, dst, name, cornerSamples, sampler); break;
+            case geo::AttrType::Float: transferCornerLayer<float>(src, dst, name, cornerSamples); break;
+            case geo::AttrType::Float2: transferCornerLayer<glm::vec2>(src, dst, name, cornerSamples); break;
+            case geo::AttrType::Float3: transferCornerLayer<glm::vec3>(src, dst, name, cornerSamples); break;
+            case geo::AttrType::Float4: transferCornerLayer<glm::vec4>(src, dst, name, cornerSamples); break;
             default: break;
             }
     }
@@ -356,22 +540,26 @@ void transfer(const geo::Mesh& src, const glm::dmat4& srcWorld, geo::Mesh& dst, 
     {
         // Points sample at themselves; the result goes back into the target's space.
         glm::dmat4 fromSource = glm::inverse(toSource);
+        std::vector<uint8_t> pointOn(dst.pointCapacity(), o.faceMask.empty());
+        for (Index f = 0; f < dst.faceCapacity() && !o.faceMask.empty(); ++f)
+            if (dst.faceValid(f) && !masked(o, f))
+                dst.forEachFaceCorner(f, [&](Index c) { pointOn[dst.cornerPoint(c)] = 1; });
         std::vector<glm::dvec3> moved(dst.pointCapacity());
         tbb::parallel_for(Index(0), dst.pointCapacity(), [&](Index p) {
-            if (!dst.pointValid(p))
+            if (!dst.pointValid(p) || !pointOn[p])
                 return;
             glm::dvec3 at = glm::dvec3(toSource * glm::dvec4(dst.position(p), 1.0));
             SurfaceSample s = sampler.at(flip(at), glm::normalize(normalToSource * glm::dvec3(dstNormals[p])), o);
             moved[p] = dst.position(p);
             if (s.triangle == geo::kInvalid)
                 return;
-            auto c = sampler.corners(s.triangle);
+            const auto& c = s.corners;
             glm::dvec3 q = src.position(src.cornerPoint(c[0])) * s.bary.x + src.position(src.cornerPoint(c[1])) * s.bary.y +
                            src.position(src.cornerPoint(c[2])) * s.bary.z;
             moved[p] = glm::dvec3(fromSource * glm::dvec4(flip(q), 1.0));
         });
         for (Index p = 0; p < dst.pointCapacity(); ++p)
-            if (dst.pointValid(p))
+            if (dst.pointValid(p) && pointOn[p])
                 dst.setPosition(p, moved[p]);
     }
     if (stats)
@@ -558,6 +746,32 @@ void softFoliageNormals(geo::Mesh& mesh, double mix, bool dome, int up)
     }
 }
 
+/** The target faces a baked transfer writes: the faces flag, else the target's component selection; empty for all. */
+std::vector<uint8_t> faceMask(Graph& g, const Node& target, const geo::Mesh& mesh, const Args& a)
+{
+    std::vector<Index> faces;
+    if (a.has("faces"))
+        faces = a.flags["faces"].get<std::vector<Index>>();
+    else if (const ComponentMode mode = components::mode(); mode != ComponentMode::Object)
+    {
+        const components::Ids& sel = components::selected(target.id(), mode);
+        MeshPtr cage = sel.empty() ? nullptr : modifiers::cage(g, target.id());
+        if (!cage)
+            return {};
+        if (cage->faceCapacity() != mesh.faceCapacity())
+            throw CommandError("transferAttributes: " + target.name() + " has modifiers that change its faces, so its selected faces "
+                               "can't be matched. Pass faces, or clear the selection.");
+        faces = components::convert(*cage, mode, sel, ComponentMode::Face);
+    }
+    if (faces.empty())
+        return {};
+    std::vector<uint8_t> mask(mesh.faceCapacity(), 0);
+    for (Index f : faces)
+        if (f < mask.size())
+            mask[f] = 1;
+    return mask;
+}
+
 /** Connects source's outMesh and worldMatrix into the modifier and stores the target's current world matrix. */
 void connectSource(Graph& g, Node& mod, Node& source)
 {
@@ -578,8 +792,8 @@ void registerTransferModifier()
     NodeType t;
     t.name = "transferAttributesModifier";
     t.icon = "transfer";
-    t.doc = "Transfer Attributes kept live: copies UVs, normals, color sets, positions or named layers from a source mesh, so "
-            "editing or moving the source updates this mesh without baking. Apply bakes the result.";
+    t.doc = "Live Transfer Attributes. It copies UVs, normals, color sets, positions or named layers from a source mesh. "
+            "Editing or moving the source updates this mesh without baking. Apply bakes the result.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         param("enabled", PlugType::Bool, true, "Turn the modifier off without removing it."),
@@ -603,19 +817,19 @@ void registerTransferModifier()
               kSpaceNames),
         param("searchMethod", PlugType::Enum, int64_t(0), "closest point, or along the normal (falling back to closest).", kSearchNames),
         param("keepShape", PlugType::Bool, false,
-              "Guided: keep each island's shape as transferred (trim sheets, hand-laid strips) instead of relaxing it; islands that "
+              "Guided: keep each island's shape as transferred (trim sheets, hand-laid strips) instead of relaxing it. Islands that "
               "fold are still unwrapped."),
         param("separateUnmatched", PlugType::Bool, true,
               "Guided: faces with nothing like them on the source (a cap where the source is open) become islands of their own "
-              "beside the layout; off, they join the island next to them."),
-        limitedTransferParam(param("maxDistance", PlugType::Float, -1.0, "Ignore matches farther than this, cm; negative is unlimited."), -1.0, {}),
+              "beside the layout. When off, they join the island next to them."),
+        limitedTransferParam(param("maxDistance", PlugType::Float, -1.0, "Ignore matches farther than this, cm. Negative is unlimited."), -1.0, {}),
         param("flip", PlugType::Enum, int64_t(0), "Mirror the lookup across the source's x, y or z axis (symmetry).", kFlipNames),
-        limitedTransferParam(param("sourceUvSet", PlugType::Int, int64_t(-1), "Transfer only this UV set, 0 to 7; -1 transfers every set."), -1.0, 7.0),
-        limitedTransferParam(param("targetUvSet", PlugType::Int, int64_t(-1), "Write the source UV set into this set; -1 keeps its index."), -1.0, 7.0),
+        limitedTransferParam(param("sourceUvSet", PlugType::Int, int64_t(-1), "Transfer only this UV set, 0 to 7. -1 transfers every set."), -1.0, 7.0),
+        limitedTransferParam(param("targetUvSet", PlugType::Int, int64_t(-1), "Write the source UV set into this set. -1 keeps its index."), -1.0, 7.0),
         {.name = "sourceColorSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Transfer only this color set; empty transfers every set."},
+         .doc = "Transfer only this color set. Leave empty to transfer every set."},
         {.name = "targetColorSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Write the source color set into this set; empty keeps its name."},
+         .doc = "Write the source color set into this set. Leave empty to keep its name."},
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
         {.name = "cacheBuilds", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrOutput | AttrHidden,
          .doc = "How many times the source's lookup tree was built."},
@@ -637,9 +851,9 @@ void registerTransferCommands()
         .name = "transferAttributes",
         .doc = "Copy UVs, normals, color sets, positions or named attributes from the first object to "
                "the others, sampling in world, object, component (same topology) or uv space, by closest point or along normals. "
-               "guided is for similar but different pieces anywhere in the scene: each target is fitted onto the source and its UVs are "
-               "rebuilt from the source's islands (seams carried over, each island unwrapped and fitted onto its source island). "
-               "live=True adds a transferAttributes modifier to each target instead of baking, so the targets follow the source.",
+               "Guided is for similar but different pieces anywhere in the scene. Each target is fitted onto the source and its UVs are "
+               "rebuilt from the source's islands (seams copied over, each island unwrapped and fitted onto its source island). "
+               "Use live=True to add a transferAttributes modifier to each target instead of baking, so the targets follow the source.",
         .positionalDoc = "source targets...",
         .flags = {
             {"uvs", "", T::Bool, true, "Every UV set."},
@@ -651,17 +865,20 @@ void registerTransferCommands()
             {"sampleSpace", "", T::String, "world", "world, object, component, uv or guided.", {"world", "object", "component", "uv", "guided"}},
             {"searchMethod", "", T::String, "closest", "closest or normal.", {"closest", "normal"}},
             {"keepShape", "", T::Bool, false,
-             "Guided: keep each island's shape as transferred instead of relaxing it (trim sheets); islands that fold are still unwrapped."},
+             "Guided: keep each island's shape as transferred instead of relaxing it (trim sheets). Islands that fold are still unwrapped."},
             {"separateUnmatched", "", T::Bool, true,
-             "Guided: faces with nothing like them on the source become islands of their own beside the layout; off, they join the "
+             "Guided: faces with nothing like them on the source become islands of their own beside the layout. When off, they join the "
              "island next to them."},
-            {"maxDistance", "", T::Float, -1.0, "Ignore matches farther than this (cm); negative is unlimited.", {}, {}, -1.0},
+            {"maxDistance", "", T::Float, -1.0, "Ignore matches farther than this (cm). Negative is unlimited.", {}, {}, -1.0},
             {"flip", "", T::String, "none", "Mirror the lookup across the source's x, y or z axis.", {"none", "x", "y", "z"}},
             {"sourceUvSet", "", T::Int, -1, "Transfer only this UV set (0-7); -1 transfers every set.", {}, {}, -1.0, 7.0},
             {"targetUvSet", "", T::Int, -1, "Write the source UV set into this target set; -1 keeps its index.", {}, {}, -1.0, 7.0},
-            {"sourceColorSet", "", T::String, "", "Transfer only this color set; empty transfers every set."},
-            {"targetColorSet", "", T::String, "", "Write the source color set into this target set; empty keeps its name."},
+            {"sourceColorSet", "", T::String, "", "Transfer only this color set. Leave empty to transfer every set."},
+            {"targetColorSet", "", T::String, "", "Write the source color set into this target set. Leave empty to keep its name."},
             {"live", "", T::Bool, false, "Add a live transfer modifier (follows the source) instead of baking. Returns the modifiers."},
+            {"faces", "", T::List, nullptr,
+             "Target face ids to transfer onto, leaving the rest as they are. Without it, a target's selected faces (or vertices or "
+             "edges, as the faces they touch) are used, else every face."},
         },
         .run = [](const Args& a) -> json {
             auto objs = a.objects();
@@ -741,6 +958,15 @@ void registerTransferCommands()
                 if (!current)
                     continue;
                 geo::Mesh target = *current;
+                o.faceMask = faceMask(g, dstNode, target, a);
+                if (!o.faceMask.empty() && o.space == TransferSpace::Guided && o.uvs)
+                    log::warn("{}: guided transfer rebuilds uvs on the whole mesh, so the face selection applies only to the other "
+                              "attributes",
+                              dstNode.name());
+                if (o.space == TransferSpace::Component && (target.numPoints() != source.numPoints() || target.numFaces() != source.numFaces()))
+                    log::warn("{}: {} points and {} faces against the source's {} and {}, so component space copies onto the wrong "
+                              "components. Use object or world space.",
+                              dstNode.name(), target.numPoints(), target.numFaces(), source.numPoints(), source.numFaces());
                 GuidedStats stats;
                 transfer(source, srcWorld, target, dstNode.as<glm::dmat4>(Transform::kWorldMatrix), o, nullptr, &stats);
                 if (o.space == TransferSpace::Guided)

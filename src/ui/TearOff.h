@@ -17,6 +17,8 @@
 
 class QDockWidget;
 class QMainWindow;
+class QHBoxLayout;
+class QScrollArea;
 class QVBoxLayout;
 
 /**
@@ -85,25 +87,40 @@ public:
     /** section: show only the rows under the separator with that title, up to the next titled one. */
     explicit TearOffPanel(QMenu* menu, const QString& section = {}, QWidget* parent = nullptr);
     QMenu* menu() const;
-    /** Big enough to show every row without scrolling. */
+    /** Big enough to show every row in one column without scrolling. */
     QSize preferredSize() const;
+    /** The size with its rows in as many columns as it takes to keep it no taller than maxHeight. */
+    QSize sizeFor(int maxHeight) const;
+    /** How many columns the rows are laid out in now. */
+    int columnCount() const;
     /** Re-runs the menu's aboutToShow, which refreshes check states and fills menus built on show. */
     void refresh();
 
 protected:
     bool eventFilter(QObject* obj, QEvent* e) override;
     void enterEvent(QEnterEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
     void scheduleRebuild();
+    void scheduleReflow();
     void rebuild();
+    /** Puts the rows in columns that fit the visible height, each starting at a section where it can. */
+    void reflow();
+    std::vector<std::vector<int>> rowGroups() const;
 
     QPointer<QMenu> mMenu;
     QString mSection;
     QWidget* mBody = nullptr;
-    QVBoxLayout* mRows = nullptr;
+    QScrollArea* mScroll = nullptr;
+    QHBoxLayout* mColumns = nullptr;
+    std::vector<QWidget*> mItems;     // rows and section separators, in menu order
+    std::vector<bool> mStartsGroup;   // the item is a separator, which starts a section
+    std::vector<int> mBreaks{-1};     // the item index each column after the first starts at
     std::vector<QAction*> mShown;
     bool mRebuildQueued = false;
+    bool mReflowQueued = false;
     QPoint mPressPos;
 };
 } // namespace lila::ui::tearoff

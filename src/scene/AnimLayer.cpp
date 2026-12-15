@@ -1254,7 +1254,7 @@ void registerLayerTypes()
     base.doc = "Blends one animation layer (inputB) over everything below it (inputA) for one channel.";
     base.ownAttrs = {
         {.name = "weight", .shortName = "w", .type = PlugType::Float, .defaultValue = 1.0, .flags = stored | AttrKeyable,
-         .doc = "How much of inputB; driven by the layer, or keyable on a constraint blend.", .minValue = 0.0, .maxValue = 1.0},
+         .doc = "How much of inputB. Driven by the layer, or keyable on a constraint blend.", .minValue = 0.0, .maxValue = 1.0},
         {.name = "mode", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = stored, .enumNames = modes,
          .doc = "additive: A + B * weight. override: A blended toward B by weight."},
         {.name = "accumulation", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = stored, .enumNames = accs,
@@ -1300,7 +1300,7 @@ void registerLayerTypes()
         {.name = "solo", .type = PlugType::Bool, .defaultValue = false, .flags = stored, .doc = "Mute every layer that isn't soloed."},
         {.name = "lock", .type = PlugType::Bool, .defaultValue = false, .flags = stored, .doc = "Refuse keys and membership changes."},
         {.name = "mode", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = stored, .enumNames = modes,
-         .doc = "additive adds on top of the layers below; override replaces them by weight."},
+         .doc = "additive adds on top of the layers below, override replaces them by weight."},
         {.name = "rotationAccumulation", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = stored, .enumNames = accs,
          .doc = "Blend rotations as quaternions or per-axis Euler."},
         {.name = "order", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = stored | AttrHidden, .doc = "Position in the stack, 0 at the bottom."},
@@ -1308,7 +1308,7 @@ void registerLayerTypes()
         {.name = "soloMuted", .type = PlugType::Bool, .defaultValue = false, .flags = stored | AttrHidden,
          .doc = "Another layer is soloed."},
         {.name = "outWeight", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrOutput,
-         .doc = "Weight after mute and solo; drives the layer's blends."},
+         .doc = "Weight after mute and solo. Drives the layer's blends."},
     };
     layer.create = [] { return std::make_unique<LayerNode>(); };
     types::registerType(std::move(layer));
@@ -1346,7 +1346,7 @@ void registerLayerCommands()
 
     ops::registerCommand({
         .name = "deleteAnimLayer",
-        .doc = "Delete animation layers with their curves; their members lose what the layers added.",
+        .doc = "Delete animation layers with their curves. Their members lose what the layers added.",
         .positionalDoc = "layers",
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -1367,7 +1367,7 @@ void registerLayerCommands()
             Graph& g = Graph::current();
             NodeId l = layerArg(g, a, "addAnimLayerMembers");
             if (!l)
-                throw CommandError("addAnimLayerMembers: the base animation has no members; name a layer");
+                throw CommandError("addAnimLayerMembers: the base animation has no members. Name a layer");
             if (g.node(l)->as<bool>(LayerNode::kLock))
                 throw CommandError("addAnimLayerMembers: " + g.node(l)->path() + " is locked");
             int added = 0;

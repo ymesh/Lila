@@ -42,7 +42,7 @@ QLabel* scrubLabel(const QString& text, QDoubleSpinBox* spin, QWidget* parent)
     label->setBuddy(spin);
     label->setCursor(Qt::SizeHorCursor);
     label->setProperty("lilaScrubsBuddy", true);
-    setUsageHint(label, "Drag sideways to scrub; Ctrl for fine steps, Shift for coarse; middle-drag up or down to pick the step");
+    setUsageHint(label, "Drag sideways to scrub, with Ctrl for fine steps or Shift for coarse. Middle-drag up or down to pick the step");
     return label;
 }
 

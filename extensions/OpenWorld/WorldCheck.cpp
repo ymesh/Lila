@@ -513,7 +513,7 @@ json checkWorld(const WorldRef* w, const json& options)
             }
         }
         if (floating > 200 || buried > 200)
-            notes.push_back(std::to_string(floating) + " floating and " + std::to_string(buried) + " buried props; the first 200 of each are listed");
+            notes.push_back(std::to_string(floating) + " floating and " + std::to_string(buried) + " buried props, with the first 200 of each listed");
     }
 
     children["slots"] = {{"seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - tSlots).count()}};
@@ -902,7 +902,7 @@ json writeWorldMap(const WorldRef* w, const json& options)
                       {"size", {W, H}},
                       {"bounds", {{"min", ptJson(lo)}, {"max", ptJson(lo + ext)}}},
                       {"cmPerPixel", cmPerPixel},
-                      {"pixel", "px = (x - bounds.min[0]) / cmPerPixel, py = (z - bounds.min[1]) / cmPerPixel; row 0 is the lowest z (north, -Z, at the top)"},
+                      {"pixel", "px = (x - bounds.min[0]) / cmPerPixel, py = (z - bounds.min[1]) / cmPerPixel. Row 0 is the lowest z (north, -Z, at the top)"},
                       {"districts", districts},
                       {"zones", zonesOut},
                       {"settlements", settlementsOut},
@@ -923,13 +923,14 @@ void registerCheckCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "worldCheck",
-        .doc = "Check a whole world at once: every part's own check (terrainCheck with waterCheck, remixCheck, settlementCheck per "
-               "settlement, buildingCheck, siteCheck, zoneCheck per zone set, the slot report's orphans and duplicates) plus what only "
-               "the whole world shows: real brand or place names in any output text (names, signs, zones, sites), buildings over water or "
-               "a road surface, ground props floating above or buried under the terrain, buildings made before their settlement last "
-               "changed (buildingRefresh), interiors without an entry, unreachable boat channels and lanes, zone gaps and numbered zone "
-               "names. placeholders is swap progress: slots still on placeholders by type. report=True lists the issues in the "
-               "Validation panel with select and fix scripts where there is one. Returns ok (no warnings or errors), counts by kind, "
+        .doc = "Check a whole world at once. It runs every part's own check (terrainCheck with waterCheck, remixCheck, settlementCheck per "
+               "settlement, buildingCheck, siteCheck, zoneCheck per zone set, the slot report's orphans and duplicates). It also checks "
+               "what only shows across the world. That is real brand or place names in any output text (names, signs, zones, sites), "
+               "buildings over water or a road surface, and ground props floating above or buried under the terrain. It finds buildings "
+               "made before their settlement last changed (buildingRefresh) and interiors without an entry. It also finds unreachable "
+               "boat channels and lanes, zone gaps and numbered zone names. The placeholders are swap progress, the slots still on "
+               "placeholders by type. With report=True the issues are listed in the Validation panel with select "
+               "and fix scripts where there is one. Returns ok (no warnings or errors), counts by kind, "
                "issues, each child's summary and the placeholders.",
         .positionalDoc = "world node or name (default the only world, else the scene)",
         .flags = {{"report", "rp", T::Bool, false, "Also list the issues in the Validation panel."},
@@ -971,14 +972,15 @@ void registerCheckCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "worldMap",
-        .doc = "Write the whole map as one image plus JSON for an in-game map: the terrain tinted by height and hill shaded, water by "
-               "depth, road surfaces, district colours (zone sets' district layers, else each settlement's districts), OSM roads, rivers "
-               "and coast, points of interest and sites as markers. The JSON (format lila.worldMap) carries the bounds and the pixel "
-               "mapping, districts with colours and label points, every zone layer's polygons, settlements, sites, POIs, roads and water "
-               "lines in world cm, so a game can draw its own labels. Returns the files and counts.",
+        .doc = "Write the whole map as one image plus JSON for an in-game map. The image has the terrain tinted by height and hill shaded, "
+               "water by depth, and road surfaces. District colours come from zone sets' district layers, else each settlement's "
+               "districts. OSM roads, rivers and coast are drawn, with points of interest and sites as markers. The JSON (format "
+               "lila.worldMap) has the bounds and pixel mapping, and districts with colours and label points. It also has every zone "
+               "layer's polygons and the settlements, sites, POIs, roads and water lines. All are in world cm, so a game can draw its "
+               "own labels. Returns the files and counts.",
         .positionalDoc = "world node or name (default the only world, else the only terrain)",
         .flags = {{"resolution", "r", T::Int, 2048, "Image width, pixels.", {}, {}, 64.0, 8192.0},
-                  {"folder", "f", T::String, nullptr, "Output folder; default the workspace's openworld/world/<name>/map."}},
+                  {"folder", "f", T::String, nullptr, "Output folder. Defaults to the workspace's openworld/world/<name>/map."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const std::string name = a.positional.empty() || !a.positional[0].is_string() ? std::string() : a.positional[0].get<std::string>();

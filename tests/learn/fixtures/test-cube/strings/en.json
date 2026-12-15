@@ -1,0 +1,25 @@
+{
+  "chapters": {
+    "ch1": "Model",
+    "ch2": "UVs"
+  },
+  "steps": {
+    "s1": {
+      "hints": [],
+      "text": "Make a cube with {action:create.cube}.",
+      "title": "Make a cube"
+    },
+    "s2": {
+      "hints": [],
+      "text": "Pick the top face and extrude it with {action:mesh.extrude}.",
+      "title": "Extrude the top"
+    },
+    "s3": {
+      "hints": [],
+      "text": "Cut seams and unwrap with {action:uv.unwrap}.",
+      "title": "Unwrap it"
+    }
+  },
+  "summary": "A cube, an extrude and an unwrap: the pipeline's test lesson.",
+  "title": "Test Cube"
+}

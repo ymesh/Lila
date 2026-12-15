@@ -10,6 +10,7 @@
 #include "scene/MeshNodes.h"
 
 #include <cmath>
+#include <set>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -54,6 +55,179 @@ TEST_CASE("polyInsertLoop spreads several loops round fraction under symmetry")
     run("polyInsertLoop", {{"count", 2}, {"fraction", 0.3}, {"spacing", 0.5}});
     CHECK(faces(plane) == 8);
     CHECK(run("symmetryCheck", {{"args", {plane}}})[plane]["unmatched"].get<int>() == 0);
+}
+
+namespace
+{
+scene::MeshPtr loopMesh(const std::string& m)
+{
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    return g.find(m)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+}
+
+/** The edge from a to b, and whether a is its second point. */
+std::pair<int, bool> loopEdgeFrom(const std::string& name, const glm::dvec3& a, const glm::dvec3& b)
+{
+    const scene::MeshPtr m = loopMesh(name);
+    for (geo::Index e = 0; e < m->edgeCapacity(); ++e)
+        if (m->edgeValid(e))
+            for (int k = 0; k < 2; ++k)
+                if (glm::distance(m->position(m->edgePoint(e, k)), a) < 1e-4 && glm::distance(m->position(m->edgePoint(e, 1 - k)), b) < 1e-4)
+                    return {int(e), k == 1};
+    return {-1, false};
+}
+
+bool loopHasPoint(const std::string& name, const glm::dvec3& p)
+{
+    const scene::MeshPtr m = loopMesh(name);
+    for (geo::Index i = 0; i < m->pointCapacity(); ++i)
+        if (m->pointValid(i) && glm::distance(m->position(i), p) < 1e-4)
+            return true;
+    return false;
+}
+
+/** The faces' summed area, each of which must be a real face. */
+double loopArea(const std::string& name)
+{
+    const scene::MeshPtr m = loopMesh(name);
+    double area = 0.0;
+    for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+        if (m->faceValid(f))
+        {
+            const std::vector<geo::Index> p = m->facePoints(f);
+            CHECK(p.size() >= 3);
+            glm::dvec3 a(0.0);
+            for (size_t i = 0; i < p.size(); ++i)
+                a += glm::cross(m->position(p[i]), m->position(p[(i + 1) % p.size()]));
+            CHECK(glm::length(a) > 1e-3);
+            area += glm::length(a) * 0.5;
+        }
+    return area;
+}
+
+int loopUnmatched(const std::string& m) { return run("symmetryCheck", {{"args", {m}}})[m]["unmatched"].get<int>(); }
+
+std::string loopPlane(int x, int z)
+{
+    run("newScene");
+    return run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", x}, {"subdivisionsZ", z}, {"generator", false}})[0];
+}
+
+void loopAtDistance(const std::string& m, std::pair<int, bool> e, double d)
+{
+    REQUIRE(e.first >= 0);
+    run("polyInsertLoop", {{"mesh", m}, {"edge", e.first}, {"mode", "equalDistance"}, {"distance", d}, {"fromEnd", e.second}});
+}
+} // namespace
+
+TEST_CASE("polyInsertLoop equalDistance mirrors its loop")
+{
+    const std::string p = loopPlane(4, 1);
+    run("setSymmetry", {{"args", {p}}, {"axis", "x"}});
+    loopAtDistance(p, loopEdgeFrom(p, {50, 0, -50}, {25, 0, -50}), 5.0);
+    CHECK(faces(p) == 6);
+    for (double x : {45.0, -45.0})
+        for (double z : {-50.0, 50.0})
+            CHECK(loopHasPoint(p, {x, 0, z}));
+    CHECK(loopUnmatched(p) == 0);
+    CHECK(loopArea(p) == doctest::Approx(10000.0));
+    run("undo");
+    CHECK(faces(p) == 4);
+}
+
+TEST_CASE("polyInsertLoop equalDistance on a ring that crosses the mirror plane")
+{
+    for (double d : {20.0, 50.0, 80.0})
+    {
+        CAPTURE(d);
+        const std::string p = loopPlane(1, 2);
+        run("setSymmetry", {{"args", {p}}, {"axis", "x"}});
+        loopAtDistance(p, loopEdgeFrom(p, {-50, 0, 0}, {50, 0, 0}), d);
+        CHECK(faces(p) == (d == 50.0 ? 4 : 6));
+        for (double z : {-50.0, 0.0, 50.0})
+            for (double x : {d - 50.0, 50.0 - d})
+                CHECK(loopHasPoint(p, {x, 0, z}));
+        CHECK(loopUnmatched(p) == 0);
+        CHECK(loopArea(p) == doctest::Approx(10000.0));
+    }
+}
+
+TEST_CASE("polyInsertLoop equalDistance across the plane where the two loops cross or run past the short edge")
+{
+    // The edges across the plane are 100, 100 and 40 long.
+    for (double d : {10.0, 30.0, 45.0})
+    {
+        CAPTURE(d);
+        const std::string p = loopPlane(1, 2);
+        json pts = run("meshData", {{"args", {p}}, {"base", true}})["points"];
+        for (json& q : pts)
+            if (q[2].get<double>() > 49.0)
+                q[0] = q[0].get<double>() * 0.4;
+        run("setMeshPoints", {{"args", {p}}, {"points", pts}});
+        run("setSymmetry", {{"args", {p}}, {"axis", "x"}});
+        loopAtDistance(p, loopEdgeFrom(p, {-50, 0, 0}, {50, 0, 0}), d);
+        CHECK(loopUnmatched(p) == 0);
+        CHECK(loopArea(p) == doctest::Approx(50.0 * 100.0 + 50.0 * 70.0));
+        // Each face's image is a face too: matching points alone would miss a loop missing on one side.
+        const scene::MeshPtr m = loopMesh(p);
+        std::set<std::set<std::pair<long, long>>> all;
+        auto corners = [&](geo::Index f, double flip) {
+            std::set<std::pair<long, long>> out;
+            for (geo::Index q : m->facePoints(f))
+                out.insert({std::lround(m->position(q).x * flip * 1000.0), std::lround(m->position(q).z * 1000.0)});
+            return out;
+        };
+        for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+                all.insert(corners(f, 1.0));
+        for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+                CHECK(all.contains(corners(f, -1.0)));
+    }
+}
+
+TEST_CASE("polyInsertLoop equalDistance follows radial symmetry")
+{
+    run("newScene");
+    const std::string c = run("polyCylinder", {{"generator", false}})[0];
+    run("setSymmetry", {{"args", {c}}, {"axis", "radial"}, {"radialAxis", "y"}, {"count", 4}});
+    geo::Index side = geo::kInvalid;
+    {
+        const scene::MeshPtr m = loopMesh(c);
+        for (geo::Index e = 0; e < m->edgeCapacity() && side == geo::kInvalid; ++e)
+            if (m->edgeValid(e) && std::abs(m->position(m->edgePoint(e, 0)).y - m->position(m->edgePoint(e, 1)).y) > 1.0)
+                side = e;
+    }
+    const size_t before = faces(c);
+    const double area = loopArea(c);
+    loopAtDistance(c, {int(side), false}, 1.0);
+    CHECK(faces(c) > before);
+    CHECK(loopUnmatched(c) == 0);
+    CHECK(loopArea(c) == doctest::Approx(area));
+}
+
+TEST_CASE("polyInsertLoop and polyKnife distances are cm on a scaled object")
+{
+    for (const char* command : {"polyInsertLoop", "polyKnife"})
+        for (bool mirror : {false, true})
+        {
+            CAPTURE(command);
+            CAPTURE(mirror);
+            const std::string p = loopPlane(4, 1);
+            run("setAttr", {{"args", {p + ".scale", json::array({2.0, 1.0, 3.0})}}});
+            if (mirror)
+                run("setSymmetry", {{"args", {p}}, {"axis", "x"}});
+            // 10 cm in the world is 5 object units along x.
+            const auto e = loopEdgeFrom(p, {50, 0, -50}, {25, 0, -50});
+            if (std::string(command) == "polyKnife")
+                run("polyKnife", {{"mesh", p}, {"loopEdge", e.first}, {"distance", 10.0}, {"fromEnd", e.second}});
+            else
+                loopAtDistance(p, e, 10.0);
+            CHECK(loopHasPoint(p, {45, 0, -50}));
+            CHECK(loopHasPoint(p, {45, 0, 50}));
+            CHECK(loopHasPoint(p, {-45, 0, 50}) == mirror);
+        }
 }
 
 TEST_CASE("polyOffsetLoop and polyEditEdgeFlow are undoable edits")
@@ -227,6 +401,21 @@ TEST_CASE("polySplitRings in object mode splits the whole mesh")
     CHECK(points() == 18);
 }
 
+TEST_CASE("polySplitRings on edges: along beside them, across through their ring")
+{
+    run("newScene");
+    std::string plane = run("polyPlane", {{"width", 400.0}, {"depth", 100.0}, {"subdivisionsX", 4}, {"subdivisionsZ", 1}})[0];
+    run("selectMode", {{"args", {"edge"}}});
+    run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
+    run("polySplitRings");
+    CHECK(faces(plane) == 8);
+    run("undo");
+    run("selectMode", {{"args", {"edge"}}});
+    run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
+    run("polySplitRings", {{"direction", "across"}});
+    CHECK(faces(plane) == 5);
+}
+
 TEST_CASE("splitRings modifier splits live, on the selection or the whole mesh")
 {
     run("newScene");
@@ -242,7 +431,7 @@ TEST_CASE("splitRings modifier splits live, on the selection or the whole mesh")
 
     run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
     run("addModifier", {{"args", {plane}}, {"kind", "splitRings"}});
-    CHECK(faces(plane) == 5);
+    CHECK(faces(plane) == 8);
 }
 
 TEST_CASE("splitRings modifier selection can be edited, applied and cancelled")
@@ -260,18 +449,18 @@ TEST_CASE("splitRings modifier selection can be edited, applied and cancelled")
     CHECK(run("componentSelection")[plane]["faces"].size() == 4);
     run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
     run("splitRingsApplySelection", {{"args", {plane}}});
-    CHECK(faces(plane) == 5);
+    CHECK(faces(plane) == 8);
     CHECK(run("selectMode") == "object");
 
     run("splitRingsEditSelection", {{"args", {plane}}});
     CHECK(run("componentSelection")[plane]["edges"] == json::array({0}));
     run("selectComponents", {{"args", {plane}}, {"edges", {1, 2}}});
     run("splitRingsCancelSelection", {{"args", {plane}}});
-    CHECK(faces(plane) == 5);
+    CHECK(faces(plane) == 8);
 
     run("splitRingsEditSelection", {{"args", {plane}}});
     run("selectMode", {{"args", {"object"}}});
     CHECK_THROWS(run("splitRingsApplySelection", {{"args", {plane}}}));
     run("splitRingsCancelSelection", {{"args", {plane}}});
-    CHECK(faces(plane) == 5);
+    CHECK(faces(plane) == 8);
 }

@@ -259,7 +259,7 @@ void registerCommands()
                "Returns {enabled, set, snapshot, against, wipe}.",
         .positionalDoc = "texture set",
         .flags = {{"enable", "e", T::Bool, nullptr, "On or off."},
-                  {"snapshot", "s", T::String, nullptr, "The snapshot on the left; the newest when left out."},
+                  {"snapshot", "s", T::String, nullptr, "The snapshot on the left. Defaults to the newest."},
                   {"against", "a", T::String, nullptr, "live, or another snapshot's name, on the right."},
                   {"wipe", "w", T::Float, nullptr, "Where the line sits across the view, 0 (all live) to 1 (all snapshot).", {}, {}, 0.0, 1.0}},
         .undoable = false,
@@ -290,7 +290,7 @@ void registerCommands()
                     if (all.empty())
                     {
                         st.on = false;
-                        throw CommandError("texCompare: " + st.set + " has no snapshot; take one with texSnapshot");
+                        throw CommandError("texCompare: " + st.set + " has no snapshot. Take one with texSnapshot");
                     }
                     st.snapshot = all.back()->name;
                 }
@@ -359,7 +359,7 @@ void registerActions()
                               log::warn("{}", e.what());
                           }
                       },
-                  .doc = "Wipe between the newest snapshot (left) and the live texture set (right); drag the line to move it.",
+                  .doc = "Wipe between the newest snapshot (left) and the live texture set (right). Drag the line to move it.",
                   .python = "texCompare(\"RockTex\", enable=True)",
                   .checked = [] { return state().on; },
                   .icon = "columns",

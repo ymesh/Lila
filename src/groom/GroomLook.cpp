@@ -129,7 +129,7 @@ void registerLookCommands()
     ops::registerCommand({
         .name = "groomLook",
         .doc = "Lists a groom's look nodes (the strands' Clump, Noise, Curl, Length, Cut and Width after they are interpolated) "
-               "with their number and on/off settings, or changes them: add one at the end, remove, toggle or set its params. "
+               "with their number and on/off settings. You can also add one at the end, remove it, toggle it or set its params. "
                "Returns the list.",
         .positionalDoc = "groom",
         .flags = {{"edit", "e", T::String, "list", "What to do.", {"list", "add", "remove", "toggle", "set"}},

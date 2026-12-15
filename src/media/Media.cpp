@@ -438,14 +438,14 @@ void registerMediaTypes()
     scene::NodeType t;
     t.name = "audio";
     t.icon = "music";
-    t.doc = "A sound file on the timeline: heard during playback and scrubbing, drawn as a waveform in the time slider.";
+    t.doc = "A sound file on the timeline. You hear it during playback and scrubbing, and the time slider shows its waveform.";
     t.ownAttrs = {
         {.name = "fileName", .type = PlugType::String, .defaultValue = std::string(), .flags = kStored | scene::AttrFile,
          .doc = "Sound file (WAV, MP3, OGG, FLAC, AAC, M4A, AIFF, OPUS) or the sound of a video. Relative paths resolve from the workspace root."},
         {.name = "track", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = kStored,
          .doc = "Sound track of a file with several (a video's dialogue and music), from 0.", .minValue = 0.0},
         {.name = "offset", .type = PlugType::Float, .defaultValue = 0.0, .flags = kStored,
-         .doc = "Frame the sound starts at (where Source Start plays); counted from the take's start while it belongs to takes."},
+         .doc = "Frame the sound starts at (where Source Start plays). It is counted from the take's start while it belongs to takes."},
         {.name = "sourceStart", .type = PlugType::Float, .defaultValue = 0.0, .flags = kStored,
          .doc = "Frame of the file where the sound starts: trims its head.", .minValue = 0.0},
         {.name = "sourceEnd", .type = PlugType::Float, .defaultValue = 0.0, .flags = kStored,
@@ -472,7 +472,7 @@ void registerMediaCommands()
                "Audio plays under the time slider during playback and scrubbing. With take, it belongs to that take: heard only "
                "while the take is active, its offset counted from the take's start.",
         .positionalDoc = "audio node to edit (omit to create one)",
-        .flags = {{"fileName", "f", T::String, nullptr, "Sound file; stored relative to the workspace root."},
+        .flags = {{"fileName", "f", T::String, nullptr, "Sound file, stored relative to the workspace root."},
                   {"track", "tr", T::Int, nullptr, "Sound track of a file with several, from 0.", {}, {}, 0.0},
                   {"offset", "o", T::Float, nullptr, "Frame the sound starts at."},
                   {"sourceStart", "ss", T::Float, nullptr, "Frame of the file the sound starts from.", {}, {}, 0.0},
@@ -575,7 +575,7 @@ void registerMediaCommands()
 
     ops::registerCommand({
         .name = "timeSliderSound",
-        .doc = "The sound the time slider plays and draws (Maya's Time Slider > Audio). Without sound, returns it; an empty "
+        .doc = "The sound the time slider plays and draws (Maya's Time Slider > Audio). Without sound, returns it. An empty "
                "sound plays every audio node of the active takes.",
         .flags = {{"sound", "s", T::String, nullptr, "Audio node to play alone, or empty for all."}},
         .run = [](const Args& a) -> json {
@@ -651,7 +651,7 @@ void registerMediaCommands()
         .doc = "Move audio nodes and image planes along the timeline by a number of frames: an audio node's offset, an "
                "image plane's start frame. Trims stay with the sound.",
         .positionalDoc = "audio nodes or image planes",
-        .flags = {{"frames", "f", T::Float, 0.0, "Frames to move by; negative moves earlier."}},
+        .flags = {{"frames", "f", T::Float, 0.0, "Frames to move by. Negative moves earlier."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             if (a.positional.empty())
@@ -679,12 +679,12 @@ void registerMediaCommands()
                "take, so they play only with it and line up from its start. Returns the nodes made.",
         .positionalDoc = "video or sound file",
         .flags = {nodeFlag({"camera", "c", T::String, "persp", "View or camera the video is seen through."}, "camera"),
-                  {"take", "t", T::String, nullptr, "Take the media belongs to; default the active one, empty for none."},
+                  {"take", "t", T::String, nullptr, "Take the media belongs to. Default: the active one. Leave empty for none."},
                   {"frame", "fr", T::Float, nullptr,
                    "Frame the footage starts on: default the take's first frame, or the playback start without a take."},
                   {"sound", "s", T::Bool, true, "Also make an audio node from a video's sound."},
                   {"track", "tr", T::Int, 0, "Sound track of a video with several, from 0.", {}, {}, 0.0},
-                  {"name", "n", T::String, nullptr, "Base name; default the file's."}},
+                  {"name", "n", T::String, nullptr, "Base name. Default: the file's."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
             Graph& g = Graph::current();

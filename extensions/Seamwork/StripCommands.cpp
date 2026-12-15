@@ -126,8 +126,8 @@ bool registerStripNodes(ext::Context& ctx)
     NodeType t;
     t.name = kStripType;
     t.icon = "road";
-    t.doc = "Ribbons along a seam node's contacts, lying on the ground, up the wall or both as a V, for grime and moss strips in "
-            "any renderer: UVs run along the length, vertex alpha fades across. Follows the contacts live.";
+    t.doc = "Ribbons along a seam node's contacts, for grime and moss strips in any renderer. They lie on the ground, up the wall "
+            "or both as a V. UVs run along the length and vertex alpha fades across. Follows the contacts live.";
     AttrDef side = sp("side", PlugType::Enum, int64_t(0), "Ground, wall, or both as a V.");
     side.enumNames = sideNames();
     AttrDef fall = sp("falloff", PlugType::Enum, int64_t(1), "How the alpha fades across.");
@@ -175,10 +175,10 @@ void registerStripCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "seamDecal",
         .doc = "Grime, moss or wet strips along a seam node's contacts.\n\n"
-               "decals='mesh' (default) makes a live strip mesh (seamStrip node) that works in every renderer, mobile forward "
-               "included: masked by default (blend='translucent' for soft edges), material slot LilaSeamStrip, which "
-               "M_LilaSeamStrip / MF_LilaSeamStrip render in Unreal. decals='dbuffer' sends decal actors to Unreal instead, a "
-               "desktop opt-in (desktop forward and deferred, not mobile). decals='actor' sends decal actors for mobile forward and "
+               "By default (decals='mesh') it makes a live strip mesh (seamStrip node) that works in every renderer, mobile forward "
+               "included: it is masked by default (blend='translucent' for soft edges) and has material slot LilaSeamStrip, which "
+               "M_LilaSeamStrip / MF_LilaSeamStrip render in Unreal. With decals='dbuffer' it sends decal actors to Unreal instead, a "
+               "desktop opt-in (desktop forward and deferred, not mobile). With decals='actor' it sends decal actors for mobile forward and "
                "needs ForwardLevelUp's clustered decals switched on, which LilaLink's rendererInfo must report.",
         .positionalDoc = "seam node",
         .flags = {{"side", "si", T::String, "ground", "Lay the strip on the ground, up the wall, or both as a V.", sideNames()},
@@ -261,7 +261,7 @@ void registerStripCommands(ext::Context& ctx)
                 const json clustered = info.result.value("forwardLevelUpSettings", json::object()).value("r.Mobile.ClusteredDecals", json());
                 if (!truthy(clustered))
                     throw CommandError(cmd + ": decals='actor' needs ForwardLevelUp's clustered decals (r.Mobile.ClusteredDecals 1), which this "
-                                             "Unreal reports off; use decals='mesh', which works everywhere, or 'dbuffer' for desktop only");
+                                             "Unreal reports off. Use decals='mesh', which works everywhere, or 'dbuffer' for desktop only");
             }
             else
                 out["note"] = "DBuffer decal actors render in desktop forward and deferred only, not on mobile";

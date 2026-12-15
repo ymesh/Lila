@@ -1,15 +1,24 @@
 #include "ui/MainWindowDetail.h"
+#include "ui/Apprentice.h"
 #include "ui/AchievementRules.h"
+#include "ui/BasicRenderer.h"
+#include "ui/SceneThumbs.h"
 #include "ui/FileDialog.h"
 #include "ui/FileDrop.h"
 #include "ui/Shelf.h"
+#include "ui/UnrealSendOptions.h"
 #include "ui/ViewportToast.h"
-#include "scene/Skin.h"
+#include "link/UnrealLink.h"
+#include "seq/MeshSequence.h"
 
 #include <QDragEnterEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QPushButton>
+
+#include <algorithm>
+#include <set>
 
 namespace lila::ui
 {
@@ -25,6 +34,20 @@ void toastIfNewer()
         return;
     viewportToast::showActive(QString("Saved by newer Lila %1. Saving here can lose data.").arg(QString::fromStdString(o.version)), 8000,
                               viewportToast::Kind::Error);
+}
+
+/** The Gaussian splat a node is or sits under, or null. */
+const scene::Node* splatHolding(const std::string& path)
+{
+    scene::Graph& g = scene::Graph::current();
+    for (const scene::Node* n = g.find(path); n;)
+    {
+        if (n->type().isA("gaussianSplat"))
+            return n;
+        const scene::NodeId up = g.parent(n->id());
+        n = up == scene::kNoNode ? nullptr : g.node(up);
+    }
+    return nullptr;
 }
 } // namespace
 
@@ -88,6 +111,7 @@ bool MainWindow::saveScene(bool saveAs, const std::filesystem::path& target)
     {
         ops::execute("saveScene", {{"args", {path.generic_string()}}}, CallSource::UI);
         addRecentFile(path);
+        ui::sceneThumbs::capture(path);
         vcs::markForAddIfNew(path);
         refreshSourceStatus();
         viewportToast::showActive("Saved " + QString::fromStdWString(path.filename().wstring()));
@@ -122,6 +146,7 @@ bool MainWindow::openScene(const std::filesystem::path& given)
     {
         io::translators::run(io::translators::Op::Open, path, json::object(), CallSource::UI);
         addRecentFile(path);
+        ui::sceneThumbs::captureIfStale(path);
         refreshSourceStatus();
         mViewports->frameUnlessRestored();
         problems.toast("Opened", QString::fromStdWString(path.filename().wstring()));
@@ -148,8 +173,13 @@ void MainWindow::reloadScene()
     if (io::modified())
     {
         bringToFront(this);
-        if (QMessageBox::question(this, "Reload Scene", "Discard unsaved changes and reload " + QString::fromStdString(io::displayName()) + " from disk?") !=
-            QMessageBox::Yes)
+        QMessageBox box(QMessageBox::Warning, "Reload Scene",
+                        QString::fromStdString(io::displayName()) + " has unsaved changes. Reloading it from disk loses them.", QMessageBox::Cancel, this);
+        QPushButton* discard = box.addButton("&Discard && Reload", QMessageBox::DestructiveRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.button(QMessageBox::Cancel)->setText("&Cancel");
+        box.exec();
+        if (box.clickedButton() != discard)
             return;
     }
     try
@@ -195,33 +225,51 @@ void MainWindow::incrementAndSave()
 
 void MainWindow::showVersions()
 {
-    auto* dialog = new VersionsDialog(io::currentPath(),
-                                      {[this] { return confirmDiscard(); },
-                                       [this] {
-                                           refreshSourceStatus();
-                                           mViewports->frameUnlessRestored();
-                                       }},
-                                      this);
+    // While a version is open, the list is still the one of the scene it came from.
+    const io::VersionSource& version = io::versionSource();
+    const std::filesystem::path scene = version.file.empty() ? io::currentPath() : version.scene;
+    if (auto* shown = findChild<VersionsDialog*>(); shown && shown->isVisible() && shown->scene() == scene)
+    {
+        shown->raise();
+        shown->activateWindow();
+        return;
+    }
+    auto* dialog = new VersionsDialog(
+        scene,
+        {.opened =
+             [this] {
+                 refreshSourceStatus();
+                 mViewports->frameUnlessRestored();
+             },
+         .restored = [](const QString& label) { viewportToast::showActive("Restored " + label + ". Save to keep it."); }},
+        this);
     dialog->show();
 }
 
 void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool showStartup)
 {
     const bool firstRun = themeChooserPending();
+    // Offscreen or scripted runs (test instances, agents) have nobody to answer a modal dialog, which would stall
+    // startup and every call queued behind it.
+    const char* noUi = std::getenv("LILA_CRASH_NO_UI");
+    const bool interactive = QGuiApplication::platformName() != "offscreen" && !(noUi && *noUi && *noUi != '0');
+    // A restart from here comes before recovery is read, so the next start still offers it.
     if (firstRun)
-        runFirstRunSetup(this);
+    {
+        if (runFirstRunSetup(this) && basicRenderer::restart())
+            return;
+    }
+    else if (interactive && basicRenderer::explainCrash(this))
+        return;
     std::vector<io::recovery::Candidate> candidates = io::recovery::findRecoverable(stale);
     io::recovery::keep(candidates);
     io::recovery::forget(stale);
     io::recovery::prune(PrefStore::get().value<int>("general", "/recovery/keepDays", 30));
     std::filesystem::path crashReport = pendingCrashReport(stale, !candidates.empty());
-    // Offscreen or scripted runs (test instances, agents) have nobody to answer a modal dialog, which would stall
-    // startup and every call queued behind it.
-    const char* noUi = std::getenv("LILA_CRASH_NO_UI");
-    if (QGuiApplication::platformName() == "offscreen" || (noUi && *noUi && *noUi != '0'))
+    if (!interactive)
     {
         if (!candidates.empty() || !crashReport.empty())
-            log::info("recovery: {} recoverable scene(s) kept, no dialog in a non-interactive run; File > Recovered Scenes opens them",
+            log::info("recovery: {} recoverable scene(s) kept without a dialog (non-interactive run). File > Recovered Scenes opens them",
                       candidates.size());
         candidates.clear();
         crashReport.clear();
@@ -269,14 +317,29 @@ void MainWindow::startup(const std::vector<io::recovery::Session>& stale, bool s
         return;
     if (io::sceneTemplate::apply())
         mViewports->frameUnlessRestored();
+    std::string startChoice = firstRun ? firstRunStartChoice() : std::string();
+    // A user from before the start page (or whose first run restarted for the renderer) sees it once, when it has the
+    // day-one lesson to offer.
+    if (startChoice.empty() && interactive && !PrefStore::get().value<bool>("general", kStartPageShownPref, false) &&
+        apprentice::firstLessonInstalled())
+        startChoice = runStartPage(this);
+    if (startChoice == "lesson")
+    {
+        // The shelf's intro waits for the lesson, so a new user meets one thing at a time.
+        QTimer::singleShot(0, this, [] {
+            apprentice::startLesson(apprentice::kFirstLesson, true);
+            apprentice::afterLesson([] { FloatingShelf::introduce(); });
+        });
+        return;
+    }
     const bool welcome = PrefStore::get().value<bool>("general", kShowWelcomePref, true);
-    if (welcome || PrefStore::get().value<bool>("general", kShowRecentPref, true))
+    if (startChoice != "empty" && (welcome || PrefStore::get().value<bool>("general", kShowRecentPref, true)))
         showStartupDialog(welcome);
     if (!firstRun)
         return;
-    // The shelf comes up only once the welcome page is gone, so the two never compete.
+    // The shelf comes up only once the welcome page is gone (and any lesson it started), so the two never compete.
     if (mStartupDialog)
-        connect(mStartupDialog, &QDialog::finished, this, [] { FloatingShelf::introduce(); });
+        connect(mStartupDialog, &QDialog::finished, this, [] { apprentice::afterLesson([] { FloatingShelf::introduce(); }); });
     else
         FloatingShelf::introduce();
 }
@@ -439,7 +502,7 @@ void MainWindow::exportWebViewer()
     try
     {
         ops::execute("exportWebViewer", {{"args", {dir.toStdString()}}}, CallSource::UI);
-        statusBar()->showMessage("Web viewer written to " + dir + " (upload the folder; index.html needs a web server)", 8000);
+        statusBar()->showMessage("Web viewer written to " + dir + " (upload the folder, because index.html needs a web server)", 8000);
     }
     catch (const CommandError& e)
     {
@@ -449,79 +512,65 @@ void MainWindow::exportWebViewer()
 
 void MainWindow::sendToUnreal()
 {
-    // First send asks where each object goes; after that, saving the scene re-exports and reimports it.
+    // First send maps each object under the send settings; after that, saving the scene re-exports and reimports it.
     json selection = ops::execute("ls", {{"selection", true}});
     if (selection.empty())
     {
         QMessageBox::information(this, "Send to Unreal", "Select the objects to send first.");
         return;
     }
-    json existing = ops::execute("unrealMappings", json::object());
-    auto leafName = [](const std::string& path) { return path.substr(path.rfind('|') + 1); };
-    auto meshesUnder = [](const std::string& path) {
-        scene::Graph& g = scene::Graph::current();
-        std::vector<scene::NodeId> out;
-        const scene::Node* n = g.find(path);
-        if (!n)
-            return out;
-        std::vector<scene::NodeId> ids = g.descendants(n->id());
-        ids.push_back(n->id());
-        for (scene::NodeId id : ids)
-            if (const scene::Node* d = g.node(id); d && d->type().isA("mesh") && !d->type().isA("lattice"))
-                out.push_back(id);
-        return out;
+    scene::Graph& g = scene::Graph::current();
+    auto mapped = [&g](scene::NodeId id) {
+        for (; id != scene::kNoNode; id = g.parent(id))
+            if (!link::mappingOf(g.node(id)->fullPath()).is_null())
+                return true;
+        return false;
     };
     json send = json::array();
-    std::vector<std::string> meshless;
+    int newObjects = 0;
+    int splats = 0;
+    std::set<std::string> sentSplats;
     for (const json& name : selection)
     {
         const std::string node = name.get<std::string>();
-        const std::vector<scene::NodeId> meshes = meshesUnder(node);
-        scene::Graph& g = scene::Graph::current();
-        const bool skinned = std::ranges::any_of(meshes, [&g](scene::NodeId id) { return scene::skin::find(g, id) != scene::kNoNode; });
-        // A static mapping of a skinned mesh is asked again, so it can go to a skeletal mesh asset.
-        bool mapped = false;
-        for (const json& m : existing)
-            mapped = mapped || (m.value("node", "") == node && !(skinned && m.value("kind", "static") == "static"));
-        if (mapped)
+        // A splat, or a shape under it, sends the splat with its collision: no content path to ask.
+        if (const scene::Node* top = splatHolding(node))
         {
-            send.push_back(name);
+            if (!sentSplats.insert(top->path()).second)
+                continue;
+            try
+            {
+                ops::execute("unrealSendSplat", {{"args", {top->path()}}}, CallSource::UI);
+                ++splats;
+            }
+            catch (const CommandError& e)
+            {
+                log::error("{}", e.what());
+            }
             continue;
         }
-        if (meshes.empty())
+        send.push_back(name);
+        if (const scene::Node* n = g.find(node))
         {
-            meshless.push_back(node);
-            continue;
-        }
-        bool ok = false;
-        QString path = QInputDialog::getText(this, "Send to Unreal", QString::fromStdString("Content path for " + node), QLineEdit::Normal,
-                                             QString::fromStdString((skinned ? "/Game/Characters/SK_" : "/Game/Meshes/SM_") + leafName(node)), &ok);
-        if (!ok || path.isEmpty())
-            return;
-        try
-        {
-            ops::execute("unrealMap", {{"args", {name}}, {"contentPath", path.toStdString()}, {"kind", skinned ? "skeletal" : "static"}}, CallSource::UI);
-            send.push_back(name);
-        }
-        catch (const CommandError& e)
-        {
-            log::error("{}", e.what());
+            const std::vector<scene::NodeId> meshes = seq::meshNodes(g, {n->id()});
+            if (std::ranges::any_of(meshes, [&](scene::NodeId id) { return !mapped(id); }))
+                ++newObjects;
         }
     }
-    for (const std::string& node : meshless)
-        log::warn("Send to Unreal: {} has no mesh under it, skipped (a skeleton goes with the skinned meshes)", node);
+    if (splats > 0)
+        viewportToast::showActive(splats == 1 ? QString("Sending 1 splat to Unreal") : QString("Sending %1 splats to Unreal").arg(splats));
     if (send.empty())
-    {
-        if (!meshless.empty())
-            QMessageBox::information(this, "Send to Unreal", "Nothing to send: select meshes or the group holding them. A skeleton goes with its skinned meshes.");
         return;
-    }
+    if (newObjects > 0 && PrefStore::get().value<bool>(link::kUnrealPrefFile, "/send/ask", true) && !unrealSendOptions::edit(this, newObjects))
+        return;
     try
     {
-        const json queued = ops::execute("unrealSync", {{"args", send}}, CallSource::UI);
-        const int n = queued.is_number_integer() ? queued.get<int>() : 0;
+        const json result = ops::execute("unrealSend", {{"args", send}}, CallSource::UI);
+        const int n = result.value("queued", 0);
         if (n > 0)
             viewportToast::showActive(n == 1 ? QString("Sending 1 object to Unreal") : QString("Sending %1 objects to Unreal").arg(n));
+        else if (splats == 0)
+            QMessageBox::information(this, "Send to Unreal", "Nothing to send: select meshes or the group holding them. A skeleton goes with its skinned meshes.");
     }
     catch (const CommandError& e)
     {
@@ -557,6 +606,8 @@ void MainWindow::refreshTitle()
     auto& ws = Workspace::get();
     QString scene = QString::fromStdString(io::displayName());
     QString title = scene + (io::modified() ? "*" : "");
+    if (mTitleLabel)
+        mTitleLabel->setText(title);
     if (ws.isOpen())
     {
         std::filesystem::path root = ws.root();

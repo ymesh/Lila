@@ -250,8 +250,8 @@ void registerTypes()
     if (types::find(kType))
         return;
     deformers::registerDeformer({kType, "wave-square",
-                                 "Makes points trail their input on springs: flesh, bellies and loose gear that lag, overshoot and settle. "
-                                 "Simulated from the start frame and cached, so scrubbing matches playback; loops with looping takes. Paint "
+                                 "Makes points trail their input on springs, so flesh, bellies and loose gear lag, overshoot and settle. "
+                                 "It is simulated from the start frame and cached, so scrubbing matches playback. Loops with looping takes. Paint "
                                  "its weights to choose what jiggles.",
                                  {param("stiffness", PlugType::Float, 150.0, "Spring rate (per second squared): higher follows the input more tightly.", true, 0.0),
                                   param("damping", PlugType::Float, 8.0, "How fast the wobble dies out (per second).", true, 0.0),

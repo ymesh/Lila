@@ -286,7 +286,7 @@ glm::vec4 sanitizeColor(const char* what, const math::LinearColor& c)
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(out[i]))
         {
-            warnLimited("color", std::format("{}: the color is NaN or infinite; drawn white", what));
+            warnLimited("color", std::format("{}: the color is NaN or infinite, so it is drawn white", what));
             return glm::vec4(1.0f);
         }
     out = glm::max(out, glm::vec4(0.0f));
@@ -321,7 +321,7 @@ bool resolve(const char* what, const Style& style, double time, const Limits& li
     bool persistent = style.persistent;
     if (persistent && out.meta.channel == 0)
     {
-        warnLimited("persistent", std::format("{}: persistent draws need a channel (debugDraw::channel); drawn with the default duration", what));
+        warnLimited("persistent", std::format("{}: persistent draws need a channel (debugDraw::channel), so this is drawn with the default duration", what));
         persistent = false;
     }
     if (persistent)
@@ -340,7 +340,7 @@ bool resolve(const char* what, const Style& style, double time, const Limits& li
     }
     if (d > lim.maxDuration)
     {
-        warnLimited("duration", std::format("{}: duration {} s clamped to {} s; use persistent with a channel for draws that stay", what,
+        warnLimited("duration", std::format("{}: duration {} s clamped to {} s. Use persistent with a channel for draws that stay", what,
                                             d, lim.maxDuration));
         d = lim.maxDuration;
     }
@@ -384,7 +384,7 @@ void enforceCap(Store& s, const Limits& lim, size_t skipped = 0)
     if (s.dropped > droppedBefore && !s.capWarned)
     {
         s.capWarned = true;
-        log::warn("debug draw: over the limit of {} lines and triangles, {} points or {} texts; the oldest are dropped. Something "
+        log::warn("debug draw: over the limit of {} lines and triangles, {} points or {} texts, so the oldest are dropped. Something "
                   "draws every frame without a short duration, or never clears its channel. Raise debugDraw/maxPrimitives (or "
                   "maxPoints, maxTexts) in the general prefs if you need more.",
                   lim.maxPrimitives, lim.maxPoints, lim.maxTexts);
@@ -395,7 +395,7 @@ bool channelUsable(Store& s, uint32_t id, const char* what)
 {
     if (id == 0 || s.channels.contains(id))
         return true;
-    warnLimited("deadChannel", std::format("{}: the channel was removed; nothing drawn", what));
+    warnLimited("deadChannel", std::format("{}: the channel was removed, so nothing is drawn", what));
     return false;
 }
 
@@ -689,7 +689,7 @@ void lines(std::span<const Vector> points, bool closed, const Style& style)
 void segments(std::span<const Vector> points, const Style& style)
 {
     if (points.size() % 2)
-        warnLimited("segments", "segments: an odd number of points; the last is ignored");
+        warnLimited("segments", "segments: an odd number of points, so the last is ignored");
     const size_t pairs = points.size() / 2, keepPairs = limits().maxPrimitives;
     const size_t skipped = pairs > keepPairs ? pairs - keepPairs : 0;
     if (skipped)

@@ -3,6 +3,8 @@
 #include "SettlementCore.h"
 
 #include <cstdint>
+#include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,9 +56,15 @@ struct RoadMeshOptions
     double gutter = 8.0;     // cm the gutter of a kerbless street dips at its middle
     double segment = 500.0;  // cm between cross-sections along a road
     double lift = 2.0;       // cm above the ground
+    double skirt = 100.0;    // cm the outer edges reach down below the ground; 0 leaves them open
     bool markings = true;    // crosswalk stripes as mesh
     bool forceSurface = false;
     Surface surface = Surface::Asphalt; // every road, when forceSurface
+    /** The street mesh's trims and carriageway half widths per graph edge (MeshParts): crosswalks go at its mouths. */
+    const std::vector<std::array<double, 2>>* trims = nullptr;
+    const std::vector<double>* carriageHalf = nullptr;
+    /** Whether a point (x, z) lies on the carriageway: crosswalks are slid along their road until they lie wholly on it. */
+    std::function<bool(Vec2)> onCarriageway;
 };
 
 /** A crosswalk marking as a decal: its middle, size across and along the road (cm), and heading (degrees about +Y). */
@@ -91,9 +99,30 @@ enum class RoadPart : uint8_t
     Median,
     Verge,
     Marking,
+    Skirt,
 };
 
 RoadMeshes roadMeshes(const Layout& l, const RoadNetwork& net, const Ground& ground, const RoadMeshOptions& o = {});
+
+/** A test for points (x, z) over a mesh's upward faces, binned for speed. */
+std::function<bool(Vec2)> overTopFaces(const geo::Mesh& m);
+
+/** The settlement's own street mesh (toMeshes) cut in two. */
+struct StreetMeshes
+{
+    geo::Mesh roads;     // carriageways, junction patches, dead-end tracks
+    geo::Mesh sidewalks; // sidewalks, curbs, their skirts and raised islands
+    std::vector<std::array<double, 2>> trims; // MeshParts::trims
+    std::vector<double> carriageHalf;         // MeshParts::carriageHalf
+};
+
+/**
+ * The street geometry the settlement node draws, split into roads and sidewalks, welded and hard only along creases.
+ * Faces of streets in skip (street ids) are left out. forceMaterial >= 0 repaves every carriageway with that material.
+ * Face attributes street (graph edge, -1 at junctions), class, path and material, as on the settlement mesh.
+ */
+StreetMeshes streetMeshes(const Layout& l, const Ground& ground, double segment, const std::set<uint64_t>& skip = {}, int forceMaterial = -1);
+
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Street furniture
@@ -132,6 +161,7 @@ struct FurniturePlacement
     int junction = -1;
     int block = -1;       // plaza block
     std::string profile;  // road profile the rule came from; "junction" or "plaza" otherwise
+    glm::dvec3 scale{1.0}; // stretch of the item on its own axes: retaining walls run a lot side's length and the rise
 };
 
 /**

@@ -3,6 +3,7 @@
 #include "core/Export.h"
 
 #include <QImage>
+#include <nlohmann/json.hpp>
 
 #include <optional>
 #include <string>
@@ -26,6 +27,7 @@ struct Options
     int height = 512;
     std::string display = "wireOnShaded"; // "shaded", "wireframe" or "wireOnShaded"
     bool isolate = false;        // only the selected objects (and their children)
+    std::vector<std::string> objects; // only these objects and their children, framed, whatever is selected
     bool frameSelection = false; // frame the selection rather than everything shown
     bool frame = true;           // fit the subject in view; the active view refits only with isolate or frameSelection
     bool grid = true;            // ground grid, perspective views only
@@ -56,10 +58,15 @@ struct Timing
 LILA_UI_API QImage render(const Options& o, Timing* timing = nullptr, int repeat = 1);
 
 /** count views around the up axis (from the front, turning toward the right) tiled into one image, row by row. */
-LILA_UI_API QImage turntable(Options o, int count, double pitch, int columns, std::vector<std::string>* labels = nullptr);
+LILA_UI_API QImage turntable(Options o, int count, double pitch, int columns, std::vector<std::string>* labels = nullptr, double startYaw = 0.0);
 
 /** Several named views tiled into one image, row by row (front, right, top, three-quarter by default). */
 LILA_UI_API QImage sheet(Options o, const std::vector<std::string>& views, int columns);
+
+/** Images tiled into one, columns per row. */
+LILA_UI_API QImage tile(const std::vector<QImage>& images, int columns);
+/** An MCP content array: the image as a PNG block, then the caption as text. */
+LILA_UI_API nlohmann::json imageResult(const QImage& img, const std::string& caption);
 
 /** PNG file contents. */
 LILA_UI_API std::string png(const QImage& image);

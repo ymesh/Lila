@@ -213,6 +213,8 @@ json attrDefToJson(const AttrDef& d)
         j["short"] = d.shortName;
     if (d.flags & AttrArray)
         j["array"] = true;
+    if (d.flags & AttrOutput)
+        j["output"] = true;
     if (d.flags & AttrKeyable)
         j["keyable"] = true;
     if (d.flags & AttrHidden)
@@ -250,7 +252,7 @@ AttrDef attrDefFromJson(const json& j)
     d.shortName = j.value("short", "");
     d.type = typeNamed(j.at("type").get<std::string>());
     d.defaultValue = defaultFor(d.type);
-    d.flags = AttrInput | AttrStorable | AttrUser;
+    d.flags = j.value("output", false) ? AttrOutput | AttrUser : AttrInput | AttrStorable | AttrUser;
     if (j.value("array", false))
         d.flags |= AttrArray;
     if (j.value("keyable", false))

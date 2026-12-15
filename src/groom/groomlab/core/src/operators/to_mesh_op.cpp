@@ -27,16 +27,16 @@ public:
     std::vector<PortSpec> inputs() const override { return {{"strands", PortType::Strands}}; }
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            notAnimatable({"make", std::string("auto"), "What the mesh is made of. auto: the scales when there are some, "
+            notAnimatable({"make", std::string("auto"), "What the mesh is made of. auto takes the scales when there are some, "
                                                         "else other instances, else cards (a Cards node before it), else "
-                                                        "feathers (barbs and rachis), else the strands; strands: tubes or "
-                                                        "ribbons round every strand; scales: the scales' plates bent onto "
-                                                        "the skin; feathers: the barbs as tubes or ribbons and the rachis "
-                                                        "tubes; cards: the Cards nodes' cards, in one atlas; instances: "
-                                                        "every instance's mesh where it sits",
+                                                        "feathers (barbs and rachis), else the strands. With strands it is "
+                                                        "tubes or ribbons round every strand. With scales it is the scales' "
+                                                        "plates bent onto the skin. With feathers it is the barbs as tubes "
+                                                        "or ribbons and the rachis tubes. With cards it is the Cards nodes' "
+                                                        "cards, in one atlas. With instances it is every instance's mesh in place",
                            "", {"auto", "strands", "scales", "feathers", "cards", "instances"}}),
-            notAnimatable({"style", std::string("tube"), "tube: a closed tube round each strand (sides around, a fan at the "
-                                                         "tip); ribbon: a flat strip lying along the scalp",
+            notAnimatable({"style", std::string("tube"), "tube is a closed tube round each strand (sides around, a fan at the "
+                                                         "tip). ribbon is a flat strip lying along the scalp",
                            "", {"tube", "ribbon"}})
                 .when("make", {"auto", "strands", "feathers"}),
             notAnimatable({"sides", std::int64_t{4}, "A tube's sides"}).range(3, 64).soft(3, 12).when("style", {"tube"}),
@@ -70,10 +70,10 @@ public:
 void registerToMeshOperator(OperatorRegistry& registry) {
     registry.registerType(op::kToMesh,
                           {"convert",
-                           "What it is handed as a polygon mesh that follows the animation: the strands as tubes or "
-                           "ribbons, the scales as their plates, feathers as barbs and rachis, cards, instances. Show it "
+                           "Makes a polygon mesh that follows the animation from its input (strands as tubes or ribbons, "
+                           "scales as plates, feathers as barbs and rachis, cards, instances). Show it "
                            "in the viewport, "
-                           "put it in the scene (Maya's groom outMesh) or export it (OBJ, FBX, Alembic): for ZBrush, "
+                           "put it in the scene (Maya's groom outMesh) or export it (OBJ, FBX, Alembic) for ZBrush, "
                            "baking, printing or a renderer without curves.",
                            "polygon mesh tubes ribbons scales feathers cards instances geometry convert export obj fbx"},
                           [] { return std::make_unique<ToMeshOp>(); });

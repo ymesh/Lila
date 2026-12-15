@@ -87,17 +87,17 @@ bool registerTypes(ext::Context& ctx)
         NodeType t;
         t.name = kBevelType;
         t.icon = "border-radius";
-        t.doc = "Block Bevel: rounds a block's exposed edges, the convex ones where faces meet sharper than the angle, and leaves "
-                "every edge lying on another block's face square so no groove opens where blocks meet. "
+        t.doc = "Block Bevel: rounds a block's exposed edges, the convex ones where faces meet sharper than the angle. "
+                "Edges lying on another block's face are left square so no groove opens where blocks meet. "
                 "blockworkBevel adds it and marks the touching edges.";
         t.ownAttrs = {
             {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
             {.name = "enabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable | AttrKeyable, .doc = "Bevel."},
             {.name = "exportEnabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable, .doc = "Apply when exporting."},
             {.name = "width", .type = PlugType::Float, .defaultValue = 2.0, .flags = AttrInput | AttrStorable | AttrKeyable,
-             .doc = "cm from each edge to the bevel's edges; kept under half the shortest neighbouring edge.", .minValue = 0.0},
+             .doc = "cm from each edge to the bevel's edges. Limited to under half the shortest neighbouring edge.", .minValue = 0.0},
             {.name = "segments", .type = PlugType::Int, .defaultValue = 1, .flags = AttrInput | AttrStorable | AttrKeyable,
-             .doc = "1 is a chamfer; more round it.", .minValue = 1, .maxValue = 8},
+             .doc = "1 is a chamfer. Higher values round it.", .minValue = 1, .maxValue = 8},
             {.name = "angle", .type = PlugType::Float, .defaultValue = 30.0, .flags = AttrInput | AttrStorable | AttrKeyable,
              .doc = "Only edges whose faces meet sharper than this, degrees.", .minValue = 0.0, .maxValue = 180.0},
             {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
@@ -111,11 +111,11 @@ bool registerTypes(ext::Context& ctx)
     t.name = kTextureLockType;
     t.icon = "lock-square";
     t.doc = "Texture Lock: lays the mesh's uvs out from each face's texture mapping (world or face aligned, offset, scale, rotation), "
-            "so the texture stays put on the surface through every edit instead of stretching. Blockwork blocks carry one.";
+            "so the texture is fixed to the surface instead of stretching when you edit. Blockwork blocks have one.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         {.name = "enabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable | AttrKeyable,
-         .doc = "Lay the uvs out from the mapping; off keeps the uvs the mesh stores, which then stretch with edits."},
+         .doc = "Lay the uvs out from the mapping. When off, the mesh's stored uvs are used and stretch with edits."},
         {.name = "exportEnabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable, .doc = "Apply when exporting."},
         {.name = "tileSize", .type = PlugType::Float, .defaultValue = 100.0, .flags = AttrInput | AttrStorable | AttrKeyable,
          .doc = "cm per texture repeat on faces that set no scale of their own.", .minValue = 0.01},

@@ -116,6 +116,34 @@ TEST_CASE("command results re-resolve to the same node")
     CHECK(run("rename", {{"args", {"R|Arm", "Wing"}}}) == "Wing");
 }
 
+TEST_CASE("rename numbers '#' runs and keeps padding on a clash")
+{
+    run("newScene");
+    for (const char* n : {"A", "B", "C"})
+        make("transform", n);
+    CHECK(run("rename", {{"args", {"A", "Nail_##"}}}) == "Nail_01");
+    CHECK(run("rename", {{"args", {"B", "Nail_##"}}}) == "Nail_02");
+    CHECK(run("rename", {{"args", {"C", "Nail_02"}}}) == "Nail_03");
+    CHECK(run("rename", {{"args", {"Nail_03", "Nail_02"}}}) == "Nail_03");
+    CHECK(run("rename", {{"args", {"Nail_03", "Nail_#"}}}) == "Nail_1");
+    CHECK(run("rename", {{"args", {"Nail_01", "Nail_##_low"}}}) == "Nail_01_low");
+    CHECK(run("rename", {{"args", {"Nail_02", "Nail_##_low"}}}) == "Nail_02_low");
+    CHECK(run("rename", {{"args", {"Nail_02_low", "Nail_##_low"}}}) == "Nail_02_low");
+}
+
+TEST_CASE("'#' numbering counts up after the naming convention moves the digits")
+{
+    run("newScene");
+    run("namingConvention", {{"enable", true}, {"mode", "fix"}});
+    make("transform", "A");
+    make("transform", "B");
+    const std::string first = run("rename", {{"args", {"A", "Toe_##_low"}}}).get<std::string>();
+    const std::string second = run("rename", {{"args", {"B", "Toe_##_low"}}}).get<std::string>();
+    run("namingConvention", {{"enable", false}});
+    CHECK(first == "Toe01Low");
+    CHECK(second == "Toe02Low");
+}
+
 TEST_CASE("duplicate, group and parent leave other nodes' names alone")
 {
     twoArms();

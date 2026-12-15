@@ -181,7 +181,10 @@ struct UdimTile
  * - a UDIM set (tiles not empty): no texels of its own; the viewport picks the tile from floor(uv).
  * - a GPU image (gpu set): texels the renderer owns and other code updates in place (see GpuImage).
  * - a virtual texture's layer (vt set): pages streamed in as the viewport samples them (see VirtualTexture.h).
+ * - a streamed mip chain (stream set): no texels in memory; the renderer reads the levels the viewport needs from the
+ *   DDS file, within the texture streaming pool.
  */
+struct StreamedTexels;
 struct TextureImage
 {
     int width = 0;
@@ -201,11 +204,23 @@ struct TextureImage
     std::shared_ptr<GpuImage> gpu;
     std::shared_ptr<vt::Texture> vt;
     int vtLayer = 0;
+    std::shared_ptr<const StreamedTexels> stream;
     uint64_t key = nextResourceKey();
 
     bool isUdimSet() const { return !tiles.empty(); }
 };
 using TexturePtr = std::shared_ptr<const TextureImage>;
+
+/**
+ * A DDS mip chain on disk (BC1 to BC5, BC7 or RGBA16F) that a TextureImage streams from: width and height are the
+ * TextureImage's, the full size; levels go down to 1x1.
+ */
+struct StreamedTexels
+{
+    std::filesystem::path file;
+    dds::Format format = dds::Format::BC7;
+    int mipLevels = 1;
+};
 
 enum MaterialFlags : uint32_t
 {
@@ -222,6 +237,8 @@ enum MaterialFlags : uint32_t
     MatUv1 = 1 << 10,
     MatNoInstanceColor = 1 << 21, // keeps its own base colour under a placement's instance colour
     MatInstanceColor2 = 1 << 22,  // takes a placement's second instance colour (the other tone of a two-tone piece)
+    MatTintBaseMap = 1 << 23,     // the base colour map multiplies the base colour
+    MatCullBack = 1 << 24,        // back faces hidden even with the viewport's backface culling off
 };
 
 enum class ShadingModel : uint32_t
@@ -314,6 +331,9 @@ struct MaterialStyle
     glm::vec3 rimColor{1.0f};
     float rimWidth = 0.3f;
     float rimStrength = 0.4f;
+    float toonHairBand = 0.0f;
+    float toonBandWidth = 0.15f;
+    float toonBandShift = 0.0f;
 
     glm::vec3 foliageBottomColor{0.05f, 0.12f, 0.06f};
     glm::vec3 foliageTopColor{0.35f, 0.50f, 0.15f};
@@ -438,6 +458,11 @@ struct Material
     ExtendedShading ext;
     /** Grunge masks over the shading, drawn on meshes carrying them (RenderMesh::grunge); null for none. */
     std::shared_ptr<const GrungeLook> grunge;
+    /** Ink lines (InkSettings): a key telling this material apart for material edges (0 none), its overrides. */
+    uint32_t inkKey = 0;
+    bool inkOff = false;           // draws no lines
+    float inkWidth = 1.0f;         // scales its lines
+    glm::vec4 inkColor{0.0f};      // linear rgb, a its mix over the Line Set's colour
 };
 
 /**
@@ -505,6 +530,8 @@ enum MeshDrawFlags : uint32_t
     DrawPreselect = 1 << 4, // under the cursor: a click would select it
     DrawWireDepth = 1 << 5, // wire without shading still hides behind other surfaces (templated objects)
     DrawSelectedOther = 1 << 6, // with DrawSelected: selected, but not the last selected
+    DrawNoCast = 1 << 7,        // casts no shadows
+    DrawNoReceive = 1 << 8,     // no shadows fall on it
 };
 
 /** How a draw shows its vertex colors: multiplied into the lit base color, or flat and unlit. */

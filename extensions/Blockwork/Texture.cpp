@@ -227,10 +227,10 @@ void registerTextureCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkTexture",
-        .doc = "Change how textures lie on blocks' faces: shift, scale, rotate, fit, justify, or align to the world or the face. Acts on "
+        .doc = "Shift, scale or rotate the textures on blocks' faces. It can also fit or justify them, or align them to the world or the face. Acts on "
                "the selected faces, or every face of the selected blocks. Returns the blocks.",
         .positionalDoc = "blocks (default the selection)",
-        .flags = {{"faces", "f", T::List, nullptr, "Face ids; default the selected faces, or all."},
+        .flags = {{"faces", "f", T::List, nullptr, "Face ids. Defaults to the selected faces, or all."},
                   {"shift", "sh", T::List, nullptr, "Add [u, v] to the offset, in repeats."},
                   {"offset", "o", T::List, nullptr, "Set the offset [u, v], in repeats."},
                   {"scale", "s", T::List, nullptr, "Set cm per repeat [u, v]; 0 uses the block's tile size."},
@@ -240,7 +240,7 @@ void registerTextureCommands(ext::Context& ctx)
                   {"fit", "", T::String, nullptr, "Make one repeat cover the face: width, height or both.", {"width", "height", "both"}},
                   {"justify", "j", T::String, nullptr, "Line the texture's edge up with the face's: left, right, top, bottom or center.",
                    {"left", "right", "top", "bottom", "center"}},
-                  {"reset", "", T::Bool, false, "Back to face aligned at the tile size, no offset or rotation."}},
+                  {"reset", "", T::Bool, false, "Back to face aligned at the tile size, with offset and rotation at 0."}},
         .run = [](const Args& a) -> json {
             return runEach(a, "blockworkTexture", [&](Graph& g, NodeId id, geo::Mesh& m, const std::vector<Index>& faces) {
                 const double tile = tileOf(g, id);
@@ -307,8 +307,8 @@ void registerTextureCommands(ext::Context& ctx)
                "from its base colour image. Returns the material.",
         .positionalDoc = "blocks (default the selection)",
         .flags = {{"material", "m", T::String, nullptr, "A material in the scene."},
-                  {"image", "i", T::String, nullptr, "An image file; a material showing it is made or reused."},
-                  {"faces", "f", T::List, nullptr, "Face ids; default the selected faces, or all."},
+                  {"image", "i", T::String, nullptr, "An image file. A material showing it is made or reused."},
+                  {"faces", "f", T::List, nullptr, "Face ids. Defaults to the selected faces, or all."},
                   {"keepScale", "", T::Bool, false, "Leave the faces' scale as it is."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -335,14 +335,14 @@ void registerTextureCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkCopyTexture",
-        .doc = "Copy one face's material and mapping onto other faces. A face sharing an edge with the source carries the texture on "
-               "round the corner. Returns the blocks changed.",
+        .doc = "Copy one face's material and mapping onto other faces. On a face sharing an edge with the source, the texture "
+               "continues round the corner. Returns the blocks changed.",
         .positionalDoc = "blocks to copy onto (default the selection)",
         .flags = {{"source", "src", T::String, nullptr, "The block the texture comes from."},
                   {"sourceFace", "sf", T::Int, nullptr, "The face on it."},
-                  {"faces", "f", T::List, nullptr, "Face ids to copy onto; default the selected faces, or all."},
+                  {"faces", "f", T::List, nullptr, "Face ids to copy onto. Defaults to the selected faces, or all."},
                   {"what", "w", T::String, "both", "material, mapping or both.", {"material", "mapping", "both"}},
-                  {"wrap", "", T::Bool, true, "Carry the texture round shared edges instead of copying the mapping as is."}},
+                  {"wrap", "", T::Bool, true, "Continue the texture round shared edges instead of copying the mapping as is."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             Node* src = a.has("source") ? g.find(a.get<std::string>("source")) : nullptr;
@@ -435,8 +435,8 @@ void registerTextureCommands(ext::Context& ctx)
         .doc = "Lay a texture along a strip of connected faces (a road, a curved trim), running on from face to face and across "
                "the strip once. Returns the block.",
         .positionalDoc = "block (default the selection)",
-        .flags = {{"faces", "f", T::List, nullptr, "The strip's faces; default the selected faces."},
-                  {"fitWidth", "", T::Bool, true, "One repeat spans the strip's width; off keeps the scale."}},
+        .flags = {{"faces", "f", T::List, nullptr, "The strip's faces. Defaults to the selected faces."},
+                  {"fitWidth", "", T::Bool, true, "One repeat spans the strip's width. When off, the scale isn't changed."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             std::vector<NodeId> ids = blockArgs(a, "blockworkTextureStrip");
@@ -510,16 +510,16 @@ void registerTextureCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkHotspot",
-        .doc = "Map blocks' faces onto the current trim sheet: each face region gets the trim whose shape and size fit it best. live "
-               "keeps whole blocks hotspotted as they change; otherwise the selected faces are mapped once and keep those uvs. Faces that texture edits took off a live hotspot go "
+        .doc = "Map blocks' faces onto the current trim sheet. Each face region gets the trim whose shape and size fit it best. live "
+               "keeps whole blocks hotspotted as they change. Otherwise the selected faces are mapped once and keep those uvs. Faces that texture edits took off a live hotspot go "
                "back on it. "
                "Needs the Trim Sheets extension. Returns what the trim command returned.",
         .positionalDoc = "blocks (default the selection)",
         .flags = {{"live", "l", T::Bool, true, "Refit whenever the block changes (whole blocks)."},
-                  {"faces", "f", T::List, nullptr, "Face ids for a one-off fit; default the selected faces."},
+                  {"faces", "f", T::List, nullptr, "Face ids for a one-off fit. Defaults to the selected faces."},
                   {"seed", "s", T::Int, 0, "Variation seed."},
-                  {"sheet", "sh", T::String, "", "The .lilatrim file; default the current sheet."},
-                  {"palette", "pal", T::String, "", "Palette the faces use (trimPaletteList); default the sheet's own."}},
+                  {"sheet", "sh", T::String, "", "The .lilatrim file. Defaults to the current sheet."},
+                  {"palette", "pal", T::String, "", "Palette the faces use (trimPaletteList). Defaults to the sheet's own."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json call = {{"seed", a.get<int>("seed", 0)}};
@@ -587,7 +587,7 @@ void registerTextureCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkTextureLock",
-        .doc = "Turn blocks' Texture Lock on or off. Off keeps the uvs as they are now, which then stretch with edits; on lays them "
+        .doc = "Turn blocks' Texture Lock on or off. Off keeps the uvs as they are now, which then stretch with edits. On lays them "
                "out from the faces' mappings again. Returns the blocks.",
         .positionalDoc = "blocks (default the selection)",
         .flags = {{"on", "", T::Bool, true, "On or off."}},
@@ -622,10 +622,10 @@ void registerTextureCommands(ext::Context& ctx)
         .name = "blockworkPlaceholder",
         .doc = "Make a placeholder texture, a flat colour with a label and a grid, saved as a PNG in folder, and a material showing "
                "it. Returns the material.",
-        .flags = {{"label", "l", T::String, "", "Text written on it; default the name."},
+        .flags = {{"label", "l", T::String, "", "Text written on it. Defaults to the name."},
                   {"name", "n", T::String, "Placeholder", "File and material name."},
                   {"color", "c", T::List, json::array({0.5, 0.5, 0.5}), "[r, g, b], 0 to 1."},
-                  {"folder", "d", T::String, nullptr, "Where the PNG goes; default the workspace's textures folder, or the temp folder."},
+                  {"folder", "d", T::String, nullptr, "Where the PNG goes. Defaults to the workspace's textures folder, or the temp folder."},
                   {"size", "s", T::Int, 512, "Pixels square.", {}, {}, 16, 4096}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();

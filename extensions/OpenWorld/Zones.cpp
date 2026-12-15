@@ -328,13 +328,13 @@ const std::vector<LayerType>& builtInTypes()
 {
     static const std::vector<LayerType> all = {
         {"district", "Districts", false, true, true, json::object(), "district", {0.55f, 0.7f, 0.95f},
-         "Named districts and neighbourhoods; the map's place names."},
+         "Named districts and neighbourhoods, the map's place names."},
         {"police", "Police", false, true, true, {{"agency", "municipal"}, {"station", ""}, {"responseTime", 60}}, "government", {0.35f, 0.5f, 1.0f},
          "Police jurisdiction: which agency answers, from which station, how fast (s)."},
         {"military", "Military", false, false, false, {{"branch", "army"}, {"restricted", true}, {"shootOnSight", false}}, "government",
          {0.45f, 0.6f, 0.35f}, "Military jurisdiction and restricted ground."},
         {"territory", "Territory", false, false, false, {{"faction", ""}, {"control", 1.0}, {"hostility", 0.5}}, "district", {0.9f, 0.3f, 0.3f},
-         "Gang and cartel territory: which faction holds it and how hard; overlaps are contested ground."},
+         "Gang and cartel territory, with which faction holds it and how hard. Overlaps are contested ground."},
         {"pedSpawn", "Pedestrian Spawns", false, false, false, {{"set", "default"}, {"models", json::array()}, {"weight", 1.0}, {"hours", "any"}},
          "district", {0.95f, 0.75f, 0.3f}, "Ambient pedestrian spawn sets."},
         {"vehicleSpawn", "Vehicle Spawns", false, false, false, {{"set", "default"}, {"models", json::array()}, {"weight", 1.0}, {"hours", "any"}},
@@ -353,6 +353,8 @@ const std::vector<LayerType>& builtInTypes()
          {0.8f, 0.6f, 0.9f}, "Index of interiors: which interior and building a footprint holds."},
         {"missions", "Mission Markers", false, false, false, {{"mission", ""}, {"trigger", "enter"}, {"marker", "area"}}, "business", {1.0f, 0.85f, 0.2f},
          "Mission start and trigger areas."},
+        {"sites", "Sites", false, false, false, {{"site", ""}, {"siteKind", ""}}, "business", {0.85f, 0.5f, 0.3f},
+         "Site kit outlines, one zone per site. They update as the sites move."},
     };
     return all;
 }
@@ -530,7 +532,7 @@ ZoneSpec zonesFromJson(const json& j)
         const std::string type = lj.value("type", std::string());
         const LayerType* t = s.type(type);
         if (!t)
-            bad(where + ".type", "'" + type + "' is not a known layer type (zoneTypes lists them; define a new one in types)");
+            bad(where + ".type", "'" + type + "' is not a known layer type (zoneTypes lists them, or define a new one in types)");
         Layer l = makeLayer(*t, lj.value("id", type));
         if (l.id.empty() || !layerIds.insert(l.id).second)
             bad(where + ".id", "'" + l.id + "' is empty or used twice");
@@ -578,11 +580,11 @@ json zonesSchema()
     const json zone = {{"type", "object"},
                        {"required", {"id"}},
                        {"properties",
-                        {{"id", {{"type", "string"}, {"description", "Stable id within the layer; the same id replaces."}}},
-                         {"name", {{"type", "string"}, {"description", "Display name; generated from the naming culture when empty."}}},
+                        {{"id", {{"type", "string"}, {"description", "Stable id within the layer. A zone with the same id is replaced."}}},
+                         {"name", {{"type", "string"}, {"description", "Display name. When empty, it comes from the naming culture."}}},
                          {"nameSource", {{"type", "string"}}},
-                         {"priority", {{"type", "integer"}, {"description", "Higher wins inside the layer; ties go to the later zone."}}},
-                         {"attrs", {{"type", "object"}, {"description", "Typed attributes; the layer's defaults fill what is left out."}}},
+                         {"priority", {{"type", "integer"}, {"description", "Higher wins inside the layer. Ties go to the later zone."}}},
+                         {"attrs", {{"type", "object"}, {"description", "Typed attributes. The layer's defaults fill what is left out."}}},
                          {"polygons", rings},
                          {"holes", rings},
                          {"mask", {{"type", "object"}, {"description", "Painted mask: {cell, tiles: [{at: [tx, tz], data: base64 deflate of 64x64 bytes}]}."}}},
@@ -600,7 +602,7 @@ json zonesSchema()
                           {"density", {{"type", "boolean"}}},
                           {"color", {{"type", "array"}, {"items", {{"type", "number"}}}}},
                           {"defaults", {{"type", "object"}}},
-                          {"dataLayer", {{"type", "string"}, {"description", "Unreal data layer name; empty for the label."}}},
+                          {"dataLayer", {{"type", "string"}, {"description", "Unreal data layer name. Leave empty to use the label."}}},
                           {"zones", {{"type", "array"}, {"items", zone}}}}}};
     return {{"$schema", "https://json-schema.org/draft/2020-12/schema"},
             {"title", "Lila zones"},
@@ -767,7 +769,7 @@ std::vector<Issue> check(const ZoneSpec& s, const std::vector<Polygon>& playArea
         {
             Vec2 a, b;
             if (!bounds(z, a, b))
-                issues.push_back({"empty", l.id, {z.id}, Vec2(0.0), Vec2(0.0), Vec2(0.0), 0.0, "zone '" + z.id + "' has no polygon and nothing painted"});
+                issues.push_back({"empty", l.id, {z.id}, Vec2(0.0), Vec2(0.0), Vec2(0.0), 0.0, "zone '" + z.id + "' has no polygon and no painted area"});
             else if (z.name.empty())
                 issues.push_back({"unnamed", l.id, {z.id}, (a + b) * 0.5, a, b, 0.0, "zone '" + z.id + "' has no name"});
         }

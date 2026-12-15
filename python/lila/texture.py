@@ -34,7 +34,7 @@ def _set(name):
         return name
     names = ops.texSets()
     if len(names) != 1:
-        raise ValueError("no texture sets" if not names else "several texture sets; name one")
+        raise ValueError("no texture sets" if not names else "several texture sets, so name one")
     return names[0]
 
 
@@ -82,7 +82,7 @@ def add_mask(set, layer, kind, **flags):
 
 
 def add_generator(set, layer, type, bindings=None, values=None, **flags):
-    """Adds a generator mask; bindings map its inputs to mesh maps ({"position": "vertexColor"}). Returns the mask id."""
+    """Adds a generator mask. bindings map its inputs to mesh maps ({"position": "vertexColor"}). Returns the mask id."""
     if bindings:
         flags["bindings"] = bindings
     if values:
@@ -187,7 +187,7 @@ def lint(set=None, fix=False):
 
 
 def paint_stroke(set, stroke, **flags):
-    """Paints one stroke record (texPaintStroke; needs the renderer). Returns {layer, stroke, dabs, pages}."""
+    """Paints one stroke record (texPaintStroke, which needs the renderer). Returns {layer, stroke, dabs, pages}."""
     return ops.texPaintStroke(_set(set), stroke=stroke, **flags)
 
 

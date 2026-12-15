@@ -310,3 +310,48 @@ TEST_CASE("bakeSkinWeights over animation with helper joints captures what weigh
     g.setTime(10.0 / fps);
     CHECK(maxDistance(points(mesh), mushed) < r["maxError"].get<double>() * 3.0);
 }
+
+TEST_CASE("skin rows read and write a few points and leave the rest as they were")
+{
+    const std::string mesh = skinnedArm();
+    const NodeId skin = skinOf(mesh);
+    const WeightTable before = skin::table(graph(), skin);
+    const std::vector<uint32_t> points{3, 7};
+    WeightTable rows = skin::rows(graph(), skin, points);
+    REQUIRE(rows.points.size() == 2);
+    CHECK(rows.points[0] == before.points[3]);
+    rows.points[0] = {{0, 0.25f}, {1, 0.75f}};
+    for (const WeightTable::Entry& e : rows.points[0])
+        rows.markAuthored(0, e.first);
+    skin::setRows(graph(), skin, points, rows);
+    const WeightTable after = skin::table(graph(), skin);
+    REQUIRE(after.points.size() == before.points.size());
+    CHECK(after.get(3, 0) == doctest::Approx(0.25f));
+    CHECK(after.get(3, 1) == doctest::Approx(0.75f));
+    for (size_t p = 0; p < before.points.size(); ++p)
+        if (p != 3)
+            CHECK(after.points[p] == before.points[p]);
+    run("undo");
+    CHECK(skin::table(graph(), skin).points == before.points);
+}
+
+TEST_CASE("a mesh skins to joints parented under it, in either order, and a real loop through its transform is still refused")
+{
+    for (const bool parentFirst : {true, false})
+    {
+        run("newScene");
+        const std::string mesh = run("polyCylinder", {{"name", "Arm"}, {"radius", 5}, {"height", 100}, {"subdivisionsHeight", 12}})[0];
+        run("select", {{"args", json::array()}});
+        run("joint", {{"position", v3(0, -50, 0)}, {"name", "bone_a"}});
+        run("joint", {{"position", v3(0, 50, 0)}, {"name", "bone_b"}});
+        if (parentFirst)
+            run("parent", {{"args", {"bone_a", mesh}}});
+        run("skinCluster", {{"args", {"bone_a", mesh}}});
+        if (!parentFirst)
+            run("parent", {{"args", {"bone_a", mesh}}});
+        const glm::dvec3 rest = outMesh(mesh)->position(0);
+        run("setAttr", {{"args", {"bone_a.rotateZ", 40}}});
+        CHECK(glm::distance(outMesh(mesh)->position(0), rest) > 1.0);
+        CHECK_THROWS(run("connectAttr", {{"args", {"bone_a.translateX", mesh + ".translateX"}}}));
+    }
+}

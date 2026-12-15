@@ -30,6 +30,7 @@ if not exist "%~dp0%DIR%\build.ninja" (
 findstr /c:"LILA_UNITY_BUILD:BOOL=%UNITY%" "%~dp0%DIR%\CMakeCache.txt" >nul || (
     cmake "%~dp0%DIR%" -DLILA_UNITY_BUILD=%UNITY% >nul || exit /b 1
 )
+python "%~dp0scripts\cmake_stamp.py" "%~dp0%DIR%" || exit /b 1
 cmake --build "%~dp0%DIR%" --config %CONFIG%
 set "RC=%ERRORLEVEL%"
 set "T=%TIME: =0%"

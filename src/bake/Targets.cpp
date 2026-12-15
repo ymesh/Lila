@@ -260,7 +260,7 @@ fs::path saveTarget(const TargetProfile& t, const std::string& scope, bool overw
     if (t.name.empty())
         throw std::invalid_argument("a preset needs a name");
     if (const auto existing = findTarget(t.name); existing && isBuiltinTarget(*existing) && !overwrite)
-        throw std::invalid_argument(t.name + " is a built-in target; pick another name, or overwrite=True to shadow it");
+        throw std::invalid_argument(t.name + " is a built-in target. Pick another name, or overwrite=True to shadow it");
     const fs::path dir = scopeDir(scope);
     const fs::path file = dir / (fileSafe(t.name) + ".json");
     std::error_code ec;

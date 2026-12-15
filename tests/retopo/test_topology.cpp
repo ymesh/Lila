@@ -298,6 +298,39 @@ TEST_CASE("constructs: symmetry keeps the half a construct mostly lies in, clamp
     CHECK(m.numPoints() == 14);
 }
 
+TEST_CASE("constructs: the mirror half faces the same way, even clear of the plane")
+{
+    geo::Mesh m;
+    retopo::BridgeSpec b;
+    b.a = {{5, 0, 0}, {15, 0, 0}};
+    b.b = {{5, 0, 10}, {15, 0, 10}};
+    b.divisions = 2;
+    b.rows = 1;
+    retopo::GenResult r = retopo::generate(b, retopo::GenContext{});
+    REQUIRE(r.ok());
+    retopo::StitchResult st = retopo::stitchConstruct(m, r, 1, 1e-6, geo::axisPlane(0));
+    REQUIRE(st.faces.size() == 4);
+    const double up = m.faceNormal(st.faces[0]).y;
+    for (Index f : st.faces)
+        CHECK(m.faceNormal(f).y * up > 0.0);
+}
+
+TEST_CASE("constructs: one drawn symmetric across the plane goes in whole")
+{
+    geo::Mesh m;
+    retopo::BridgeSpec b;
+    b.a = {{-10, 0, 0}, {10, 0, 0}};
+    b.b = {{-10, 0, 10}, {10, 0, 10}};
+    b.divisions = 3;
+    b.rows = 1;
+    retopo::GenResult r = retopo::generate(b, retopo::GenContext{});
+    REQUIRE(r.ok());
+    retopo::StitchResult st = retopo::stitchConstruct(m, r, 1, 1e-6, geo::axisPlane(0));
+    // Three columns of faces, the middle one straddling x = 0, none cut or doubled.
+    CHECK(st.faces.size() == 3);
+    CHECK(m.numPoints() == 8);
+}
+
 TEST_CASE("handles: a moved handle carries its region and fades to the border")
 {
     geo::Mesh m = plane(100.0, 10);

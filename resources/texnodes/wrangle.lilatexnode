@@ -1,0 +1,44 @@
+{
+  "format": "lilatexnode",
+  "version": 1,
+  "type": "wrangle",
+  "label": "Wrangle",
+  "category": "Utility",
+  "doc": "Runs Slang code per texel over several inputs and writes several outputs. Colour inputs a to d and gray inputs e to h are sampled at any uv with a.sample(uv). The values x, y, z and w are p.x to p.w. texel() is one texel in uv. Assign the outputs color, color2, gray and gray2 (they start black). Don't return. Editing the code recompiles it, but changing the values doesn't.",
+  "keywords": ["code", "script", "expression", "cop", "vex", "houdini", "pixel processor", "shader"],
+  "inputs": [
+    {"id": "a", "type": "color", "default": [0.5, 0.5, 0.5, 1]},
+    {"id": "b", "type": "color", "default": [0.5, 0.5, 0.5, 1]},
+    {"id": "c", "type": "color", "default": [0.5, 0.5, 0.5, 1]},
+    {"id": "d", "type": "color", "default": [0.5, 0.5, 0.5, 1]},
+    {"id": "e", "type": "gray", "default": 0.5},
+    {"id": "f", "type": "gray", "default": 0.5},
+    {"id": "g", "type": "gray", "default": 0.5},
+    {"id": "h", "type": "gray", "default": 0.5}
+  ],
+  "outputs": [
+    {"id": "color", "type": "color"},
+    {"id": "color2", "type": "color"},
+    {"id": "gray", "type": "gray"},
+    {"id": "gray2", "type": "gray"}
+  ],
+  "params": [
+    {
+      "id": "code",
+      "type": "code",
+      "default": "float4 col = a.sample(uv);\ncolor = float4(col.rgb * p.x, col.a);\ngray = dot(col.rgb, float3(0.2126, 0.7152, 0.0722));",
+      "doc": "Slang statements that assign color, color2, gray and gray2."
+    },
+    {"id": "x", "type": "float", "default": 1.0, "softMin": 0, "softMax": 1},
+    {"id": "y", "type": "float", "default": 0.0, "softMin": 0, "softMax": 1},
+    {"id": "z", "type": "float", "default": 0.0, "softMin": 0, "softMax": 1},
+    {"id": "w", "type": "float", "default": 0.0, "softMin": 0, "softMax": 1}
+  ],
+  "cost": 24,
+  "body": {
+    "color": "float4 color = float4(0, 0, 0, 1); float4 color2 = float4(0, 0, 0, 1); float gray = 0.0; float gray2 = 0.0;\n$code\nreturn color;",
+    "color2": "float4 color = float4(0, 0, 0, 1); float4 color2 = float4(0, 0, 0, 1); float gray = 0.0; float gray2 = 0.0;\n$code\nreturn color2;",
+    "gray": "float4 color = float4(0, 0, 0, 1); float4 color2 = float4(0, 0, 0, 1); float gray = 0.0; float gray2 = 0.0;\n$code\nreturn gray;",
+    "gray2": "float4 color = float4(0, 0, 0, 1); float4 color2 = float4(0, 0, 0, 1); float gray = 0.0; float gray2 = 0.0;\n$code\nreturn gray2;"
+  }
+}

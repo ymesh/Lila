@@ -68,8 +68,15 @@ public:
      * the right and middle buttons and the keys pressed while the right button is held.
      */
     virtual bool editsWhileFlying() const { return false; }
+    /** Left clicks it doesn't take select as usual, so a double-click selects a loop as it does with no tool. */
+    virtual bool selectsLoops() const { return false; }
     /** Cancels a shape, drag or stroke in progress; true when there was one. Esc in a flight tries it before landing. */
     virtual bool cancelStep() { return false; }
+    /** True while the tool waits for an object: a click on an Outliner row goes to pickNode, and selects nothing. */
+    virtual bool picksNodes() const { return false; }
+    virtual void pickNode(scene::NodeId id) { (void)id; }
+    /** Ends a pick that picksNodes, as its Esc in the viewport does. */
+    virtual void cancelPick() {}
 };
 
 /** An X: the cursor while a modifier click deletes what is under it. */
@@ -193,8 +200,10 @@ LILA_UI_API const std::string& activeId();
 /** Replaces the active tool (deactivating the old one). nullptr goes back to select/move/rotate/scale. */
 LILA_UI_API void set(std::unique_ptr<ViewportTool> tool);
 LILA_UI_API ViewportTool* active();
-/** Asks every viewport to redraw, e.g. after a brush stroke. */
+/** Asks every viewport to redraw, building what it keeps of the scene's display again (how selected meshes draw, their materials). */
 LILA_UI_API void requestRedraw();
+/** Asks every viewport for a frame when only the tool's own drawing moved: a brush cursor, a stroke's next dab. */
+LILA_UI_API void requestFrame();
 
 /**
  * A mesh drawn with the preselection highlight whatever the preselection pref, for tools that pick objects (the node
@@ -205,6 +214,8 @@ LILA_UI_API scene::NodeId hoverHighlight();
 
 LILA_UI_API int addListener(std::function<void()> fn);
 LILA_UI_API void removeListener(int id);
+/** Hears requestFrame; removeListener takes its id too. */
+LILA_UI_API int addFrameListener(std::function<void()> fn);
 
 /** The "general" pref: tumbling orbits the point a brush last touched instead of the center of interest. On by default. */
 inline constexpr const char* kOrbitStrokePref = "/viewport/orbitLastStroke";

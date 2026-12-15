@@ -386,7 +386,7 @@ json importFile(const Args& a)
     if (!scalp)
     {
         if (!file.data.scalp || file.data.scalp->points().empty())
-            throw CommandError("importGroom: the file holds no scalp; give the mesh it grows on");
+            throw CommandError("importGroom: the file has no scalp. Give the mesh it grows on");
         scalp = g.createNode(*types::find("mesh"), base + "Scalp");
         g.setValue({scalp->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(meshOf(*file.data.scalp))));
     }
@@ -419,14 +419,14 @@ void registerIoCommands()
     yeti::registerCommands();
     ops::registerCommand({
         .name = "exportGroom",
-        .doc = "Writes a groom's strands to a file by its extension: .abc for Unreal (groom_* attributes, its primary guides to "
-               "simulate) or Unity, .usd/.usda/.usdc curves, or .groom (GroomLab's file: guides, graph, parts, flow, maps and the "
-               "scalp). Frames start to end (scene frames; the current one by default). Returns {file, frames, strands}.",
+        .doc = "Writes a groom's strands to a file by its extension. .abc is for Unreal (groom_* attributes, its primary guides to "
+               "simulate) or Unity, and .usd/.usda/.usdc are curves. .groom is GroomLab's file, with guides, graph and parts. It "
+               "also has flow, maps and the scalp. Frames start to end (scene frames, the current one by default). Returns {file, frames, strands}.",
         .positionalDoc = "groom",
         .flags = {{"path", "p", T::String, nullptr, "The file to write."},
                   {"engine", "e", T::String, "unreal", "For .abc: the engine whose hair importer reads it.", {"unreal", "unity"}},
-                  {"start", "s", T::Float, nullptr, "First frame; the current frame when left out."},
-                  {"end", "", T::Float, nullptr, "Last frame; start when left out."},
+                  {"start", "s", T::Float, nullptr, "First frame. The current frame when left out."},
+                  {"end", "", T::Float, nullptr, "Last frame. Same as start when left out."},
                   {"step", "", T::Float, 1.0, "Frames between written frames.", {}, {}, 0.001},
                   {"guides", "", T::Bool, true, "Unreal: write the primary guides it simulates."},
                   {"groups", "", T::Bool, false, "One groom group per groupId (the Attribute node's groups)."}},
@@ -434,12 +434,12 @@ void registerIoCommands()
     });
     ops::registerCommand({
         .name = "importGroom",
-        .doc = "Reads a GroomLab .groom file into a new groom: its guides, graph, parts, flow, maps and sculpts, on the mesh given or "
+        .doc = "Reads a GroomLab .groom file into a new groom with its guides, graph, parts, flow, maps and sculpts. It grows on the mesh given or "
                "selected, else on the file's own scalp as a new mesh. Returns {groom, guides, locks, strands, scalp}.",
         .positionalDoc = "file",
-        .flags = {{"mesh", "m", T::String, nullptr, "The scalp mesh to grow on; the selected mesh, else the file's scalp, when left out."},
+        .flags = {{"mesh", "m", T::String, nullptr, "The scalp mesh to grow on. The selected mesh, else the file's scalp, when left out."},
                   {"strands", "", T::Bool, true, "Also a curve showing the strands."},
-                  {"name", "n", T::String, nullptr, "Base name of the new nodes; the file's name when left out."}},
+                  {"name", "n", T::String, nullptr, "Base name of the new nodes. The file's name when left out."}},
         .run = importFile,
     });
     ops::registerCommand({
@@ -467,11 +467,11 @@ void registerIoCommands()
     ops::registerCommand({
         .name = "groomBakeCards",
         .doc = "Bakes the groom's cards into texture maps (Depth, Coverage, Tangent, Attribute, Color, AO, Normal as .tga), the "
-               "atlas layout and a preview, in folder as <name>_<Map>.tga; the cards keep their atlas cells from it after. "
+               "atlas layout and a preview, in folder as <name>_<Map>.tga. The cards keep their atlas cells from it afterwards. "
                "Needs a Cards node (groomCards). Returns {prefix, maps}.",
         .positionalDoc = "groom",
         .flags = {{"folder", "f", T::String, nullptr, "Folder to write into."},
-                  {"name", "n", T::String, nullptr, "File name prefix; the groom's name when left out."},
+                  {"name", "n", T::String, nullptr, "File name prefix. The groom's name when left out."},
                   {"resolution", "r", T::Int, 0, "Map size in pixels; 0: the Cards node's atlas size.", {}, {}, 0.0, 8192.0},
                   {"occlusion", "", T::Float, 1.0, "Ambient occlusion strength, 0 to 1.", {}, {}, 0.0, 1.0}},
         .run = bakeCards,

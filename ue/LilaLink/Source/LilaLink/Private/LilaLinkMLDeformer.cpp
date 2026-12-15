@@ -108,7 +108,7 @@ TSharedPtr<FJsonValue> CreateMLDeformer(const TSharedPtr<FJsonObject>& Params, F
 	UObject* Model = ModelProp ? ModelProp->GetObjectPropertyValue_InContainer(Asset) : nullptr;
 	if (!Model)
 	{
-		OutError = TEXT("createMLDeformer: the asset has no model; enable a model plugin (Neural Morph Model, Nearest Neighbor Model or Vertex Delta Model)");
+		OutError = TEXT("createMLDeformer: the asset has no model. Enable a model plugin (Neural Morph Model, Nearest Neighbor Model or Vertex Delta Model)");
 		return nullptr;
 	}
 	UClass* ModelClass = Model->GetClass();

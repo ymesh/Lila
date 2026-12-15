@@ -192,7 +192,7 @@ void registerUi(ext::Context& ctx)
                        .command = "masonryShip", .call = nlohmann::json::object()});
 
     actions::add(ctx, {.id = "masonry.ruin", .label = "Ruin Masonry", .category = "Masonry",
-                       .doc = "Ruin the selected wall or building to half its stone, or the selected stones in place; change it with ruin().",
+                       .doc = "Ruin the selected wall or building to half its stone, or the selected stones in place. Change it with ruin().",
                        .python = "ruin('Wall', left=0.5)", .command = "ruin", .call = nlohmann::json::object()});
     actions::add(ctx, {.id = "masonry.age", .label = "Age Masonry", .category = "Masonry",
                        .doc = "Weather the selected wall or building: moss, wet and wear for its material.", .python = "age('Wall', age=0.7)",

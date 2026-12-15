@@ -244,9 +244,9 @@ void registerUvMaps()
     registerMap({.id = "error",
                  .label = "Error Map",
                  .suffix = "error",
-                 .doc = "Where the projection failed, a flat colour per texel (majority of its samples): black ok, red missed, "
+                 .doc = "Where the projection failed, a flat colour per texel (majority of its samples). Black is ok, red missed, "
                         "magenta hit a back face, yellow a surface lies beyond the cage or rear distance (raise frontal/rear), cyan "
-                        "the low's tangent frame is degenerate. meta texels counts each. option beyond (cm, how far to look; 0 = "
+                        "the low's tangent frame is degenerate. meta texels counts each. The option is beyond (cm, how far to look, 0 = "
                         "twice the group's high bounds).",
                  .resolve = Resolve::Exact,
                  .background = {0.0f, 0.0f, 0.0f, 1.0f},

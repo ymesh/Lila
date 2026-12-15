@@ -145,8 +145,8 @@ void registerDominantInfluenceCommands()
 
     ops::registerCommand({
         .name = "dominantInfluence",
-        .doc = "Query a skinned mesh's dominant influences: with face, the joint owning that face (null when "
-               "unweighted); with joint, the faces it owns.",
+        .doc = "Query a skinned mesh's dominant influences. With face, returns the joint owning that face (null when "
+               "unweighted). With joint, returns the faces it owns.",
         .positionalDoc = "mesh",
         .flags = {
             {"face", "f", T::Int, nullptr, "Face id.", {}, {}, 0.0},

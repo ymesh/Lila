@@ -26,4 +26,5 @@ fi
 if [ ! -f "$ROOT/$DIR/build.ninja" ]; then
     cmake --preset "${LILA_PRESET:-linux}" -S "$ROOT" -B "$ROOT/$DIR" -DLILA_USD=ON -DLILA_BUILD_TESTS=OFF "${EXTRA[@]}"
 fi
+python3 "$ROOT/scripts/cmake_stamp.py" "$ROOT/$DIR" || exit 1
 cmake --build "$ROOT/$DIR" --config "$CONFIG"

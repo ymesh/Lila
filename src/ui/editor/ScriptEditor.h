@@ -74,6 +74,8 @@ public:
     void runCurrent(bool cell);
     /** Runs the caret's line, or the selection when there is one. */
     void runLine();
+    /** Opens the tab's Maya script rewritten for Lila in a new tab, and lists what stayed on maya.cmds in the output. */
+    void translateMaya();
 
     /**
      * Routes the run keys through the app's rebindable hotkeys: `fn` names the action a key is bound to ("script.run",

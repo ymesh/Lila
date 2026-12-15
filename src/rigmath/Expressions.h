@@ -57,10 +57,6 @@ LILA_SCENE_API bool compiles(const std::string& text, std::string* why = nullptr
  */
 LILA_SCENE_API double evaluate(const Ast& a, const std::function<double(const std::string& plug)>& plug, double time, double frame);
 
-/** Python for the expressions that don't compile: code with plugs as v0, v1 ... and their values, plus time and frame. */
-using PythonEvaluator =
-    std::function<std::optional<double>(const std::string& code, const std::vector<double>& values, double time, double frame, std::string* error)>;
-LILA_SCENE_API void setPythonEvaluator(PythonEvaluator fn);
 
 /**
  * A native expression as a program for lila_expr (ExpressionVm.h): its text form, and the plugs its inputs i0, i1 ... read.
@@ -78,7 +74,7 @@ LILA_SCENE_API ProgramText program(Graph& g, const PlugRef& target);
 /** Every plug that has an expression, by full name. */
 LILA_SCENE_API std::vector<PlugRef> targets(Graph& g);
 
-/** The pythonExpression and sceneTime node types. */
+/** The sceneTime node type, and pythonExpression (PythonExpression.h). */
 LILA_SCENE_API void registerTypes();
 /** expression: set, query or delete a plug's expression. */
 LILA_SCENE_API void registerCommands();

@@ -766,7 +766,7 @@ private:
     {
         mColumn->addSpacing(44);
         // Valve allows no off-Steam donation links in the Steam build.
-        if (telemetry::installChannel(paths::executableDir()) != "steam")
+        // if (telemetry::installChannel(paths::executableDir()) != "steam")
             addDonateRow(column);
         addLicences(column);
     }

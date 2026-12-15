@@ -1,3 +1,4 @@
+#include "particles/ParticleCache.h"
 #include "gn/Bake.h"
 #include "gn/Clipboard.h"
 #include "gn/CommandArgs.h"
@@ -274,6 +275,7 @@ void registerCommands()
     registerNodeLibrary();
     detail::registerGroupCommands();
     registerBakeCommands();
+    particles::registerParticleCommands();
     registerSpreadsheetCommand();
     registerToolCommands();
 
@@ -460,11 +462,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "gnSetItems",
-        .doc = "Set the items a zone, bundle node or Evaluate Closure carries: gnSetItems(group, 'RepeatOutput', 'items', [{'name': 'count', "
-               "'type': 'float'}]). A zone's items live on its output node, and naming its input works too. Closures have two lists, "
-               "inputs and outputs. Links and values follow items through renames; links to removed items go.",
+        .doc = "Set the items a zone, bundle node or Evaluate Closure has: gnSetItems(group, 'RepeatOutput', 'items', [{'name': 'count', "
+               "'type': 'float'}]). A zone's items are stored on its output node, and naming its input works too. Closures have two lists, "
+               "inputs and outputs. Links and values follow items through renames, and links to removed items are deleted.",
         .positionalDoc = "group node list items",
-        .flags = {{"renames", "", T::Any, nullptr, "{old: new} item names, so their links and values carry over."}},
+        .flags = {{"renames", "", T::Any, nullptr, "{old: new} item names, so their links and values are kept."}},
         .run = [](const Args& a) -> json {
             std::string nn = positionalString(a, 1, "gnSetItems", "node");
             std::string key = positionalString(a, 2, "gnSetItems", "list");
@@ -652,7 +654,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "gnSetTies",
         .doc = "Replace a group's zip ties: gnSetTies(group, [{links: [[fromNode, fromSocket, toNode, toSocket], ...], position: [x, y], "
-               "angle: 0, color: ''}]). Ties only change how the canvas draws links; links not in the group are dropped, and so is a "
+               "angle: 0, color: ''}]). Ties only change how the canvas draws links. Links not in the group are dropped, and so is a "
                "tie left with fewer than two. Returns how many ties the group has.",
         .positionalDoc = "group ties",
         .run = [](const Args& a) -> json {
@@ -669,9 +671,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "gnSetNodeFlags",
-        .doc = "Set how nodes draw and run: gnSetNodeFlags(group, 'Math', 'Noise', muted=True). muted bypasses a node (its first input of a "
-               "matching type passes through to each output); collapsed draws only its header; hideUnused draws only its linked sockets; "
-               "hidePreview leaves out its image preview. Flags left out stay as they are.",
+        .doc = "Set how nodes draw and run: gnSetNodeFlags(group, 'Math', 'Noise', muted=True). The muted flag bypasses a node (its first input of a "
+               "matching type passes through to each output). With collapsed only its header is drawn, with hideUnused only its linked "
+               "sockets. hidePreview leaves out its image preview. Flags left out stay as they are.",
         .positionalDoc = "group nodes...",
         .flags = {{"muted", "", T::Bool, nullptr, "Bypass the nodes."},
                   {"collapsed", "", T::Bool, nullptr, "Draw only their headers."},
@@ -703,7 +705,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "gnSetNodeLabel",
-        .doc = "Show a node under its own title on the canvas: gnSetNodeLabel(group, 'Math', 'Height Scale'). Display only; the node keeps "
+        .doc = "Show a node under its own title on the canvas: gnSetNodeLabel(group, 'Math', 'Height Scale'). It only changes the display, and the node keeps "
                "its name, which links, scripts and exposed inputs use. An empty label shows the node type's again.",
         .positionalDoc = "group node label",
         .run = [](const Args& a) -> json {
@@ -736,7 +738,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "gnSetFrames",
         .doc = "Replace a group's frames: gnSetFrames(group, [{label: 'Inputs', position: [x, y], size: [w, h], color: '', collapsed: false, "
-               "nodes: [names], text: ''}]). A frame with text is a note, its text shown in its body. Frames only change the canvas; names "
+               "nodes: [names], text: ''}]). A frame with text is a note that shows the text in its body. Frames only change the canvas. Names "
                "not in the group are dropped. Returns how many frames there are.",
         .positionalDoc = "group frames",
         .run = [](const Args& a) -> json {
@@ -775,7 +777,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "gnPasteNodes",
-        .doc = "Add nodes from text made by gnCopyNodes (or a saved group's JSON), centred at position; names are made unique. "
+        .doc = "Add nodes from text made by gnCopyNodes (or a saved group's JSON), centred at position. Names are made unique. "
                "Returns the new names. Bad text fails with every problem listed and changes nothing.",
         .positionalDoc = "group text",
         .flags = {{"position", "", T::List, json::array({0, 0}), "[x, y] canvas centre for the pasted nodes."}},
@@ -867,12 +869,12 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "gnNodeTypes",
-        .doc = "The node library: type, label, category and description of each node, and for a node with an operation its options as "
+        .doc = "The node library, with the type, label, category and description of each node. A node with an operation has its options as "
                "variants ({label, values} to set on the new node). With linkType, only nodes that can take a "
                "link from (or, with linkInput, give one to) a socket of that type, each with the socket it would use.",
         .flags = {{"linkType", "", T::String, nullptr, "Socket type of a dragged link's loose end."},
                   {"linkInput", "", T::Bool, false, "The drag started at an input, so the node needs a matching output."},
-                  {"group", "", T::String, nullptr, "Group the node would go in; its interface sets Group Input's sockets."},
+                  {"group", "", T::String, nullptr, "Group the node would go in. Its interface sets Group Input's sockets."},
                   {"detail", "", T::Bool, false, "Also list each node's properties (with options and defaults) and its sockets (id, type, field, "
                                                  "default, implicit input, doc) as they are with default properties."}},
         .undoable = false,

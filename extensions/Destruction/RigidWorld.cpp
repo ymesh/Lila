@@ -217,11 +217,11 @@ void RigidWorld::restore(const StateView& state)
     Impl& w = *mImpl;
     const StateHeader& h = state.header();
     if (h.bodies != w.pieceCount || h.links != w.linkDescs.size())
-        throw std::runtime_error("the pieces changed during the simulation; it starts over from its first frame");
+        throw std::runtime_error("the pieces changed during the simulation, so it starts over from its first frame");
     if (h.partial)
         throw std::runtime_error("the simulation can't resume between the substeps of a frame");
     if (state.origin() != w.origin)
-        throw std::runtime_error("the simulation moved; it starts over from its first frame");
+        throw std::runtime_error("the simulation moved, so it starts over from its first frame");
     for (size_t i = 0; i < w.pieceCount; ++i)
     {
         const bool on = state.body(i).active != 0;

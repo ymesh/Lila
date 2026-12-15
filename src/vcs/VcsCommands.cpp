@@ -71,7 +71,7 @@ FlagDef pathFlag()
 
 FlagDef changelistFlag()
 {
-    return {"changelist", "", ArgType::String, nullptr, "Perforce changelist number or svn changelist name; default changelist when omitted."};
+    return {"changelist", "", ArgType::String, nullptr, "Perforce changelist number or svn changelist name. The default changelist when omitted."};
 }
 } // namespace
 
@@ -104,8 +104,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "scCheckout",
-        .doc = "Check files out for edit. Perforce: p4 edit. Git: git lfs lock for LFS files. svn: svn lock for svn:needs-lock files. "
-               "Otherwise nothing to do. "
+        .doc = "Check files out for edit. Perforce uses p4 edit, Git uses git lfs lock for LFS files, and svn uses svn lock for "
+               "svn:needs-lock files. Otherwise nothing to do. "
                "Returns {files, warnings}.",
         .positionalDoc = "files",
         .flags = {changelistFlag()},
@@ -156,7 +156,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "scSubmit",
-        .doc = "Submit a changelist (git: commit; never pushes). Files limit it to those files. Returns {change, files, warnings}.",
+        .doc = "Submit a changelist (in git it commits and never pushes). Files limit it to those files. Returns {change, files, warnings}.",
         .positionalDoc = "files (optional)",
         .flags = {
             {"description", "", T::String, nullptr, "Change description / commit message."},
@@ -195,10 +195,10 @@ void registerCommands()
         .doc = "List pending changelists with their files, or create one, move files into one, shelve or unshelve.",
         .positionalDoc = "files (for move or shelve)",
         .flags = {
-            {"create", "", T::String, nullptr, "Create a changelist with this description; returns its number (svn: its name)."},
+            {"create", "", T::String, nullptr, "Create a changelist with this description. Returns its number (its name in svn)."},
             {"move", "", T::String, nullptr, "Move the given files into this changelist."},
-            {"shelve", "", T::String, nullptr, "Shelve this changelist (Perforce; svn: to <shelfRoot>/<user>/<name> in the repository), optionally only the given files."},
-            {"unshelve", "", T::String, nullptr, "Unshelve this changelist into itself (Perforce; svn: a shelf name, or user/name for someone else's)."},
+            {"shelve", "", T::String, nullptr, "Shelve this changelist (Perforce, or svn to <shelfRoot>/<user>/<name> in the repository), optionally only the given files."},
+            {"unshelve", "", T::String, nullptr, "Unshelve this changelist into itself (Perforce). For svn, a shelf name (or user/name for someone else's)."},
             pathFlag(),
         },
         .undoable = false,

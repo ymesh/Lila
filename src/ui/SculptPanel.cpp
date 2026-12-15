@@ -165,14 +165,10 @@ QDockWidget* sculptDock(bool create)
     QMainWindow* mw = mainWindow();
     if (!mw)
         return nullptr;
-    // Asked every frame by the viewport: remembered, and looked up among the window's own children (docks are), not its whole tree.
+    // Asked every frame by the viewport: remembered, since only this makes it.
     static QPointer<QDockWidget> found;
-    if (found)
+    if (found || !create)
         return found;
-    if (auto* d = mw->findChild<QDockWidget*>(kSculptDock, Qt::FindDirectChildrenOnly))
-        return found = d;
-    if (!create)
-        return nullptr;
     auto* dock = new QDockWidget("Sculpt", mw);
     dock->setObjectName(kSculptDock);
     found = dock;
@@ -315,6 +311,8 @@ QFormLayout* sculptForm(QWidget* w)
     form->setContentsMargins(0, 0, 0, 0);
     form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // A row too wide for a narrow column puts its field under the label.
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setHorizontalSpacing(8);
     form->setVerticalSpacing(4);
     return form;
@@ -359,7 +357,7 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
     mExit->setToolTip("Exit: leave sculpt mode. The mesh stays at this level and keeps its levels.");
     buttons->addWidget(mEnter, 1);
     buttons->addWidget(mExit, 1);
-    buttons->addWidget(controls::overflow({"sculpt.cancel", "sculpt.remesh", "sculpt.deleteLevels"}, session));
+    buttons->addWidget(controls::overflow({"sculpt.remesh", "sculpt.deleteLevels"}, session));
     sessionCol->addLayout(buttons);
 
     mLevelsBox = new QWidget(session);
@@ -386,7 +384,7 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
         mReconstruct = controls::push("sculpt.reconstruct", mLevelsBox, "Reconstruct");
         mDeleteLower = controls::push("sculpt.deleteLower", mLevelsBox, "Delete Lower");
         mDeleteHigher = controls::push("sculpt.deleteHigher", mLevelsBox, "Delete Higher");
-        levels->addWidget(controls::grid({mReconstruct, mDeleteLower, mDeleteHigher}, 3, mLevelsBox));
+        levels->addWidget(controls::grid({mDeleteLower, mDeleteHigher, mReconstruct}, 2, mLevelsBox));
         mDuplicate = controls::push("sculpt.duplicate", mLevelsBox, "Duplicate");
         mDuplicateHide = controls::push("sculpt.duplicateHide", mLevelsBox, "Duplicate and Hide");
         levels->addSpacing(4);
@@ -469,9 +467,9 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
     mShareRadius = new QCheckBox("Radius", settingsBox);
     mShareStrength = new QCheckBox("Strength", settingsBox);
     mShareStroke = new QCheckBox("Stroke", settingsBox);
-    mShareRadius->setToolTip("Share Radius: every brush uses the same radius; off, each brush keeps its own");
-    mShareStrength->setToolTip("Share Strength: every brush uses the same strength; off, each brush keeps its own");
-    mShareStroke->setToolTip("Share Stroke: every brush uses the same falloff, spacing, alpha, stabiliser and the rest of the Stroke group; off, "
+    mShareRadius->setToolTip("Share Radius: every brush uses the same radius. When off, each brush keeps its own");
+    mShareStrength->setToolTip("Share Strength: every brush uses the same strength. When off, each brush keeps its own");
+    mShareStroke->setToolTip("Share Stroke: every brush uses the same Stroke group (falloff, spacing, alpha, stabiliser and the rest). When off, "
                              "each brush keeps its own");
     setCheckDefault(mShareRadius, shareDefaults.shareRadius);
     setCheckDefault(mShareStrength, shareDefaults.shareStrength);
@@ -1128,7 +1126,7 @@ void registerSculptUi()
     };
     levelAction("sculpt.levelUp", "Sculpt Level Up", "sculptLevel", {{"step", 1}}, "Sculpt the next finer subdivision level (D while sculpting).");
     levelAction("sculpt.levelDown", "Sculpt Level Down", "sculptLevel", {{"step", -1}},
-                "Sculpt the next coarser level; finer detail follows what you change there (Shift+D while sculpting).");
+                "Sculpt the next coarser level. Finer detail follows what you change there (Shift+D while sculpting).");
     levelAction("sculpt.addLevel", "Add Sculpt Level", "sculptAddLevel", json::object(), "Subdivide the finest level once more (Ctrl+D while sculpting).");
     levelAction("sculpt.deleteHigher", "Delete Higher Levels", "sculptDeleteHigher", json::object(),
                 "Delete the levels above this one and their detail.");
@@ -1137,7 +1135,7 @@ void registerSculptUi()
     levelAction("sculpt.reconstruct", "Reconstruct Lower Level", "sculptReconstruct", json::object(),
                 "Rebuild a level below level 0 from a mesh that was subdivided before sculpting, so you can sculpt broad shapes on it.");
     levelAction("sculpt.remesh", "Voxel Remesh", "sculptRemesh", json::object(),
-                "Replace the sculpt with an even voxel remesh of its finest level, free of its topology. UVs and levels go; polypaint stays.");
+                "Replace the sculpt with an even voxel remesh of its finest level, free of its topology. UVs and levels are removed, and polypaint stays.");
     levelAction("sculpt.duplicate", "Duplicate Level", "sculptDuplicate", json::object(),
                 "Copy the mesh at this level beside it in the outliner, select the copy and leave sculpt mode.");
     levelAction("sculpt.duplicateHide", "Duplicate Level and Hide", "sculptDuplicate", {{"hide", true}},
@@ -1178,16 +1176,6 @@ void registerSculptUi()
                   .enabled = [] { return sculpt::active() != nullptr; },
                   .doc = "Leave sculpt mode. The mesh stays at the level being sculpted and keeps every level for next time.",
                   .python = ops::toPython("sculptExit", json::object())});
-    actions::add({.id = "sculpt.cancel",
-                  .label = "Cancel Sculpt",
-                  .category = "Sculpt",
-                  .run = [] {
-                      if (runActionWithOptions("sculptCancel", json::object()) && sculptToolActive())
-                          viewportTools::set(nullptr);
-                  },
-                  .enabled = [] { return sculpt::active() != nullptr; },
-                  .doc = "Leave sculpt mode without changing the mesh, discarding this session's sculpting.",
-                  .python = ops::toPython("sculptCancel", json::object())});
     for (const BrushInfo& b : kBrushes)
     {
         std::string name(sculpt::brushName(b.brush));
@@ -1236,8 +1224,8 @@ void registerSculptUi()
                       startTexturePaint();
                   },
                   .enabled = [] { return sculpt::active() != nullptr; },
-                  .doc = "Paint the mesh's texture set on the sculpt without leaving Sculpt: the sculpt shows the mesh's own material and "
-                         "texture strokes land on the sculpted surface. Esc goes back to the sculpt brush.",
+                  .doc = "Paint the mesh's texture set on the sculpt while in Sculpt. The sculpt shows the mesh's own material and "
+                         "texture strokes paint the sculpted surface. Esc goes back to the sculpt brush.",
                   .python = "lila.ui.run_action(\"sculpt.texturePaint\")",
                   .keywords = {"texture", "paint", "layer", "material"}});
     actions::add({.id = "sculpt.colorFill",
@@ -1248,7 +1236,7 @@ void registerSculptUi()
                       runActionWithOptions("sculptColor", {{"op", "fill"}, {"color", json::array({c.r, c.g, c.b})}});
                   },
                   .enabled = [] { return sculpt::active() != nullptr; },
-                  .doc = "Fill the sculpt's polypaint with the Polypaint color; masked points keep theirs.",
+                  .doc = "Fill the sculpt's polypaint with the Polypaint color. Masked points keep theirs.",
                   .python = ops::toPython("sculptColor", {{"op", "fill"}, {"color", json::array({1.0, 0.5, 0.2})}})});
     actions::add({.id = "sculpt.colorClear",
                   .label = "Clear Polypaint",
@@ -1263,7 +1251,7 @@ void registerSculptUi()
                   .category = "Mesh",
                   .run = [] { runActionWithOptions("relaxMesh", {{"pinCreases", true}, {"pinSeams", true}}); },
                   .doc = "Even out the point spacing of the selected components (or whole meshes), sliding points along the "
-                         "surface so the shape stays. Borders, creases and UV seams stay put.",
+                         "surface so the shape stays. Borders, creases and UV seams don't move.",
                   .python = ops::toPython("relaxMesh", {{"iterations", 10}, {"pinCreases", true}, {"pinSeams", true}}),
                   .command = "relaxMesh",
                   .call = {{"pinCreases", true}, {"pinSeams", true}}});

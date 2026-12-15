@@ -45,7 +45,7 @@
         "stretch",
         "keepProportions"
       ],
-      "doc": "Stretch fills the box; keep proportions fits the pattern's square to the box's shorter side."
+      "doc": "Stretch fills the box. Keep proportions fits the pattern's square to the box's shorter side."
     },
     {
       "id": "rotation",

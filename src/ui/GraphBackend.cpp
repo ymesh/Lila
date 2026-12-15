@@ -84,15 +84,15 @@ QString GraphBackend::hintKey(const char* actionId)
 QString GraphBackend::canvasHint() const
 {
     const QString add = hintKey("nodeEditor.addNode");
-    return QString("Select a node to edit its values; Shift+click or Shift+drag adds to the selection.\n\n%1 adds a node under the cursor; while dragging a wire, or letting one go "
-                   "on empty canvas, it lists only nodes that connect. Ctrl+drag cuts links, Shift+right-drag across wires adds reroutes, Alt+click a socket disconnects it, %2 / %3 deletes, %4 / %5 copy "
-                   "and paste as text, %6 duplicates, %7 frames the selection, %8 frames all. %9 or a double-click on a title renames a node or note; "
-                   "a click on a note's or frame's title selects it. ")
+    return QString("Select a node to edit its values. Shift+click or Shift+drag adds to the selection.\n\n%1 adds a node under the cursor. While dragging a wire, or letting one go "
+                   "on empty canvas, it lists only nodes that connect. Ctrl+drag cuts links and Shift+right-drag across wires adds reroutes. Alt+click a socket to disconnect it. %2 / %3 deletes, %4 / %5 copy "
+                   "and paste as text, %6 duplicates. %7 frames the selection and %8 frames all. %9 or a double-click on a title renames a node or note. "
+                   "A click on a note's or frame's title selects it. ")
                .arg(add, hintKey("edit.delete"), hintKey("nodeEditor.delete"), hintKey("nodeEditor.copy"), hintKey("nodeEditor.paste"),
                     hintKey("nodeEditor.duplicate"), hintKey("nodeEditor.frameSelected"), hintKey("nodeEditor.frameAll"), hintKey("nodeEditor.renameNode")) +
            QString("Add Note (%1, then type note) leaves a note. Hold %2 and drag across wires to zip-tie "
-                   "them; drag a tie to move it, Shift+drag to turn it, right-click it for colour and removal. Alt+right-drag from one node to "
-                   "another connects them; Ctrl+drag a linked input moves its link, Shift+drag copies it.")
+                   "them. Drag a tie to move it, Shift+drag to turn it, right-click it for colour and removal. Alt+right-drag from one node to "
+                   "another connects them. Ctrl+drag a linked input to move its link, Shift+drag to copy it.")
                .arg(add, hintKey("nodeEditor.zipTieOn"));
 }
 

@@ -127,7 +127,7 @@ TEST_CASE("grid columns line up across rows and a hidden button keeps its cell")
     CHECK(b[2]->x() == before);
 }
 
-TEST_CASE("a narrow grid keeps every button in its cell and drops labels to icons")
+TEST_CASE("a narrow grid wraps at fewer columns with its labels, and drops them to icons only at one column")
 {
     QWidget w;
     auto* grid = new FixedRowLayout(4);
@@ -139,7 +139,8 @@ TEST_CASE("a narrow grid keeps every button in its cell and drops labels to icon
         grid->addWidget(b.back());
     }
     w.show();
-    for (int width : {grid->sizeHint().width() * 2, grid->sizeHint().width(), grid->sizeHint().width() * 3 / 4, w.minimumSizeHint().width()})
+    const int full = grid->sizeHint().width();
+    for (int width : {full * 2, full})
     {
         layoutAt(w, width);
         CAPTURE(width);
@@ -147,10 +148,25 @@ TEST_CASE("a narrow grid keeps every button in its cell and drops labels to icon
         CHECK(b[4]->y() > b[0]->y());
         CHECK(b[4]->x() == b[0]->x());
     }
-    CHECK(b[0]->toolButtonStyle() == Qt::ToolButtonIconOnly);
-    layoutAt(w, grid->sizeHint().width());
     for (QToolButton* button : b)
         CHECK(button->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+
+    // Half as wide: two columns, three rows, labels kept.
+    layoutAt(w, full / 2);
+    CHECK(b[1]->y() == b[0]->y());
+    CHECK(b[2]->y() > b[0]->y());
+    CHECK(b[2]->x() == b[0]->x());
+    CHECK(b[4]->x() == b[0]->x());
+    for (QToolButton* button : b)
+        CHECK(button->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    CHECK(grid->heightForWidth(full / 2) > grid->heightForWidth(full));
+
+    // The narrowest is one icon-only column.
+    CHECK(w.minimumSizeHint().width() < full / 2);
+    layoutAt(w, w.minimumSizeHint().width());
+    CHECK(b[1]->x() == b[0]->x());
+    CHECK(b[1]->y() > b[0]->y());
+    CHECK(b[0]->toolButtonStyle() == Qt::ToolButtonIconOnly);
 }
 
 TEST_CASE("the UV editor's buttons keep their rows from wide to its narrowest")

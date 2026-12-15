@@ -200,3 +200,27 @@ TEST_CASE("measure nodes and measureSelection")
     CHECK(run("getAttr", {{"args", {rad + ".radius"}}}).get<double>() == doctest::Approx(2.0 * r0));
     CHECK(run("getAttr", {{"args", {a + ".angle"}}}).get<double>() == doctest::Approx(90.0));
 }
+
+TEST_CASE("annotate: a note on a point that follows its object, its text offset from it")
+{
+    run("newScene");
+    std::string loc = run("spaceLocator").get<std::string>();
+    run("move", {{"args", {loc}}, {"to", {5, 0, 0}}});
+    std::string n = run("annotate", {{"args", {loc}}, {"text", "Check this"}}).get<std::string>();
+    CHECK(run("getAttr", {{"args", {n + ".text"}}}) == "Check this");
+    CHECK(run("getAttr", {{"args", {n + ".showArrow"}}}).get<bool>());
+    CHECK(run("getAttr", {{"args", {n + ".showLocator"}}}).get<bool>());
+    CHECK(run("getAttr", {{"args", {n + ".textOffsetY"}}}).get<double>() == doctest::Approx(20.0));
+    // The point is parented to the object at its origin, so moving the object moves the note.
+    CHECK(run("getAttr", {{"args", {n + ".tx"}}}).get<double>() == doctest::Approx(0.0));
+    run("move", {{"args", {loc}}, {"to", {0, 0, 7}}});
+    json world = run("xform", {{"args", {n}}, {"query", true}, {"worldSpace", true}, {"translation", true}});
+    CHECK(world[2].get<double>() == doctest::Approx(7.0));
+    run("setAttr", {{"args", {n + ".textSize", 2.0}}});
+    CHECK(run("getAttr", {{"args", {n + ".textSize"}}}).get<double>() == doctest::Approx(2.0));
+
+    run("select", {{"clear", true}});
+    std::string free = run("annotate", {{"text", "Free"}, {"position", {1, 2, 3}}, {"textOffset", {0, 5, 0}}}).get<std::string>();
+    CHECK(run("getAttr", {{"args", {free + ".tx"}}}).get<double>() == doctest::Approx(1.0));
+    CHECK(run("getAttr", {{"args", {free + ".textOffsetY"}}}).get<double>() == doctest::Approx(5.0));
+}

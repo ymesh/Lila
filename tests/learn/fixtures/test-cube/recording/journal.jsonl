@@ -1,0 +1,18 @@
+{"lila":"0.27.0","scene":"","t":6.7e-06,"type":"start"}
+{"file":"checkpoints/0000.lila","reason":"start","summary":{"meshes":{}},"t":0.0066772,"type":"checkpoint"}
+{"call":{"name":"box"},"command":"polyCube","source":"agent","t":0.0072964,"type":"command"}
+{"command":"polyCube","created":["|PolyCube","|box"],"kinds":{"connection":1,"created":2,"selection":1},"source":"script","t":0.0074393,"type":"group"}
+{"paths":["|box"],"t":0.0074657,"type":"selection"}
+{"file":"checkpoints/0001.lila","marker":0,"note":"Make a cube","reason":"marker","summary":{"meshes":{"box":{"faces":6,"hash":"8fc07a7adeb2c17f","materials":[],"overlaps":0,"stretch":1.1102230246251565e-16,"uvs":true}}},"t":0.0135995,"type":"checkpoint"}
+{"call":{"args":["box"],"faces":[0]},"command":"selectComponents","source":"agent","t":0.0149286,"type":"command"}
+{"call":{"thickness":0.5},"command":"polyExtrude","source":"agent","t":0.0159093,"type":"command"}
+{"command":"polyExtrude","deleted":["|PolyCube"],"kinds":{"connection":1,"deleted":1,"value":1},"source":"script","t":0.0159849,"type":"group"}
+{"file":"checkpoints/0002.lila","marker":1,"note":"Extrude the top","reason":"marker","summary":{"meshes":{"box":{"faces":10,"hash":"5e5f41adeffa786f","materials":[],"overlaps":0,"stretch":3.225806451612903,"uvs":true}}},"t":0.022259,"type":"checkpoint"}
+{"call":{"args":["box"]},"command":"select","source":"agent","t":0.0224891,"type":"command"}
+{"call":{},"command":"uvAutoSeams","source":"agent","t":0.0234544,"type":"command"}
+{"command":"uvAutoSeams","kinds":{"value":1},"source":"script","t":0.0235072,"type":"group"}
+{"call":{},"command":"uvUnwrap","source":"agent","t":0.0238206,"type":"command"}
+{"command":"uvUnwrap","kinds":{"value":1},"source":"script","t":0.0238671,"type":"group"}
+{"file":"checkpoints/0003.lila","marker":2,"note":"Unwrap it","reason":"marker","summary":{"meshes":{"box":{"faces":10,"hash":"5e5f41adeffa786f","materials":[],"overlaps":1,"stretch":3.2258064516159983,"uvs":true}}},"t":0.0298456,"type":"checkpoint"}
+{"file":"checkpoints/0004.lila","reason":"end","summary":{"meshes":{"box":{"faces":10,"hash":"5e5f41adeffa786f","materials":[],"overlaps":1,"stretch":3.2258064516159983,"uvs":true}}},"t":0.0360629,"type":"checkpoint"}
+{"t":0.0362592,"type":"stop"}

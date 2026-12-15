@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -166,9 +167,9 @@ struct EvaluateOptions
 
 /**
  * Images for External buffers evaluateSet and exportSet can't make themselves (paint layers): the set, the buffer name
- * and the UDIM tile. An empty image leaves the buffer to the evaluator's fallback.
+ * and the UDIM tile. Null leaves the buffer to the evaluator's fallback. Buffers with the same content may share one image.
  */
-using ExternalSource = std::function<image::Image(scene::Node& set, const std::string& name, int udim)>;
+using ExternalSource = std::function<std::shared_ptr<const image::Image>(scene::Node& set, const std::string& name, int udim)>;
 LILA_SCENE_API void setExternalSource(ExternalSource fn);
 
 /**
@@ -209,6 +210,8 @@ struct ExportOptions
     std::string backend;
     /** Overrides the set's normalFromHeight. */
     std::optional<bool> normalFromHeight;
+    /** Write the texture states atlas and manifest when the set has states (tex/States.h). */
+    bool states = true;
 };
 
 /**
@@ -216,7 +219,8 @@ struct ExportOptions
  * normals in the preset's convention), names, format and bits. Mesh maps the graph reads come from the set's bake project.
  * Written files are checked out and opened for add in the scene's changelist. Returns {files, outputs, written, unchanged,
  * warnings, preset, backend}: outputs are shaped like a bake's ({file, map, udim, width, height, format, bits, colorSpace,
- * normalFormat}) plus changed. Throws.
+ * normalFormat}) plus changed. States stay out of those maps; with any, states holds {manifest, outputs, size, atlasSize, states:
+ * [{name, attr, rect, uv, atlas}]}, uv and atlas in 0-1 image space (v down), and the atlases are <map file>_States. Throws.
  */
 LILA_SCENE_API json exportSet(scene::Node& set, const ExportOptions& options);
 

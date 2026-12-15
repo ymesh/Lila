@@ -113,6 +113,8 @@ inline constexpr const char* kKuwahara = "/viewport/post/kuwahara";
 inline constexpr const char* kKuwaharaRadius = "/viewport/post/kuwaharaRadius"; // device pixels
 inline constexpr const char* kOutline = "/viewport/post/outline";
 inline constexpr const char* kOutlineWidth = "/viewport/post/outlineWidth"; // device pixels
+inline constexpr const char* kOutlineColor = "/viewport/post/outlineColor"; // [r, g, b] linear
+inline constexpr const char* kOutlineUnits = "/viewport/post/outlineUnits"; // "cm" (default) or "px"
 
 /** Full monotone: no hue anywhere, overriding every accent toggle below. Off by default. */
 inline constexpr const char* kMonotone = "/ui/monotone";
@@ -185,6 +187,8 @@ LILA_UI_API glm::vec3 keyTickColor();
 
 /** Copies the prefs above onto a frame. */
 LILA_UI_API void apply(render::FrameState& s);
+/** The viewports' MSAA sample count. The renderer holds one for every view, so offscreen renders use it too or each one rebuilds the pipelines. */
+LILA_UI_API int msaaSamples();
 
 /** The frame cap in force now: the background cap while another app has focus. render::kFrameCapRefresh, 0 (none) or fps. */
 LILA_UI_API int frameCap();
@@ -252,6 +256,13 @@ LILA_UI_API void applyQuality(Quality q);
 /** The scene's active post process into s (nothing when it has none); effects turns its grading, bloom and lens effects on. */
 /** cameraPost: a post process the view's camera links to, used in place of the scene's; volumes blend over either. */
 LILA_UI_API void applyPostProcess(render::FrameState& s, bool effects, scene::NodeId cameraPost = scene::kNoNode);
+
+/**
+ * Ink lines from the scene's Line Sets (scene/Ink.h) for the frame's mesh draws, so it runs after they are in s.meshes.
+ * The viewport draws them while its Ink toggle is on, with a plain Line Set of its own when the scene has none; a render
+ * draws the scene's Line Sets whatever the toggle. pixels is the view's size, for the strokes' widths.
+ */
+LILA_UI_API void applyInk(render::FrameState& s, bool rendering, glm::vec2 pixels);
 
 /**
  * The scene's colour management into s: an OCIO view baked once per settings change, or Lila's tonemapper. A config

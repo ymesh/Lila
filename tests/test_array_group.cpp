@@ -12,7 +12,8 @@
 #include "scene/MeshNodes.h"
 #include "scene/Repeat.h"
 #include "scene/Transform.h"
-#include "ui/ArrayTool.h"
+#include "ui/ArrayHandles.h"
+#include "ui/NodeHandles.h"
 #include "ui/ViewInfo.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -247,108 +248,89 @@ TEST_CASE("bakeArray: real objects where the copies were, instances or copies, u
         CHECK(scene::instancing::kind(g(), k) == scene::instancing::Kind::None);
 }
 
-TEST_CASE("array tool: drag a row, click a ring, drag the handles, Enter makes one array")
+TEST_CASE("Edit > Array: made at once with every setting, handles on the selected array, each drag one undo step")
 {
     scene::lastOp::install();
+    ui::arrayHandles::registerArrayHandles();
     run("newScene");
-    std::string c = run("polyCube", {{"name", "Crate"}})[0];
-    run("select", {{"args", {c}}});
+    std::string c = run("polyCube", {{"name", "Crate"}, {"width", 20}, {"height", 20}, {"depth", 20}})[0];
     const ui::ViewInfo view = topView();
     auto px = [&](const glm::dvec3& w) { return *view.project(w); };
+    auto drag = [&](ui::nodeHandles::Driver& d, QPointF from, QPointF to) {
+        REQUIRE(d.press(from, view));
+        d.drag((from + to) * 0.5, view, {});
+        d.drag(to, view, {});
+        d.release();
+    };
 
-    {
-        ui::ArrayTool tool;
-        REQUIRE(tool.begin());
-        CHECK(tool.sources().size() == 1);
-        REQUIRE(tool.press(px({0, 0, 0}), view));
-        tool.drag(px({20, 0, 0}), view);
-        tool.release(px({30, 0, 0}), view);
-        REQUIRE(tool.placed());
-        CHECK(tool.settings().mode == geo::ArrayMode::Linear);
-        checkNear(tool.settings().offset, {30, 0, 0}, 1e-4);
-        // The count handle sits past the last copy; dragging it to x = 150 makes six.
-        std::optional<QPointF> h = tool.handlePos(ui::ArrayTool::Handle::Count, view);
-        REQUIRE(h);
-        REQUIRE(tool.press(*h, view));
-        tool.release(px({150, 0, 0}), view);
-        CHECK(tool.settings().count == 6);
-        // Spacing handle: copy 1 dragged to x = 40.
-        h = tool.handlePos(ui::ArrayTool::Handle::Spacing, view);
-        REQUIRE(h);
-        REQUIRE(tool.press(*h, view));
-        tool.release(px({40, 0, 0}), view);
-        checkNear(tool.settings().offset, {40, 0, 0}, 1e-4);
-        // Nothing in the scene changes until Enter.
-        CHECK(count("array") == 0);
-        const std::string arr = tool.finish();
-        REQUIRE(!arr.empty());
-        CHECK(run("getAttr", {{"args", {arr + ".count"}}}).get<int>() == 6);
-        const std::vector<glm::dvec3> at = copyOrigins(c);
-        REQUIRE(at.size() == 5);
-        checkNear(at.back(), {200, 0, 0}, 1e-4);
-        // It is the adjustable last op.
-        REQUIRE(scene::lastOp::live());
-        scene::lastOp::rerun({{"count", 3}});
-        CHECK(copyOrigins(c).size() == 2);
-        run("undo");
-        run("undo");
-        CHECK(count("array") == 0);
-    }
+    // The call spells out every setting, so the popup never shows a blank as 0 (scale 0 hid every copy).
+    json call = ui::arrayHandles::makeCall({id(c)});
+    CHECK(call["scale"] == json::array({1.0, 1.0, 1.0}));
+    CHECK(call["angle"] == 360.0);
+    checkNear(glm::dvec3(call["offset"][0], call["offset"][1], call["offset"][2]), {25, 0, 0}, 1e-6);
+    const std::string arr = ops::execute("array", call, CallSource::UI).get<std::string>();
+    REQUIRE(scene::lastOp::live());
+    std::vector<glm::dvec3> at = copyOrigins(c);
+    REQUIRE(at.size() == 4);
+    checkNear(at.back(), {100, 0, 0}, 1e-4);
 
-    {
-        run("select", {{"args", {c}}});
-        ui::ArrayTool tool;
-        REQUIRE(tool.begin());
-        // A click places a ring's centre; the plane faces the view, so it turns about z.
-        REQUIRE(tool.press(px({0, -50, 0}), view));
-        tool.release(px({0, -50, 0}), view);
-        CHECK(tool.settings().mode == geo::ArrayMode::Radial);
-        CHECK(tool.settings().axis == 2);
-        CHECK(tool.settings().count == 8);
-        checkNear(tool.settings().center, {0, -50, 0}, 1e-4);
-        // Dragging the first copy round to a quarter turn (right handed about +z) makes four.
-        std::optional<QPointF> h = tool.handlePos(ui::ArrayTool::Handle::Step, view);
-        REQUIRE(h);
-        REQUIRE(tool.press(*h, view));
-        tool.release(px({-50, -50, 0}), view);
-        CHECK(tool.settings().count == 4);
-        // The arc's end starts at a full turn; sweeping it back through 270 to 180 opens the ring to a half.
-        h = tool.handlePos(ui::ArrayTool::Handle::Angle, view);
-        REQUIRE(h);
-        REQUIRE(tool.press(*h, view));
-        tool.drag(px({50, -50, 0}), view);
-        tool.release(px({0, -100, 0}), view);
-        CHECK(tool.settings().angle == doctest::Approx(180.0));
-        const std::string arr = tool.finish();
-        REQUIRE(!arr.empty());
-        const std::vector<glm::dvec3> at = copyOrigins(c);
-        REQUIRE(at.size() == 3);
-        checkNear(at.back(), {0, -100, 0}, 1e-4);
-        CHECK(run("getAttr", {{"args", {arr + ".axis"}}}).get<int>() == 2);
-    }
+    // Ring from the popup: centred where the cube was, the cube moved out a radius, so the copies go round rather than spin in place.
+    scene::lastOp::rerun({{"mode", "radial"}, {"axis", "z"}, {"count", 4}});
+    at = copyOrigins(c);
+    REQUIRE(at.size() == 3);
+    const double radius = call["radius"].get<double>();
+    CHECK(radius > 20.0);
+    checkNear(at[1], {-radius, 0, 0}, 1e-4);
+    // Beside keeps the cube where it was, with the centre a radius away.
+    scene::lastOp::rerun({{"centerAt", "side"}});
+    checkNear(copyOrigins(c)[1], {-2.0 * radius, 0, 0}, 1e-4);
 
-    {
-        // Esc leaves everything as it was.
-        run("newScene");
-        std::string d = run("polyCube")[0];
-        run("select", {{"args", {d}}});
-        ui::ArrayTool tool;
-        REQUIRE(tool.begin());
-        tool.press(px({0, 0, 0}), view);
-        tool.release(px({50, 0, 0}), view);
-        CHECK(tool.key(Qt::Key_3));
-        CHECK(tool.settings().mode == geo::ArrayMode::Grid);
-        CHECK(tool.key(Qt::Key_Plus));
-        CHECK(tool.settings().gridCount.x == 4);
-        CHECK(tool.call()["countY"] == 3);
-        CHECK(tool.key(Qt::Key_Escape));
-        CHECK(count("array") == 0);
-        CHECK(g().parent(id(d)) == scene::kNoNode);
-    }
+    // Moving the array keeps it adjustable, and the move survives the next adjustment.
+    ops::execute("move", {{"args", json::array({g().node(g().selection().front())->path()})}, {"by", {0, 10, 0}}}, CallSource::UI);
+    CHECK(scene::lastOp::reachable());
+    scene::lastOp::rerun({{"count", 6}});
+    CHECK(copyOrigins(c).size() == 5);
+    CHECK(run("getAttr", {{"args", {g().node(g().selection().front())->path() + ".translateY"}}}).get<double>() == doctest::Approx(10.0));
+    run("undo");
+    run("undo");
 
-    ui::ArrayTool none;
+    // Back to a row; the count handle sits past the last copy, dragging it to x = 150 makes seven.
+    scene::lastOp::rerun({{"mode", "linear"}});
+    scene::Node* a = g().node(g().selection().front());
+    REQUIRE(scene::arrays::isArray(*a));
+    ui::nodeHandles::Driver driver;
+    std::optional<QPointF> h = ui::arrayHandles::handlePos(*a, ui::arrayHandles::Handle::Count, view);
+    REQUIRE(h);
+    drag(driver, *h, px({150, 0, 0}));
+    // Still the adjustable op: the drag re-ran it, so the popup shows the new count.
+    REQUIRE(scene::lastOp::live());
+    CHECK(scene::lastOp::current()->call["count"] == 7);
+    CHECK(copyOrigins(c).size() == 6);
+
+    // Spacing handle: copy 1 dragged to x = 40.
+    a = g().node(g().selection().front());
+    h = ui::arrayHandles::handlePos(*a, ui::arrayHandles::Handle::Spacing, view);
+    REQUIRE(h);
+    drag(driver, *h, px({40, 0, 0}));
+    checkNear(copyOrigins(c).back(), {240, 0, 0}, 1e-4);
+    run("undo");
+    checkNear(copyOrigins(c).back(), {150, 0, 0}, 1e-4);
+
+    // An array the last op did not make: the drag is one setAttr, undone in one step.
+    run("newScene");
+    std::string d = run("polyCube", {{"name", "Box"}})[0];
+    const std::string made = run("array", {{"args", {d}}, {"count", 3}, {"offset", {30, 0, 0}}}).get<std::string>();
+    run("select", {{"args", {made}}});
+    a = g().find(made);
+    h = ui::arrayHandles::handlePos(*a, ui::arrayHandles::Handle::Count, view);
+    REQUIRE(h);
+    drag(driver, *h, px({120, 0, 0}));
+    CHECK(run("getAttr", {{"args", {made + ".count"}}}).get<int>() == 5);
+    run("undo");
+    CHECK(run("getAttr", {{"args", {made + ".count"}}}).get<int>() == 3);
+    // Nothing selected: no handles to press.
     run("select", {{"args", json::array()}});
-    CHECK_FALSE(none.begin());
+    CHECK_FALSE(driver.press(px({30, 0, 0}), view));
 }
 
 TEST_CASE("duplicate count in copy mode gives every copy a history of its own")

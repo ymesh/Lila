@@ -58,8 +58,14 @@ protected:
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
     void dropEvent(QDropEvent* e) override;
+    void changeEvent(QEvent* e) override;
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
 
 private:
+    /** Lila's title bar (the menu bar row with the window buttons) or the system's, from the prefs. */
+    void applyWindowFrame();
+    /** Whether a window point is empty menu bar space, which drags the window when Lila draws the title bar. */
+    bool isCaption(QPoint at) const;
     void registerActions();
     QMenu* refreshKeysOnShow(QMenu* menu);
     /** Lila's own panels, in the order their docks are made (a panel's place() may refer to earlier ones). */
@@ -133,6 +139,9 @@ private:
     QToolButton* mWorkspaceLabel = nullptr;
     class TopBar* mTopBar = nullptr;
     QLabel* mSourceLabel = nullptr;
+    /** The scene name, shown in the status bar when the system title bar is not. */
+    QLabel* mTitleLabel = nullptr;
+    bool mFrameHooked = false;
     QToolButton* mMcpButton = nullptr;
     QTimer* mLayoutTimer = nullptr;
     bool mRestoring = false;

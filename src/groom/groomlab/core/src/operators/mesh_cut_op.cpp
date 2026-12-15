@@ -36,8 +36,8 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"keep", std::string("outside"),
-             "outside: the mesh is an obstacle, strands are cut where they first go into it; inside: the mesh is a hull "
-             "(a haircut's shape), strands are cut where they first come out of it. A strand rooted on the side cut away "
+             "With outside, the mesh is an obstacle and strands are cut where they first go into it. With inside, the mesh is a hull "
+             "(a haircut's shape) and strands are cut where they first come out of it. A strand rooted on the side cut away "
              "is cut to nothing (with nothing on the mesh input the strands pass through)", "", {"outside", "inside"}},
             ParamSpec{"offset", 0.0, "Cut this much shorter than the crossing, along the strand", "length"}.atLeast(0).soft(0, 1),
         };
@@ -62,7 +62,7 @@ private:
         const MeshPtr mesh = inputs.size() > 1 ? valueAs<MeshPtr>(inputs[1]) : nullptr;
         if (!mesh || mesh->triangleCount() == 0 || in->empty()) {
             if (incremental) return false;  // the input handed on: the graph passes its changes on
-            if (!mesh) ctx.note("no mesh: connect a mesh (a ColliderMesh) to cut by; the strands pass through");
+            if (!mesh) ctx.note("no mesh: connect a mesh (a ColliderMesh) to cut by. The strands pass through");
             *result = in;
             return true;
         }

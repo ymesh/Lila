@@ -612,8 +612,8 @@ public:
         lay->addWidget(where);
         auto* help = new QLabel("One glob per line, relative to the project folder. * stays within a folder name, ** spans "
                                 "folders, a pattern without / matches at any depth and a folder takes everything in it. "
-                                "Examples: Textures/**   **/*_old.*   Saved. An empty include list takes everything; "
-                                "excludes win.",
+                                "Examples: Textures/**   **/*_old.*   Saved. An empty include list takes everything. "
+                                "Excludes win.",
                                 this);
         help->setWordWrap(true);
         help->setEnabled(false);

@@ -8,6 +8,7 @@
 #include <lila/Extension.h>
 #include <lila/GeometryNodes.h>
 #include <lila/Graph.h>
+#include <lila/ImageIO.h>
 #include <lila/Log.h>
 #include <lila/Mesh.h>
 #include <lila/Names.h>
@@ -22,6 +23,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <array>
 #include <fstream>
 #include <set>
 
@@ -232,26 +234,97 @@ struct GroundSampler
     std::shared_ptr<const geo::Mesh> mesh;
     geo::MeshBvh bvh;
     bool ok = false;
-    explicit GroundSampler(const std::string& node)
+    std::string node;
+    /** A Terrain's own heightfield (what goes to Unreal), sampled in one call; empty when the ground isn't a Terrain. */
+    std::optional<std::vector<double>> terrain(const std::vector<Vec2>& pts) const
+    {
+        if (node.empty() || !ops::find("terrainSample"))
+            return std::nullopt;
+        try
+        {
+            json list = json::array();
+            for (const Vec2& p : pts)
+                list.push_back({p.x, p.y});
+            const json r = ops::execute("terrainSample", {{"args", {node}}, {"points", list}});
+            const json& samples = r.is_object() ? r.value("samples", json::array()) : r;
+            if (!samples.is_array() || samples.size() != pts.size())
+                return std::nullopt;
+            std::vector<double> out;
+            for (const json& q : samples)
+                out.push_back(q.value("height", 0.0));
+            return out;
+        }
+        catch (const std::exception&)
+        {
+            return std::nullopt;
+        }
+    }
+    /** The settlement's own ground (lots, roads, sidewalks), which can lie over the terrain: props stand on whichever is on top. */
+    std::shared_ptr<const geo::Mesh> coverMesh;
+    geo::MeshBvh cover;
+    bool coverOk = false;
+
+    static std::shared_ptr<geo::Mesh> worldMesh(const std::vector<std::string>& names)
     {
         scene::Graph& g = G();
-        scene::Node* n = node.empty() ? nullptr : g.find(node);
-        if (!n)
-            return;
-        std::shared_ptr<const geo::Mesh> local = lila::slots::combinedMesh(g, n->id());
-        if (!local || local->numFaces() == 0)
-            return;
-        geo::Mesh world = *local;
-        if (n->type().isA("transform"))
+        auto out = std::make_shared<geo::Mesh>();
+        std::vector<glm::dvec3> pts;
+        std::vector<geo::Index> sizes, idx;
+        for (const std::string& name : names)
         {
-            const glm::dmat4 m = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
-            for (geo::Index p = 0; p < world.pointCapacity(); ++p)
-                if (world.pointValid(p))
-                    world.setPosition(p, glm::dvec3(m * glm::dvec4(world.position(p), 1.0)));
+            scene::Node* n = name.empty() ? nullptr : g.find(name);
+            // The workspace's naming policy may have stored it under another spelling (LakeTown_Roads as LakeTownRoads).
+            if (!n && !name.empty())
+                if (const scene::NodeType* transform = scene::types::find("transform"))
+                    n = g.find(g.namingPolicy().conform(*transform, name));
+            if (!n)
+                continue;
+            std::shared_ptr<const geo::Mesh> local = lila::slots::combinedMesh(g, n->id());
+            if (!local || local->numFaces() == 0)
+                continue;
+            const glm::dmat4 m = n->type().isA("transform") ? n->as<glm::dmat4>(scene::Transform::kWorldMatrix) : glm::dmat4(1.0);
+            for (geo::Index f = 0; f < local->faceCapacity(); ++f)
+                if (local->faceValid(f))
+                {
+                    const std::vector<geo::Index> fp = local->facePoints(f);
+                    sizes.push_back(geo::Index(fp.size()));
+                    for (geo::Index p : fp)
+                    {
+                        idx.push_back(geo::Index(pts.size()));
+                        pts.push_back(glm::dvec3(m * glm::dvec4(local->position(p), 1.0)));
+                    }
+                }
         }
-        mesh = std::make_shared<geo::Mesh>(std::move(world));
-        bvh.build(*mesh);
-        ok = true;
+        if (sizes.empty())
+            return nullptr;
+        *out = geo::Mesh::fromPolygons(pts, sizes, idx);
+        return out;
+    }
+    explicit GroundSampler(const std::string& name) : node(name)
+    {
+        if (std::shared_ptr<geo::Mesh> world = worldMesh({node}))
+        {
+            mesh = world;
+            bvh.build(*mesh);
+            ok = true;
+        }
+    }
+    void addCover(const std::vector<std::string>& names)
+    {
+        if (std::shared_ptr<geo::Mesh> world = worldMesh(names))
+        {
+            coverMesh = world;
+            cover.build(*coverMesh);
+            coverOk = true;
+        }
+    }
+    /** base, or the settlement's ground over it where that lies higher. */
+    double top(Vec2 p, double base) const
+    {
+        geo::BvhHit hit;
+        if (coverOk && cover.raycast({p.x, 1e7, p.y}, {0.0, -1.0, 0.0}, hit))
+            return std::max(base, 1e7 - hit.t);
+        return base;
     }
     std::optional<double> at(Vec2 p) const
     {
@@ -259,7 +332,7 @@ struct GroundSampler
             return std::nullopt;
         geo::BvhHit hit;
         if (bvh.raycast({p.x, 1e7, p.y}, {0.0, -1.0, 0.0}, hit))
-            return 1e7 - hit.t;
+            return top(p, 1e7 - hit.t);
         return std::nullopt;
     }
 };
@@ -269,16 +342,45 @@ void sampleCorners(Spec& s, const GroundSampler& gs)
     if (!gs.ok)
         return;
     std::vector<double> hs;
-    for (const Vec2& p : s.footprint)
+    if (std::optional<std::vector<double>> t = gs.terrain(s.footprint))
     {
-        const std::optional<double> h = gs.at(p);
-        if (!h)
-            return;
-        hs.push_back(*h);
+        hs = std::move(*t);
+        for (size_t k = 0; k < hs.size(); ++k)
+            hs[k] = gs.top(s.footprint[k], hs[k]);
     }
+    else
+        for (const Vec2& p : s.footprint)
+        {
+            const std::optional<double> h = gs.at(p);
+            if (!h)
+                return;
+            hs.push_back(*h);
+        }
     s.cornerGround = hs;
     s.ground = std::min(s.ground, *std::min_element(hs.begin(), hs.end()));
     s.highGround = std::max(s.highGround, *std::max_element(hs.begin(), hs.end()));
+    // The ground round the lot as well, at most 20 by 20 samples over the footprint and 8 m round it.
+    constexpr double kMargin = 800.0;
+    constexpr int kMaxSide = 20;
+    Vec2 lo(1e300), hi(-1e300);
+    for (const Vec2& p : s.footprint)
+        lo = glm::min(lo, p), hi = glm::max(hi, p);
+    lo -= Vec2(kMargin), hi += Vec2(kMargin);
+    const double cell = std::max(100.0, std::max(hi.x - lo.x, hi.y - lo.y) / (kMaxSide - 1));
+    const int w = int(std::ceil((hi.x - lo.x) / cell)) + 1, h = int(std::ceil((hi.y - lo.y) / cell)) + 1;
+    std::vector<Vec2> at;
+    for (int z = 0; z < h; ++z)
+        for (int x = 0; x < w; ++x)
+            at.push_back(lo + Vec2(x * cell, z * cell));
+    const std::optional<std::vector<double>> fromTerrain = gs.terrain(at);
+    std::vector<int32_t> patch(at.size());
+    for (size_t k = 0; k < at.size(); ++k)
+        patch[k] = int32_t(std::lround(fromTerrain ? gs.top(at[k], (*fromTerrain)[k]) : gs.at(at[k]).value_or(s.groundAt(at[k]))));
+    s.patchOrigin = lo;
+    s.patchCell = cell;
+    s.patchW = w;
+    s.patchH = h;
+    s.patch = std::move(patch);
 }
 
 /** The settlement's modifier (the one with edits and ground) and its ground mesh. */
@@ -464,6 +566,114 @@ Spec specFromMesh(const std::string& mesh, const Args& a, const char* cmd)
     return s;
 }
 
+fs::path trimSheetFile();
+
+/**
+ * The sheet's base colour with each trim strip scaled so its average is a light neutral (T_TS_<sheet>_Tint.png beside it,
+ * rewritten when the colour map is newer): multiplied by a palette colour it keeps that colour and adds the strip's detail.
+ * Empty when the sheet has no colour map.
+ */
+fs::path tintMap(const fs::path& bc, const fs::path& sheet)
+{
+    std::error_code ec;
+    if (!fs::exists(bc, ec))
+        return {};
+    std::string name = bc.stem().string();
+    if (name.size() > 3 && name.ends_with("_BC"))
+        name.resize(name.size() - 3);
+    const fs::path out = bc.parent_path() / (name + "_Tint.png");
+    if (fs::exists(out, ec) && fs::last_write_time(out, ec) >= fs::last_write_time(bc, ec))
+        return out;
+    std::string err;
+    lila::image::Image im = lila::image::read(bc, &err);
+    if (im.rgba.empty())
+    {
+        log::warn("Buildings: {} could not be read ({}), so building shells show flat colours", bc.generic_string(), err);
+        return {};
+    }
+    auto toLinear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    auto toDisplay = [](double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055; };
+    // The trims' pixel rectangles, scaled from the sheet's size to the image's; the whole image when the sheet can't be read.
+    std::vector<std::array<int, 4>> rects;
+    try
+    {
+        std::ifstream in(sheet);
+        const json j = json::parse(in);
+        const double sx = double(im.width) / j.value("width", im.width), sy = double(im.height) / j.value("height", im.height);
+        for (const json& t : j.value("trims", json::array()))
+            rects.push_back({int(t["min"][0].get<double>() * sx), int(t["min"][1].get<double>() * sy), int(t["max"][0].get<double>() * sx),
+                             int(t["max"][1].get<double>() * sy)});
+    }
+    catch (const std::exception&)
+    {
+        rects.clear();
+    }
+    if (rects.empty())
+        rects.push_back({0, 0, im.width, im.height});
+    constexpr double kLevel = 0.85;
+    for (const auto& [x0, y0, x1, y1] : rects)
+    {
+        double mean[3] = {0.0, 0.0, 0.0};
+        size_t count = 0;
+        for (int y = std::max(y0, 0); y < std::min(y1, im.height); ++y)
+            for (int x = std::max(x0, 0); x < std::min(x1, im.width); ++x, ++count)
+                for (int k = 0; k < 3; ++k)
+                    mean[k] += toLinear(im.rgba[(size_t(y) * im.width + x) * 4 + k]);
+        if (count == 0)
+            continue;
+        for (double& m : mean)
+            m = std::max(m / double(count), 1e-4);
+        for (int y = std::max(y0, 0); y < std::min(y1, im.height); ++y)
+            for (int x = std::max(x0, 0); x < std::min(x1, im.width); ++x)
+                for (int k = 0; k < 3; ++k)
+                {
+                    float& v = im.rgba[(size_t(y) * im.width + x) * 4 + k];
+                    v = float(toDisplay(std::clamp(toLinear(v) / mean[k] * kLevel, 0.0, 1.0)));
+                }
+    }
+    try
+    {
+        lila::image::write(out, im, 8);
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("Buildings: {} could not be written ({}), so building shells show flat colours", out.generic_string(), e.what());
+        return {};
+    }
+    return out;
+}
+
+/**
+ * Gives a style material the trim sheet's baked maps (beside the sheet): its colour as a tint map the material's palette colour
+ * multiplies, its normal and its ORM. Nothing changes while the sheet is unbaked.
+ */
+void applyTrimMaps(const std::string& material)
+{
+    const fs::path sheet = trimSheetFile();
+    if (sheet.empty())
+        return;
+    const std::string stem = sheet.stem().string();
+    const fs::path dir = sheet.parent_path() / (stem + "_Textures");
+    const fs::path n = dir / ("T_TS_" + stem + "_N.png"), orm = dir / ("T_TS_" + stem + "_ORM.png");
+    std::error_code ec;
+    if (!fs::exists(n, ec))
+        return;
+    if (const fs::path tint = tintMap(dir / ("T_TS_" + stem + "_BC.png"), sheet); !tint.empty() && getString(material + ".baseColorMap") != tint.generic_string())
+    {
+        ops::execute("setAttr", {{"args", {material + ".baseColorMap", tint.generic_string()}}});
+        ops::execute("setAttr", {{"args", {material + ".tintBaseColorMap", true}}});
+    }
+    if (getString(material + ".normalMap") == n.generic_string())
+        return;
+    ops::execute("setAttr", {{"args", {material + ".normalMap", n.generic_string()}}});
+    ops::execute("setAttr", {{"args", {material + ".normalFormat", "directx"}}});
+    if (fs::exists(orm, ec))
+    {
+        ops::execute("setAttr", {{"args", {material + ".ormMap", orm.generic_string()}}});
+        ops::execute("setAttr", {{"args", {material + ".packedLayout", "orm"}}});
+    }
+}
+
 /** Creates the Lila materials for every style used (render, trim, roof per palette entry; base) and the shared module ones. */
 int ensureMaterials(const std::set<std::string>& styleIds)
 {
@@ -486,12 +696,15 @@ int ensureMaterials(const std::set<std::string>& styleIds)
     for (const std::string& id : styleIds)
         if (std::shared_ptr<const Style> s = findStyle(id) ? findStyle(id) : nearestStyle(id))
             for (auto& [name, col] : styleMaterials(*s))
+            {
                 make(name, col, 0.85);
+                applyTrimMaps(name);
+            }
     static const std::pair<int, glm::vec3> kShared[] = {
         {MatRooftop, {0.32f, 0.31f, 0.3f}}, {MatGlass, {0.05f, 0.07f, 0.09f}}, {MatFrame, {0.85f, 0.85f, 0.82f}}, {MatDoor, {0.18f, 0.09f, 0.04f}},
         {MatMetal, {0.25f, 0.26f, 0.27f}},  {MatSign, {0.75f, 0.72f, 0.65f}},  {MatSignFace, {0.9f, 0.9f, 0.88f}}, {MatAwning, {0.6f, 0.1f, 0.08f}},
         {MatConcrete, {0.45f, 0.44f, 0.42f}}, {MatStone, {0.4f, 0.37f, 0.33f}}, {MatWater, {0.03f, 0.25f, 0.35f}}, {MatWood, {0.25f, 0.14f, 0.07f}},
-        {MatDark, {0.03f, 0.03f, 0.03f}},     {MatGlassClear, {0.55f, 0.65f, 0.7f}}};
+        {MatDark, {0.03f, 0.03f, 0.03f}},     {MatGlassClear, {0.55f, 0.65f, 0.7f}}, {MatKawara, {0.2f, 0.22f, 0.25f}}};
     for (auto& [m, c] : kShared)
         make(matName(m), c, m == MatGlass || m == MatWater || m == MatGlassClear ? 0.1 : m == MatMetal ? 0.5 : 0.8, m == MatFrame, m == MatFrame);
     // Module trim and frames take each module's second tone; with none they keep their own colour.
@@ -1101,12 +1314,12 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "buildingCreate",
         .doc = "Make live procedural buildings: from a settlement's envelopes (settlement=, lots= to pick some), envelopes given as "
-               "JSON (envelopes=), closed footprint curves (curve=, one building per closed spline; OSM building curves carry heights "
-               "and roofs) or a mesh's footprint (mesh=). Buildings go into one live mesh per Settlement cell (cell=, cm; 0 for one "
-               "mesh) under a group, or one mesh each with standalone=True. Every module is a slot with a stable id "
-               "(building:<lot>/t<tier>/f<facade>/l<floor>/b<bay>/<kind>); edits and slot overrides are kept by id, so running this "
-               "again regenerates without losing them, and pinned buildings stay as they were. Styles come from the Settlement style "
-               "guess and program unless style= is given. Returns group, meshes, buildings, cells, styles, slots, timings.",
+               "JSON (envelopes=), closed footprint curves (curve=, one building per closed spline, with heights and "
+               "roofs from OSM building curves) or a mesh's footprint (mesh=). Buildings go into one live mesh per Settlement cell "
+               "(cell=, cm, 0 for one mesh) under a group, or one mesh each with standalone=True. Every module is a slot with a "
+               "stable id (building:<lot>/t<tier>/f<facade>/l<floor>/b<bay>/<kind>). Edits and slot overrides are kept by id, so "
+               "you can run this again without losing them, and pinned buildings don't change. Styles come from the Settlement "
+               "style guess and program unless style= is given. Returns group, meshes, buildings, cells, styles, slots, timings.",
         .flags = {{"settlement", "st", T::String, nullptr, "Settlement mesh or its modifier: build its envelopes.", {}, {}, {}, {}, "mesh"},
                   {"lots", "lt", T::List, nullptr, "Only these lots (lot ids as Settlement's lotId)."},
                   {"envelopes", "ev", T::List, nullptr, "Envelopes in Settlement's published schema (settlementEnvelopes)."},
@@ -1171,10 +1384,25 @@ void registerCommands(ext::Context& ctx)
             if (!groundNode.empty())
             {
                 LILA_ZONE_N("buildings.groundSamples");
-                const GroundSampler gs(groundNode);
+                GroundSampler gs(groundNode);
+                if (!settlement.empty())
+                    gs.addCover({settlement, settlement + "_Roads", settlement + "_Sidewalks"});
                 for (Spec& s : specs)
                     sampleCorners(s, gs);
             }
+            // A narrow detached house on a slope, or any building on ground too steep for it, stays unbuilt: on such terrain it
+            // would stand as a tall thin slab. Terraced units (party walls) are narrow by design and stay.
+            int skippedThin = 0, skippedSteep = 0;
+            if (a.has("settlement"))
+                std::erase_if(specs, [&](const Spec& s) {
+                    const double w = ringWidth(s.footprint), fall = s.highGround - s.ground;
+                    const bool detached = std::ranges::none_of(s.sides, [](int side) { return side == 1; });
+                    if (detached && w < 400.0 && fall > 200.0)
+                        return ++skippedThin, true;
+                    if (fall > std::max(450.0, 0.6 * w))
+                        return ++skippedSteep, true;
+                    return false;
+                });
             for (Spec& s : specs)
                 assignStyle(s, forced);
             // Shops nobody named get a fictional name for their sign, in the settlement's naming culture.
@@ -1186,6 +1414,18 @@ void registerCommands(ext::Context& ctx)
                 if (!culture.empty())
                     cultureFrom = "settlement";
             }
+            // Else the culture the settlement names its streets in (its style's when it set none).
+            if (culture.empty() && !settlement.empty() && ops::find("settlementNames"))
+                try
+                {
+                    culture = ops::execute("settlementNames", {{"args", {settlement}}}).value("culture", std::string());
+                    if (!culture.empty())
+                        cultureFrom = "settlement";
+                }
+                catch (const std::exception&)
+                {
+                    culture.clear();
+                }
             if (culture.empty() || !lila::names::hasCulture(culture))
             {
                 culture = "mexican";
@@ -1205,6 +1445,10 @@ void registerCommands(ext::Context& ctx)
                     s->name = book.place(lila::names::Kind::Business, s->program.empty() ? "shop" : s->program, s->key);
                     ++named;
                 }
+                // Every home a family name for its nameplate.
+                for (Spec& s : specs)
+                    if (s.household.empty())
+                        s.household = lila::names::familyName(culture, s.key);
             }
             const std::string group = a.get<std::string>("name", settlement.empty() ? std::string("Buildings") : settlement + "_Buildings");
             json out = layout(std::move(specs), group, settlement, a.get<double>("cell", 6400.0), a.get<bool>("standalone", false), cmd);
@@ -1220,6 +1464,8 @@ void registerCommands(ext::Context& ctx)
             }
             if (named > 0)
                 out["names"] = {{"generated", named}, {"culture", culture}, {"cultureFrom", cultureFrom}};
+                if (skippedThin + skippedSteep > 0)
+                    out["skipped"] = {{"tooNarrow", skippedThin}, {"tooSteep", skippedSteep}};
             if (!groundNode.empty())
                 out["ground"] = groundNode;
             else if (a.has("settlement"))
@@ -1233,9 +1479,9 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "buildingRefresh",
         .doc = "Build again the buildings of settlements that changed since their buildings were made (streets, lots, profile, "
-               "districts): each group built from a settlement remembers the settlement's envelopes and the call that made it, and is "
-               "rebuilt the same way. Edits (bays, floors, styles), slot overrides and pins carry over by building id, as with "
-               "buildingCreate. all=True rebuilds every one; dryRun=True only lists the stale groups. Returns refreshed and stale "
+               "districts). Each group is rebuilt with the settlement envelopes and the call that made it. Edits (bays, floors, "
+               "styles), slot overrides and pins are kept by building id, as with "
+               "buildingCreate. all=True rebuilds every one, and dryRun=True only lists the stale groups. Returns refreshed and stale "
                "groups with their settlements, and each rebuild's counts.",
         .positionalDoc = "settlements or building groups (default every one)",
         .flags = {{"all", "a", T::Bool, false, "Rebuild every group, changed or not."},
@@ -1288,7 +1534,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Edit buildings: floors, bay width, floor height, roof, seed, palette, enterable, bays painted (bays={'t0/f2/l0/b3': "
                "'door'}: window, door, shopfront, shopdoor, wall, arcade, garage), toggles per bay (toggles={'t0/f2/l1/b3': "
                "{'balcony': True}}: balcony, awning, ac, grille, shutter) and bay counts per facade (facadeBays={'t0/f2': 5}). Edits "
-               "are kept by building id and survive regeneration; clear=True drops them. Returns the buildings edited and the "
+               "are kept by building id when you regenerate. clear=True drops them. Returns the buildings edited and the "
                "evaluation time.",
         .positionalDoc = "building ids or building meshes (default the selection)",
         .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
@@ -1417,10 +1663,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingStyles",
-        .doc = "The building styles: shipped (colonial, seafront, resort tower, modern commercial, residential, mansion, civic, "
-               "police station, church, mausoleum, warehouse, packing plant, port shed, hangar, adobe, rural shack, terminal, "
-               "lighthouse), the user's and the workspace's (<workspace>/BuildingStyles, where regional styles belong). style= gives one style's full JSON (the format to copy for your own); reload=True "
-               "reads the folders again.",
+        .doc = "List the building styles. The shipped ones are colonial, seafront, resort tower, modern commercial, residential, "
+               "mansion, civic, police station, church, mausoleum, warehouse, packing plant, port shed, hangar, adobe, rural shack, "
+               "terminal and lighthouse. The user's and the workspace's styles (<workspace>/BuildingStyles, where regional styles "
+               "belong) are listed too. style= gives one style's full JSON (the format to copy for your own). reload=True reads the "
+               "folders again.",
         .flags = {{"style", "sy", T::String, nullptr, "One style's full JSON."}, {"reload", "rl", T::Bool, false, "Read the style folders again."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1539,10 +1786,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingInfo",
-        .doc = "A building as the generator made it: style and where it came from, floors, palette, edits, facades (street, party, "
-               "open, courtyard), module counts by slot type, floor plates, stair core and openings per facade (what interiors build "
-               "on), enterable, pinned. bays=True lists every bay with its corners (what bay paint takes); modules=True every module "
-               "with its slot id. Given a building mesh, lists its buildings.",
+        .doc = "A building as the generator made it. Returns its style and where that came from, floors, palette, edits, facades "
+               "(street, party, open, courtyard) and module counts by slot type. Floor plates, stair core and openings per facade "
+               "are there for interiors to build on, along with enterable and pinned. bays=True lists every bay with its corners "
+               "(what bay paint takes) and modules=True lists every module with its slot id. Given a building mesh, lists its buildings.",
         .positionalDoc = "building id or building mesh (default the selection)",
         .flags = {{"bays", "by", T::Bool, false, "List bays."}, {"modules", "md", T::Bool, false, "List modules."}, {"limit", "l", T::Int, int64_t(200), "Mesh listing: at most this many.", {}, {}, 0.0}},
         .undoable = false,
@@ -1593,10 +1840,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingLod",
-        .doc = "What building meshes show: near (shell and modules), hlod (a simplified proxy: tiers and roofs, no openings), far "
-               "(flat-roof massing) or auto (near, hlod or far by the mesh's distance from the viewport camera; the distances are "
-               "the prefs buildings/lodNear and buildings/lodFar, default 400 m and 2 km). Per mesh, so per cell. Slots stay "
-               "published whatever is shown.",
+        .doc = "Set what building meshes show. near: the shell and modules. hlod: a simplified proxy (tiers and "
+               "roofs, openings left out). far: flat-roof massing. auto: one of them by the mesh's distance from the "
+               "viewport camera, using the prefs buildings/lodNear and buildings/lodFar (default 400 m and 2 km). It "
+               "is set per mesh, so per cell. Slots are published whatever is shown.",
         .positionalDoc = "building meshes (default every one)",
         .flags = {{"lod", "l", T::String, "near", "near, hlod, far or auto.", {"near", "hlod", "far", "auto"}}},
         .run = [](const Args& a) -> json {
@@ -1722,10 +1969,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingAge",
-        .doc = "Age buildings with a Weathering preset (weatherPresets lists them: grunge, worn edges, ivy, debris...): per building "
-               "(each made standalone first, so the dressing follows only it) or per district (meshes= of whole cells, or polygon=). "
-               "dirt= sets the palette's dirt too (pristine resort 0, run-down centro 0.7). Needs the Weathering extension for the "
-               "preset; dirt alone works without it.",
+        .doc = "Age buildings with a Weathering preset such as grunge, worn edges, ivy or debris (weatherPresets lists them). Work "
+               "per building (each made standalone first, so the dressing follows only it) or per district (meshes= of whole cells, "
+               "or polygon=). dirt= sets the palette's dirt too (pristine resort 0, run-down centro 0.7). The preset needs the "
+               "Weathering extension, but dirt alone works without it.",
         .positionalDoc = "building ids (default the selection's buildings)",
         .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
                   {"polygon", "pg", T::List, nullptr, "District [[x, z], ...]."},
@@ -1778,6 +2025,67 @@ void registerCommands(ext::Context& ctx)
     });
 
     ctx.registerCommand({
+        .name = "buildingCondition",
+        .doc = "How well kept buildings are, 0 new to 1 derelict. It sets their dirt and, where the style has footClutter on, the "
+               "clutter round them: prop.clutter.<band> slots at the foot of the walls and prop.yard.<band> slots further out. Bands: "
+               "new below 0.2, lived (lived-in) below 0.5, rundown above. Unless set, a building's condition comes from its wealth, "
+               "era and style. Without value= this reports. value= sets it; auto=True goes back to the worked-out one. Returns "
+               "buildings [{id, condition, band, set}] (up to limit) and counts by band.",
+        .positionalDoc = "building ids or building meshes (default the selection's buildings)",
+        .flags = {{"building", "b", T::Any, nullptr, "Building id(s)."},
+                  {"polygon", "pg", T::List, nullptr, "Buildings inside [[x, z], ...]."},
+                  {"all", "", T::Bool, false, "Every building in the scene."},
+                  {"value", "v", T::Float, nullptr, "Condition to set, 0 to 1.", {}, {}, 0.0, 1.0},
+                  {"auto", "", T::Bool, false, "Clear set conditions, so they are worked out again."},
+                  {"limit", "l", T::Int, int64_t(200), "List at most this many buildings (the counts cover all).", {}, {}, 0.0}},
+        .run = [](const Args& a) -> json {
+            const char* cmd = "buildingCondition";
+            const std::vector<std::string> ids = targetIds(a, cmd);
+            if (ids.empty())
+                throw CommandError(std::string(cmd) + ": no buildings; name them, give polygon= or all=True");
+            if (a.has("value") || a.get<bool>("auto", false))
+            {
+                const bool clear = !a.has("value");
+                const double v = clear ? 0.0 : std::clamp(a.get<double>("value"), 0.0, 1.0);
+                editBuildings(ids, [&](const std::string&, json& e) {
+                    if (clear)
+                        e.erase("condition");
+                    else
+                        e["condition"] = v;
+                }, cmd);
+            }
+            const std::set<std::string> wanted(ids.begin(), ids.end());
+            G().evaluate();
+            json list = json::array();
+            std::map<std::string, int64_t> counts{{"new", 0}, {"lived", 0}, {"rundown", 0}};
+            const int64_t limit = a.get<int64_t>("limit", 200);
+            for (auto& [mesh, mod] : buildingMeshes())
+            {
+                std::shared_ptr<const Published> p = publishedFor(mod);
+                if (!p)
+                    continue;
+                const json edits = parseObject(getString(mod + ".edits"));
+                for (size_t i = 0; i < p->specs.size() && i < p->results.size(); ++i)
+                {
+                    const Spec& sp = p->specs[i];
+                    if (!wanted.count(sp.id))
+                        continue;
+                    const Edits ed = Edits::fromJson(edits.value(sp.id, json::object()));
+                    const std::shared_ptr<const Style> st = findStyle(p->results[i]->style);
+                    const double c = conditionOf(sp, ed, st ? *st : Style{});
+                    const std::string band = conditionBand(c);
+                    ++counts[band];
+                    if (limit == 0 || int64_t(list.size()) < limit)
+                        list.push_back({{"id", sp.id}, {"condition", c}, {"band", band}, {"set", ed.condition.has_value()}});
+                }
+            }
+            return {{"buildings", list}, {"counts", counts}};
+        },
+        .examples = {"buildingCondition(all=True)", "buildingCondition(polygon=[[0, 0], [8000, 0], [8000, 8000], [0, 8000]], value=0.8)",
+                     "buildingCondition('building:1a2b', auto=True)"},
+    });
+
+    ctx.registerCommand({
         .name = "buildingTrimSheet",
         .doc = "The LilaBuilding trim sheet shells are laid on: copied into the workspace's TrimSheets folder (the user's trim-sheets "
                "folder when no workspace is open) and baked with Trim Sheets "
@@ -1815,8 +2123,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "buildingPick",
-        .doc = "The building and bay a ray hits (origin=, direction=) or nearest a point (point=, cast straight down from above): "
-               "building id, bay path, facade path, bay kind, mesh and the hit point. Empty when nothing is hit.",
+        .doc = "The building and bay a ray hits (origin=, direction=) or nearest a point (point=, cast straight down from above). "
+               "Returns the building id, bay path, facade path, bay kind, mesh and hit point, or empty when nothing is hit.",
         .flags = {{"origin", "o", T::Vec3, nullptr, "Ray origin."}, {"direction", "d", T::Vec3, nullptr, "Ray direction."}, {"point", "p", T::Vec3, nullptr, "A point near a facade."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

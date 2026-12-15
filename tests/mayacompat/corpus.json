@@ -1,0 +1,244 @@
+{
+  "tools": [
+    {
+      "name": "mgear",
+      "url": "https://github.com/mgear-dev/mgear.git",
+      "commit": "a7dd1292699a9e2757b927649edf3ed7dc93b729",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "ayon-maya",
+      "url": "https://github.com/ynput/ayon-maya.git",
+      "commit": "097625bcf75fbb43c9ed6235e7811b337a698856",
+      "licence": "Apache-2.0",
+      "category": "pipeline"
+    },
+    {
+      "name": "pyblish-maya",
+      "url": "https://github.com/pyblish/pyblish-maya.git",
+      "commit": "8b9d91a10b035c19368cbc361919440b6a60c024",
+      "licence": "LGPL-3.0",
+      "category": "pipeline"
+    },
+    {
+      "name": "cmdx",
+      "url": "https://github.com/mottosso/cmdx.git",
+      "commit": "2058d2052c2925c110c074bf092dd6943576fdc9",
+      "licence": "BSD-2-Clause",
+      "category": "api"
+    },
+    {
+      "name": "studiolibrary",
+      "url": "https://github.com/krathjen/studiolibrary.git",
+      "commit": "d2173f64460f3fa413ebb3696c28efacc60ef0dd",
+      "licence": "LGPL-3.0",
+      "category": "animation"
+    },
+    {
+      "name": "ml_tools",
+      "url": "https://github.com/morganloomis/ml_tools.git",
+      "commit": "95efe8b93a646a20747a691aa4a8d0a7a752565a",
+      "licence": "MIT",
+      "category": "animation"
+    },
+    {
+      "name": "Qt.py",
+      "url": "https://github.com/mottosso/Qt.py.git",
+      "commit": "765b42f81e4bfe2fb25dd5a1ab088fbe6283a927",
+      "licence": "MIT",
+      "category": "ui"
+    },
+    {
+      "name": "cmt",
+      "url": "https://github.com/chadmv/cmt.git",
+      "commit": "1b1a9a4fb154d1d10e73373cf899e4d83c95a6a1",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "maya-skinning-tools",
+      "url": "https://github.com/robertjoosten/maya-skinning-tools.git",
+      "commit": "1f1ec6c092fdc1e39aa82a711a13a0041f9d5730",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "maya-timeline-marker",
+      "url": "https://github.com/robertjoosten/maya-timeline-marker.git",
+      "commit": "5ebed07470d5f61bfb52375b84c86b40a23f1675",
+      "licence": "MIT",
+      "category": "animation"
+    },
+    {
+      "name": "maya-command-search",
+      "url": "https://github.com/robertjoosten/maya-command-search.git",
+      "commit": "eb22d975153f634733a2934d527f386d8e9deb0d",
+      "licence": "GPL-3.0",
+      "category": "ui",
+      "excluded": "Python 2 only"
+    },
+    {
+      "name": "maya-channel-box-plus",
+      "url": "https://github.com/robertjoosten/maya-channel-box-plus.git",
+      "commit": "4014187953e06b930a361ebfc48656c793d32259",
+      "licence": "MIT",
+      "category": "ui"
+    },
+    {
+      "name": "mGui",
+      "url": "https://github.com/theodox/mGui.git",
+      "commit": "d2cd8c48ae1d51c9587b0aaab5b1d296a0561625",
+      "licence": "MIT",
+      "category": "ui",
+      "excluded": "Python 2 only"
+    },
+    {
+      "name": "GETools",
+      "url": "https://github.com/GenEugene/GETools.git",
+      "commit": "45c4e17504fded01262941843ed186e9ac73c477",
+      "licence": "MIT",
+      "category": "animation"
+    },
+    {
+      "name": "MayaSquid",
+      "url": "https://github.com/tm8r/MayaSquid.git",
+      "commit": "55a36b289268c20590a4702f2921ff08482dc09e",
+      "licence": "MIT",
+      "category": "ui",
+      "excluded": "Python 2 only"
+    },
+    {
+      "name": "ny_copySDK",
+      "url": "https://github.com/nazmiprinter/ny_copySDK.git",
+      "commit": "e56cab19f3a398b89700e501ee446cca197f2e96",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "ny_jointsFollowingCurve",
+      "url": "https://github.com/nazmiprinter/ny_jointsFollowingCurve.git",
+      "commit": "c379e77eb8d70b2e8d4894e4d7bb8a31b7f76557",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "mtoatools",
+      "url": "https://github.com/danbradham/mtoatools.git",
+      "commit": "802803ae5aa12d340574d88e6f921436774faaf4",
+      "licence": "MIT",
+      "category": "lookdev",
+      "excluded": "Python 2 only (its bundled yaml)"
+    },
+    {
+      "name": "Maya-CSGO-Rigger",
+      "url": "https://github.com/mpsterprod/Maya-CSGO-Rigger.git",
+      "commit": "498f527ebe55241a2343895d07a14843a5c6f2db",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "maya-tools",
+      "url": "https://github.com/pomettini/maya-tools.git",
+      "commit": "e55b4c88cb9aa1194b3e46830e778a3e5b3d16f4",
+      "licence": "MIT",
+      "category": "modeling",
+      "driver": "maya_tools_pomettini.py"
+    },
+    {
+      "name": "je-maya-tools",
+      "url": "https://github.com/joaen/je-maya-tools.git",
+      "commit": "e057063bddea9c8e2a1685c31d58f9e3f1671032",
+      "licence": "MIT",
+      "category": "modeling"
+    },
+    {
+      "name": "lx-maya-tools",
+      "url": "https://github.com/feralynx/lx-maya-tools.git",
+      "commit": "5ad0a343570c5da17675e67678c8bc681e16565e",
+      "licence": "MIT",
+      "category": "modeling"
+    },
+    {
+      "name": "auri_maya_rigging",
+      "url": "https://github.com/Sookhaal/auri_maya_rigging.git",
+      "commit": "d6705b90a75ac9ff28da6c5674d7bdf864349073",
+      "licence": "MIT",
+      "category": "rigging",
+      "excluded": "Python 2 only, and part of the unpublished auri package"
+    },
+    {
+      "name": "rigBuilder",
+      "url": "https://github.com/sidmehraajm/rigBuilder.git",
+      "commit": "2caecb9175da0815002a429873f27e54b5247b3e",
+      "licence": "Apache-2.0",
+      "category": "rigging",
+      "excluded": "Python 2 only"
+    },
+    {
+      "name": "RMPY",
+      "url": "https://github.com/rendermotion/RMPY.git",
+      "commit": "413254e9b2504f1269b44ce3d53161c0e1657b41",
+      "licence": "LGPL-3.0",
+      "category": "rigging"
+    },
+    {
+      "name": "maya-rigging-helpers",
+      "url": "https://github.com/Muream/maya-rigging-helpers.git",
+      "commit": "233d1b63ed20d013f2e946d72e85cd2a10aac0c8",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "SourceMayaTools",
+      "url": "https://github.com/TheEnbyWitch/SourceMayaTools.git",
+      "commit": "f0cb1515f151e50be4b8c2dc8de8b49cdd8e4b5f",
+      "licence": "GPL-3.0",
+      "category": "exporter",
+      "excluded": "Python 2 only"
+    },
+    {
+      "name": "defWeightTransfer",
+      "url": "https://github.com/saurabh121/defWeightTransfer.git",
+      "commit": "e3d417fe5e7c8596961928abe76aa2b4b1210a3f",
+      "licence": "MIT",
+      "category": "rigging"
+    },
+    {
+      "name": "Maya_Tools",
+      "url": "https://github.com/aurorafreir/Maya_Tools.git",
+      "commit": "62cb79477ffc40b1b1c256dca92bfc627c2b9faa",
+      "licence": "GPL-3.0",
+      "category": "modeling"
+    },
+    {
+      "name": "PythonForMayaSamples",
+      "url": "https://github.com/dgovil/PythonForMayaSamples.git",
+      "commit": "7afeebbb9635202f7610485d7b682a3435386076",
+      "licence": "GPL-3.0",
+      "category": "samples"
+    },
+    {
+      "name": "AutoTools",
+      "url": "https://github.com/stijnwop/AutoTools.git",
+      "commit": "29ceec404d0c1bcd5b4c2aa4c260d5d7ed99d35b",
+      "licence": "MIT",
+      "category": "modeling"
+    },
+    {
+      "name": "VisMaya_Tools",
+      "url": "https://github.com/OlafHaag/VisMaya_Tools.git",
+      "commit": "5dcc35d147dbc803c0d6918950a34e856ba09ecc",
+      "licence": "GPL-3.0",
+      "category": "exporter",
+      "excluded": "a Blender add-on, not a Maya tool"
+    },
+    {
+      "name": "LOD-Generator-Tool-Maya",
+      "url": "https://github.com/NguyenNP-24/LOD-Generator-Tool-Maya.git",
+      "commit": "2f3632d7d0ae873e542b99d0d642ae2373b5f1e6",
+      "licence": "GPL-3.0",
+      "category": "modeling"
+    }
+  ]
+}

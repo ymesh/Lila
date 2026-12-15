@@ -202,9 +202,9 @@ BathymetryResult applyBathymetry(Heightfield& h, const BathymetrySpec& s, const 
     double gridCell = 0.0;
     const bool useGrid = grid && georef && grid->width > 1 && grid->height > 1;
     if (grid && !georef)
-        r.notes.push_back("the terrain has no georeference, so the bathymetry grid can't be placed; the seabed is the profile alone");
+        r.notes.push_back("the terrain has no georeference, so the bathymetry grid can't be placed and the seabed is the profile alone");
     else if (useGrid && !georef->geographicOk())
-        r.notes.push_back("the terrain's projection (EPSG " + std::to_string(georef->foreignEpsg) + ") can't be converted; the seabed is the profile alone");
+        r.notes.push_back("the terrain's projection (EPSG " + std::to_string(georef->foreignEpsg) + ") can't be converted, so the seabed is the profile alone");
     if (useGrid && georef->geographicOk())
     {
         const bool geo = grid->geographic;
@@ -340,10 +340,10 @@ BathymetryResult applyBathymetry(Heightfield& h, const BathymetrySpec& s, const 
     r.meanDepth = r.seaSamples ? depthSum / double(r.seaSamples) : 0.0;
     r.source = gridUsed == 0 ? "profile" : gridUsed == r.seaSamples ? "grid" : "grid+profile";
     if (useGrid && gridUsed == 0 && r.seaSamples > 0)
-        r.notes.push_back("the bathymetry grid doesn't cover this terrain's sea; the seabed is the profile alone");
+        r.notes.push_back("the bathymetry grid doesn't cover this terrain's sea, so the seabed is the profile alone");
     else if (useGrid && gridUsed < r.seaSamples)
         r.notes.push_back("the bathymetry grid covers " + std::to_string(int(100.0 * double(gridUsed) / double(r.seaSamples))) +
-                          "% of the sea; the rest is the profile");
+                          "% of the sea, and the rest is the profile");
     if (r.seaSamples == 0)
         r.notes.push_back("no sea: nothing at or below sea level reaches the edge or deep water");
     return r;

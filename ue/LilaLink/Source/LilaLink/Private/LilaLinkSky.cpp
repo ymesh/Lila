@@ -466,7 +466,7 @@ TSharedPtr<FJsonValue> PlaceVolume(const TSharedPtr<FJsonObject>& Params, FStrin
 	}
 	else
 	{
-		Warnings.Add(TEXT("The HeterogeneousVolume has no volume component; its material is not set"));
+		Warnings.Add(TEXT("The HeterogeneousVolume has no volume component, so its material is not set"));
 	}
 	TArray<FString> SaveErrors;
 	LilaLink::SaveAssetPaths(Created, SaveErrors);

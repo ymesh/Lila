@@ -1,18 +1,22 @@
 #include "ui/RenderToolkit.h"
 
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
+#include "io/UndoRecord.h"
 #include "ops/Command.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
 #include "scene/RenderSettings.h"
 #include "ui/Actions.h"
+#include "ui/ColorPopup.h"
 #include "ui/Controls.h"
 #include "ui/FileDialog.h"
 #include "ui/Icons.h"
 #include "ui/OptionBox.h"
 #include "ui/RenderOutput.h"
 #include "ui/SpinScrub.h"
+#include "ui/Theme.h"
 #include "ui/ToolkitLayout.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportToast.h"
@@ -65,7 +69,7 @@ QString fileName(const std::string& path)
 
 bool run(Shot shot)
 {
-    const char* command = shot == Shot::Frame ? "render" : shot == Shot::Range ? "renderSequence" : "renderTurntable";
+    const char* command = shot == Shot::Frame ? "render" : shot == Shot::Range ? "renderSequence" : shot == Shot::Turntable ? "renderTurntable" : "renderTimelapse";
     try
     {
         const json r = ops::execute(command, json::object(), CallSource::UI);
@@ -147,6 +151,8 @@ void removeListener(int id)
 namespace
 {
 constexpr const char* kRenderCollapsedPref = "/renderToolkit/collapsed";
+/** Seconds a timelapse starts at when its pace switches to a duration. */
+constexpr double kLapseSeconds = 20.0;
 
 const json& output()
 {
@@ -167,6 +173,12 @@ template <class T> T value(const char* key, T fallback)
     {
         return fallback;
     }
+}
+
+glm::vec3 wireColor()
+{
+    const json c = value<json>("wireColor", json());
+    return c.is_array() && c.size() == 3 ? glm::vec3(c[0].get<float>(), c[1].get<float>(), c[2].get<float>()) : renderOutput::Options().wireColor;
 }
 
 QFormLayout* form(QWidget* parent)
@@ -237,8 +249,10 @@ QWidget* pathField(QWidget* parent, QLineEdit*& edit, std::function<QString(cons
     return row;
 }
 
-const char* kShotLabels[] = {"Render Frame", "Render Range", "Render Turntable"};
+const char* kShots[] = {"frame", "range", "turntable", "timelapse"};
+const char* kShotLabels[] = {"Render Frame", "Render Range", "Render Turntable", "Render Timelapse"};
 const char* kWrites[] = {"images", "video", "both"};
+const char* kPasses[] = {"beauty", "wireframe", "wireOnly"};
 const char* kSpins[] = {"object", "camera", "lights", "turntable"};
 const char* kReflections[] = {"off", "screenSpace", "rayTraced"};
 } // namespace
@@ -275,6 +289,7 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     mShot->add("Frame", {}, "The current frame, as one image", 0);
     mShot->add("Range", {}, "The frame range, as images, a video or both", 1);
     mShot->add("Turntable", {}, "A looping turn around the selection, or everything shown when nothing is selected", 2);
+    mShot->add("Timelapse", {}, "The scene's recorded history, building up to the finished work", 3);
     root->addWidget(mShot);
     mRender = new QPushButton(body);
     mRender->setDefault(true);
@@ -284,12 +299,11 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     mRender->setFont(bold);
     root->addWidget(mRender);
     connect(mShot, &controls::Segmented::picked, this, [this](int i) {
-        store("shot", std::string(i == 0 ? "frame" : i == 1 ? "range" : "turntable"));
+        store("shot", std::string(kShots[std::clamp(i, 0, 3)]));
         refresh();
     });
     connect(mRender, &QPushButton::clicked, this, [this] {
-        const int i = std::max(mShot->current(), 0);
-        renderRun::run(i == 0 ? renderRun::Shot::Frame : i == 1 ? renderRun::Shot::Range : renderRun::Shot::Turntable);
+        renderRun::run(renderRun::Shot(std::clamp(mShot->current(), 0, 3)));
     });
 
     mResult = new QWidget(body);
@@ -328,7 +342,7 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
     // Picture
     {
         auto* box = new QWidget(body);
-        QFormLayout* f = form(box);
+        QFormLayout* f = mPicture = form(box);
         mCamera = new QComboBox(box);
         mCamera->setToolTip("The camera renders look through");
         f->addRow("Camera", mCamera);
@@ -336,8 +350,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mHeight = intField(16, 16384, box);
         mWidth->setSuffix(" px");
         mHeight->setSuffix(" px");
-        mWidth->setToolTip("Render width; the scene's resolution, shared with the gates and Camera Settings");
-        mHeight->setToolTip("Render height; the scene's resolution, shared with the gates and Camera Settings");
+        mWidth->setToolTip("Render width. This is the scene's resolution, shared with the gates and Camera Settings");
+        mHeight->setToolTip("Render height. This is the scene's resolution, shared with the gates and Camera Settings");
         f->addRow("Size", hbox(box, {mWidth, dimText(QString(QChar(0x00D7)), box), mHeight}));
         mScale = controls::valueField(5.0, 800.0, 0, "%", box);
         mScale->setToolTip("Percent of the size: 50% for quick drafts");
@@ -348,6 +362,17 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mSamples = intField(1, 4096, box);
         mSamples->setToolTip("Jittered frames averaged into each picture. More smooths edges, depth of field and motion blur.");
         f->addRow("Samples", mSamples);
+        mShow = new controls::Segmented(box);
+        mShow->add("Shaded", {}, "The model as it renders", 0);
+        mShow->add("Wire on Shaded", {}, "The model with its edges drawn over it", 1);
+        mShow->add("Wireframe", {}, "Only the edges, seen through the model", 2);
+        f->addRow("Show", mShow);
+        mWireColor = new QToolButton(box);
+        mWireColor->setObjectName("renderWireColor");
+        mWireColor->setProperty("lilaRawColors", true);
+        mWireColor->setFixedSize(48, 20);
+        mWireColor->setToolTip("Colour of the edges");
+        f->addRow("Wire Color", mWireColor);
         mMotionBlur = new QCheckBox("Motion Blur", box);
         mMotionBlur->setToolTip("Blurs what moves across the camera's shutter");
         mTransparent = new QCheckBox("Transparent", box);
@@ -370,11 +395,25 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         connect(mHeight, &QSpinBox::valueChanged, this, [resolution](int v) { resolution("height", v); });
         connect(mScale, &QDoubleSpinBox::valueChanged, this, [this](double v) { store("scale", v); });
         connect(mSamples, &QSpinBox::valueChanged, this, [this](int n) { store("samples", n); });
+        connect(mShow, &controls::Segmented::picked, this, [this](int i) { store("renderPass", std::string(kPasses[std::clamp(i, 0, 2)])); });
+        connect(mWireColor, &QToolButton::clicked, this, [this] {
+            const glm::vec3 c = wireColor();
+            colorPopup::Options o;
+            o.value.color = c;
+            o.title = "Wire Color";
+            const auto put = [self = QPointer(this)](const colorPopup::Value& v) {
+                if (self)
+                    self->store("wireColor", json::array({v.color.x, v.color.y, v.color.z}));
+            };
+            o.changed = put;
+            o.closed = [put](const colorPopup::Value& v, bool) { put(v); };
+            colorPopup::show(colorPopup::placeFor(mWireColor), std::move(o));
+        });
         connect(mMotionBlur, &QCheckBox::toggled, this, [this](bool on) { store("motionBlur", on); });
         connect(mTransparent, &QCheckBox::toggled, this, [this](bool on) { store("transparent", on); });
     }
 
-    // Frames: the range for Range, the turn for Turntable, nothing for Frame.
+    // Frames: the range for Range, the turn for Turntable, the pace and camera move for Timelapse, nothing for Frame.
     {
         auto* box = new QWidget(body);
         auto* v = new QVBoxLayout(box);
@@ -385,8 +424,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         QFormLayout* rf = form(mRangeBox);
         mStart = controls::valueField(-1e6, 1e6, 0, {}, mRangeBox);
         mEnd = controls::valueField(-1e6, 1e6, 0, {}, mRangeBox);
-        mStart->setToolTip("First frame; the playback range's until set");
-        mEnd->setToolTip("Last frame; the playback range's until set");
+        mStart->setToolTip("First frame. The playback range's until set");
+        mEnd->setToolTip("Last frame. The playback range's until set");
         rf->addRow("Range", hbox(mRangeBox, {mStart, dimText("to", mRangeBox), mEnd}));
         mStep = controls::valueField(0.01, 1000.0, 2, {}, mRangeBox);
         mStep->setToolTip("Frames between renders: 2 renders every other frame");
@@ -402,8 +441,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mSpin->addItem("Lights", "lights");
         mSpin->addItem("Turntable Node", "turntable");
         mSpin->setItemData(0, "The model turns in fixed light", Qt::ToolTipRole);
-        mSpin->setItemData(1, "The camera circles; the light stays with the scene", Qt::ToolTipRole);
-        mSpin->setItemData(2, "The model and camera hold; the light turns", Qt::ToolTipRole);
+        mSpin->setItemData(1, "The camera circles and the light stays with the scene", Qt::ToolTipRole);
+        mSpin->setItemData(2, "The light turns while the model and camera don't move", Qt::ToolTipRole);
         mSpin->setItemData(3, "A turntable node turns its members through the view's own camera", Qt::ToolTipRole);
         tf->addRow("Spin", mSpin);
         mTurnFrames = intField(2, 10000, mTurnBox);
@@ -423,6 +462,76 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         setSpinDefault(mYaw, 35.0);
         tf->addRow("Start Angle", mYaw);
         v->addWidget(mTurnBox);
+
+        mLapseOff = new QWidget(box);
+        auto* ov = new QVBoxLayout(mLapseOff);
+        ov->setContentsMargins(0, 0, 0, 4);
+        ov->setSpacing(4);
+        QLabel* off = dimText("This scene isn't recording its history. Work you do once it's on can be rendered as a timelapse.", mLapseOff);
+        off->setWordWrap(true);
+        ov->addWidget(off);
+        QToolButton* record = controls::row("edit.recordHistory", nullptr, mLapseOff);
+        record->setObjectName("renderRecordHistory");
+        ov->addWidget(record);
+        v->addWidget(mLapseOff);
+
+        mLapseBox = new QWidget(box);
+        mLapseForm = form(mLapseBox);
+        mPace = new controls::Segmented(mLapseBox);
+        mPace->add("Per Step", {}, "Each recorded step shows for the same number of frames", 0);
+        mPace->add("Duration", {}, "The steps fit a set length, skipped or held as needed", 1);
+        mLapseForm->addRow("Pace", mPace);
+        mPerStep = intField(1, 1000, mLapseBox);
+        mPerStep->setToolTip("Frames each recorded step shows for");
+        setSpinDefault(mPerStep, 2);
+        mLapseForm->addRow("Frames", mPerStep);
+        mDuration = controls::valueField(0.1, 3600.0, 1, "s", mLapseBox);
+        mDuration->setToolTip("How long the work takes to build up, before the hold and the closing turn");
+        setSpinDefault(mDuration, kLapseSeconds);
+        mLapseForm->addRow("Length", mDuration);
+        mHold = controls::valueField(0.0, 60.0, 1, "s", mLapseBox);
+        mHold->setToolTip("How long the finished work stays on screen");
+        setSpinDefault(mHold, 1.0);
+        mLapseForm->addRow("Hold", mHold);
+        mFinale = controls::valueField(0.0, 120.0, 1, "s", mLapseBox);
+        mFinale->setToolTip("Length of one full turn around the finished work after the hold. 0 for none");
+        setSpinDefault(mFinale, 0.0);
+        mFinaleWire = new QCheckBox("Wire", mLapseBox);
+        mFinaleWire->setToolTip("Draws the edges over the model during the closing turn, to show its topology");
+        mLapseForm->addRow("Closing Turn", hbox(mLapseBox, {mFinale, mFinaleWire}));
+        mLapseSpin = new QComboBox(mLapseBox);
+        mLapseSpin->addItem("None", "none");
+        mLapseSpin->addItem("Object", "object");
+        mLapseSpin->addItem("Camera", "camera");
+        mLapseSpin->addItem("Lights", "lights");
+        mLapseSpin->addItem("Turntable Node", "turntable");
+        mLapseSpin->setItemData(0, "The camera as it is", Qt::ToolTipRole);
+        mLapseSpin->setItemData(1, "The model turns in fixed light as it builds up. Frames the selection, or everything when nothing is selected", Qt::ToolTipRole);
+        mLapseSpin->setItemData(2, "The camera circles and the light stays with the scene", Qt::ToolTipRole);
+        mLapseSpin->setItemData(3, "The light turns while the model and camera don't move", Qt::ToolTipRole);
+        mLapseSpin->setItemData(4, "A turntable node turns its members through the view's own camera", Qt::ToolTipRole);
+        mLapseForm->addRow("Spin", mLapseSpin);
+        mLapseTurns = controls::valueField(0.0, 100.0, 2, {}, mLapseBox);
+        mLapseTurns->setToolTip("Turns while the work builds up");
+        setSpinDefault(mLapseTurns, 1.0);
+        mLapseForm->addRow("Turns", mLapseTurns);
+        mLapsePitch = controls::valueField(-89.0, 89.0, 0, QString(QChar(0x00B0)), mLapseBox);
+        mLapsePitch->setToolTip("Camera elevation: negative looks down");
+        setSpinDefault(mLapsePitch, -15.0);
+        mLapseForm->addRow("Pitch", mLapsePitch);
+        mLapseYaw = controls::valueField(-360.0, 360.0, 0, QString(QChar(0x00B0)), mLapseBox);
+        mLapseYaw->setToolTip("Starting angle around the up axis");
+        setSpinDefault(mLapseYaw, 35.0);
+        mLapseForm->addRow("Start Angle", mLapseYaw);
+        mLapseLook = new controls::Segmented(mLapseBox);
+        mLapseLook->add("Current", {}, "Today's lights, post process and render settings for the whole video", 0);
+        mLapseLook->add("Recorded", {}, "The lights, post process and render settings each step had", 1);
+        mLapseForm->addRow("Look", mLapseLook);
+        mUndone = new QCheckBox("Undone Work", mLapseBox);
+        mUndone->setToolTip("Also shows work that was later undone, as it happened");
+        mLapseForm->addRow("", mUndone);
+        mLapseForm->addRow(controls::row("display.alwaysInTimelapse", nullptr, mLapseBox, "Always in Timelapse"));
+        v->addWidget(mLapseBox);
         mFramesSection = add("Frames", box);
 
         connect(mStart, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("start", x); });
@@ -433,6 +542,20 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         connect(mTurns, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("turns", x); });
         connect(mPitch, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("pitch", x); });
         connect(mYaw, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("yaw", x); });
+
+        connect(mPace, &controls::Segmented::picked, this, [this](int i) { store("timelapseDuration", i ? kLapseSeconds : 0.0); });
+        connect(mPerStep, &QSpinBox::valueChanged, this, [this](int n) { store("timelapseFramesPerStep", n); });
+        connect(mDuration, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("timelapseDuration", x); });
+        connect(mHold, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("timelapseHold", x); });
+        connect(mFinale, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("timelapseFinale", x); });
+        connect(mLapseSpin, &QComboBox::currentIndexChanged, this,
+                [this](int) { store("timelapseSpin", mLapseSpin->currentData().toString().toStdString()); });
+        connect(mLapseTurns, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("timelapseTurns", x); });
+        connect(mLapsePitch, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("pitch", x); });
+        connect(mLapseYaw, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("yaw", x); });
+        connect(mLapseLook, &controls::Segmented::picked, this, [this](int i) { store("timelapseLook", std::string(i ? "recorded" : "final")); });
+        connect(mFinaleWire, &QCheckBox::toggled, this, [this](bool on) { store("timelapseFinaleWireframe", on); });
+        connect(mUndone, &QCheckBox::toggled, this, [this](bool on) { store("timelapseUndone", on); });
     }
 
     // Output
@@ -453,7 +576,7 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
                          }));
         mCodec = new controls::Segmented(box);
         mCodec->add("H.264", {}, "Plays everywhere", 0);
-        mCodec->add("HEVC", {}, "Smaller files at the same quality; some players lack it", 1);
+        mCodec->add("HEVC", {}, "Smaller files at the same quality, but some players lack it", 1);
         mOutForm->addRow("Codec", mCodec);
         auto* quality = new controls::SliderField(box);
         quality->setRange(0.0, 1.0);
@@ -473,8 +596,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
             store("write", std::string(kWrites[std::clamp(i, 0, 2)]));
             refresh();
         });
-        connect(mImages, &QLineEdit::editingFinished, this, [this] { store("path", mImages->text().trimmed().toStdString()); });
-        connect(mVideo, &QLineEdit::editingFinished, this, [this] { store("video", mVideo->text().trimmed().toStdString()); });
+        connect(mImages, &QLineEdit::editingFinished, this, [this] { store(pathKey("path").c_str(), mImages->text().trimmed().toStdString()); });
+        connect(mVideo, &QLineEdit::editingFinished, this, [this] { store(pathKey("video").c_str(), mVideo->text().trimmed().toStdString()); });
         connect(mCodec, &controls::Segmented::picked, this, [this](int i) { store("codec", std::string(i ? "hevc" : "h264")); });
         connect(mQuality, &QDoubleSpinBox::valueChanged, this, [this](double x) { store("quality", x); });
     }
@@ -501,6 +624,10 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
             self->mRefresh->start();
     });
     mResultListener = renderRun::addListener([this] { refreshResult(); });
+    mHistoryEvents = events::subscribe(events::Event::UndoStackChanged, [this](const events::EventData&) {
+        if (io::undoRecord::recording() != mRecording)
+            refresh();
+    });
     refresh();
     refreshResult();
 }
@@ -511,6 +638,7 @@ RenderToolkit::~RenderToolkit()
     scene::removeRenderSettingsListener(mSettingsListener);
     PrefStore::get().removeOnChanged(mPrefsListener);
     renderRun::removeListener(mResultListener);
+    events::unsubscribe(mHistoryEvents);
 }
 
 void RenderToolkit::addGroup(QWidget* box, QVBoxLayout* v, const QString& heading, std::vector<std::pair<const char*, const char*>> items,
@@ -566,7 +694,7 @@ void RenderToolkit::buildActions()
 
         addGroup(box, v, {}, {{"render.postProcess", "Post Process"}, {"render.colorManagement", "Color"}, {"camera.pickFocus", "Pick Focus"},
                               {"window.scopes", "Scopes"}},
-                 {"render.exportGradeLut"});
+                 {"render.exportGradeLut", "render.inkSet", "render.inkBake"});
         addGroup(box, v, "Viewport",
                  {{"viewport.toggleRtShadows", "Traced Shadows"}, {"viewport.toggleAO", "Occlusion"}, {"viewport.toggleDepthOfField", "Depth of Field"},
                   {"viewport.toggleMotionBlur", "Motion Blur"}, {"viewport.togglePostEffects", "Post Effects"}, {"viewport.toggleTAA", "Temporal AA"}},
@@ -625,6 +753,11 @@ QToolButton* RenderToolkit::row(const std::string& id, const QString& label, QWi
     return b;
 }
 
+std::string RenderToolkit::pathKey(const char* key) const
+{
+    return renderOutput::shotKey(key, kShots[std::clamp(mShot->current(), 0, 3)]);
+}
+
 void RenderToolkit::store(const char* key, const json& v)
 {
     if (output().value(key, json()) == v)
@@ -637,12 +770,16 @@ void RenderToolkit::refresh()
 {
     const scene::RenderSettings& r = scene::renderSettings();
     QSignalBlocker b0(mCamera), b1(mScale), b2(mSamples), b3(mMotionBlur), b4(mTransparent), b5(mStart), b6(mEnd), b7(mStep), b8(mQuality),
-        b9(mWidth), b10(mHeight), b11(mSpin), b12(mTurnFrames), b13(mTurns), b14(mPitch), b15(mYaw);
+        b9(mWidth), b10(mHeight), b11(mSpin), b12(mTurnFrames), b13(mTurns), b14(mPitch), b15(mYaw), b16(mPerStep), b17(mDuration), b18(mHold), b19(mFinale), b20(mLapseSpin), b21(mLapseTurns),
+        b22(mLapsePitch), b23(mLapseYaw), b24(mUndone), b25(mFinaleWire);
 
     const std::string shot = value<std::string>("shot", "range");
-    const int shotIndex = shot == "frame" ? 0 : shot == "turntable" ? 2 : 1;
+    const int shotIndex = shot == "frame" ? 0 : shot == "turntable" ? 2 : shot == "timelapse" ? 3 : 1;
     mShot->setCurrent(shotIndex);
     mRender->setText(kShotLabels[shotIndex]);
+    mRecording = io::undoRecord::recording();
+    mRender->setEnabled(shotIndex != 3 || mRecording);
+    mRender->setToolTip(mRender->isEnabled() ? QString() : "Turn on Record History first");
 
     mCamera->clear();
     mCamera->addItem("Active View", QString());
@@ -661,11 +798,24 @@ void RenderToolkit::refresh()
     mSize->setVisible(std::abs(scale - 100.0) > 1e-6);
     mSamples->setValue(value("samples", 64));
     mMotionBlur->setChecked(value("motionBlur", false));
+    const std::string pass = value<std::string>("renderPass", "beauty");
+    if (pass == "id")
+        mShow->clearCurrent();
+    else
+        mShow->setCurrent(pass == "wireOnly" ? 2 : pass == "wireframe" ? 1 : 0);
+    const bool wireFinale = shotIndex == 3 && value("timelapseFinaleWireframe", false) && value("timelapseFinale", 0.0) > 0.0;
+    mPicture->setRowVisible(mWireColor, pass == "wireframe" || pass == "wireOnly" || wireFinale);
+    const glm::vec3 wire = wireColor();
+    const auto srgb = [](float c) { return std::clamp(int(std::lround(255.0f * (c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f))), 0, 255); };
+    mWireColor->setStyleSheet(QString("QToolButton { background: rgb(%1, %2, %3); border: 1px solid %4; border-radius: 3px; }")
+                                  .arg(srgb(wire.x)).arg(srgb(wire.y)).arg(srgb(wire.z)).arg(themeColor("dimText").name()));
     mTransparent->setChecked(value("transparent", false));
 
     mFramesSection->setVisible(shotIndex != 0);
     mRangeBox->setVisible(shotIndex == 1);
     mTurnBox->setVisible(shotIndex == 2);
+    mLapseOff->setVisible(shotIndex == 3 && !mRecording);
+    mLapseBox->setVisible(shotIndex == 3 && mRecording);
     const scene::anim::Playback& pb = scene::anim::playback();
     mStart->setValue(value("start", std::round(scene::anim::frameOf(pb.minTime))));
     mEnd->setValue(value("end", std::round(scene::anim::frameOf(pb.maxTime))));
@@ -680,6 +830,30 @@ void RenderToolkit::refresh()
     mPitch->setEnabled(spin != "turntable");
     mYaw->setEnabled(spin != "turntable");
 
+    const double duration = value("timelapseDuration", 0.0);
+    mPace->setCurrent(duration > 0.0 ? 1 : 0);
+    mLapseForm->setRowVisible(mPerStep, duration <= 0.0);
+    mLapseForm->setRowVisible(mDuration, duration > 0.0);
+    mPerStep->setValue(value("timelapseFramesPerStep", 2));
+    mDuration->setValue(duration > 0.0 ? duration : kLapseSeconds);
+    const double finale = value("timelapseFinale", 0.0);
+    mHold->setValue(value("timelapseHold", 1.0));
+    mFinale->setValue(finale);
+    const std::string lapseSpin = value<std::string>("timelapseSpin", "none");
+    mLapseSpin->setCurrentIndex(std::max(mLapseSpin->findData(QString::fromStdString(lapseSpin)), 0));
+    mLapseTurns->setValue(value("timelapseTurns", 1.0));
+    mLapsePitch->setValue(value("pitch", -15.0));
+    mLapseYaw->setValue(value("yaw", 35.0));
+    // Without a spin only the closing turn orbits.
+    const bool orbits = lapseSpin == "none" ? finale > 0.0 : lapseSpin != "turntable";
+    mLapseTurns->setEnabled(lapseSpin != "none");
+    mLapsePitch->setEnabled(orbits);
+    mLapseYaw->setEnabled(orbits);
+    mLapseLook->setCurrent(value<std::string>("timelapseLook", "final") == "recorded" ? 1 : 0);
+    mUndone->setChecked(value("timelapseUndone", false));
+    mFinaleWire->setChecked(value("timelapseFinaleWireframe", false));
+    mFinaleWire->setEnabled(finale > 0.0);
+
     const std::string write = value<std::string>("write", "video");
     const int writeIndex = write == "images" ? 0 : write == "both" ? 2 : 1;
     mWrite->setCurrent(writeIndex);
@@ -693,21 +867,20 @@ void RenderToolkit::refresh()
     mOutForm->setRowVisible(mQuality, video);
     if (!mImages->hasFocus())
     {
-        mImages->setText(QString::fromStdString(value<std::string>("path", "")));
-        mImages->setPlaceholderText(QString::fromStdString(renderOutput::defaultPattern()));
+        mImages->setText(QString::fromStdString(value<std::string>(pathKey("path").c_str(), "")));
+        mImages->setPlaceholderText(QString::fromStdString(renderOutput::shotPath("path", kShots[shotIndex], true)));
     }
     if (!mVideo->hasFocus())
     {
-        mVideo->setText(QString::fromStdString(value<std::string>("video", "")));
-        mVideo->setPlaceholderText(QString::fromStdString(renderOutput::defaultVideo()));
+        mVideo->setText(QString::fromStdString(value<std::string>(pathKey("video").c_str(), "")));
+        mVideo->setPlaceholderText(QString::fromStdString(renderOutput::shotPath("video", kShots[shotIndex], true)));
     }
     mCodec->setCurrent(value<std::string>("codec", "h264") == "hevc" ? 1 : 0);
     mQuality->setValue(value("quality", 0.6));
 
     // The files the button will write, as the render commands resolve them.
-    const std::string suffix = shotIndex == 2 ? "_turntable" : "";
-    const std::string pattern = renderOutput::withSuffix(value<std::string>("path", "").empty() ? renderOutput::defaultPattern() : value<std::string>("path", ""), suffix);
-    const std::string videoPath = renderOutput::withSuffix(value<std::string>("video", "").empty() ? renderOutput::defaultVideo() : value<std::string>("video", ""), suffix);
+    const std::string pattern = renderOutput::shotPath("path", kShots[shotIndex]);
+    const std::string videoPath = renderOutput::shotPath("video", kShots[shotIndex]);
     QStringList files, full;
     if (shotIndex == 0)
     {

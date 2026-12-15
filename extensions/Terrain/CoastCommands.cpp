@@ -274,10 +274,10 @@ gn::NodeDecl bathyDecl()
     d.type = kBathyType;
     d.label = "Terrain Bathymetry";
     d.category = "Terrain";
-    d.doc = "A seabed under the flat sea a land DEM leaves: a GEBCO grid (GeoTIFF or any elevation file) placed by the terrain's "
-            "georeference and blended in from a shoreline profile, so the shore stays continuous and the shelf smooth; without a "
-            "grid, the profile alone (shelf, then the drop to deep water); a grid it can't place leaves the seabed as it was. Writes mask seabed. terrainBathymetry sets it; it "
-            "goes right after the source.";
+    d.doc = "A seabed under the flat sea a land DEM leaves. A GEBCO grid (GeoTIFF or any elevation file) is placed by the terrain's "
+            "georeference and blended in from a shoreline profile, so the shore is continuous and the shelf smooth. Without a "
+            "grid, it uses the profile alone (shelf, then the drop to deep water). A grid it can't place leaves the seabed as "
+            "it was. Writes mask seabed. terrainBathymetry sets it. Put it right after the source.";
     d.props = {{.id = "settings", .defaultValue = "{}", .doc = "The bathymetry settings, a JSON object (see terrainBathymetry)."}};
     d.sockets = {.inputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}, .outputs = {{.id = "heightfield", .type = gn::SocketType::Geometry}}};
     d.exec = [](gn::ExecContext& c) {
@@ -351,8 +351,8 @@ gn::NodeDecl coastDecl()
     d.type = kCoastType;
     d.label = "Terrain Coast";
     d.category = "Terrain";
-    d.doc = "The coast after the water: navigable channels carved for a craft class (braided, banks settled), beach, surf, "
-            "shallows and reef masks, mangroves in the tidal band, stash-spot candidates, and the boat and air route graph "
+    d.doc = "The coast after the water. It carves navigable channels for a craft class (braided, banks settled) and makes beach, "
+            "surf, shallows and reef masks. It adds mangroves in the tidal band, stash-spot candidates, and the boat and air route graph "
             "(coast lanes on a depth contour, channels, river reaches, harbour approaches, airstrip corridors). Writes masks "
             "beach, surf, shallows, reef, tidal, mangrove and channel. Put it after Terrain Water Features.";
     d.props = {{.id = "settings", .defaultValue = "{}", .doc = "Sea level, masks, mangroves, stash and route settings, a JSON object."},
@@ -631,7 +631,7 @@ GeoBox terrainBox(const Terrain& t, const std::string& cmd)
 {
     Georef g;
     if (!t.modifier || !publishedGeoref(t.modifier->id(), &g) || !g.geographicOk())
-        throw CommandError(cmd + ": the terrain has no georeference; give bbox=[west, south, east, north] or make it with terrainImportDem");
+        throw CommandError(cmd + ": the terrain has no georeference. Give bbox=[west, south, east, north] or make it with terrainImportDem");
     const Heightfield& h = *t.local;
     GeoBox b{1e9, 1e9, -1e9, -1e9};
     for (glm::dvec2 c : {h.origin, h.origin + glm::dvec2(h.extent().x, 0.0), h.origin + glm::dvec2(0.0, h.extent().y), h.origin + h.extent()})
@@ -740,7 +740,7 @@ json runBathymetry(const Args& a)
         if (estimate)
             return {{"estimate", est}, {"dataset", r.dataset}, {"consentNeeded", est["megabytes"].get<double>() > kConsentMB}};
         if (est["megabytes"].get<double>() > kConsentMB && !a.get<bool>("consent", false))
-            throw CommandError(std::format("{}: the GEBCO download for this area is about {:.0f} MB; pass consent=True to fetch it", cmd, est["megabytes"].get<double>()));
+            throw CommandError(std::format("{}: the GEBCO download for this area is about {:.0f} MB. Pass consent=True to fetch it", cmd, est["megabytes"].get<double>()));
         std::string keyNote;
         try
         {
@@ -778,7 +778,7 @@ json runBathymetry(const Args& a)
                    {"estimate", est}, {"file", file}, {"notes", res.notes}};
         if (!found)
             return {{"fetched", fetched}, {"applied", false}, {"attributionFile", paths::toUtf8(attributionFile)},
-                    {"notes", json::array({"no terrain: the grid is written to " + file + ", not applied; terrainBathymetry(<terrain>, file=...) applies it"})}};
+                    {"notes", json::array({"no terrain: the grid is written to " + file + ", not applied. terrainBathymetry(<terrain>, file=...) applies it"})}};
     }
     else if (!file.empty())
     {
@@ -1185,7 +1185,7 @@ json runAddReservoir(const Args& a)
         // the crest when the spillway is narrower than a cell. Ground at that level is the basin to flood, so only ground
         // clearly above the crest stops the reservoir.
         if (low >= std::max(dam.sill, dam.crest) + 50.0)
-            notes.push_back("the ground behind the dam is above its spillway sill, so no reservoir forms; raise crest= or move the dam downstream");
+            notes.push_back("the ground behind the dam is above its spillway sill, so no reservoir forms. Raise crest= or move the dam downstream");
         else
             lake = ops::execute("terrainAddLake", {{"args", {pathOf(now)}},
                                                    {"id", s.id + "_reservoir"},
@@ -1510,12 +1510,12 @@ json drawOverlay(const Terrain& t, const Current& c, const std::string& show, do
 json specStepSchema()
 {
     return {{"type", "object"},
-            {"description", "Coast and water for open worlds, after the water: bathymetry (terrainBathymetry flags: file or fetch with "
-                            "consent, seaLevel, shoreSlope, blendWidth, shelfDepth ...), masks (terrainCoastMasks flags, or true), mangroves "
-                            "(terrainMangroves flags, or true), reservoirs (terrainAddReservoir calls: {id, a, b, crest, ...}), channels "
-                            "(terrainAddChannel calls: {id, path, craft, braids, ...}), routes (terrainRoutes flags), lanes (terrainAddLane "
-                            "calls: {id, at | path, craft}), airstrips (terrainAddAirstrip calls: {id, a, b, aircraft}), stash (terrainStashSpots "
-                            "flags, or true) and sceneObjects (true: route curves and stash locators in the scene). Runs waterCheck at the end."},
+            {"description", "Coast and water for open worlds, after the water. The key bathymetry takes terrainBathymetry flags (file or fetch with "
+                            "consent, seaLevel, shoreSlope, blendWidth, shelfDepth ...). masks takes terrainCoastMasks flags, or true. mangroves "
+                            "takes terrainMangroves flags, or true. reservoirs takes terrainAddReservoir calls {id, a, b, crest, ...}. channels "
+                            "takes terrainAddChannel calls {id, path, craft, braids, ...}. routes takes terrainRoutes flags. lanes takes "
+                            "terrainAddLane calls {id, at | path, craft}. airstrips takes terrainAddAirstrip calls {id, a, b, aircraft}. stash "
+                            "takes terrainStashSpots flags, or true. sceneObjects takes true (route curves and stash locators in the scene). Runs waterCheck at the end."},
             {"properties",
              {{"bathymetry", {{"type", {"object", "boolean"}}}},
               {"masks", {{"type", {"object", "boolean"}}}},
@@ -1606,30 +1606,31 @@ void registerCoastCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainBathymetry",
-        .doc = "Lay a seabed under a terrain's sea: from a GEBCO grid (file=, a GeoTIFF tile from gebco.net or any elevation file "
-               "readDem reads) placed by the terrain's georeference, or fetched for the terrain's area (fetch=True: GEBCO through "
-               "OpenTopography with your API key; estimate=True says the size first, and a download over 25 MB needs consent=True). "
-               "With bbox= no terrain is needed to estimate or fetch: the grid goes to file= (else the terrain data's bathymetry "
-               "folder) and is applied only when a terrain is found. "
-               "The DEM's flat sea (ground at or below sea level plus landTolerance, joined to the edge or deep grid water) takes "
-               "the grid's depths blended in from a shoreline profile over blendWidth cm, so the shore is continuous and the shelf "
-               "smooth; with no grid the profile alone (shoreSlope off the beach, shelfDepth at shelfWidth, dropDepth beyond); a "
-               "file the terrain can't place (no georeference) leaves the seabed as it was, source none, with a note. "
-               "Writes the GEBCO credit into the terrain data's ATTRIBUTION.txt. off=True removes it. Returns the seabed source "
+        .doc = "Lay a seabed under a terrain's sea from a GEBCO grid (file=, a GeoTIFF tile from gebco.net or any elevation file "
+               "readDem reads). The terrain's georeference places it. fetch=True downloads the grid for the terrain's area, GEBCO "
+               "through OpenTopography with your API key. estimate=True says the size first, and a download over 25 MB needs "
+               "consent=True. With bbox= no terrain is needed to estimate or fetch. The grid goes to file= (else the terrain "
+               "data's bathymetry folder) and is applied only when a terrain is found. "
+               "The DEM's flat sea is the ground at or below sea level plus landTolerance, joined to the edge or deep grid water. "
+               "It takes the grid's depths, blended in from a shoreline profile over blendWidth cm, so the shore is continuous "
+               "and the shelf smooth. With no grid it takes the profile alone (shoreSlope off the beach, shelfDepth at shelfWidth, "
+               "dropDepth beyond). A file the terrain can't place (no georeference) leaves the seabed as it was, with source none "
+               "and a note. "
+"Writes the GEBCO credit into the terrain data's ATTRIBUTION.txt. off=True removes it. Returns the seabed source "
                "(grid, profile, grid+profile or none), samples, depths and notes.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"file", "f", T::String, nullptr, "A GEBCO GeoTIFF (or any elevation file); with fetch, where the download is written."},
+        .flags = {{"file", "f", T::String, nullptr, "A GEBCO GeoTIFF (or any elevation file). With fetch, where the download is written."},
                   {"fetch", "fe", T::Bool, false, "Download GEBCO for the terrain's area (or bbox) through OpenTopography."},
                   {"estimate", "es", T::Bool, false, "Only say how big the download would be."},
                   {"consent", "cn", T::Bool, false, "Allow a download over 25 MB."},
-                  {"bbox", "bb", T::List, nullptr, "[west, south, east, north] in degrees; default the terrain's area."},
+                  {"bbox", "bb", T::List, nullptr, "[west, south, east, north] in degrees. The default is the terrain's area."},
                   {"dataset", "ds", T::String, "GEBCOIceTopo", "OpenTopography dataset.", {"GEBCOIceTopo", "GEBCOSubIceTopo", "SRTM15Plus"}},
-                  {"apiKey", "ak", T::String, "", "OpenTopography API key; default the saved one."},
+                  {"apiKey", "ak", T::String, "", "OpenTopography API key. The default is the saved one."},
                   {"saveKey", "sk", T::Bool, false, "Save apiKey for later fetches."},
                   {"offline", "off", T::Bool, false, "Use an area fetched before only."},
                   {"profileOnly", "po", T::Bool, false, "Drop the grid and use the profile alone."},
                   {"credit", "cr", T::Bool, true, "Write the GEBCO credit to ATTRIBUTION.txt."},
-                  {"seaLevel", "sl", T::Float, nullptr, "Sea level along the up axis, cm; default the water's, else 0."},
+                  {"seaLevel", "sl", T::Float, nullptr, "Sea level along the up axis, cm. The default is the water's, else 0."},
                   {"landTolerance", "lt", T::Float, 50.0, "Ground this far above sea level still counts as the DEM's sea, cm.", {}, {}, 0.0},
                   {"shoreSlope", "ss", T::Float, 1.5, "Seabed slope off the shore, degrees.", {}, {}, 0.05, 60.0},
                   {"blendWidth", "bw", T::Float, 30000.0, "Distance from the shore over which the grid takes over, cm.", {}, {}, 0.0},
@@ -1648,12 +1649,12 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCoastMasks",
-        .doc = "Coast masks on a terrain from the shore of its sea: beach (shore no steeper than beachSlope, up to beachHeight above "
-               "the water and beachBelow under it), surf (depth under surfDepth within surfWidth of a beach), shallows (under "
-               "shallowDepth) and reef (patches covering reefCover of the band reefMinDepth to reefMaxDepth deep and reefMinDistance "
-               "to reefMaxDistance out). Lives in the terrain's Terrain Coast node. Returns the areas and everything the coast holds.",
+        .doc = "Coast masks on a terrain from the shore of its sea. The beach mask is shore no steeper than beachSlope, up to beachHeight "
+               "above the water and beachBelow under it. The surf mask is depth under surfDepth within surfWidth of a beach. The "
+               "shallows mask is under shallowDepth. The reef mask is patches covering reefCover of the band reefMinDepth to reefMaxDepth deep and reefMinDistance "
+               "to reefMaxDistance out. They are stored in the terrain's Terrain Coast node. Returns the areas and the coast's data.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"seaLevel", "sl", T::Float, nullptr, "Sea level along the up axis, cm; default the water's."},
+        .flags = {{"seaLevel", "sl", T::Float, nullptr, "Sea level along the up axis, cm. The default is the water's."},
                   {"beachSlope", "bs", T::Float, 10.0, "Steepest beach, degrees.", {}, {}, 0.0, 90.0},
                   {"beachHeight", "bh", T::Float, 300.0, "Highest beach above the water, cm.", {}, {}, 0.0},
                   {"beachBelow", "bb", T::Float, 150.0, "How deep the beach runs under the water, cm.", {}, {}, 0.0},
@@ -1674,9 +1675,9 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainMangroves",
-        .doc = "Mangroves on a terrain: where the land cover has the mangrove class (ESA WorldCover 95, from terrainImportLandCover), "
-               "or with none, its wetland inside the tidal band, or with neither the tidal band (tidalLow to tidalHigh cm about sea "
-               "level, no steeper than maxSlope) where it is sheltered (lagoons and estuaries, not open beach). Says which it used "
+        .doc = "Puts mangroves where the land cover has the mangrove class (ESA WorldCover 95, from terrainImportLandCover). With no "
+               "such class they go on its wetland inside the tidal band. With neither, they go in the tidal band (tidalLow to "
+               "tidalHigh cm about sea level, maxSlope at most) where it is sheltered (lagoons and estuaries, not open beach). Says which it used "
                "(mangroveSource). Writes masks tidal and mangrove, and adds a mangrove biome painted by them to the terrain's "
                "biomes (biome=True) for ground cover to plant. off=True clears them.",
         .positionalDoc = "terrain mesh or its modifier",
@@ -1698,21 +1699,21 @@ void registerCoastCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainAddChannel",
         .doc = "Carve a navigable channel through a lagoon, estuary or mangrove along path= or curve=, sized for a craft class "
-               "(skiff, airboat, goFast, semiSubmersible, cutter): width and depth are the craft's minimum times margin unless "
-               "given, braids adds strands that split off and rejoin, the banks rise at bankAngle and settle (reErode). The water "
+               "(skiff, airboat, goFast, semiSubmersible, cutter). Width and depth are the craft's minimum times margin unless "
+               "given. braids adds strands that split off and rejoin. The banks rise at bankAngle and settle (reErode). The water "
                "is at sea level unless waterLevel is given. Returns each strand's measured narrowest clear width and shallowest "
-               "depth and whether they meet the craft (meetsCraft), and everything the coast holds.",
+               "depth and whether they meet the craft (meetsCraft), and the coast's data.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"path", "pa", T::List, nullptr, "The channel's line [[x, z], ...] in world space."},
                   nodeFlag({"curve", "cv", T::String, nullptr, "A curve the channel follows (read once)."}, "curve"),
-                  {"id", "id", T::String, "", "Stable id; the same id again replaces it."},
+                  {"id", "id", T::String, "", "Stable id. The same id again replaces it."},
                   {"craft", "cr", T::String, "skiff", "Craft class it is cut for.", boatNames()},
                   {"braids", "br", T::Int, int64_t(1), "Strands; 1 is one channel.", {}, {}, 1.0, 8.0},
                   {"braidSpread", "bsp", T::Float, 0.0, "How far braids wander, cm; 0 is three widths.", {}, {}, 0.0},
                   {"width", "w", T::Float, 0.0, "Width, cm; 0 is the craft's minimum times margin.", {}, {}, 0.0},
                   {"depth", "dp", T::Float, 0.0, "Depth, cm; 0 is the craft's minimum times margin.", {}, {}, 0.0},
                   {"margin", "mg", T::Float, 1.3, "Over the craft's minimums.", {}, {}, 1.0, 5.0},
-                  {"waterLevel", "wl", T::Float, nullptr, "Water level along the up axis, cm; default sea level."},
+                  {"waterLevel", "wl", T::Float, nullptr, "Water level along the up axis, cm. The default is sea level."},
                   {"bankAngle", "ba", T::Float, 25.0, "Bank slope, degrees.", {}, {}, 5.0, 80.0},
                   {"reErode", "re", T::Int, int64_t(4), "Bank settling passes.", {}, {}, 0.0, 50.0},
                   {"meander", "me", T::Float, 0.6, "Bends, in widths.", {}, {}, 0.0, 5.0},
@@ -1723,16 +1724,16 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddReservoir",
-        .doc = "Dam a valley into a reservoir: a dam from a= to b= (on the valley sides) at crest height (default the lower end's "
-               "ground) with faces at faceSlope and a spillway notch spillwayWidth wide, freeboard below the crest; the lake behind "
-               "it fills to the spillway sill (terrainAddLake, id <id>_reservoir) and a river runs from the spillway down the valley "
+        .doc = "Dam a valley into a reservoir. The dam runs from a= to b= (on the valley sides) at crest height (default the lower "
+               "end's ground). Its faces are at faceSlope and its spillway notch is spillwayWidth wide, freeboard below the crest. "
+               "The lake behind it fills to the spillway sill (terrainAddLake, id <id>_reservoir) and a river runs from the spillway down the valley "
                "(terrainAddRiver, id <id>_river). Fords and bridges below come from the river and road tools. Returns the dam, the "
-               "reservoir, the river and everything the coast holds.",
+               "reservoir, the river and the coast's data.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withPreview({{"a", "a", T::List, nullptr, "One end of the dam [x, z] or [x, y, z]."},
                               {"b", "b", T::List, nullptr, "The other end."},
-                              {"id", "id", T::String, "", "Stable id; the same id again replaces it."},
-                              {"crest", "cs", T::Float, nullptr, "Crest height along the up axis, cm; default the lower end's ground."},
+                              {"id", "id", T::String, "", "Stable id. The same id again replaces it."},
+                              {"crest", "cs", T::Float, nullptr, "Crest height along the up axis, cm. The default is the lower end's ground."},
                               {"thickness", "tk", T::Float, 800.0, "Crest thickness, cm.", {}, {}, 100.0},
                               {"faceSlope", "fs", T::Float, 1.5, "Faces: horizontal per vertical.", {}, {}, 0.1, 6.0},
                               {"spillwayWidth", "sw", T::Float, 2000.0, "Spillway width, cm.", {}, {}, 0.0},
@@ -1741,17 +1742,17 @@ void registerCoastCommands(ext::Context& ctx)
                               {"lake", "lk", T::Bool, true, "Fill the reservoir behind it."},
                               {"river", "rv", T::Bool, true, "Run a river from the spillway down the valley."},
                               {"riverLength", "rl", T::Float, 300000.0, "Longest river below, cm.", {}, {}, 0.0},
-                              {"riverWidth", "rw", T::Float, nullptr, "Fixed river width, cm; default from drainage."}}),
+                              {"riverWidth", "rw", T::Float, nullptr, "Fixed river width, cm. The default comes from drainage."}}),
         .run = [](const Args& a) -> json { return runAddReservoir(a); },
         .examples = {"terrainAddReservoir('Terrain', id='presa', a=[-8000, 12000], b=[6000, 15000], crest=4200)"},
     });
 
     ctx.registerCommand({
         .name = "terrainRoutes",
-        .doc = "Route graph settings: coast lanes along the coastDepth contour for coastCraft (pieces shorter than minLaneLength are "
-               "left out), river reaches some boat can run, channel strands, lane ends within snap joined into nodes, and boat lanes "
-               "ending in open water linked over water to the nearest lane within linkReach. Returns lane counts by kind and "
-               "everything the coast holds; terrainWaterRoutes reads the graph.",
+        .doc = "Route graph settings. The graph has coast lanes along the coastDepth contour for coastCraft (pieces shorter than "
+               "minLaneLength are left out), river reaches some boat can run, and channel strands. Lane ends within snap are joined "
+               "into nodes. Boat lanes ending in open water are linked over water to the nearest lane within linkReach. Returns "
+               "lane counts by kind and the coast's data. terrainWaterRoutes reads the graph.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"coastLanes", "cl", T::Bool, true, "Lanes along the shore."},
                   {"coastDepth", "cd", T::Float, 800.0, "Depth the coast lanes follow, cm.", {}, {}, 1.0},
@@ -1768,7 +1769,7 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddLane",
-        .doc = "Add a boat lane: a harbour approach from a berth (at=) routed over water deep and wide enough for the craft out to "
+        .doc = "Add a boat lane. It is a harbour approach from a berth (at=) over water deep and wide enough for the craft, out to "
                "the nearest boat lane, or a drawn lane along path= or curve= (kind harbour, coast, channel or river). The same id "
                "again replaces it. waterCheck says when a lane runs over land, too shallow or too narrow, or joins nothing.",
         .positionalDoc = "terrain mesh or its modifier",
@@ -1784,16 +1785,16 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddAirstrip",
-        .doc = "Add an airstrip from a= to b= for an aircraft class (light, twin): the runway graded flat (pad=True, a "
-               "terrainStampPad), and air lanes for the approach and departure corridors off its ends (both ends unless "
-               "bothEnds=False) climbing at the aircraft's angles, with the clearance over the ground along each. waterCheck flags "
+        .doc = "Add an airstrip from a= to b= for an aircraft class (light, twin). The runway is graded flat (pad=True, a "
+               "terrainStampPad). Air lanes are added for the approach and departure corridors off its ends (both ends unless "
+               "bothEnds=False). They climb at the aircraft's angles and have the clearance over the ground along each. waterCheck flags "
                "corridors lower than the aircraft's clearance and runways shorter than it needs.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"a", "a", T::List, nullptr, "Runway end [x, z] or [x, y, z]."},
                   {"b", "b", T::List, nullptr, "The other end."},
                   {"id", "id", T::String, "", "Stable id."},
                   {"aircraft", "ac", T::String, "light", "Aircraft class.", {"light", "twin"}},
-                  {"elevation", "el", T::Float, nullptr, "Runway height along the up axis, cm; default the graded pad's."},
+                  {"elevation", "el", T::Float, nullptr, "Runway height along the up axis, cm. The default is the graded pad's."},
                   {"width", "w", T::Float, 2500.0, "Runway width graded, cm.", {}, {}, 100.0},
                   {"pad", "pd", T::Bool, true, "Grade the runway flat."},
                   {"bothEnds", "be", T::Bool, true, "Corridors off both ends."}},
@@ -1812,8 +1813,8 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCoast",
-        .doc = "A terrain's coast as authored and as made: settings, channels, reservoirs, lanes, airstrips, the bathymetry, mask "
-               "areas, the mangrove source, stash-spot counts and the route graph's size, with warnings and notes.",
+        .doc = "A terrain's coast as authored and as made. Returns the settings, channels, reservoirs, lanes and airstrips. Also has the "
+               "bathymetry, mask areas, the mangrove source, stash-spot counts, the route graph's size, warnings and notes.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {},
         .undoable = false,
@@ -1853,9 +1854,9 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainWaterRoutes",
-        .doc = "A terrain's boat and air route graph in world space (format lila.waterRoutes): nodes, lanes (kind coast, channel, "
-               "river, harbour, link, approach or departure; craft class; points with clear width and depth, or clearance), "
-               "runways, the craft classes, and a ZoneGraph-style block (lane profiles per craft, shapes with links).",
+        .doc = "A terrain's boat and air route graph in world space (format lila.waterRoutes). Returns the nodes and the lanes. A lane's "
+               "kind is coast, channel, river, harbour, link, approach or departure. It has a craft class and points with clear "
+               "width and depth, or clearance. Also returns the runways, the craft classes, and a ZoneGraph-style block (lane profiles per craft, shapes with links).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {},
         .undoable = false,
@@ -1870,9 +1871,9 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "waterCheck",
-        .doc = "What is wrong with a terrain's channels and routes: channelShallow and channelNarrow (a strand under its craft's "
-               "minimum depth or width), laneShallow and laneNarrow, laneOverLand (points on dry ground), laneDisconnected (a boat "
-               "lane not joined to the main network), harbourUnreachable, airClearance (a corridor lower over the ground than its "
+        .doc = "What is wrong with a terrain's channels and routes. It finds channelShallow and channelNarrow (a strand under its "
+               "craft's minimum depth or width), laneShallow and laneNarrow, and laneOverLand (points on dry ground). It also finds "
+               "laneDisconnected (a boat lane not joined to the main network), harbourUnreachable, airClearance (a corridor lower over the ground than its "
                "aircraft needs) and shortRunway. Returns ok and the issues, each with type, about, position and message. "
                "terrainCheck includes them.",
         .positionalDoc = "terrain mesh or its modifier",
@@ -1887,9 +1888,9 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainStashSpots",
-        .doc = "Stash-spot candidates along a terrain's channels: dead ends away from open sea, overhung banks (ground bankHeight "
-               "cm above the water within bankReach of the edge) and spots under mangrove canopy, at least spacing cm apart, best "
-               "first, at most maxCount. locators=True makes them locators under <terrain>_stash with stashKind, channel and score "
+        .doc = "Stash-spot candidates along a terrain's channels. They are dead ends away from open sea, overhung banks (ground "
+               "bankHeight cm above the water within bankReach of the edge) and spots under mangrove canopy. They are at least "
+               "spacing cm apart, best first, and at most maxCount. locators=True makes them locators under <terrain>_stash with stashKind, channel and score "
                "attributes (replacing the old ones).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"bankHeight", "bh", T::Float, 250.0, "Overhang: bank height above the water, cm.", {}, {}, 0.0},
@@ -1936,9 +1937,9 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainRouteCurves",
-        .doc = "The route graph as curves in the scene, one poly curve per lane under <terrain>_routes (replacing the old ones), "
-               "each with laneId, laneKind, craft and laneSource attributes and the craft's minDepth and minWidth (boats) or "
-               "clearance (aircraft), for engines and tools that read splines.",
+        .doc = "The route graph as curves in the scene, one poly curve per lane under <terrain>_routes (replacing the old ones). "
+               "Each has laneId, laneKind, craft and laneSource attributes and the craft's minDepth and minWidth (boats) or "
+               "clearance (aircraft). Engines and other tools can read them as splines.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {},
         .run = [](const Args& a) -> json {
@@ -1952,12 +1953,12 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainExportRoutes",
-        .doc = "Write a terrain's coast to <name>_coast.json (channels as water splines with width, depth and waterLevel; stash "
-               "spots, dams and spillways as locators; format lila.terrainWater) and its routes to <name>_routes.json (format "
+        .doc = "Write a terrain's coast to <name>_coast.json (format lila.terrainWater). Channels are water splines with width, "
+               "depth and waterLevel, and stash spots, dams and spillways are locators. Its routes go to <name>_routes.json (format "
                "lila.waterRoutes, with the ZoneGraph-style block). terrainExport writes them too.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"folder", "f", T::String, "", "Output folder; defaults to the bake folder's export/."},
-                  {"name", "n", T::String, "", "File name stem; defaults to the terrain's name."}},
+        .flags = {{"folder", "f", T::String, "", "Output folder. Defaults to the bake folder's export/."},
+                  {"name", "n", T::String, "", "File name stem. Defaults to the terrain's name."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const std::vector<std::string> names = a.objects();
@@ -1980,9 +1981,9 @@ void registerCoastCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainSendRoutesToUnreal",
-        .doc = "Send a terrain's coast to the connected Unreal editor: channels, stash spots, dams and spillways as water spline "
-               "and locator actors (as terrainSendWaterToUnreal sends rivers), and the route graph as spline actors with lane data "
-               "(craft, kind, width, depth or clearance, links) under a LilaWaterRoutes folder. Keyed by the terrain's linkId, so "
+        .doc = "Send a terrain's coast to the connected Unreal editor. Channels, stash spots, dams and spillways become water spline "
+               "and locator actors (as terrainSendWaterToUnreal sends rivers). The route graph becomes spline actors under a "
+               "LilaWaterRoutes folder. Their lane data is craft, kind, width, depth or clearance, and links. They are keyed by the terrain's linkId, so "
                "sending again updates in place. terrainSendToUnreal sends them too.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"timeout", "to", T::Float, 120.0, "Seconds to wait for Unreal.", {}, {}, 0.0}},
@@ -2115,7 +2116,7 @@ json sendTerrainCoast(const std::string& terrain, double timeoutSeconds)
     const json features = link::Link::get().status().value("features", json::array());
     auto has = [&](const char* f) { return features.is_array() && std::find(features.begin(), features.end(), json(f)) != features.end(); };
     if (!client || !has("terrainWater"))
-        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water; rebuild it from Lila's ue/LilaLink");
+        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water. Update it with File > Install LilaLink in Project...");
     // The terrain's linkId keys its water; the coast goes under the same key with a suffix so neither send replaces the other.
     std::string key;
     if (t.mesh)
@@ -2138,7 +2139,7 @@ json sendTerrainCoast(const std::string& terrain, double timeoutSeconds)
     if (c.hasCoast)
     {
         if (!has("waterRoutes"))
-            throw std::runtime_error("the LilaLink plugin in Unreal predates water routes; rebuild it from Lila's ue/LilaLink");
+            throw std::runtime_error("the LilaLink plugin in Unreal predates water routes. Update it with File > Install LilaLink in Project...");
         const json routes = routesJson(c.coast, w);
         json lanes = json::array();
         for (const json& l : routes["lanes"])

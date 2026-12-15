@@ -6,6 +6,8 @@
 #include "tex/PaintStrokes.h"
 #include "tex/PaintSurface.h"
 
+#include <algorithm>
+
 using namespace textest;
 using namespace lila::tex::paint;
 
@@ -204,4 +206,31 @@ TEST_CASE("paint surface: every texel in the uv has one owner, padding the neare
     REQUIRE(!pages.empty());
     for (const auto& [page, dabs] : pages)
         CHECK(dabs == std::vector<uint32_t>{3});
+
+    // A page with a texel inside a dab always lists it: nothing the brush covers is left unpainted.
+    std::vector<DabReach> many;
+    for (int i = 0; i < 40; ++i)
+        many.push_back({mesh->point(uint32_t(i) % uint32_t(mesh->triangleCount()), float(i % 7) / 10.0f, float(i % 4) / 10.0f), 0.15f + 0.2f * float(i % 9)});
+    const auto reached = atlas.pagesFor(many);
+    size_t covered = 0;
+    for (uint32_t page = 0; page < uint32_t(atlas.pagesX() * atlas.pagesY()); ++page)
+    {
+        const std::vector<GeoTexel>& texels = atlas.page(page);
+        for (uint32_t d = 0; d < many.size(); ++d)
+        {
+            const bool within = std::ranges::any_of(texels, [&](const GeoTexel& g) {
+                return g.triangle != kNoTriangle && glm::distance(mesh->point(g.triangle, g.u, g.v), many[d].center) < many[d].radius - 1e-4f;
+            });
+            if (!within)
+                continue;
+            ++covered;
+            auto it = reached.find(page);
+            REQUIRE(it != reached.end());
+            CHECK(std::ranges::find(it->second, d) != it->second.end());
+        }
+    }
+    CHECK(covered > many.size());
+
+    // Triangles marked to skip reach nothing.
+    CHECK(atlas.pagesFor(many, 0, std::vector<uint8_t>(mesh->triangleCount(), 1)).empty());
 }

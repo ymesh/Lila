@@ -143,16 +143,16 @@ void registerTransferCommands()
 {
     ops::registerCommand({
         .name = "texTransferSet",
-        .doc = "Move a texture set's look from one mesh onto another (an old version onto a new one, a high mesh onto its low one): each "
-               "texel of the target takes the set's evaluated channels at the closest point of the source surface, as a new paint layer "
-               "of the set into= (else the same set). Texels with no source within maxDistance stay empty and are counted. "
+        .doc = "Move a texture set's look from one mesh onto another (an old version onto a new one, a high mesh onto its low one). "
+               "Each texel of the target takes the set's evaluated channels at the closest point of the source surface. They go in a new "
+               "paint layer of the set into= (else the same set). Texels with no source within maxDistance stay empty and are counted. "
                "Returns {layer, texels, missed, channels}.",
         .positionalDoc = "set",
         .flags = {{"source", "", ArgType::String, nullptr, "The mesh the set paints now."},
                   {"onto", "", ArgType::String, nullptr, "The mesh to move it onto."},
-                  {"into", "", ArgType::String, nullptr, "The set that gets the layer; else the same set."},
+                  {"into", "", ArgType::String, nullptr, "The set that gets the layer. Defaults to the same set."},
                   {"maxDistance", "", ArgType::Float, nullptr, "How far a target texel may be from the source surface."},
-                  {"folder", "", ArgType::String, nullptr, "Where the pixels go; textures/<target>/transferred by default."}},
+                  {"folder", "", ArgType::String, nullptr, "Where the pixels go. Defaults to textures/<target>/transferred."}},
         .run = transfer::transferSet,
     });
 }

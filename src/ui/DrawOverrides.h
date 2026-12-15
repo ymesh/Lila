@@ -69,6 +69,8 @@ struct DrawOverride
      * within kClickPixels). Marquee: any value when the node is inside the box, nullopt when not. Null pick: never picked.
      */
     std::function<std::optional<double>(const PickContext&)> pick;
+    /** The node's box in its own space, for Frame Selected and Frame All. Null: its pivot. */
+    std::function<std::optional<std::pair<glm::dvec3, glm::dvec3>>(const scene::Node&)> bounds = {};
     /** pick tests PickContext::lasso itself. Otherwise a lasso also needs the node's pivot inside it. */
     bool picksLasso = false;
 };

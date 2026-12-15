@@ -2,12 +2,14 @@
 
 #include "core/Profile.h"
 #include "geo/Bvh.h"
+#include "geo/Triangulate.h"
 #include "geo/Knife.h"
 #include "geo/Normals.h"
 
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <format>
 
@@ -112,11 +114,92 @@ geo::KnifePoint knifePointAt(const geo::Mesh& m, Index f, const glm::dvec3& p)
 }
 
 /** Cuts the mesh along a polyline near its surface. Returns the edges made. */
-size_t cutAlong(geo::Mesh& mesh, const std::vector<glm::dvec3>& line)
+/** The polyline with points dropped while it stays within tolerance of the original (Douglas-Peucker). */
+std::vector<glm::dvec3> simplified(const std::vector<glm::dvec3>& line, double tolerance)
 {
-    if (line.size() < 2)
+    if (line.size() < 3)
+        return line;
+    std::vector<char> keep(line.size(), 0);
+    keep.front() = keep.back() = 1;
+    std::vector<std::pair<size_t, size_t>> todo{{0, line.size() - 1}};
+    while (!todo.empty())
+    {
+        const auto [a, b] = todo.back();
+        todo.pop_back();
+        const glm::dvec3 ab = line[b] - line[a];
+        const double len2 = glm::dot(ab, ab);
+        size_t far = a;
+        double farthest = tolerance;
+        for (size_t i = a + 1; i < b; ++i)
+        {
+            const double t = len2 > 0.0 ? std::clamp(glm::dot(line[i] - line[a], ab) / len2, 0.0, 1.0) : 0.0;
+            const double d = glm::distance(line[i], line[a] + ab * t);
+            if (d > farthest)
+            {
+                farthest = d;
+                far = i;
+            }
+        }
+        if (far == a)
+            continue;
+        keep[far] = 1;
+        todo.push_back({a, far});
+        todo.push_back({far, b});
+    }
+    std::vector<glm::dvec3> out;
+    for (size_t i = 0; i < line.size(); ++i)
+        if (keep[i])
+            out.push_back(line[i]);
+    return out;
+}
+
+/** A tree over only the faces whose bounds come within margin of the box: one cut among hundreds needs no more. */
+geo::MeshBvh bvhNear(const geo::Mesh& mesh, glm::dvec3 lo, glm::dvec3 hi, double margin)
+{
+    lo -= margin;
+    hi += margin;
+    geo::Triangulation tris;
+    tris.faceFirst.assign(mesh.faceCapacity(), geo::kInvalid);
+    for (Index f = 0; f < mesh.faceCapacity(); ++f)
+    {
+        if (!mesh.faceValid(f))
+            continue;
+        glm::dvec3 flo(std::numeric_limits<double>::max()), fhi(std::numeric_limits<double>::lowest());
+        mesh.forEachFaceCorner(f, [&](Index c) {
+            const glm::dvec3& p = mesh.position(mesh.cornerPoint(c));
+            flo = glm::min(flo, p);
+            fhi = glm::max(fhi, p);
+        });
+        if (glm::any(glm::lessThan(fhi, lo)) || glm::any(glm::greaterThan(flo, hi)))
+            continue;
+        tris.faceFirst[f] = Index(tris.faces.size());
+        const size_t before = tris.corners.size();
+        geo::triangulateFace(mesh, f, tris.corners);
+        tris.faces.insert(tris.faces.end(), (tris.corners.size() - before) / 3, f);
+    }
+    geo::MeshBvh bvh;
+    if (!tris.faces.empty())
+        bvh.build(mesh, std::move(tris));
+    return bvh;
+}
+
+size_t cutAlong(geo::Mesh& mesh, const std::vector<glm::dvec3>& dense)
+{
+    if (dense.size() < 2)
         return 0;
-    const geo::MeshBvh bvh(mesh);
+    // Every knife point inside a face becomes a point of it, so the line's dense samples would grow huge n-gons on a coarse
+    // mesh and slow each later cut. Only the points the line's shape needs are kept.
+    const glm::dvec3 size = mesh.bounds().max - mesh.bounds().min;
+    const std::vector<glm::dvec3> line = simplified(dense, std::max(1e-9, glm::length(size) * 1e-4));
+    glm::dvec3 lo(std::numeric_limits<double>::max()), hi(std::numeric_limits<double>::lowest());
+    for (const glm::dvec3& q : line)
+    {
+        lo = glm::min(lo, q);
+        hi = glm::max(hi, q);
+    }
+    const geo::MeshBvh bvh = bvhNear(mesh, lo, hi, glm::length(size) * 1e-3 + glm::length(hi - lo) * 0.02);
+    if (bvh.empty())
+        return 0;
     std::vector<geo::KnifePoint> pts;
     for (const glm::dvec3& q : line)
     {

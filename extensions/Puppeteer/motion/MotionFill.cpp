@@ -286,8 +286,8 @@ void registerCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "motionFill",
-        .doc = "Fill between a character's keys with generated motion: the poses before a key lead in, the next key is the target, "
-               "and the result is keyed as ordinary keys marked generated (the animator's keys stay exact). Filling again "
+        .doc = "Fill between a character's keys with generated motion. The poses before a key lead in, the next key is the target, "
+               "and the result is ordinary keys marked generated (the animator's keys aren't changed). Filling again "
                "replaces earlier generated keys. Returns each gap filled.",
         .positionalDoc = "a node in the character (default the selection)",
         .flags = {
@@ -300,7 +300,7 @@ void registerCommands(ext::Context& ctx)
             {"minTokens", "mn", T::Int, int64_t(6), "With model timing, the shortest gap in tokens of 4 frames at 30 fps (6..16).", {}, {}, 6.0, 16.0},
             {"maxTokens", "mx", T::Int, int64_t(16), "With model timing, the longest gap (6..16).", {}, {}, 6.0, 16.0},
             {"every", "e", T::Int, int64_t(2), "Frames between generated keys (2 keys on twos).", {}, {}, 1.0, 30.0},
-            {"targetPoses", "tp", T::Int, int64_t(1), "Poses from the next key on the model aims for: more carries its motion in.", {}, {}, 1.0, 4.0},
+            {"targetPoses", "tp", T::Int, int64_t(1), "Poses from the next key on the model aims for. More brings in its motion too.", {}, {}, 1.0, 4.0},
             {"variant", "v", T::Int, int64_t(0), "Other values give other motion through the same keys.", {}, {}, 0.0},
             {"plantFeet", "pf", T::Bool, true, "Hold feet still where the model predicts contact."},
             {"rootMotion", "rm", T::Bool, false, "Move the root joint under the pelvis too."},

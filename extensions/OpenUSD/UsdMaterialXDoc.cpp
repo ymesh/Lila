@@ -256,7 +256,7 @@ json importMaterialX(const Args& a)
             }
     }
     for (const std::string& slot : kept)
-        warnings.push_back(std::format("material {} is already in the scene; left as it is", slot));
+        warnings.push_back(std::format("material {} is already in the scene and was left as it is", slot));
     if (materials.empty())
         warnings.push_back(std::format("{} has no materials", path));
     warnings.insert(warnings.end(), reader.warnings.begin(), reader.warnings.end());

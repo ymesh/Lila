@@ -1,11 +1,13 @@
 #include "maya/Maya.h"
 
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
 #include "fbx/Fbx.h"
 #include "fbx/FbxAxes.h"
+#include "geo/PrimitiveOrder.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
@@ -35,6 +37,7 @@
 #include "scene/LodGroup.h"
 #include "scene/Instancing.h"
 #include "scene/Materials.h"
+#include "scene/Measure.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
@@ -908,6 +911,7 @@ public:
         const bool refs = mOpts.references != "none" && !mFile.references.empty();
         progress::Scope scope("", 10.0);
         collectInstances();
+        mHumanIkRig = RigBuilder::humanIkControlRig(mIx);
         {
             std::vector<int> roots;
             for (size_t i = 0; i < mFile.nodes.size(); ++i)
@@ -928,6 +932,7 @@ public:
         }
         progress::checkCancel();
         connectInstances();
+        connectMeasures();
 
         mG.evaluate();
         if (mOpts.skins)
@@ -1007,6 +1012,8 @@ public:
         for (const auto& [i, id] : mCameraNode)
             mR.mayaNames[mIx.fullPath(i)] = relName(mG, id, "");
         for (const auto& [i, id] : mPlaneNode)
+            mR.mayaNames[mIx.fullPath(i)] = relName(mG, id, "");
+        for (const auto& [i, id] : mMeasureNode)
             mR.mayaNames[mIx.fullPath(i)] = relName(mG, id, "");
     }
 
@@ -1117,6 +1124,8 @@ private:
     {
         const MNode& mn = mIx.node(i);
         mHandled.insert(i);
+        if (mHumanIkRig.contains(i))
+            return;
         if (isDefaultCamera(i))
         {
             for (int c : mIx.children[size_t(i)])
@@ -1124,11 +1133,13 @@ private:
             return;
         }
 
-        std::vector<int> meshes, locators, cameras, planes, lights, others, kids;
+        std::vector<int> meshes, locators, cameras, planes, lights, measures, others, kids;
         for (int c : mIx.children[size_t(i)])
         {
             const std::string& t = mIx.node(c).type;
-            if (isDagTransform(c))
+            if (mHumanIkRig.contains(c))
+                mHandled.insert(c);
+            else if (isDagTransform(c))
                 kids.push_back(c);
             else if (t == "mesh")
             {
@@ -1144,6 +1155,8 @@ private:
                 planes.push_back(c);
             else if (lightKind(t) && !isIntermediate(c))
                 lights.push_back(c);
+            else if (measureType(t) && !isIntermediate(c))
+                measures.push_back(c);
             else
                 others.push_back(c);
         }
@@ -1159,6 +1172,13 @@ private:
             !joint && !instanceXform && meshes.empty() && cameras.empty() && locators.empty() && planes.empty() && !lights.empty();
         const bool latticeXform = !joint && meshes.empty() &&
                                   std::any_of(others.begin(), others.end(), [&](int o) { return mIx.node(o).type == "lattice" && !isIntermediate(o); });
+        // A locator with an annotation child pointing at it (what Maya's annotate makes) becomes one Lila annotation.
+        const int foldedNote = !joint && meshes.empty() && cameras.empty() && planes.empty() && lights.empty() && locators.size() == 1
+                                   ? annotationOf(i, locators[0], kids)
+                                   : -1;
+        // Lila measures and annotations ignore their axes, so they take the transform whatever the axes.
+        const bool measureXform = !joint && !instanceXform && !latticeXform && meshes.empty() && cameras.empty() && locators.empty() &&
+                                  planes.empty() && lights.empty() && !measures.empty();
         const char* type = joint                               ? "joint"
                            : mn.type == "ikHandle"             ? "ikHandle"
                            : mn.type == "lodGroup"             ? "lodGroup"
@@ -1167,6 +1187,8 @@ private:
                            : cameraXform     ? (mIdentityAxes ? "camera" : "transform")
                            : planeXform      ? (mIdentityAxes ? "imagePlane" : "transform")
                            : lightXform      ? (mIdentityAxes ? "light" : "transform")
+                           : measureXform    ? measureType(mIx.node(measures[0]).type)
+                           : foldedNote >= 0   ? "annotation"
                            : !locators.empty() ? "locator"
                                                : "transform";
         scene::Node* n = mG.createNode(*scene::types::find(type), lilaName(mn.name, mOpts.nameSpace, "transform"), parent, false);
@@ -1183,9 +1205,12 @@ private:
             lodSizes(mn, id);
         if (instanceXform)
             mPendingInstances.emplace_back(id, mInstanceOf.at(i));
+        objectDisplay(mn, id);
+        for (int m : meshes)
+            objectDisplay(mIx.node(m), id);
         bool visible = num(mn, {"v", "visibility"}, 1.0) != 0.0;
         if (num(mn, {"it", "inheritsTransform"}, 1.0) == 0.0)
-            mR.warnings.push_back(std::format("{}: inheritsTransform off is not supported; it inherits", n->path()));
+            mR.warnings.push_back(std::format("{}: inheritsTransform off is not supported, so it inherits", n->path()));
 
         if (!meshes.empty())
         {
@@ -1214,6 +1239,8 @@ private:
                     mR.warnings.push_back(std::format("{}: locator localPosition dropped", n->path()));
             }
         }
+        if (foldedNote >= 0)
+            foldAnnotation(foldedNote, locators[0], id);
         for (size_t k = 0; k < cameras.size(); ++k)
         {
             mHandled.insert(cameras[k]);
@@ -1230,6 +1257,12 @@ private:
         {
             mHandled.insert(lights[k]);
             buildLight(lights[k], k == 0 && lightXform && mIdentityAxes ? id : shapeChild("light", lights[k], id));
+        }
+        for (size_t k = 0; k < measures.size(); ++k)
+        {
+            mHandled.insert(measures[k]);
+            const char* mt = measureType(mIx.node(measures[k]).type);
+            mMeasureNode[measures[k]] = k == 0 && measureXform ? id : shapeChild(mt, measures[k], id);
         }
         for (int o : others)
         {
@@ -1253,7 +1286,123 @@ private:
             mG.setValue({id, scene::Transform::kVisibility, -1}, false);
 
         for (int c : kids)
-            createDag(c, id);
+            if (foldedNote < 0 || c != mIx.parent[size_t(foldedNote)])
+                createDag(c, id);
+    }
+
+    /**
+     * The annotationShape under one of xf's child transforms when that child holds only it and it points at xf or its
+     * locator shape (as Maya's annotate leaves them) or at nothing; else -1.
+     */
+    int annotationOf(int xf, int locator, const std::vector<int>& kids) const
+    {
+        for (int c : kids)
+        {
+            const std::vector<int>& under = mIx.children[size_t(c)];
+            if (under.size() != 1 || mIx.node(under[0]).type != "annotationShape" || isIntermediate(under[0]))
+                continue;
+            bool others = false;
+            for (const auto& [from, to] : mIx.inputs(under[0]))
+                if ((to.attr.starts_with("dom") || to.attr.starts_with("dagObjectMatrix")) && from.node != xf && from.node != locator)
+                    others = true;
+            if (!others)
+                return under[0];
+        }
+        return -1;
+    }
+
+    /** Folds an annotation and the locator it points at into the Lila annotation id: the locator is its point, the text its offset. */
+    void foldAnnotation(int shape, int locator, NodeId id)
+    {
+        const int xf = mIx.parent[size_t(shape)];
+        mHandled.insert(xf);
+        mHandled.insert(shape);
+        mLila[xf] = id;
+        mFoldedNote.insert(shape);
+        mMeasureNode[shape] = id;
+        const MNode& t = mIx.node(xf);
+        const glm::dvec3 offset = vec3(t, {"t", "translate"}, {Names{"tx"}, Names{"ty"}, Names{"tz"}}, glm::dvec3(0.0));
+        mG.setValue({id, scene::Annotation::kTextOffset, -1}, mAxes.translate(offset * mU.lin));
+        // Maya's annotate leaves its locator at 1 unit, too small to see; only a size someone set carries over.
+        const glm::dvec3 ls = vec3(mIx.node(locator), {"los", "localScale"}, {Names{"lsx"}, Names{"lsy"}, Names{"lsz"}}, glm::dvec3(1.0));
+        if (ls != glm::dvec3(1.0))
+            mG.setValue({id, scene::Annotation::kLocatorSize, -1}, std::max({ls.x, ls.y, ls.z}) * mU.lin);
+    }
+
+    /** The Lila node type a Maya dimension or annotation shape becomes, or null. */
+    static const char* measureType(std::string_view t)
+    {
+        return t == "distanceDimShape" ? "distanceMeasure" : t == "angleDimension" ? "angleMeasure" : t == "annotationShape" ? "annotation" : nullptr;
+    }
+
+    /**
+     * Wires the measures and annotations: a connected point follows its source's world matrix, an unconnected one keeps
+     * the position the file stored.
+     */
+    void connectMeasures()
+    {
+        using scene::Annotation;
+        using scene::AngleMeasure;
+        using scene::DistanceMeasure;
+        for (const auto& [shape, id] : mMeasureNode)
+        {
+            const MNode& n = mIx.node(shape);
+            if (n.type == "annotationShape")
+            {
+                mG.setValue({id, Annotation::kText, -1}, text(n, {"txt", "text"}));
+                if (mFoldedNote.contains(shape))
+                {
+                    mG.setValue({id, Annotation::kShowArrow, -1}, num(n, {"daro", "displayArrow"}, 1.0) != 0.0);
+                    continue;
+                }
+                // Not folded: the node sits at the text and the arrow follows the target, as in Maya.
+                mG.setValue({id, Annotation::kShowLocator, -1}, false);
+                mG.setValue({id, Annotation::kTextOffset, -1}, glm::dvec3(0.0));
+                std::optional<Plug> src;
+                for (const auto& [from, to] : mIx.inputs(shape))
+                    if (to.attr.starts_with("dom") || to.attr.starts_with("dagObjectMatrix"))
+                        src = from;
+                const NodeId target = src ? measureSource(src->node) : scene::kNoNode;
+                if (target != scene::kNoNode)
+                    connectMeasure(target, {id, Annotation::kTargetMatrix, -1});
+                mG.setValue({id, Annotation::kShowArrow, -1}, target != scene::kNoNode && num(n, {"daro", "displayArrow"}, 1.0) != 0.0);
+                continue;
+            }
+            auto wire = [&](Names whole, Names x, Names y, Names z, int attr) {
+                const std::optional<Plug> src = mIx.input(shape, whole);
+                if (const NodeId from = src ? measureSource(src->node) : scene::kNoNode; from != scene::kNoNode)
+                    connectMeasure(from, {id, attr, -1});
+                else
+                    mG.setValue({id, attr, -1}, glm::translate(glm::dmat4(1.0), mAxes.translate(vec3(n, whole, {x, y, z}, glm::dvec3(0.0)) * mU.lin)));
+            };
+            wire({"sp", "startPoint"}, {"spx", "startPointX"}, {"spy", "startPointY"}, {"spz", "startPointZ"},
+                 n.type == "angleDimension" ? int(AngleMeasure::kPoint1Matrix) : int(DistanceMeasure::kStartMatrix));
+            if (n.type == "angleDimension")
+                wire({"mp", "middlePoint"}, {"mpx", "middlePointX"}, {"mpy", "middlePointY"}, {"mpz", "middlePointZ"}, AngleMeasure::kVertexMatrix);
+            wire({"ep", "endPoint"}, {"epx", "endPointX"}, {"epy", "endPointY"}, {"epz", "endPointZ"},
+                 n.type == "angleDimension" ? int(AngleMeasure::kPoint2Matrix) : int(DistanceMeasure::kEndMatrix));
+        }
+    }
+
+    /** The Lila transform whose world matrix stands for a Maya node feeding a measure: the node, else its transform. */
+    NodeId measureSource(int i) const
+    {
+        if (NodeId id = lilaNodeOf(i); id != scene::kNoNode)
+            return id;
+        const int p = mIx.parent[size_t(i)];
+        return p >= 0 ? lilaNodeOf(p) : scene::kNoNode;
+    }
+
+    void connectMeasure(NodeId from, const scene::PlugRef& to)
+    {
+        try
+        {
+            mG.connect({from, scene::Transform::kWorldMatrix, -1}, to);
+        }
+        catch (const std::exception& e)
+        {
+            mR.warnings.push_back(std::format("{}: measure point not connected: {}", mG.node(to.node)->path(), e.what()));
+        }
     }
 
     /** An extra mesh shape under a transform (or any under a joint) becomes a child mesh node. */
@@ -1448,10 +1597,10 @@ private:
                 file = text(mIx.node(tex->node), {"ftn", "fileTextureName"});
             }
             else
-                mR.warnings.push_back(std::format("{}: texture image plane without a file texture; its image name is used", name));
+                mR.warnings.push_back(std::format("{}: texture image plane without a file texture, so its image name is used", name));
         }
         else if (kind == 2)
-            mR.warnings.push_back(std::format("{}: movie image planes are not supported; the file is kept but won't show", name));
+            mR.warnings.push_back(std::format("{}: movie image planes are not supported. The file is kept but won't show", name));
         set(ImagePlane::kImageName, resolveImage(file, name));
         set(ImagePlane::kUseFrameExtension, num(n, {"ufe", "useFrameExtension"}, 0.0) != 0.0);
         // Lila sequences follow the time slider, which is what Maya's time-driven frame extension does.
@@ -1538,7 +1687,7 @@ private:
                 continue;
             }
             if (cam >= 0 && num(n, {"dlc", "lockedToCamera"}, 1.0) == 0.0)
-                mR.warnings.push_back(std::format("{}: not locked to its camera; placed as if it were", mayaName));
+                mR.warnings.push_back(std::format("{}: not locked to its camera, but placed as if it were", mayaName));
 
             const MNode& cn = cam >= 0 ? mIx.node(cam) : n;
             const bool ortho = cam >= 0 && num(cn, {"o", "orthographic"}, 0.0) != 0.0;
@@ -1617,11 +1766,11 @@ private:
                 set(ImagePlane::kWidth, size.x * perInch);
                 set(ImagePlane::kHeight, size.y * perInch);
                 set(ImagePlane::kMaintainRatio, false);
-                mR.warnings.push_back(std::format("{}: placed under camera '{}' at its depth (Lila attaches image planes only to its views); "
-                                                  "it follows the camera, sized for the lens at import",
+                mR.warnings.push_back(std::format("{}: placed under camera '{}' at its depth (Lila attaches image planes only to its views). "
+                                                  "It follows the camera, sized for the lens at import",
                                                   pn->path(), camName));
                 if (mIx.input(cam, {"fl", "focalLength"}))
-                    mR.warnings.push_back(std::format("{}: camera '{}' has a driven focal length; the plane keeps its import-time size", pn->path(), camName));
+                    mR.warnings.push_back(std::format("{}: camera '{}' has a driven focal length, so the plane keeps its import-time size", pn->path(), camName));
                 continue;
             }
             const glm::dmat4 camWorld = std::get<glm::dmat4>(mG.value({mCameraNode[cam], scene::Transform::kWorldMatrix, -1}));
@@ -1987,9 +2136,9 @@ private:
             {
                 const AttrValue* ics = lastAttr(n, {"ics", "inputComponents"});
                 if (ics && !coversAll(ics->strs) && !ics->strs.empty())
-                    log.warnings.push_back(std::format("{}: {} smooths only some faces in Maya; the whole mesh was smoothed", shape, n.name));
+                    log.warnings.push_back(std::format("{}: {} smooths only some faces in Maya, but the whole mesh was smoothed", shape, n.name));
                 if (num(n, {"mth", "method"}, 0.0) != 0.0)
-                    log.warnings.push_back(std::format("{}: {} uses linear smoothing; converted as Catmull-Clark", shape, n.name));
+                    log.warnings.push_back(std::format("{}: {} uses linear smoothing and was converted as Catmull-Clark", shape, n.name));
                 int levels = std::clamp(int(num(n, {"dv", "divisions"}, 1.0)), 0, 4);
                 if (levels > 0)
                 {
@@ -2029,7 +2178,7 @@ private:
                 {
                     edges = edgesOf(*g, ics->strs);
                     if (edges.empty())
-                        log.warnings.push_back(std::format("{}: {} edges could not be matched; applied to every edge", shape, n.name));
+                        log.warnings.push_back(std::format("{}: {} edges could not be matched, so it was applied to every edge", shape, n.name));
                 }
                 geo::setHardEdgesByAngle(g->mesh, num(n, {"a", "angle"}, 30.0) * mU.ang, edges);
             }
@@ -2174,8 +2323,13 @@ private:
         auto i = [&](Names names, double def, int lo = 1) { return std::max(lo, int(num(n, names, def))); };
         Geom g;
         if (t == "polyCube")
-            g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, i({"sw", "subdivisionsWidth"}, 1),
-                                    i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1), false});
+        {
+            const glm::ivec3 sub(i({"sw", "subdivisionsWidth"}, 1), i({"sh", "subdivisionsHeight"}, 1), i({"sd", "subdivisionsDepth"}, 1));
+            g.mesh = geo::makeCube({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, d({"d", "depth"}, 1) * L, sub.x, sub.y, sub.z, false});
+            // Numbered as Maya numbers a cube's points, so vertex tweaks on its shape land where Maya puts them. Cubes and planes
+            // only: their numbering is backed by tests against Maya's; the other primitives' isn't yet.
+            g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Cube, sub);
+        }
         else if (t == "polySphere")
             g.mesh = geo::makeSphere({d({"r", "radius"}, 1) * L, i({"sa", "subdivisionsAxis"}, 20, 3), i({"sh", "subdivisionsHeight"}, 20, 2), false});
         else if (t == "polyCylinder")
@@ -2185,8 +2339,11 @@ private:
             g.mesh = geo::makeCone({d({"r", "radius"}, 1) * L, d({"h", "height"}, 2) * L, i({"sa", "subdivisionsAxis"}, 20, 3),
                                     i({"sh", "subdivisionsHeight"}, 1), i({"sc", "subdivisionsCap"}, 0, 0), false});
         else if (t == "polyPlane")
-            g.mesh = geo::makePlane({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, i({"sw", "subdivisionsWidth"}, 10),
-                                     i({"sh", "subdivisionsHeight"}, 10)});
+        {
+            const int across = i({"sw", "subdivisionsWidth"}, 10), deep = i({"sh", "subdivisionsHeight"}, 10);
+            g.mesh = geo::makePlane({d({"w", "width"}, 1) * L, d({"h", "height"}, 1) * L, across, deep});
+            g.mayaPoints = geo::mayaOrder(g.mesh, geo::PrimitiveKind::Plane, glm::ivec3(across, 0, deep));
+        }
         else if (t == "polyTorus")
             g.mesh = geo::makeTorus({d({"r", "radius"}, 1) * L, d({"sr", "sectionRadius"}, 0.5) * L, i({"sa", "subdivisionsAxis"}, 20, 3),
                                      i({"sh", "subdivisionsHeight"}, 20, 3)});
@@ -2291,7 +2448,7 @@ private:
             {
                 if (bumpOnly)
                     *bumpOnly = true;
-                mR.warnings.push_back(std::format("{}: bump map (height) not converted; only tangent-space normal maps are", matName));
+                mR.warnings.push_back(std::format("{}: bump map (height) not converted. Only tangent-space normal maps are.", matName));
                 return {};
             }
             auto f = mIx.input(s, t == "bump2d" ? Names{"bv", "bumpValue"} : Names{"input", "i"});
@@ -2386,7 +2543,7 @@ private:
                     if (const std::optional<bool> srgb = materials::srgbFromName(space))
                         s.colorSpace = materials::colorSpaceFor(attr, *srgb);
                     else if (!space.empty())
-                        mR.warnings.push_back(std::format("{}: texture colour space {} is unknown; read as {}", name, space,
+                        mR.warnings.push_back(std::format("{}: texture colour space {} is unknown and was read as {}", name, space,
                                                           materials::colorMap(attr) ? "sRGB" : "linear"));
                     materials::setSampling(mG, id, attr, s);
                 }
@@ -2598,7 +2755,7 @@ private:
         std::optional<Geom> g = evalNode(p.shape, "o", p.name, 0, p.log);
         if (!g)
         {
-            p.log.warnings.push_back(std::format("{}: no geometry could be read; left empty", p.name));
+            p.log.warnings.push_back(std::format("{}: no geometry could be read, so it was left empty", p.name));
             return;
         }
         geo::Mesh& m = g->mesh;
@@ -2624,7 +2781,7 @@ private:
             }
             if (perFace && g->faceOf.empty())
             {
-                p.log.warnings.push_back(std::format("{}: per-face materials could not be matched after history; the first one covers the mesh", p.name));
+                p.log.warnings.push_back(std::format("{}: per-face materials could not be matched after history, so the first one covers the mesh", p.name));
                 std::fill(mat.begin(), mat.end(), 0);
             }
             scene::materials::pruneSlots(m);
@@ -2703,8 +2860,8 @@ private:
         }
         mPending.clear();
         if (earlier > 0)
-            mR.warnings.push_back(std::format("{} mesh{} came in as an earlier shape: Maya history Lila can't replay. They are flagged in the "
-                                              "Outliner and the Validation panel; delete their history in Maya and import again.",
+            mR.warnings.push_back(std::format("{} mesh{} came in as an earlier shape because of Maya history Lila can't replay. They are flagged in the "
+                                              "Outliner and the Validation panel. Delete their history in Maya and import again.",
                                               earlier, earlier == 1 ? "" : "es"));
     }
 
@@ -2978,7 +3135,7 @@ private:
             for (size_t v = 0; v < count; ++v)
                 verts.push_back(int(v));
         if (verts.size() != count)
-            mR.warnings.push_back(std::format("{}: {} stored offsets for {} vertices; the extra ones were dropped", what, count, verts.size()));
+            mR.warnings.push_back(std::format("{}: {} stored offsets for {} vertices, so the extra ones were dropped", what, count, verts.size()));
         for (size_t k = 0; k < count && k < verts.size(); ++k)
         {
             const int v = verts[k];
@@ -3113,7 +3270,7 @@ private:
                     mG.setValue({morph, DeformerNode::kEnvelope, -1}, envelope);
             }
             else if (envelope != 1.0)
-                mR.warnings.push_back(std::format("blendShape '{}' shares {}'s morph; its envelope {} was dropped", bsName, mG.node(mesh)->path(), envelope));
+                mR.warnings.push_back(std::format("blendShape '{}' shares {}'s morph, so its envelope {} was dropped", bsName, mG.node(mesh)->path(), envelope));
             blend.morphs.push_back(morph);
             mG.evaluate();
             const MeshPtr base = std::get<MeshPtr>(mG.value({morph, DeformerNode::kInMesh, -1}));
@@ -3135,7 +3292,7 @@ private:
                     if (item.stored)
                         return storedDeltas(item, pointOf, what);
                     if (item.geom)
-                        mR.warnings.push_back(std::format("{}: its target geometry could not be matched to the base's points; left empty", what));
+                        mR.warnings.push_back(std::format("{}: its target geometry could not be matched to the base's points, so it was left empty", what));
                     return std::make_shared<MorphDeltas>();
                 };
 
@@ -3153,7 +3310,7 @@ private:
                 else
                     full = std::make_shared<MorphDeltas>();
                 if (!target.items.contains(6000))
-                    mR.warnings.push_back(std::format("{}: no full shape (only in-betweens); its full shape is left empty", what));
+                    mR.warnings.push_back(std::format("{}: no full shape (only in-betweens), so its full shape is left empty", what));
                 const double weight = weights.contains(w) ? weights.at(w) : 0.0;
                 const NodeId t = morphs::addTarget(mG, morph, name, full, weight);
                 if (live != kNoNode)
@@ -3559,7 +3716,7 @@ private:
                 continue;
             }
             if (group == 1 && mRotateAxisFolded.contains(c.dst.node))
-                mR.warnings.push_back(std::format("{}: rotate is animated and rotateAxis was folded in; the curve keeps Maya's values",
+                mR.warnings.push_back(std::format("{}: rotate is animated and rotateAxis was folded in, but the curve keeps Maya's values",
                                                   mG.node(target->first)->path()));
 
             // Maya channel `axis` lands on Lila channel to[axis], negated where the swap mirrors it.
@@ -3577,6 +3734,23 @@ private:
             NodeId curveId = mG.createNode(*types::find(kCurveType[group]), lilaName(cn.name, mOpts.nameSpace, kCurveType[group]), kNoNode, false)->id();
             anim::setCurve(mG, curveId, *curve);
             mG.connect({curveId, anim::CurveNode::kOutput, -1}, plug);
+            ++mR.curves;
+        }
+        // Curves that drive nothing, such as an animation library's saved curves, come in as curve nodes of their own.
+        for (int i = 0; i < int(mIx.file.nodes.size()); ++i)
+        {
+            const MNode& cn = mIx.node(i);
+            const char kind = cn.type.size() == 11 && cn.type.starts_with("animCurveT") ? cn.type[10] : '?';
+            if ((kind != 'L' && kind != 'A' && kind != 'U') || mHandled.contains(i) || mIx.out.contains(i))
+                continue;
+            mHandled.insert(i);
+            const double unit = kind == 'L' ? mU.lin : kind == 'A' ? mU.ang : 1.0;
+            std::optional<anim::Curve> curve = readCurve(cn, unit, 1.0, kind == 'A' ? 180.0 / math::kPi : 1.0, &approx);
+            if (!curve)
+                continue;
+            const std::string type = cn.type;
+            NodeId curveId = mG.createNode(*types::find(type), lilaName(cn.name, mOpts.nameSpace, type.c_str()), kNoNode, false)->id();
+            anim::setCurve(mG, curveId, *curve);
             ++mR.curves;
         }
         if (approx)
@@ -4004,9 +4178,7 @@ private:
                 if (!out || !out.write(bytes.data(), std::streamsize(bytes.size())) || !out.flush())
                     throw std::runtime_error("can't write " + utf8Of(part));
             }
-            std::error_code ec;
-            fs::rename(part, target, ec);
-            if (ec)
+            if (const std::error_code ec = renameRetrying(part, target))
                 throw std::runtime_error("can't replace " + utf8Of(target) + ": " + ec.message());
         }
         catch (const std::exception& e)
@@ -4218,6 +4390,30 @@ private:
         }
         if (!links.empty())
             mR.lightingChannels = scene::lightingChannels::bakeLinks(mG, links);
+    }
+
+    /** A transform's or shape's template, drawing overrides and render stats onto the object it became. */
+    void objectDisplay(const MNode& n, NodeId id)
+    {
+        using scene::Transform;
+        auto set = [&](int attr, scene::PlugValue v) {
+            if (mG.node(id)->value(attr) != v)
+                mG.setValue({id, attr, -1}, std::move(v));
+        };
+        const bool overridden = num(n, {"ove", "overrideEnabled"}, 0.0) != 0.0;
+        const int type = overridden ? int(num(n, {"ovdt", "overrideDisplayType"}, 0.0)) : 0;
+        if (type == 1 || num(n, {"tmp", "template"}, 0.0) != 0.0)
+            set(Transform::kTemplate, true);
+        if (type == 2)
+            set(Transform::kSelectLock, int64_t(1));
+        if (overridden && num(n, {"ovlod", "overrideLevelOfDetail"}, 0.0) != 0.0)
+            set(Transform::kBoundingBox, true);
+        if (num(n, {"csh", "castsShadows"}, 1.0) == 0.0)
+            set(Transform::kCastsShadows, false);
+        if (num(n, {"rcsh", "receiveShadows"}, 1.0) == 0.0)
+            set(Transform::kReceiveShadows, false);
+        if (num(n, {"vis", "primaryVisibility"}, 1.0) == 0.0)
+            set(Transform::kRenderable, false);
     }
 
     void buildDisplayLayers()
@@ -4833,9 +5029,13 @@ private:
     std::unordered_map<int, NodeId> mCameraNode; // Maya camera shape -> Lila camera node
     std::map<int, NodeId> mLightNode;            // Maya light shape -> Lila light node, in file order
     std::unordered_map<int, NodeId> mPlaneNode;  // Maya imagePlane shape -> Lila image plane
+    std::map<int, NodeId> mMeasureNode;          // Maya dimension or annotation shape -> Lila measure node
+    std::set<int> mFoldedNote;                   // annotation shapes folded into the locator they point at
     std::unordered_map<int, std::vector<Index>> mPointOf;
     std::unordered_map<int, std::string> mMaterial;
     std::set<int> mHandled;
+    /** The HumanIK control rig, rebuilt as a Puppeteer character instead of imported. */
+    std::set<int> mHumanIkRig;
     std::set<int> mRotateAxisFolded;
     std::map<int, Blend> mBlends; // converted blendShapes by Maya node
     std::unique_ptr<RigBuilder> mRig;

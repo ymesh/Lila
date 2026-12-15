@@ -6,8 +6,11 @@
 #include "core/CrashHandler.h"
 #include "core/Log.h"
 #include "core/Paths.h"
+#include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "io/Recovery.h"
+#include "render/Compute.h"
+#include "render/DriverGuard.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,10 +26,14 @@
 namespace lila::render
 {
 namespace
-{/** One file per device; the driver rejects data from another device or driver version itself. */
-std::filesystem::path pipelineCachePath(const VkPhysicalDeviceProperties& p)
+{/** One file per device and AMD compiler; the driver rejects data from another device or driver version itself. */
+std::filesystem::path pipelineCachePath(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& p)
 {
-    return paths::userConfigDir() / "cache" / "vkpipelines" / std::format("{:04x}_{:04x}.bin", p.vendorID, p.deviceID);
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
+    vkGetPhysicalDeviceProperties2(physical, &p2);
+    const char* compiler = std::strstr(driver.driverInfo, "LLPC") ? "_llpc" : "";
+    return paths::userConfigDir() / "cache" / "vkpipelines" / std::format("{:04x}_{:04x}{}.bin", p.vendorID, p.deviceID, compiler);
 }
 
 /** Past this the file is dropped and rebuilt: old shader builds accumulate in it. */
@@ -102,6 +109,21 @@ std::string vkVersion(uint32_t v)
     return std::to_string(VK_API_VERSION_MAJOR(v)) + "." + std::to_string(VK_API_VERSION_MINOR(v)) + "." + std::to_string(VK_API_VERSION_PATCH(v));
 }
 
+/** Identifies the shaders the viewport builds at start-up; the ones with guards of their own are left out. */
+std::string viewportShaderHash()
+{
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(paths::executableDir() / "shaders", ec))
+        if (e.path().extension() == ".spv" && e.path().stem() != "pathtrace" && e.path().stem() != "volume")
+            names.push_back(e.path().filename().string());
+    std::sort(names.begin(), names.end());
+    uint64_t h = 0;
+    for (const std::string& name : names)
+        h = h * 1099511628211ull ^ compute::spirvHash(compute::loadSpirv(name.c_str()));
+    return std::format("{:016x}", h);
+}
+
 /** The GPU section of crash reports. */
 void recordDeviceForCrashes(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& p)
 {
@@ -112,6 +134,14 @@ void recordDeviceForCrashes(VkPhysicalDevice physical, const VkPhysicalDevicePro
     std::snprintf(ids, sizeof(ids), "vendor 0x%04X device 0x%04X", p.vendorID, p.deviceID);
     crash::setContext("gpu", "name", p.deviceName);
     crash::setContext("gpu", "ids", ids);
+    driverGuard::setDevice(std::string(ids) + " driver " + std::to_string(p.driverVersion) + " " + driver.driverInfo);
+    driverGuard::setContent(kPathTracerGuard, std::format("{:016x}", compute::spirvHash(compute::loadSpirv("pathtrace.spv"))));
+    driverGuard::setContent(kVolumesGuard, std::format("{:016x}", compute::spirvHash(compute::loadSpirv("volume.spv"))));
+    driverGuard::setContent(kViewportGuard, viewportShaderHash());
+    // Read now: once this process has a marker of its own in progress, it would read as a crash.
+    for (std::string_view what : {kPathTracerGuard, kVolumesGuard, kViewportGuard})
+        driverGuard::blocked(what);
+    driverGuard::setDriver(std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driver", std::string(driver.driverName) + " " + driver.driverInfo);
     crash::setContext("gpu", "driverVersion.raw", std::to_string(p.driverVersion));
     crash::setContext("gpu", "vulkan.api", vkVersion(p.apiVersion));
@@ -190,15 +220,46 @@ bool hasLayer(const char* name)
             return true;
     return false;
 }
+
+/**
+ * Selects LLPC, the compiler AMD's Windows driver uses on RDNA3 and later, on older cards too: their default compiler
+ * crashes building the path tracer. The driver reads the variable as it loads, before the GPU is known, and other
+ * vendors ignore it. A value the user set wins, and it is removed afterwards so launched apps don't inherit it.
+ */
+class AmdCompilerScope
+{
+  public:
+    AmdCompilerScope()
+    {
+#ifdef _WIN32
+        if (!std::getenv(kName))
+            mSet = _putenv_s(kName, "1") == 0;
+#endif
+    }
+    ~AmdCompilerScope()
+    {
+#ifdef _WIN32
+        if (mSet)
+            _putenv_s(kName, "");
+#endif
+    }
+    AmdCompilerScope(const AmdCompilerScope&) = delete;
+    AmdCompilerScope& operator=(const AmdCompilerScope&) = delete;
+
+  private:
+    static constexpr const char* kName = "AMD_ENABLE_LLPC";
+    bool mSet = false;
+};
 } // namespace
 
 bool VulkanContext::init(bool validation)
 {
     LILA_ZONE();
+    const AmdCompilerScope amdCompiler;
 
     if (volkInitialize() != VK_SUCCESS)
     {
-        log::error("vulkan: no Vulkan loader found; update the GPU driver");
+        log::error("vulkan: no Vulkan loader found. Update the GPU driver");
         return false;
     }
 
@@ -272,11 +333,19 @@ bool VulkanContext::init(bool validation)
     }
     if (!physical)
     {
-        log::error("vulkan: no GPU with Vulkan 1.3 and the features Lila needs; update the GPU driver");
+        log::error("vulkan: no GPU with Vulkan 1.3 and the features Lila needs. Update the GPU driver");
         return false;
     }
     deviceName = properties.deviceName;
     recordDeviceForCrashes(physical, properties);
+    const bool basicAsked = std::getenv("LILA_VK_BASIC") != nullptr || PrefStore::get().value<std::string>("general", kRendererPref, "auto") == "basic";
+    basicFromCrash = !basicAsked && driverGuard::blocked(kViewportGuard);
+    basic = basicAsked || basicFromCrash;
+    crash::setContext("gpu", "renderer", basicFromCrash ? "basic (driver crash)" : basic ? "basic" : "full");
+    if (basicFromCrash)
+        log::warn("render: Basic renderer, because the GPU driver crashed building the full one");
+    else if (basic)
+        log::info("render: Basic renderer");
 
     uint32_t qn = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(physical, &qn, nullptr);
@@ -290,6 +359,9 @@ bool VulkanContext::init(bool validation)
         }
 
     VkSampleCountFlags counts = properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts;
+    // Basic stops at 4 samples, the count every device has.
+    if (basic)
+        counts &= VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT;
     msaaSupported = counts;
     msaa = (counts & VK_SAMPLE_COUNT_8_BIT) ? VK_SAMPLE_COUNT_8_BIT
            : (counts & VK_SAMPLE_COUNT_4_BIT) ? VK_SAMPLE_COUNT_4_BIT
@@ -338,7 +410,7 @@ bool VulkanContext::init(bool validation)
     const bool hasRt = hasDeviceExtension(physical, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
                        hasDeviceExtension(physical, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
                        hasDeviceExtension(physical, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) && asHave.accelerationStructure &&
-                       rqHave.rayQuery && std::getenv("LILA_VK_NO_RT") == nullptr;
+                       rqHave.rayQuery && !basic && std::getenv("LILA_VK_NO_RT") == nullptr;
     VkPhysicalDeviceRayQueryFeaturesKHR rq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
     VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &rq};
     if (hasRt)
@@ -357,7 +429,7 @@ bool VulkanContext::init(bool validation)
     }
     VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR bary{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR};
     if (hasDeviceExtension(physical, VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) && baryHave.fragmentShaderBarycentric &&
-        std::getenv("LILA_VK_NO_BARYCENTRIC") == nullptr)
+        !basic && std::getenv("LILA_VK_NO_BARYCENTRIC") == nullptr)
     {
         devExts.push_back(VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME);
         bary.fragmentShaderBarycentric = VK_TRUE;
@@ -398,7 +470,7 @@ bool VulkanContext::init(bool validation)
     descriptorIndexing = f12Have.descriptorIndexing && f12Have.runtimeDescriptorArray && f12Have.descriptorBindingPartiallyBound &&
                          f12Have.shaderSampledImageArrayNonUniformIndexing && f12Have.descriptorBindingSampledImageUpdateAfterBind &&
                          f12Have.descriptorBindingVariableDescriptorCount && f12Have.descriptorBindingUpdateUnusedWhilePending &&
-                         std::getenv("LILA_VK_NO_BINDLESS") == nullptr;
+                         !basic && std::getenv("LILA_VK_NO_BINDLESS") == nullptr;
     if (descriptorIndexing)
     {
         f12.descriptorIndexing = VK_TRUE;
@@ -447,13 +519,13 @@ bool VulkanContext::init(bool validation)
     vmaCreateAllocator(&aci, &allocator);
 
     {
-        const std::filesystem::path path = pipelineCachePath(properties);
+        const std::filesystem::path path = pipelineCachePath(physical, properties);
         std::error_code ec;
         diskPipelineCache = !std::filesystem::exists(disabledPath(path), ec);
         if (diskPipelineCache && pendingIsStale(path))
         {
             if (std::filesystem::remove(path, ec))
-                log::warn("vulkan: the last run stopped while using the pipeline cache, so it was cleared; viewport shaders rebuild this run");
+                log::warn("vulkan: the last run stopped while using the pipeline cache, so it was cleared. Viewport shaders rebuild this run");
             else
             {
                 touch(disabledPath(path));
@@ -497,7 +569,7 @@ void VulkanContext::savePipelineCache()
     LILA_ZONE();
     if (!diskPipelineCache)
         return;
-    const std::filesystem::path path = pipelineCachePath(properties);
+    const std::filesystem::path path = pipelineCachePath(physical, properties);
     std::error_code ec;
     markPending(path);
     struct ClearPending
@@ -513,6 +585,8 @@ void VulkanContext::savePipelineCache()
         return;
     size_t size = 0;
     VkResult r = guardedCacheData(device, pipelineCache, &size, nullptr);
+    if (r == VK_SUCCESS && size == savedPipelineCacheSize)
+        return;
     std::vector<char> data(r == VK_SUCCESS ? size : 0);
     if (r == VK_SUCCESS && size)
         r = guardedCacheData(device, pipelineCache, &size, data.data());
@@ -520,7 +594,7 @@ void VulkanContext::savePipelineCache()
     {
         diskPipelineCache = false;
         std::filesystem::remove(path, ec);
-        log::warn("vulkan: the graphics driver crashed saving the pipeline cache; it was cleared and is off until restart");
+        log::warn("vulkan: the graphics driver crashed saving the pipeline cache. It was cleared and is off until restart");
         return;
     }
     if (r != VK_SUCCESS || size == 0)
@@ -537,6 +611,8 @@ void VulkanContext::savePipelineCache()
     std::filesystem::rename(tmp, path, ec);
     if (ec)
         std::filesystem::remove(tmp, ec);
+    else
+        savedPipelineCacheSize = size;
 }
 
 void VulkanContext::shutdown()

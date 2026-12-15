@@ -9,9 +9,14 @@
 #include "core/UninitVector.h"
 #include "core/Progress.h"
 #include "core/Paths.h"
+#include "io/FileTranslators.h"
 #include "io/SceneFile.h"
 #include "io/SceneFormats.h"
+#include "geo/Mesh.h"
 #include "scene/Graph.h"
+#include "scene/MaterialInstances.h"
+#include "scene/Materials.h"
+#include "scene/MeshPaging.h"
 
 #include <algorithm>
 #include <fstream>
@@ -198,6 +203,53 @@ void attachChildren(const json& children, std::vector<std::string>& warnings)
     }
 }
 
+/** The parent links (AttrInherits) between this reference's nodes and others, as [source, destination] plugs. */
+json externalLinks(const Reference& r)
+{
+    Graph& g = Graph::current();
+    json out = json::array();
+    for (const auto& [dst, src] : g.connections())
+        if ((g.attr(dst).flags & scene::AttrInherits) && (g.node(src.node)->referenceId() == r.id) != (g.node(dst.node)->referenceId() == r.id))
+            out.push_back({g.fullPlugName(src), g.fullPlugName(dst)});
+    return out;
+}
+
+void attachLinks(const json& links, std::vector<std::string>& warnings)
+{
+    Graph& g = Graph::current();
+    for (const json& link : links)
+        try
+        {
+            g.connect(g.plug(link[0].get<std::string>()), g.plug(link[1].get<std::string>()), true);
+        }
+        catch (const std::exception& e)
+        {
+            warnings.push_back(std::string("parent skipped: ") + e.what());
+        }
+}
+
+bool overridesChanged(const Reference::Baseline& base, const scene::Node& n)
+{
+    const int attr = n.type().isA("material") ? int(scene::material::kOverrides) : -1;
+    auto was = base.attrs.find(attr);
+    return was != base.attrs.end() && !(was->second == n.value(attr));
+}
+
+/** True when the node lost the parent link its file gives it. */
+bool unlinked(const Reference& r, const scene::Node& n)
+{
+    Graph& g = Graph::current();
+    for (int i = 0; i < int(n.type().attrs.size()); ++i)
+    {
+        if (!(n.type().attrs[size_t(i)].flags & scene::AttrInherits) || g.source({n.id(), i, -1}))
+            continue;
+        const std::string plug = g.fullPlugName({n.id(), i, -1});
+        if (std::ranges::any_of(r.baselineConnections, [&](const auto& c) { return c.second == plug; }))
+            return true;
+    }
+    return false;
+}
+
 /** Reference edits change nodes the user can't otherwise undo into; undo history can't span them. */
 struct NoUndo
 {
@@ -209,13 +261,87 @@ struct NoUndo
         UndoStack::get().clear();
     }
 };
-} // namespace
-
-
-json readSceneFile(const fs::path& path, std::vector<std::string>* warnings)
+/** The document of a referenced file in any format: a scene file as it is, another read into a graph of its own. */
+json readReferenced(const fs::path& path, std::vector<std::string>& warnings)
 {
     LILA_ZONE();
 
+    const translators::FileTranslator* t = translators::forReference(path);
+    if (!t || !t->readInto)
+    {
+        json doc;
+        std::vector<std::string> w;
+        progress::runOnWorker([&] { doc = readSceneFile(path, &w, true); });
+        warnings.insert(warnings.end(), w.begin(), w.end());
+        return doc;
+    }
+    struct UndoOff
+    {
+        bool was = UndoStack::get().enabled();
+        UndoOff() { UndoStack::get().setEnabled(false); }
+        ~UndoOff() { UndoStack::get().setEnabled(was); }
+    } off;
+    Graph graph;
+    std::vector<std::string> w;
+    t->readInto(graph, path, w);
+    for (const std::string& s : w)
+        warnings.push_back(paths::toUtf8(path.filename()) + ": " + s);
+    return serializeGraph(graph);
+}
+
+/** Points a referenced mesh's slots at the materials in its own namespace. */
+/** A mesh value io left in its file ({"$paged": id}, see decodeBinaryFile). */
+bool isPaged(const json& v)
+{
+    return v.is_object() && v.size() == 1 && v.contains("$paged");
+}
+
+scene::PlugValue namespacedSlots(scene::PlugValue value, const std::string& ns, const std::set<std::string>& materials)
+{
+    const scene::MeshPtr* mesh = std::get_if<scene::MeshPtr>(&value);
+    if (!mesh || !*mesh || std::ranges::none_of((*mesh)->materialNames(), [&](const std::string& s) { return materials.contains(s); }))
+        return value;
+    auto copy = std::make_shared<geo::Mesh>(**mesh);
+    for (std::string& slot : copy->materialNames())
+        if (materials.contains(slot))
+            slot = prefixed(ns, slot);
+    return scene::MeshPtr(std::move(copy));
+}
+
+/** The same for a materialSlots modifier's recorded edits. */
+std::string namespacedSlotOps(const std::string& text, const std::string& ns, const std::set<std::string>& materials)
+{
+    json ops = json::parse(text, nullptr, false);
+    if (!ops.is_array())
+        return text;
+    auto fix = [&](json& name) {
+        if (name.is_string() && materials.contains(name.get<std::string>()))
+            name = prefixed(ns, name.get<std::string>());
+    };
+    for (json& op : ops)
+    {
+        if (op.contains("assign"))
+            fix(op["assign"]);
+        for (const char* key : {"rename", "order"})
+            if (op.contains(key) && op[key].is_array())
+                for (json& name : op[key])
+                    fix(name);
+    }
+    return ops.dump();
+}
+} // namespace
+
+json readSceneFile(const fs::path& path, std::vector<std::string>* warnings, bool page)
+{
+    LILA_ZONE();
+
+    if (page)
+    {
+        char magic[8] = {};
+        std::ifstream(path, std::ios::binary).read(magic, sizeof(magic));
+        if (detectFormat(std::string_view(magic, sizeof(magic))) == SceneFormat::Binary)
+            return decodeBinaryFile(path, warnings, true);
+    }
     UninitVector<char> bytes = readFileBytes(path);
     const std::string_view text(bytes.data(), bytes.size());
     json doc;
@@ -251,7 +377,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
 
     if (depth > kMaxDepth)
     {
-        warnings.push_back("references nest too deeply (a file probably references itself); stopped");
+        warnings.push_back("references nest too deeply (a file probably references itself), so loading stopped");
         return {};
     }
     Graph& g = Graph::current();
@@ -280,7 +406,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
             std::string nested = prefixed(ns, rec.value("namespace", p.stem().string()));
             try
             {
-                json sub = readSceneFile(p, &warnings);
+                json sub = readReferenced(p, warnings);
                 auto ids = instantiate(sub, nested, refId, p.parent_path(), warnings, depth + 1);
                 created.insert(created.end(), ids.begin(), ids.end());
                 for (const json& e : member(rec, "edits", kNoArray))
@@ -296,6 +422,9 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
                     }
                     if (!n)
                         continue;
+                    if (e.value("clearParent", false))
+                        if (int idx = n->type().attrIndex("parentMaterial"); idx >= 0)
+                            g.disconnect({n->id(), idx, -1});
                     for (auto& [attr, value] : member(e, "attrs", kNoObject).items())
                         if (int idx = n->type().fileAttrIndex(attr); idx >= 0)
                             g.setValue({n->id(), idx, -1}, scene::fromJson(n->type().attrs[idx], value));
@@ -316,7 +445,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
     for (const json& jn : member(doc, "nodes", kNoArray))
         if (const scene::NodeType* t = scene::types::find(jn.value("type", "")))
             for (auto& [attr, value] : member(jn, "attrs", kNoObject).items())
-                if (int idx = t->fileAttrIndex(attr); idx >= 0 && t->attrs[idx].type == scene::PlugType::Mesh)
+                if (int idx = t->fileAttrIndex(attr); idx >= 0 && t->attrs[idx].type == scene::PlugType::Mesh && !isPaged(value))
                     meshItems.push_back({&t->attrs[idx], &value});
     std::vector<scene::FromJsonResult> meshValues;
     progress::Scope scope("", 3.0 + double(member(doc, "nodes", kNoArray).size()));
@@ -328,6 +457,11 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
     for (size_t i = 0; i < meshItems.size(); ++i)
         meshAt[meshItems[i].second] = i;
 
+    std::set<std::string> materials;
+    for (const json& jn : member(doc, "nodes", kNoArray))
+        if (jn.value("type", "") == "material")
+            materials.insert(jn.value("name", ""));
+
     for (const json& jn : member(doc, "nodes", kNoArray))
     {
         scope.step();
@@ -337,7 +471,7 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
         const scene::NodeType* t = scene::types::find(type);
         if (!t)
         {
-            warnings.push_back("unknown node type '" + type + "' (" + name + ") skipped; is an extension missing?");
+            warnings.push_back("unknown node type '" + type + "' (" + name + ") skipped. Is an extension missing?");
             continue;
         }
         NodeId parent = scene::kNoNode;
@@ -406,13 +540,27 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
                     for (auto& [index, ev] : value.items())
                         g.setValue({n->id(), idx, -1, std::stoi(index)}, scene::fromJson(def, ev));
                 }
+                else if (isPaged(value))
+                {
+                    scene::paging::PagedPtr rec = scene::paging::take(value["$paged"].get<uint64_t>());
+                    if (!rec)
+                        throw std::invalid_argument("its mesh was left in the file but can't be found");
+                    std::vector<scene::paging::Transform> transforms;
+                    if (!ns.empty())
+                        transforms.push_back([ns, materials](scene::MeshPtr m) {
+                            return std::get<scene::MeshPtr>(namespacedSlots(scene::PlugValue(std::move(m)), ns, materials));
+                        });
+                    scene::paging::setPaged(g, *n, idx, std::move(rec), std::move(transforms));
+                }
                 else if (auto m = meshAt.find(&value); m != meshAt.end())
                 {
                     scene::FromJsonResult& r = meshValues[m->second];
                     if (!r.error.empty())
                         throw std::invalid_argument(r.error);
-                    g.setValue({n->id(), idx, -1}, std::move(r.value));
+                    g.setValue({n->id(), idx, -1}, ns.empty() ? std::move(r.value) : namespacedSlots(std::move(r.value), ns, materials));
                 }
+                else if (!ns.empty() && n->type().name == "materialSlots" && def.name == "ops" && value.is_string())
+                    g.setValue({n->id(), idx, -1}, namespacedSlotOps(value.get<std::string>(), ns, materials));
                 else
                     g.setValue({n->id(), idx, -1}, scene::fromJson(def, value));
             }
@@ -453,7 +601,9 @@ std::vector<NodeId> instantiate(const json& doc, const std::string& ns, uint32_t
     {
         try
         {
-            g.connect(g.plug(mapPlug(c[0].get<std::string>())), g.plug(mapPlug(c[1].get<std::string>())));
+            // A parent the scene gave a referenced node replaces the one it has in its own file.
+            const scene::PlugRef to = g.plug(mapPlug(c[1].get<std::string>()));
+            g.connect(g.plug(mapPlug(c[0].get<std::string>())), to, (g.attr(to).flags & scene::AttrInherits) != 0);
         }
         catch (const std::exception& e)
         {
@@ -501,9 +651,7 @@ void load(Reference& r, std::vector<std::string>& warnings)
     json doc;
     {
         progress::Scope read("Reading reference " + name, 0.0, progress::None, 4.0);
-        std::vector<std::string> w;
-        progress::runOnWorker([&] { doc = readSceneFile(r.path, &w); });
-        warnings.insert(warnings.end(), w.begin(), w.end());
+        doc = readReferenced(r.path, warnings);
     }
     {
         progress::Scope build("Loading reference " + name, 0.0, progress::None, 6.0);
@@ -513,8 +661,10 @@ void load(Reference& r, std::vector<std::string>& warnings)
     r.loaded = true;
     applyEdits(r, r.edits, warnings);
     attachChildren(r.children, warnings);
+    attachLinks(r.links, warnings);
     r.edits = json::array();
     r.children = json::array();
+    r.links = json::array();
 }
 
 Reference& create(const fs::path& path, std::string ns, std::vector<std::string>& warnings)
@@ -559,6 +709,8 @@ json currentEdits(const Reference& r, const fs::path& sceneDir)
         const Reference::Baseline& base = bit->second;
         json changed = json::object();
         const auto& defs = n->type().attrs;
+        // Inputs the scene overrode are edits even where they equal what the file inherits.
+        const std::vector<std::string> overridden = overridesChanged(base, *n) ? scene::materials::overrides(g, *n) : std::vector<std::string>();
         for (int i = 0; i < int(defs.size()); ++i)
         {
             if (isStoredArray(n, i))
@@ -583,17 +735,19 @@ json currentEdits(const Reference& r, const fs::path& sceneDir)
                 }
                 continue;
             }
-            if (!isStoredInput(g, n, i))
+            // What a material takes from its parent is the parent's edit, not this node's.
+            if (!isStoredInput(g, n, i) || scene::materials::inherits(g, *n, i))
                 continue;
             const scene::PlugValue& now = n->value(i);
             auto was = base.attrs.find(i);
             // Shared values (meshes) compare by pointer first; only a replaced one is compared by content.
             const bool shared = std::holds_alternative<scene::MeshPtr>(now) || std::holds_alternative<scene::DataPtr>(now);
-            if (was != base.attrs.end() && (was->second == now || (shared && scene::toJson(was->second) == scene::toJson(now))))
+            const bool isOverride = std::ranges::find(overridden, defs[size_t(i)].name) != overridden.end();
+            if (!isOverride && was != base.attrs.end() && (was->second == now || (shared && scene::toJson(was->second) == scene::toJson(now))))
                 continue;
             const scene::AttrDef& def = defs[size_t(i)];
             // Vectors are edited per component, so upstream changes to the other components still come through.
-            if (def.type == scene::PlugType::Vec3 && was != base.attrs.end() && std::holds_alternative<glm::dvec3>(was->second) &&
+            if (!isOverride && def.type == scene::PlugType::Vec3 && was != base.attrs.end() && std::holds_alternative<glm::dvec3>(was->second) &&
                 std::holds_alternative<glm::dvec3>(now))
             {
                 const glm::dvec3 a = std::get<glm::dvec3>(was->second), v = std::get<glm::dvec3>(now);
@@ -625,6 +779,8 @@ json currentEdits(const Reference& r, const fs::path& sceneDir)
         std::optional<std::string> parent = p ? std::optional<std::string>(g.fullPath(p)) : std::nullopt;
         if (parent != base.parent)
             edit["parent"] = parent ? json(*parent) : json(nullptr);
+        if (unlinked(r, *n))
+            edit["clearParent"] = true;
         if (edit.size() > 1)
             edits.push_back(std::move(edit));
     }
@@ -680,6 +836,10 @@ void applyEdits(const Reference& r, const json& edits, std::vector<std::string>&
                     warnings.push_back(name + ": can't " + key + " " + plug.dump() + ": " + ex.what());
                 }
         };
+        if (e.value("clearParent", false))
+            for (int i = 0; i < int(n->type().attrs.size()); ++i)
+                if (n->type().attrs[size_t(i)].flags & scene::AttrInherits)
+                    g.disconnect({n->id(), i, -1});
         // Unlocks before the values they free up, locks after the values they would refuse.
         setLocks("unlock", false);
         json attrs = e.value("attrs", json::object());
@@ -739,6 +899,7 @@ void unload(Reference& r)
         return;
     r.edits = currentEdits(r);
     r.children = detachChildren(r);
+    r.links = externalLinks(r);
     Graph& g = Graph::current();
     for (NodeId id : nodesOf(r.id))
         if (g.node(id) && g.parent(id) == scene::kNoNode)
@@ -792,6 +953,8 @@ json serialize(const fs::path& sceneDir)
         json children = r.loaded ? json::array() : r.children;
         if (!children.empty())
             rec["children"] = std::move(children);
+        if (!r.loaded && !r.links.empty())
+            rec["links"] = r.links;
         out.push_back(std::move(rec));
     }
     return out;
@@ -822,6 +985,7 @@ void deserialize(const json& records, const fs::path& sceneDir, std::vector<std:
         r.ns = rec.value("namespace", r.path.stem().string());
         r.edits = rec.value("edits", json::array());
         r.children = rec.value("children", json::array());
+        r.links = rec.value("links", json::array());
         r.loaded = false;
         gRefs.push_back(r);
         if (!rec.value("loaded", true))
@@ -896,9 +1060,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "createReference",
-        .doc = "Reference a scene file (.lila, .lilaa) into this one under a namespace. Returns the namespace. Clears undo.",
+        .doc = "Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .obj, .stl or .ply file. "
+               "Reloading reads the file again and keeps local edits. Returns the namespace. Clears undo.",
         .positionalDoc = "path",
-        .flags = {{"namespace", "", T::String, nullptr, "Namespace; defaults to the file name."}},
+        .flags = {{"namespace", "", T::String, nullptr, "Namespace. Defaults to the file name."}},
         .undoable = false,
         .run = [reportWarnings](const Args& a) -> json {
             if (a.positional.empty())
@@ -907,6 +1072,17 @@ void registerCommands()
             fs::path p = resolve(a.positional[0].get<std::string>(), sceneDir);
             if (!fs::exists(p))
                 throw CommandError("createReference: no file " + p.string());
+            const translators::FileTranslator* t = translators::forReference(p);
+            if (t && !t->referenceCommand.empty() && t->referenceCommand != "createReference")
+            {
+                json call = {{"args", {paths::toUtf8(p)}}};
+                if (a.has("namespace"))
+                    call["namespace"] = a.get<std::string>("namespace");
+                return ops::execute(t->referenceCommand, call);
+            }
+            if (!t)
+                if (const translators::FileTranslator* other = translators::forPath(translators::Op::Open, p))
+                    throw CommandError("createReference: " + other->label + " files can't be referenced. Use File > Import");
             std::vector<std::string> warnings;
             NoUndo guard;
             try

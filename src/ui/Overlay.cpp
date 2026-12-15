@@ -493,12 +493,20 @@ void OverlayPainter::disc(QPointF center, float radius, const glm::vec4& color, 
         mShadow = true;
         return;
     }
+    // Dots are drawn by the thousand (retopo points), so the circle's corners come from a table per segment count.
+    static thread_local std::vector<std::vector<QPointF>> unit;
+    segments = std::clamp(segments, 3, 256);
+    if (unit.size() <= size_t(segments))
+        unit.resize(size_t(segments) + 1);
+    std::vector<QPointF>& ring = unit[size_t(segments)];
+    if (ring.empty())
+        for (int i = 0; i <= segments; ++i)
+        {
+            const double a = 2.0 * std::numbers::pi * i / segments;
+            ring.push_back(QPointF(std::cos(a), std::sin(a)));
+        }
     for (int i = 0; i < segments; ++i)
-    {
-        double a0 = 2.0 * std::numbers::pi * i / segments, a1 = 2.0 * std::numbers::pi * (i + 1) / segments;
-        triangle(center, center + QPointF(std::cos(a0), std::sin(a0)) * radius, center + QPointF(std::cos(a1), std::sin(a1)) * radius,
-                 color);
-    }
+        triangle(center, center + ring[size_t(i)] * radius, center + ring[size_t(i) + 1] * radius, color);
 }
 
 void OverlayPainter::sector(QPointF center, double r0, double r1, double fromDeg, double toDeg, const glm::vec4& inner,
@@ -652,16 +660,16 @@ float OverlayPainter::textWidth(const QString& s)
     return w;
 }
 
-float OverlayPainter::text(QPointF at, const QString& s, const glm::vec4& color, Align align)
+float OverlayPainter::text(QPointF at, const QString& s, const glm::vec4& color, Align align, float scale)
 {
     if (mShadow)
     {
         mShadow = false;
-        text(at + QPointF(1, 1), s, shadowFor(color, 0.7f * color.a), align);
+        text(at + QPointF(1, 1), s, shadowFor(color, 0.7f * color.a), align, scale);
         mShadow = true;
     }
     const Atlas& a = atlasData();
-    float w = textWidth(s);
+    float w = textWidth(s) * scale;
     double x = at.x() - (align == Center ? w * 0.5 : align == Right ? w : 0.0);
     // Snap to whole device pixels so glyphs don't smear.
     x = std::round(x * mDpr) / mDpr;
@@ -672,7 +680,7 @@ float OverlayPainter::text(QPointF at, const QString& s, const glm::vec4& color,
         if (it == a.glyphs.end())
             continue;
         const Glyph& g = it->second;
-        QRectF r = g.box.translated(x, y);
+        QRectF r(x + g.box.x() * scale, y + g.box.y() * scale, g.box.width() * scale, g.box.height() * scale);
         glm::vec2 t0(float(g.uv.left()), float(g.uv.top())), t1(float(g.uv.right()), float(g.uv.bottom()));
         vertex(r.topLeft(), t0, color);
         vertex(r.topRight(), {t1.x, t0.y}, color);
@@ -680,7 +688,7 @@ float OverlayPainter::text(QPointF at, const QString& s, const glm::vec4& color,
         vertex(r.topLeft(), t0, color);
         vertex(r.bottomRight(), t1, color);
         vertex(r.bottomLeft(), {t0.x, t1.y}, color);
-        x += g.advance;
+        x += g.advance * scale;
     }
     return w;
 }
@@ -779,13 +787,13 @@ glm::vec4 OverlayPainter::ink(float shade, float alpha, QRectF r) const
     return {shade * tint.r, shade * tint.g, shade * tint.b, alpha};
 }
 
-void OverlayPainter::label(QPointF at, const QString& s, const glm::vec4& color)
+void OverlayPainter::label(QPointF at, const QString& s, const glm::vec4& color, float scale)
 {
     const Atlas& a = atlasData();
-    float w = textWidth(s);
-    QRectF plate(at.x() - 5, at.y() - a.ascent - 3, w + 10, a.ascent + a.descent + 6);
+    float w = textWidth(s) * scale;
+    QRectF plate(at.x() - 5 * scale, at.y() - (a.ascent + 3) * scale, w + 10 * scale, (a.ascent + a.descent + 6) * scale);
     rect(plate, {0.08f, 0.08f, 0.08f, 0.78f});
-    text(at, s, color);
+    text(at, s, color, Left, scale);
 }
 
 namespace overlayIcons

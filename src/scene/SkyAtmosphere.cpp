@@ -57,7 +57,7 @@ std::vector<AttrDef> attrs()
     a[kMieAbsorption] = vec3("mieAbsorption", "mab", glm::dvec3(1.0), "Mie absorption per colour, times its scale.", true);
     a[kMieAnisotropy] = number("mieAnisotropy", "man", 0.8, "How strongly haze scatters forward, making a glow round the sun, 0 to 0.999.", 0.0, 0.999);
     a[kMieExponentialDistribution] = number("mieExponentialDistribution", "med", 1.2, "Height over which haze thins to 1/e, km.", 0.01, 20.0);
-    a[kOtherAbsorptionScale] = number("otherAbsorptionScale", "oas", 0.001881, "Strength of the ozone layer's absorption, per km; it keeps dusk skies blue.", 0.0, 0.2);
+    a[kOtherAbsorptionScale] = number("otherAbsorptionScale", "oas", 0.001881, "Strength of the ozone layer's absorption, per km. It keeps dusk skies blue.", 0.0, 0.2);
     a[kOtherAbsorption] = vec3("otherAbsorption", "oab", glm::dvec3(0.345561, 1.0, 0.045188), "Ozone absorption per colour, times its scale.", true);
     a[kOtherTentTipAltitude] = number("otherTentTipAltitude", "ota", 25.0, "Height where the ozone layer is densest, km.", 0.0, 60.0);
     a[kOtherTentTipValue] = number("otherTentTipValue", "otv", 1.0, "The ozone layer's density at its densest.", 0.0, 1.0);
@@ -163,8 +163,8 @@ void registerTypes()
     t.icon = "sun-high";
     t.base = types::find("locator");
     t.dag = true;
-    t.doc = "A planet's sky and the haze over distant things, lit by the sun (a directional light), from the ground up to orbit. "
-            "It lights the scene in place of the environment. Unreal's SkyAtmosphere, attribute for attribute.";
+    t.doc = "A planet's sky and the haze over distant things, lit by the sun (a directional light), from ground level to orbit. "
+            "It lights the scene in place of the environment. It has the same attributes as Unreal's SkyAtmosphere.";
     t.ownAttrs = attrs();
     t.create = [] { return std::make_unique<Locator>(); };
     types::registerType(std::move(t));
@@ -211,7 +211,7 @@ void registerCommands()
         .name = "fogVolume",
         .doc = "Create a box filled with fog: a cube with a new volume material. Returns the box.",
         .flags = {
-            {"name", "n", T::String, "fogVolume", "Name of the box; made unique."},
+            {"name", "n", T::String, "fogVolume", "Name of the box, made unique."},
             {"size", "sz", T::Float, 400.0, "Edge length, cm.", {}, {}, 1.0},
             {"density", "d", T::Float, 0.5, "The material's volumeDensity, per metre.", {}, {}, 0.0},
         },

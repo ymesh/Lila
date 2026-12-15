@@ -63,7 +63,7 @@ int32 LilaLink::ForceDeleteAssets(const TArray<UObject*>& Objects, TArray<FStrin
 		}
 		else if (!FindPackage(nullptr, *Package) && IFileManager::Get().Delete(*File, /*RequireExists=*/false, /*EvenReadOnly=*/true))
 		{
-			UE_LOG(LogLilaLink, Warning, TEXT("ForceDeleteAssets: %s was unloaded but its file stayed; deleted the file directly"), *Package);
+			UE_LOG(LogLilaLink, Warning, TEXT("ForceDeleteAssets: %s was unloaded but its file stayed, so the file was deleted directly"), *Package);
 			IAssetRegistry::GetChecked().ScanModifiedAssetFiles({File});
 			++Deleted;
 		}

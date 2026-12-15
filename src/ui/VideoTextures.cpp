@@ -29,10 +29,11 @@ struct VideoEntry
     QImage qimage;
 };
 
+/** Never destroyed at exit: Media Foundation's readers can't be released once process teardown has stopped its threads. */
 std::map<std::string, VideoEntry>& videoEntries()
 {
-    static std::map<std::string, VideoEntry> m;
-    return m;
+    static auto* m = new std::map<std::string, VideoEntry>;
+    return *m;
 }
 
 std::map<int, std::function<void()>>& videoListeners()
@@ -171,5 +172,10 @@ void removeListener(int id)
 void release(const std::string& path)
 {
     videoEntries().erase(path);
+}
+
+void releaseAll()
+{
+    videoEntries().clear();
 }
 } // namespace lila::ui::videoTextures

@@ -16,7 +16,7 @@ class QWidget;
  */
 namespace lila::ui::menuSearch
 {
-/** A QMenu property: when true, the menu search leaves the menu and its submenus out. */
+/** A QMenu or QAction property: when true, the menu search leaves the menu (and its submenus) or the row out. */
 inline constexpr const char* kNoSearchProperty = "lilaNoSearch";
 /** A QMenu property: text the menu search appends to the menu's checkable rows, such as " Layout". */
 inline constexpr const char* kSearchSuffixProperty = "lilaSearchSuffix";

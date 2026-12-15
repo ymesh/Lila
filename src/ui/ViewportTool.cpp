@@ -422,6 +422,7 @@ std::unique_ptr<ViewportTool> gTool;
 std::string gToolId; // registered id gTool came from
 std::optional<glm::dvec3> gOrbitPoint;
 std::map<int, std::function<void()>> gListeners;
+std::map<int, std::function<void()>> gFrameListeners;
 int gNext = 1;
 
 void install(std::unique_ptr<ViewportTool> tool, std::string id)
@@ -515,13 +516,30 @@ void requestRedraw()
         fn();
 }
 
+void requestFrame()
+{
+    auto copy = gFrameListeners;
+    for (auto& [id, fn] : copy)
+        fn();
+}
+
 int addListener(std::function<void()> fn)
 {
     gListeners[gNext] = std::move(fn);
     return gNext++;
 }
 
-void removeListener(int id) { gListeners.erase(id); }
+int addFrameListener(std::function<void()> fn)
+{
+    gFrameListeners[gNext] = std::move(fn);
+    return gNext++;
+}
+
+void removeListener(int id)
+{
+    gListeners.erase(id);
+    gFrameListeners.erase(id);
+}
 
 void setOrbitPoint(std::optional<glm::dvec3> point) { gOrbitPoint = point; }
 

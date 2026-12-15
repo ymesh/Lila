@@ -37,6 +37,8 @@ struct DrawBatches
     std::vector<GpuInstance> instances;
     /** Each instance's world translation in double; rebaseInstances moves the float ones to the frame's render origin. */
     std::vector<glm::dvec3> translations;
+    /** Each instance's draw, as an index into FrameState::meshes. */
+    std::vector<uint32_t> instanceDraw;
     std::vector<DrawBatch> shaded;
     /** Wire overlays; within a batch the highlighted placements come last so they win depth ties. */
     std::vector<DrawBatch> wire;

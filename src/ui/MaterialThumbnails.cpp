@@ -15,6 +15,7 @@
 #include "geo/Mesh.h"
 #include "geo/Primitives.h"
 #include "ops/Command.h"
+#include "render/PaintGpu.h"
 #include "render/Renderer.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -27,9 +28,12 @@
 #include "tex/Plan.h"
 #include "tex/SmartMaterial.h"
 #include "tex/TextureSet.h"
+#include "scene/Materials.h"
 #include "ui/Camera.h"
+#include "ui/MaterialDraw.h"
 #include "ui/Environments.h"
 #include "ui/MeshCache.h"
+#include "ui/ViewportDisplay.h"
 #include "uv/Metrics.h"
 
 #include <QCoreApplication>
@@ -43,6 +47,7 @@
 #include <thread>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <set>
 #include <format>
 #include <fstream>
@@ -350,7 +355,7 @@ struct BallMaps
 {
     std::mutex mutex;
     bool baked = false;
-    std::map<std::string, image::Image> externals;
+    std::map<std::string, std::shared_ptr<const image::Image>> externals;
 };
 
 BallMaps& ballMaps()
@@ -388,7 +393,7 @@ bake::BakeInputs ballBakeInputs()
 }
 
 /** Worker: bakes the ball's mesh maps the first time; empty when baking failed (graphs then read their defaults). */
-const std::map<std::string, image::Image>& ballExternals()
+const std::map<std::string, std::shared_ptr<const image::Image>>& ballExternals()
 {
     BallMaps& b = ballMaps();
     std::scoped_lock lock(b.mutex);
@@ -426,7 +431,7 @@ const std::map<std::string, image::Image>& ballExternals()
         if (!backend)
             backend = bake::createBackend("cpu");
         backend->prepare(in);
-        std::map<std::string, image::Image> byMap;
+        std::map<std::string, std::shared_ptr<const image::Image>> byMap;
         std::mutex texMutex;
         bake::BakeOptions opt;
         opt.folder = std::filesystem::temp_directory_path() / "lila_preview_ball";
@@ -436,7 +441,7 @@ const std::map<std::string, image::Image>& ballExternals()
             image::Image img{t.width, t.height, std::vector<float>(t.value.size() * 4)};
             std::memcpy(img.rgba.data(), t.value.data(), t.value.size() * sizeof(glm::vec4));
             std::scoped_lock l(texMutex);
-            byMap[t.def->id] = std::move(img);
+            byMap[t.def->id] = std::make_shared<const image::Image>(std::move(img));
         };
         progress::Scope scope("Preview ball maps", 1.0, progress::Silent);
         bake::runBake(in, ps, opt, *backend);
@@ -457,7 +462,7 @@ void applyLook(render::FrameState& s)
     s.groundShadow = 0.0f;
     s.ambientOcclusion = true;
     s.aoRadius = 10.0f;
-    s.msaaSamples = 8;
+    s.msaaSamples = viewportDisplay::msaaSamples();
     s.lighting = render::FrameState::Lighting::Environment;
     // The viewports' environment: the renderer holds one at a time, and a different one would rebuild it per thumbnail.
     s.envPath = environments::resolve(PrefStore::get().value<std::string>("general", "/viewport/env/path", ""));
@@ -696,6 +701,7 @@ void renderAsync(const std::string& material, const Options& o, Done done)
         return;
     }
     enqueue([job, done] {
+        render::paint::waitOutStrokes();
         try
         {
             Result r = execute(*job);
@@ -734,14 +740,116 @@ Result render(const std::string& material, const Options& o)
     return result.get();
 }
 
+const std::vector<std::string>& sceneShapes()
+{
+    static const std::vector<std::string> shapes{"ball", "sphere", "cube", "plane", "cylinder"};
+    return shapes;
+}
+
+namespace
+{
+scene::MeshPtr shapeMesh(const std::string& shape)
+{
+    static std::map<std::string, scene::MeshPtr> made;
+    scene::MeshPtr& m = made[shape];
+    if (m)
+        return m;
+    if (shape == "sphere")
+        m = std::make_shared<geo::Mesh>(geo::makeSphere({.subdivAxis = 48, .subdivHeight = 32}));
+    else if (shape == "cube")
+        m = std::make_shared<geo::Mesh>(geo::makeCube());
+    else if (shape == "plane")
+        m = std::make_shared<geo::Mesh>(geo::makePlane());
+    else if (shape == "cylinder")
+        m = std::make_shared<geo::Mesh>(geo::makeCylinder());
+    else
+        m = previewBall();
+    return m;
+}
+
+/** mesh with every face on the material's slot, reused while neither changes so the render copy stays cached. */
+scene::MeshPtr onSlot(const scene::MeshPtr& mesh, const std::string& material)
+{
+    static std::map<std::pair<const geo::Mesh*, std::string>, std::pair<std::weak_ptr<const geo::Mesh>, scene::MeshPtr>> made;
+    auto& [source, out] = made[{mesh.get(), material}];
+    if (out && source.lock() == mesh)
+        return out;
+    auto copy = std::make_shared<geo::Mesh>(*mesh);
+    scene::materials::assign(*copy, material, {});
+    source = mesh;
+    out = copy;
+    return out;
+}
+} // namespace
+
+void renderSceneAsync(const std::string& material, const SceneOptions& o, std::function<void(const QImage&, const std::string&)> done)
+{
+    auto frame = std::make_shared<render::FrameState>();
+    const int size = std::clamp(o.size, 32, 2048);
+    try
+    {
+        scene::MeshPtr mesh;
+        if (!o.mesh.empty())
+        {
+            scene::Graph& g = scene::Graph::current();
+            g.evaluate();
+            scene::Node* n = g.find(o.mesh);
+            if (!n || !n->type().isA("mesh") || !n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
+                throw std::runtime_error(o.mesh + " is not a mesh");
+            mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+        }
+        else
+            mesh = shapeMesh(o.shape);
+        scene::MeshPtr drawn = onSlot(mesh, material);
+        render::MeshDraw draw;
+        draw.mesh = renderMeshFor(drawn, needsTangents(*drawn));
+        if (!draw.mesh)
+            throw std::runtime_error("no render mesh");
+        draw.flags = render::DrawShaded;
+        draw.materials = drawMaterials(*drawn);
+
+        const glm::dvec3 lo(draw.mesh->boundsMin), hi(draw.mesh->boundsMax);
+        const bool ball = o.mesh.empty() && (o.shape == "ball" || o.shape == "sphere");
+        Camera cam;
+        cam.yaw = ball ? 0.0 : 35.0;
+        cam.pitch = o.shape == "plane" && o.mesh.empty() ? -45.0 : ball ? -12.0 : -25.0;
+        const double radius = std::max(0.5, glm::length(hi - lo) * 0.5);
+        cam.frame((lo + hi) * 0.5, ball ? radius * 0.82 : radius, 1.0);
+        cam.nearClip = std::max(0.01, std::min(cam.distance * 0.001, 1.0));
+        frame->view = cam.view();
+        frame->proj = cam.proj(1.0);
+        frame->eye = cam.eye();
+        applyLook(*frame);
+        frame->meshes.push_back(std::move(draw));
+    }
+    catch (const std::exception& e)
+    {
+        mainq::post([done, err = std::string(e.what())] { done(QImage(), err); });
+        return;
+    }
+    enqueue([frame, size, done] {
+        render::Renderer& rend = render::Renderer::get();
+        std::string err;
+        std::vector<uint8_t> bgra;
+        if (!rend.running() && !rend.start())
+            err = "the GPU renderer could not start";
+        else if (!rend.renderOffscreen(std::move(*frame), size, size, bgra, &err))
+            err = "render failed: " + err;
+        QImage img;
+        if (err.empty())
+            img = QImage(bgra.data(), size, size, size * 4, QImage::Format_ARGB32).convertToFormat(QImage::Format_RGB32);
+        mainq::post([done, img, err] { done(img, err); });
+    });
+}
+
 void registerCommands()
 {
     using T = ArgType;
     ops::registerCommand({
         .name = "renderMaterialThumbnail",
         .doc = "Render a material's thumbnail offscreen on the preview ball (or mesh= of the scene, at the material's "
-               "real-world scale) and cache it by graph hash. material is a library id, .lilamat path, texture set or "
-               "smart:<name> (a smart material or mask); all=True "
+               "real-world scale) and cache it by graph hash. The material is a library id, .lilamat path, texture set or "
+               "smart:<name> (a smart material or mask). all=True "
                "renders every library material. Returns {file, cached} (a list with all).",
         .positionalDoc = "material",
         .flags = {{"size", "", T::Int, 256, "Image size, px.", {}, {}, 32.0, 2048.0},

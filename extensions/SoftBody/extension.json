@@ -1,0 +1,14 @@
+{
+    "id": "SoftBody",
+    "name": "Soft Bodies",
+    "version": "1.0.0",
+    "vendor": "Lila",
+    "description": "Squash, jiggle, crush and shatter meshes with the NeDO solver: soft props and plush that settle and wobble, metal and plastic that dent and keep the dent, and brittle things that crack apart, baked to mesh caches or static meshes.",
+    "sdk": "1.0",
+    "entry": {
+        "windows": "SoftBody.dll",
+        "linux": "SoftBody.so",
+        "macos": "SoftBody.dylib"
+    },
+    "enabledByDefault": true
+}

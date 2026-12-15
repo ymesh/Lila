@@ -1,10 +1,18 @@
 // Cloth solver: Vertex Block Descent (Chen, Macklin, Yuksel 2024) with Augmented VBD hard constraints (Giles et al.
 // 2025). Each vertex takes a 3x3 Newton step on its local energy, Gauss-Seidel across graph colours. Seams, pins and
 // strain limits are augmented Lagrangian constraints whose stiffness ramps up while they stay violated.
+//
+// The NeDO path (Zhou et al. 2026) minimises the same implicit Euler step with a learned optimizer instead: every
+// iteration evaluates the gradient of the incremental potential (seams and strain limits as penalty energies, contact
+// as cubic barriers, pins prescribed), the network proposes a displacement per vertex, and the per-vertex bounds
+// truncate it so contacts found at detection are never stepped through.
 
 #include "TailorCore.h"
 
+#include <lila/Nedo.h>
+
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -42,6 +50,13 @@ constexpr float kClosedGap = 1e-4f;
 constexpr float kFoldStiffening = 8.f; // a painted fold holds its angle against the fabric's own bending
 constexpr int kRedetectEvery = 3;     // iterations between contact re-detections while vertices hit their bounds
 constexpr float kDampingScale = 0.01f; // fabric damping 0.01 becomes a 1e-4 s stiffness-proportional (Rayleigh) term
+
+// NeDO energies, in the paper's units: cubic contact k * pen^3 / (3 r), smoothed Coulomb friction.
+constexpr float kNedoBodyStiffness = 1e4f;
+constexpr float kNedoClothStiffness = 1e3f;
+constexpr float kNedoFrictionVelocity = 0.01f; // m/s below which friction ramps in smoothly
+constexpr float kNedoSeamStiffness = 1.f;      // seam penalty, times the fabric's warp stiffness
+constexpr float kNedoStrainStiffness = 10.f;   // strain-limit penalty, times the fabric's warp stiffness
 
 vec3 toVec(const Vec3& v) { return {v[0], v[1], v[2]}; }
 Vec3 toArr(const vec3& v) { return {v.x, v.y, v.z}; }
@@ -162,6 +177,27 @@ bool dihedral(const vec3& a, const vec3& b, const vec3& c, const vec3& d, float&
     return true;
 }
 
+/**
+ * False for a hinge whose triangles are slivers (height under 1% of the hinge edge): the angle's gradient grows as one
+ * over the height there, and a gradient-only solver can't tame it the way a block Newton step does.
+ */
+bool hingeWellShaped(const vec3& a, const vec3& b, const vec3& c, const vec3& d)
+{
+    const vec3 e = b - a;
+    const float el2 = glm::dot(e, e);
+    return glm::length(glm::cross(e, c - a)) > 0.01f * el2 && glm::length(glm::cross(d - a, e)) > 0.01f * el2;
+}
+
+/**
+ * A membrane whose rest triangle is a sliver (aspect past about 50): its stretch gradient grows as one over the rest
+ * height, so one such triangle swamps a gradient-only solver's normalisation. NeDO leaves it out; AVBD's block solve
+ * copes with it.
+ */
+bool sliverRest(float b00, float b01, float b10, float b11, float area)
+{
+    return (b00 * b00 + b01 * b01 + b10 * b10 + b11 * b11) * area > 50.f;
+}
+
 float wrapAngle(float a)
 {
     constexpr float kPi = std::numbers::pi_v<float>;
@@ -181,11 +217,14 @@ struct Membrane
 };
 
 /** Bending hinge: edge v[0]-v[1], opposite corners v[2] and v[3]. Energy 0.5 * stiffness * (angle - rest)^2. */
+inline bool sliver(const Membrane& m) { return sliverRest(m.b00, m.b01, m.b10, m.b11, m.area); }
+
 struct Hinge
 {
     int v[4] = {-1, -1, -1, -1};
     float stiffness = 0.f;
     float restAngle = 0.f;
+    float plastic = 0.f; // plastic rotation so far, for hardening
 };
 
 struct Ref
@@ -319,7 +358,7 @@ struct ClothSolver::Impl
     std::vector<vbd::PinState> pinStates;
     std::vector<int> pinOf, pinVerts;
 
-    std::vector<float> mass, damping, friction, thickness;
+    std::vector<float> mass, damping, friction, thickness, stretch;
     std::vector<float> bodyK, bodyLambda; // collider contact as an AVBD constraint: stiffness and normal force per vertex
     std::vector<uint8_t> movable, collidable, triCollides;
     std::vector<int> weld, vPanel;
@@ -330,6 +369,7 @@ struct ClothSolver::Impl
 
     float queryRadius = 0.01f;
     float cellSize = 0.02f;
+    float baseQuery = 0.01f, baseCell = 0.02f; // as built; NeDO widens them with speed
     std::vector<vbd::Contact> contacts;
     std::vector<std::vector<vbd::Contact>> perTri;
     std::vector<std::vector<int>> asVertex, asTriangle;
@@ -346,6 +386,25 @@ struct ClothSolver::Impl
 
     std::vector<vec3> x, v, xStart, xDetect, y, xNew;
     std::vector<uint8_t> clamped;
+
+    // NeDO: the network, the mesh graph it averages over, and what it carries between iterations and steps.
+    const lila::nedo::Network* net = nullptr;
+    lila::nedo::Graph graph;
+    lila::nedo::History history;
+    lila::nedo::Scratch scratch;
+    std::vector<uint8_t> held; // vertices the network leaves alone: pinned or not moving
+    std::vector<vec3> gradient, step, vLast;
+    std::vector<float> linkK;  // penalty stiffness of each link under NeDO
+    bool nedo = false;
+
+    void buildNedo();
+    /** Elastoplastic hinges (NeDO paper, eq. 16, as a return map): bends past the yield set in as the new rest angle. */
+    void creaseFlow();
+    void substepNedo(const std::vector<Pin>& pins, const std::vector<const Sdf*>& colliders);
+    /** Gradient of the incremental potential at vertex i (NeDO's energies), gathered so it needs no atomics. */
+    vec3 gradientAt(int i, const std::vector<const Sdf*>& colliders) const;
+    /** Potential and residual of the current state under NeDO's energies, and crossings since detection. */
+    ClothSolver::Stats measure(const std::vector<const Sdf*>& colliders) const;
 
     void build(const ClothMesh& mesh, const Garment& g);
     void syncPins(const std::vector<Pin>& pins);
@@ -392,6 +451,7 @@ void ClothSolver::Impl::build(const ClothMesh& mesh, const Garment& g)
     damping.assign(n, 0.f);
     friction.assign(n, 0.f);
     thickness.assign(n, 0.f);
+    stretch.assign(n, 0.f);
     movable.assign(n, 0);
     collidable.assign(n, 0);
     for (int i = 0; i < n; ++i)
@@ -402,6 +462,7 @@ void ClothSolver::Impl::build(const ClothMesh& mesh, const Garment& g)
         damping[i] = f.damping;
         friction[i] = f.friction;
         thickness[i] = f.thickness;
+        stretch[i] = 0.5f * (f.stretchWarp + f.stretchWeft);
         movable[i] = state == PanelState::Active || state == PanelState::Strengthened;
         collidable[i] = state != PanelState::Deactivated;
     }
@@ -742,6 +803,8 @@ void ClothSolver::Impl::build(const ClothMesh& mesh, const Garment& g)
     const float avgEdge = edgeCount ? float(edgeSum / double(edgeCount)) : 0.02f;
     queryRadius = std::max(3.f * (s.collisionThickness + maxThickness), 0.5f * avgEdge);
     cellSize = std::max(queryRadius, avgEdge);
+    baseQuery = queryRadius;
+    baseCell = cellSize;
 
     pinStates.clear();
     pinVerts.clear();
@@ -1329,13 +1392,307 @@ void ClothSolver::Impl::substep(const std::vector<Pin>& pins, const std::vector<
         v[i] = movable[i] ? (x[i] - xStart[i]) * (drag / h) : vec3(0.f);
 }
 
+void ClothSolver::Impl::buildNedo()
+{
+    using namespace vbd;
+    // Seams join the graph, so what the network averages over runs across them as the fabric will once sewn.
+    std::vector<std::array<int, 2>> edges(meshEdges.begin(), meshEdges.end());
+    for (const Link& l : links)
+        if (l.kind == LinkKind::Seam)
+            edges.push_back({l.a, l.b});
+    graph = lila::nedo::Graph::fromEdges(n, edges);
+    history.reset(n, net ? net->initialScale() : 1e-4f);
+    linkK.resize(links.size());
+    for (size_t k = 0; k < links.size(); ++k)
+    {
+        const Link& l = links[k];
+        const float fabricK = 0.5f * (stretch[l.a] + stretch[l.b]);
+        linkK[k] = (l.kind == LinkKind::Seam ? kNedoSeamStiffness : kNedoStrainStiffness) * fabricK;
+    }
+    held.assign(n, 0);
+    gradient.assign(n, vec3(0.f));
+    step.assign(n, vec3(0.f));
+    vLast.assign(n, vec3(0.f));
+}
+
+glm::vec3 ClothSolver::Impl::gradientAt(int i, const std::vector<const Sdf*>& colliders) const
+{
+    using namespace vbd;
+    const vec3 xi = x[i];
+    vec3 g = (mass[i] / (h * h)) * (xi - y[i]);
+    // Rayleigh damping on each element's strain rate since the substep began, so rigid motion goes undamped.
+    const float kd = damping[i] * kDampingScale / h;
+
+    for (const Ref& r : vTris[i])
+    {
+        const Membrane& m = membranes[r.index];
+        if (m.area <= 0.f || sliver(m))
+            continue;
+        const auto& t = tris[r.index];
+        const vec3 x0 = x[t[0]], e1 = x[t[1]] - x0, e2 = x[t[2]] - x0;
+        const vec3 f0 = e1 * m.b00 + e2 * m.b10, f1 = e1 * m.b01 + e2 * m.b11;
+        const vec3 s0 = xStart[t[0]], d1 = e1 - (xStart[t[1]] - s0), d2 = e2 - (xStart[t[2]] - s0);
+        const vec3 df0 = d1 * m.b00 + d2 * m.b10, df1 = d1 * m.b01 + d2 * m.b11;
+        const float S00 = m.kWarp * (0.5f * (glm::dot(f0, f0) - 1.f) + kd * glm::dot(f0, df0)),
+                    S11 = m.kWeft * (0.5f * (glm::dot(f1, f1) - 1.f) + kd * glm::dot(f1, df1)),
+                    S01 = m.kShear * (glm::dot(f0, f1) + kd * (glm::dot(f0, df1) + glm::dot(f1, df0)));
+        float c0, c1;
+        if (r.role == 1)
+            c0 = m.b00, c1 = m.b01;
+        else if (r.role == 2)
+            c0 = m.b10, c1 = m.b11;
+        else
+            c0 = -(m.b00 + m.b10), c1 = -(m.b01 + m.b11);
+        g += m.area * (f0 * (S00 * c0 + S01 * c1) + f1 * (S01 * c0 + S11 * c1));
+    }
+    for (const Ref& r : vHinges[i])
+    {
+        const Hinge& hg = hinges[r.index];
+        float theta = 0.f, started = 0.f;
+        vec3 dg[4];
+        if (!hingeWellShaped(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]]) ||
+            !dihedral(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]], theta, dg))
+            continue;
+        if (!dihedral(xStart[hg.v[0]], xStart[hg.v[1]], xStart[hg.v[2]], xStart[hg.v[3]], started, nullptr))
+            started = theta;
+        g += hg.stiffness * (wrapAngle(theta - hg.restAngle) + kd * wrapAngle(theta - started)) * dg[r.role];
+    }
+
+    for (const Ref& r : vLinks[i])
+    {
+        const Link& l = links[r.index];
+        const float sign = r.role == 0 ? 1.f : -1.f;
+        const vec3 d = x[l.a] - x[l.b];
+        if (l.closed)
+        {
+            g += sign * linkK[r.index] * d;
+            continue;
+        }
+        const float len = glm::length(d);
+        if (len > l.limit && len > 1e-9f)
+            g += sign * linkK[r.index] * (len - l.limit) * (d / len);
+    }
+
+    float pen;
+    vec3 nrm;
+    if (bodyContact(i, xi, colliders, pen, nrm))
+    {
+        const float r = s.collisionThickness + 0.5f * thickness[i];
+        const float load = kNedoBodyStiffness * (pen / r) * pen;
+        g -= load * nrm;
+        const vec3 slip = xi - xStart[i];
+        const vec3 u = slip - nrm * glm::dot(nrm, slip);
+        const float dist = glm::length(u), eps = kNedoFrictionVelocity * h, mu = friction[i] * load;
+        if (dist > 0.f)
+        {
+            const float ratio = std::min(dist / eps, 1.f);
+            g += (dist < eps ? mu * ratio * (2.f - ratio) : mu) * (u / dist);
+        }
+    }
+    for (int ci : asVertex[i])
+    {
+        const Contact& c = contacts[ci];
+        vec3 bary;
+        if (!contactGap(c, pen, nrm, bary))
+            continue;
+        const float R = selfRadius(c.v);
+        g -= kNedoClothStiffness * (pen / R) * pen * nrm;
+    }
+    for (int ci : asTriangle[i])
+    {
+        const Contact& c = contacts[ci];
+        vec3 bary;
+        if (!contactGap(c, pen, nrm, bary))
+            continue;
+        const auto& t = tris[c.t];
+        const float w = t[0] == i ? bary.x : t[1] == i ? bary.y : bary.z;
+        const float R = selfRadius(c.v);
+        g += kNedoClothStiffness * (pen / R) * pen * w * nrm;
+    }
+    for (int ci : asEdge[i])
+    {
+        const EdgeContact& c = edgeContacts[ci];
+        float sa, tb;
+        if (!edgeGap(c, pen, nrm, sa, tb))
+            continue;
+        const auto &e1 = meshEdges[c.e1], &e2 = meshEdges[c.e2];
+        const float w = i == e1[0] ? 1.f - sa : i == e1[1] ? sa : i == e2[0] ? tb - 1.f : -tb;
+        const float R = selfRadius(e1[0]);
+        g -= kNedoClothStiffness * (pen / R) * pen * w * nrm;
+    }
+    return g;
+}
+
+void ClothSolver::Impl::substepNedo(const std::vector<Pin>& pins, const std::vector<const Sdf*>& colliders)
+{
+    using namespace vbd;
+    const vec3 gravity = toVec(s.gravity);
+    const float gLen = glm::length(gravity);
+    const vec3 gDir = gLen > 0.f ? gravity / gLen : vec3(0.f);
+    xStart = x;
+    for (int i = 0; i < n; ++i)
+    {
+        held[i] = !movable[i];
+        y[i] = movable[i] ? x[i] + h * v[i] + h * h * gravity : x[i];
+    }
+    for (size_t p = 0; p < pins.size(); ++p)
+    {
+        const int vi = pins[p].vertex;
+        if (vi >= 0 && vi < n && pinOf[vi] == int(p))
+            held[vi] = 1;
+    }
+
+    // The query radius grows with the fastest vertex, up to four times its resting size, so bounds sized for resting
+    // cloth don't cap a fall; the cap keeps speed and bounds from feeding each other.
+    float fastest = 0.f;
+    for (int i = 0; i < n; ++i)
+        if (movable[i])
+            fastest = std::max(fastest, glm::length(v[i]));
+    queryRadius = std::clamp(2.5f * (fastest * h + h * h * gLen), baseQuery, 4.f * baseQuery);
+    cellSize = std::max(baseCell, queryRadius);
+    detect();
+    for (int i = 0; i < n; ++i)
+    {
+        if (held[i])
+            continue;
+        // VBD's adaptive start: gravity scaled by how much the vertex fell faster last step.
+        const float fell = std::clamp(glm::dot(v[i] - vLast[i], gDir) / h, 0.f, gLen);
+        x[i] = clampToBound(i, x[i] + h * v[i] + h * h * fell * gDir);
+    }
+    for (size_t p = 0; p < pins.size(); ++p)
+    {
+        const int vi = pins[p].vertex;
+        if (vi >= 0 && vi < n && pinOf[vi] == int(p))
+            x[vi] = toVec(pins[p].target);
+    }
+
+    for (int it = 0; it < s.iterations; ++it)
+    {
+        tbb::parallel_for(tbb::blocked_range<int>(0, n, 256), [&](const tbb::blocked_range<int>& r) {
+            for (int i = r.begin(); i != r.end(); ++i)
+            {
+                const vec3 gi = held[i] ? vec3(0.f) : gradientAt(i, colliders);
+                // A degenerate element can give a non-finite term; that vertex sits this iteration out.
+                gradient[i] = std::isfinite(gi.x + gi.y + gi.z) ? gi : vec3(0.f);
+            }
+        });
+        lila::nedo::propose(*net, graph, gradient, held, history, step, scratch);
+        std::fill(clamped.begin(), clamped.end(), 0);
+        tbb::parallel_for(tbb::blocked_range<int>(0, n, 256), [&](const tbb::blocked_range<int>& r) {
+            for (int i = r.begin(); i != r.end(); ++i)
+            {
+                if (held[i])
+                {
+                    step[i] = vec3(0.f);
+                    continue;
+                }
+                const vec3 to = std::isfinite(step[i].x + step[i].y + step[i].z) ? clampToBound(i, x[i] + step[i]) : x[i];
+                step[i] = to - x[i];
+                x[i] = to;
+            }
+        });
+        history.commit(step);
+        if (s.selfCollision && it % kRedetectEvery == kRedetectEvery - 1 && it + 1 < s.iterations &&
+            std::find(clamped.begin(), clamped.end(), uint8_t(1)) != clamped.end())
+            detect();
+    }
+
+    const float drag = 1.f / (1.f + kAirDrag * h);
+    vLast = v;
+    for (int i = 0; i < n; ++i)
+        v[i] = movable[i] ? (x[i] - xStart[i]) * (drag / h) : vec3(0.f);
+}
+
+ClothSolver::Stats ClothSolver::Impl::measure(const std::vector<const Sdf*>& colliders) const
+{
+    using namespace vbd;
+    ClothSolver::Stats st;
+    if (n == 0)
+        return st;
+    std::vector<double> g2(size_t(n), 0.0);
+    tbb::parallel_for(tbb::blocked_range<int>(0, n, 256), [&](const tbb::blocked_range<int>& r) {
+        for (int i = r.begin(); i != r.end(); ++i)
+            if (movable[i] && pinOf[i] < 0)
+            {
+                const vec3 gi = gradientAt(i, colliders);
+                g2[size_t(i)] = double(glm::dot(gi, gi));
+            }
+    });
+    int count = 0;
+    double sum = 0.0, e = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        if (!movable[i])
+            continue;
+        if (pinOf[i] < 0)
+        {
+            sum += g2[size_t(i)];
+            ++count;
+        }
+        const vec3 d = x[i] - y[i];
+        e += 0.5 * double(mass[i]) / double(h * h) * double(glm::dot(d, d));
+        float pen;
+        vec3 nrm;
+        if (bodyContact(i, x[i], colliders, pen, nrm))
+        {
+            const float r = s.collisionThickness + 0.5f * thickness[i];
+            e += double(kNedoBodyStiffness * pen * pen * pen / (3.f * r));
+            st.bodyPenetrations += pen > r;
+        }
+    }
+    st.residual = count ? std::sqrt(sum / double(3 * count)) : 0.0;
+    for (size_t t = 0; t < tris.size(); ++t)
+    {
+        const Membrane& m = membranes[t];
+        if (m.area <= 0.f || sliver(m))
+            continue;
+        const vec3 x0 = x[tris[t][0]], e1 = x[tris[t][1]] - x0, e2 = x[tris[t][2]] - x0;
+        const vec3 f0 = e1 * m.b00 + e2 * m.b10, f1 = e1 * m.b01 + e2 * m.b11;
+        const float E00 = 0.5f * (glm::dot(f0, f0) - 1.f), E11 = 0.5f * (glm::dot(f1, f1) - 1.f), E01 = 0.5f * glm::dot(f0, f1);
+        e += double(m.area * (0.5f * m.kWarp * E00 * E00 + 0.5f * m.kWeft * E11 * E11 + 2.f * m.kShear * E01 * E01));
+    }
+    for (const Hinge& hg : hinges)
+    {
+        float theta = 0.f;
+        if (dihedral(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]], theta, nullptr))
+            e += 0.5 * double(hg.stiffness) * double(wrapAngle(theta - hg.restAngle)) * double(wrapAngle(theta - hg.restAngle));
+    }
+    for (size_t k = 0; k < links.size(); ++k)
+    {
+        const Link& l = links[k];
+        const float k0 = linkK[k];
+        const float len = glm::length(x[l.a] - x[l.b]);
+        const float over = l.closed ? len : std::max(0.f, len - l.limit);
+        e += 0.5 * double(k0) * double(over) * double(over);
+    }
+    for (const Contact& c : contacts)
+    {
+        float pen;
+        vec3 nrm, bary;
+        if (contactGap(c, pen, nrm, bary))
+        {
+            e += double(kNedoClothStiffness * pen * pen * pen / (3.f * selfRadius(c.v)));
+            // Crossed: now on the far side of the triangle it was found beside, inside its span.
+            const auto& t = tris[c.t];
+            const vec3 nt = glm::cross(x[t[1]] - x[t[0]], x[t[2]] - x[t[0]]) * c.side;
+            st.intersections += bary.x > 1e-4f && bary.y > 1e-4f && bary.z > 1e-4f && glm::dot(x[c.v] - x[t[0]], nt) < 0.f;
+        }
+    }
+    st.potential = e;
+    st.iterations = s.iterations;
+    return st;
+}
+
 void ClothSolver::reset(const ClothMesh& mesh, const Garment& g, const SolverSettings& s)
 {
     impl_ = std::make_shared<Impl>();
     Impl& m = *impl_;
     m.s = s;
-    m.s.substeps = std::max(1, s.substeps);
-    m.s.iterations = std::max(1, s.iterations);
+    if (s.solver == SolverKind::Nedo)
+        m.net = s.network ? s.network : lila::nedo::shipped();
+    m.nedo = m.net != nullptr;
+    m.s.substeps = std::max(1, m.nedo ? s.nedoSubsteps : s.substeps);
+    m.s.iterations = std::max(1, m.nedo ? s.nedoIterations : s.iterations);
     m.h = std::max(s.dt, 1e-6f) / float(m.s.substeps);
     x_ = mesh.rest3d;
     v_.assign(x_.size(), Vec3{0.f, 0.f, 0.f});
@@ -1345,6 +1702,35 @@ void ClothSolver::reset(const ClothMesh& mesh, const Garment& g, const SolverSet
     m.v.assign(m.n, glm::vec3(0.f));
     for (int i = 0; i < m.n; ++i)
         m.x[i] = vbd::toVec(x_[i]);
+    m.buildNedo();
+}
+
+void ClothSolver::Impl::creaseFlow()
+{
+    if (!(s.creaseYield > 0.f))
+        return;
+    for (vbd::Hinge& hg : hinges)
+    {
+        float theta = 0.f;
+        if (!vbd::dihedral(x[hg.v[0]], x[hg.v[1]], x[hg.v[2]], x[hg.v[3]], theta, nullptr))
+            continue;
+        const float d = vbd::wrapAngle(theta - hg.restAngle);
+        const float yield = s.creaseYield + s.creaseHardening * hg.plastic;
+        if (std::abs(d) <= yield)
+            continue;
+        const float flow = std::abs(d) - yield;
+        hg.restAngle = vbd::wrapAngle(hg.restAngle + (d > 0.f ? flow : -flow));
+        hg.plastic += flow;
+    }
+}
+
+bool ClothSolver::nedoAvailable() const { return !impl_ || impl_->s.solver != SolverKind::Nedo || impl_->nedo; }
+
+ClothSolver::Stats ClothSolver::measure() const
+{
+    if (!impl_ || int(x_.size()) != impl_->n)
+        return {};
+    return impl_->measure(colliders_);
 }
 
 void ClothSolver::step()
@@ -1362,12 +1748,64 @@ void ClothSolver::step()
     m.syncPins(pins_);
     m.advanceSeams();
     for (int sub = 0; sub < m.s.substeps; ++sub)
-        m.substep(pins_, colliders_);
+    {
+        if (m.nedo)
+            m.substepNedo(pins_, colliders_);
+        else
+            m.substep(pins_, colliders_);
+    }
+    m.creaseFlow();
     for (int i = 0; i < m.n; ++i)
     {
         x_[i] = vbd::toArr(m.x[i]);
         v_[i] = vbd::toArr(m.v[i]);
     }
+}
+
+std::string ClothSolver::describe() const
+{
+    using nlohmann::json;
+    if (!impl_)
+        return "{}";
+    const Impl& m = *impl_;
+    auto vecs = [](const std::vector<glm::vec3>& v) {
+        json a = json::array();
+        for (const glm::vec3& p : v)
+            a.push_back({p.x, p.y, p.z});
+        return a;
+    };
+    json membranes = json::array(), hinges = json::array(), links = json::array();
+    for (const vbd::Membrane& mb : m.membranes)
+        membranes.push_back({mb.b00, mb.b01, mb.b10, mb.b11, mb.area, mb.kWarp, mb.kWeft, mb.kShear});
+    for (const vbd::Hinge& h : m.hinges)
+        hinges.push_back({h.v[0], h.v[1], h.v[2], h.v[3], h.stiffness, h.restAngle});
+    for (size_t k = 0; k < m.links.size(); ++k)
+    {
+        const vbd::Link& l = m.links[k];
+        links.push_back({l.a, l.b, l.kind == vbd::LinkKind::Seam ? 0 : 1, l.closed ? 1 : 0, l.limit, l.rest,
+                         k < m.linkK.size() ? m.linkK[k] : 0.f});
+    }
+    json j = {{"version", 1},
+              {"dt", m.s.dt},
+              {"h", m.h},
+              {"collisionThickness", m.s.collisionThickness},
+              {"gravity", {m.s.gravity[0], m.s.gravity[1], m.s.gravity[2]}},
+              {"seamCloseRate", m.s.seamCloseRate},
+              {"positions", vecs(m.x)},
+              {"velocities", vecs(m.v)},
+              {"triangles", m.tris},
+              {"membranes", membranes},
+              {"hinges", hinges},
+              {"links", links},
+              {"edges", m.meshEdges},
+              {"mass", m.mass},
+              {"damping", m.damping},
+              {"friction", m.friction},
+              {"thickness", m.thickness},
+              {"movable", m.movable},
+              {"panel", m.vPanel},
+              {"weld", m.weld}};
+    return j.dump();
 }
 
 std::vector<float> ClothSolver::strainMap() const

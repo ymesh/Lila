@@ -452,7 +452,7 @@ void registerCommands()
                "(\"crate.translateX\") or a component (a node type, attribute category, Attribute Editor section or "
                "attribute namespace) with an optional attribute in it. No target attaches it to the scene. The outliner "
                "badges the object, the Attribute Editor marks the component and attribute. Issues are not saved with "
-               "the scene; validators report them again when they run.",
+               "the scene. Validators report them again when they run.",
         .positionalDoc = "target",
         .flags = {
             {"message", "m", T::String, nullptr, "What is wrong and, ideally, how to fix it."},
@@ -641,7 +641,7 @@ void registerCommands()
         .doc = "Registers a command as a validator: validate runs it, and what it reports belongs to the validator.",
         .positionalDoc = "name",
         .flags = {
-            {"command", "c", T::String, nullptr, "The command to run; it reports with reportIssue."},
+            {"command", "c", T::String, nullptr, "The command to run. It reports with reportIssue."},
             {"doc", "d", T::String, "", "What it checks."},
         },
         .undoable = false,

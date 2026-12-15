@@ -1,5 +1,6 @@
 #include "ui/FixedRowLayout.h"
 
+#include <QSpacerItem>
 #include <QToolButton>
 #include <QWidget>
 
@@ -115,6 +116,16 @@ void FixedRowLayout::endRow()
     mBreak = true;
 }
 
+void FixedRowLayout::addSpacing(int width)
+{
+    addItem(new QSpacerItem(width, 0, QSizePolicy::Fixed, QSizePolicy::Minimum));
+}
+
+void FixedRowLayout::addStretch()
+{
+    addItem(new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum));
+}
+
 void FixedRowLayout::addItem(QLayoutItem* item)
 {
     int row = 0, column = 0;
@@ -194,13 +205,67 @@ int FixedRowLayout::gridHeight() const
     return height;
 }
 
+int FixedRowLayout::gridColumns(int width) const
+{
+    const int cell = gridCell(true);
+    return cell <= 0 ? mColumns : std::clamp((width + spacing()) / (cell + spacing()), 1, mColumns);
+}
+
+std::vector<std::pair<int, int>> FixedRowLayout::gridPlaces(int columns) const
+{
+    std::vector<std::pair<int, int>> out;
+    int row = 0, column = -1;
+    for (qsizetype i = 0; i < mItems.size(); ++i)
+    {
+        // An endRow break shows as a new authored row that started before the old one was full.
+        const bool broke = i > 0 && mItems[i].row != mItems[i - 1].row && mItems[i - 1].column + 1 < mColumns;
+        if (++column >= columns || broke)
+        {
+            row += i > 0;
+            column = 0;
+        }
+        out.emplace_back(row, column);
+    }
+    return out;
+}
+
+int FixedRowLayout::gridHeight(int columns) const
+{
+    const std::vector<std::pair<int, int>> places = gridPlaces(columns);
+    std::vector<int> heights;
+    for (qsizetype i = 0; i < mItems.size(); ++i)
+    {
+        const size_t r = size_t(places[size_t(i)].first);
+        if (heights.size() <= r)
+            heights.resize(r + 1, 0);
+        heights[r] = std::max(heights[r], hintHeight(mItems[i].item));
+    }
+    int height = 0;
+    for (size_t r = 0; r < heights.size(); ++r)
+        height += heights[r] + (r ? spacing() : 0);
+    return height;
+}
+
+bool FixedRowLayout::hasHeightForWidth() const
+{
+    return mColumns > 0;
+}
+
+int FixedRowLayout::heightForWidth(int width) const
+{
+    if (mColumns <= 0)
+        return -1;
+    const QMargins m = contentsMargins();
+    return gridHeight(gridColumns(width - m.left() - m.right())) + m.top() + m.bottom();
+}
+
 QSize FixedRowLayout::minimumSize() const
 {
     int width = 0, height = 0;
     if (mColumns > 0)
     {
         QMargins m = contentsMargins();
-        return {mColumns * gridCell(false) + (mColumns - 1) * spacing() + m.left() + m.right(), gridHeight() + m.top() + m.bottom()};
+        return {gridCell(false) + m.left() + m.right(), gridHeight(mColumns) + m.top() + m.bottom()};
     }
     for (int r = 0; r < rowCount(); ++r)
     {
@@ -258,15 +323,23 @@ void FixedRowLayout::setGeometry(const QRect& rect)
 
 void FixedRowLayout::arrangeGrid(const QRect& area)
 {
-    const int cell = std::max(0, (area.width() - (mColumns - 1) * spacing()) / mColumns);
+    const int columns = gridColumns(area.width());
+    const int cell = std::max(0, (area.width() - (columns - 1) * spacing()) / columns);
+    const std::vector<std::pair<int, int>> places = gridPlaces(columns);
+    const int rows = places.empty() ? 0 : places.back().first + 1;
     int y = area.y();
-    for (int r = 0; r < rowCount(); ++r)
+    for (int r = 0; r < rows; ++r)
     {
-        const int h = rowHeight(r);
-        for (const Entry& e : mItems)
+        int h = 0;
+        for (qsizetype i = 0; i < mItems.size(); ++i)
+            if (places[size_t(i)].first == r)
+                h = std::max(h, hintHeight(mItems[i].item));
+        for (qsizetype i = 0; i < mItems.size(); ++i)
         {
-            if (e.row != r)
+            const Entry& e = mItems[i];
+            if (places[size_t(i)].first != r)
                 continue;
+            const int column = places[size_t(i)].second;
             QWidget* widget = e.item->widget();
             int width = cell;
             Widths w = widths(e.item);
@@ -277,7 +350,7 @@ void FixedRowLayout::arrangeGrid(const QRect& area)
             }
             if (widget)
                 width = std::min(width, widget->maximumWidth());
-            place(e.item, QRect(area.x() + e.column * (cell + spacing()), y, width, h));
+            place(e.item, QRect(area.x() + column * (cell + spacing()), y, width, h));
         }
         y += h + spacing();
     }
@@ -317,6 +390,17 @@ void FixedRowLayout::arrangeRow(int row, int y, const QRect& area)
         for (size_t i = 0; i < n; ++i)
             if (!limits[i].button)
                 width[i] -= int(std::ceil((width[i] - limits[i].least) * share));
+    }
+
+    std::vector<size_t> stretches;
+    for (size_t i = 0; i < n; ++i)
+        if (!entries[i]->item->widget() && (entries[i]->item->expandingDirections() & Qt::Horizontal))
+            stretches.push_back(i);
+    if (!stretches.empty() && total < avail)
+    {
+        const int spare = avail - total, count = int(stretches.size());
+        for (int k = 0; k < count; ++k)
+            width[stretches[size_t(k)]] += spare / count + (k < spare % count ? 1 : 0);
     }
 
     const int h = rowHeight(row);

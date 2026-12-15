@@ -6,7 +6,7 @@ Each file opens in its own lilabatch worker, then the script runs with `ctx` (a 
     if not ctx.results["meshes"]:
         ctx.skip("nothing to do")                             # counts as skipped, never saved
 
-A script may instead define process(ctx); a dict it returns is merged into ctx.results. Every command is available as a
+A script may instead define process(ctx). A dict it returns is merged into ctx.results. Every command is available as a
 bare name, as in the script editor.
 """
 
@@ -27,10 +27,10 @@ class BatchContext:
     file        the scene that is open
     output      where it will be saved, "" when the run does not save
     output_dir  the run's output folder, "" when saving in place
-    index       0-based position in the run; count is the run's size
+    index       0-based position in the run. count is the run's size
     run_id      the run this file belongs to
     args        the run's user arguments (a dict)
-    results     a dict the script fills; one column per key in the summary
+    results     a dict the script fills, with one column per key in the summary
     save        set False to leave this file unsaved
     """
 
@@ -46,7 +46,7 @@ class BatchContext:
         self.save = True
 
     def skip(self, reason=""):
-        """Stops the script here; the file is reported as skipped and not saved."""
+        """Stops the script here. The file is reported as skipped and not saved."""
         raise BatchSkip(reason)
 
     def fail(self, reason):
@@ -81,7 +81,7 @@ def _error_location(tb, filename):
 
 
 def _run_worker(context_path, outcome_path):
-    """Runs the batch script once for the open scene. Called by the lilabatch worker; never raises."""
+    """Runs the batch script once for the open scene. Called by the lilabatch worker. Never raises."""
     with open(context_path, encoding="utf-8") as f:
         data = json.load(f)
     ctx = BatchContext(data)

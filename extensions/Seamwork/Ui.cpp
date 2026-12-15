@@ -214,7 +214,7 @@ void registerUi(lila::ext::Context& ctx)
         menus::addItem(ctx, {.menu = "Level/Contacts", .action = id});
 
     actions::add(ctx, {.id = "seamwork.overlay", .label = "Contacts", .category = "Display", .run = [] { togglePref(kOverlayPref); },
-                       .doc = "Draw contacts over the scene: ground joins thick and orange, joins between objects blue, creases thin grey; "
+                       .doc = "Draw contacts over the scene. Ground joins are thick and orange, joins between objects blue, creases thin grey and "
                               "near contacts dashed.",
                        .checked = [] { return prefOn(kOverlayPref, false); }, .icon = "layers-intersect"});
     actions::add(ctx, {.id = "seamwork.overlayWeights", .label = "Contact Blend Weights", .category = "Display",

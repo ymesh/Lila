@@ -38,8 +38,9 @@ std::array<uint32_t, kStyleWords> packStyle(const MaterialStyle& s, uint32_t str
         f[4] = s.toonOuterOffset;
         f[5] = s.rimWidth;
         f[6] = s.rimStrength;
-        vec(2, s.toonShadowColor, 0.0f);
-        vec(3, s.toonLightTint, 0.0f);
+        f[7] = s.toonBandShift;
+        vec(2, s.toonShadowColor, s.toonHairBand);
+        vec(3, s.toonLightTint, s.toonBandWidth);
         vec(4, s.toonOuterColor, 0.0f);
         vec(5, s.rimColor, 0.0f);
         break;

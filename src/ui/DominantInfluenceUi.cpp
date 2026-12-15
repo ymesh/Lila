@@ -176,8 +176,8 @@ void registerDominantInfluenceUi()
                           applyPref();
                           viewportTools::requestRedraw();
                       },
-                  .doc = "Clicking a skinned mesh selects the joint that most influences the face under the cursor; "
-                         "hovering shades that joint's weights."});
+                  .doc = "Clicking a skinned mesh selects the joint that most influences the face under the cursor. "
+                         "Hovering shades that joint's weights."});
     actions::add({.id = "rig.centerJoint",
                   .label = "Center Joint in Mesh",
                   .category = "Rig",

@@ -9,13 +9,17 @@
 #include "core/Progress.h"
 #include "curve/CurveNodes.h"
 #include "curve/Tessellate.h"
+#include "geo/Knife.h"
 #include "geo/Ops.h"
 #include "geo/Symmetry.h"
 #include "geo/Topology.h"
 #include "retopo/CommandArgs.h"
+#include "retopo/Construct.h"
+#include "retopo/LiveRelax.h"
 #include "retopo/Retopo.h"
 #include "retopo/TopologyCommands.h"
 #include "scene/Components.h"
+#include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
@@ -24,6 +28,7 @@
 #include <glm/gtc/matrix_inverse.hpp>
 
 #include <algorithm>
+#include <format>
 #include <map>
 #include <optional>
 
@@ -54,6 +59,18 @@ geo::Mesh meshInSpaceOf(const Node& src, const Node& space)
 }
 
 
+void logBorderMatch(const Node& n, const BorderMatch& r)
+{
+    if (r.points == 0)
+        log::warn("retopoConform {}: no border to match", n.path());
+    else if (r.matched == 0)
+        log::warn("retopoConform {}: border not matched, {} points with no reference border or crease near, {} left to avoid a fold", n.path(),
+                  r.outOfReach, r.refused);
+    else
+        log::info("retopoConform {}: {} of {} border points matched, {} on corners, {} with no reference border near, {} left to avoid a fold",
+                  n.path(), r.matched, r.points, r.corners, r.outOfReach, r.refused);
+}
+
 double symmetryTolerance(const geo::Mesh& m) { return std::max(1e-4, glm::length(m.bounds().size()) * 1e-5); }
 
 std::vector<FlagDef> flagsWith(std::vector<FlagDef> base, std::vector<FlagDef> more)
@@ -67,9 +84,9 @@ std::vector<FlagDef> repairFlags()
     using T = ArgType;
     std::vector<FlagDef> flags = {
         {"mode", "", T::String, "repair",
-         "select: select the problems instead of fixing them. Points, edges and faces are each selected in their own "
-         "component mode, and the mode switches to whichever kind has the most; the log lists the counts per check. "
-         "repair: fix them.",
+         "select selects the problems instead of fixing them. Points, edges and faces are each selected in their own "
+         "component mode, and the mode switches to whichever kind has the most. The log lists the counts per check. "
+         "repair fixes them.",
          {"select", "repair"}},
     };
     static const char* docs[kIssueCount] = {
@@ -89,7 +106,7 @@ std::vector<FlagDef> repairFlags()
     RepairOptions defaults;
     for (size_t i = 0; i < kIssueCount; ++i)
         flags.push_back({issueName(MeshIssue(i)), "", T::Bool, defaults.checks[i], docs[i]});
-    flags.push_back({"tolerance", "", T::Float, -1.0, "Distance under which points coincide and edges and faces count as zero size, cm; negative scales with the mesh."});
+    flags.push_back({"tolerance", "", T::Float, -1.0, "Distance under which points coincide and edges and faces count as zero size, cm. Negative scales with the mesh."});
     flags.push_back({"removeLoose", "", T::Bool, true, "Repair also removes points and edges left without faces."});
     return flags;
 }
@@ -272,15 +289,15 @@ const std::vector<RemeshPreset>& remeshPresets()
          {{"targetFaces", 40000}, {"adaptivity", 0.35}, {"jointDensity", 1.0}, {"jointPoleAvoidance", 30.0}, {"edgesAround", 24}, {"sharpAngle", 40.0}}},
         {"stylized", "Stylized", "5K faces, even spacing for broad shapes, joints as Game Character.",
          {{"targetFaces", 5000}, {"adaptivity", 0.15}, {"jointDensity", 0.5}, {"jointPoleAvoidance", 30.0}, {"edgesAround", 10}, {"sharpAngle", 40.0}}},
-        {"hardSurface", "Hard Surface", "6K faces, dense at curves, loops on hard edges and creases over 30 degrees, no joint handling.",
+        {"hardSurface", "Hard Surface", "6K faces, dense at curves, loops on hard edges and creases over 30 degrees. Joint handling is off.",
          {{"targetFaces", 6000}, {"adaptivity", 0.5}, {"jointDensity", 0.0}, {"jointPoleAvoidance", 0.0}, {"edgesAround", 8}, {"sharpAngle", 30.0}, {"useHardEdges", true}}},
-        {"prop", "Prop", "3K faces, dense at curves, no joint handling.",
+        {"prop", "Prop", "3K faces, dense at curves. Joint handling is off.",
          {{"targetFaces", 3000}, {"adaptivity", 0.4}, {"jointDensity", 0.0}, {"jointPoleAvoidance", 0.0}, {"edgesAround", 8}, {"sharpAngle", 40.0}}},
     };
     return presets;
 }
 
-/** The flags quadRemesh and retopoPoles share; quadRemesh is symmetric across X unless told otherwise. */
+/** The flags quadRemesh and retopoPoles share; quadRemesh picks its symmetry unless told otherwise. */
 std::vector<FlagDef> remeshFlags(const char* symmetry = "off");
 
 /** The call with its preset's settings in place of the flags it left at their defaults. */
@@ -298,7 +315,9 @@ Args withPreset(const Args& a, const char* cmd)
     else
         throw CommandError(std::string(cmd) + ": unknown preset " + name);
     Args out = a;
-    for (const FlagDef& f : remeshFlags())
+    // Against the command's own defaults: quadRemesh's symmetry default differs from the shared list's.
+    const CommandDef* def = ops::find(cmd);
+    for (const FlagDef& f : def ? def->flags : remeshFlags())
         if (f.name != "preset" && values.contains(f.name) && (!a.flags.contains(f.name) || a.flags[f.name] == f.defaultValue))
             out.flags[f.name] = values[f.name];
     return out;
@@ -308,21 +327,27 @@ std::vector<FlagDef> remeshFlags(const char* symmetry)
 {
     using T = ArgType;
     return {{"preset", "", T::String, "none",
-             "Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop, or the name of a preset "
+             "Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop. Can also be the name of a preset "
              "saved from the option box. Flags set to other than their default win."},
             {"method", "", T::String, "flow",
-             "flow: quads follow the shape, loops run unbroken between a few poles; grid: a straight grid over an open sheet seen from one "
+             "With flow, quads follow the shape and loops run unbroken between a few poles. grid is a straight grid over an open sheet seen from one "
              "side (terrain tiles, panels), flow otherwise.",
              {"flow", "grid"}},
             {"targetFaces", "", T::Int, 3000, "Approximate face count.", {}, {}, 8.0},
             {"countTolerance", "", T::Float, 0.1, "Retry at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first try.", {}, {}, 0.0, 1.0},
             {"timeout", "", T::Float, 0.0, "Seconds before giving up with an error saying how far it got, leaving the scene as it was; 0 waits until done or aborted.", {}, {}, 0.0},
-            {"targetEdgeLength", "", T::Float, 0.0, "Edge length, cm; overrides targetFaces when positive.", {}, {}, 0.0},
-            {"adaptivity", "", T::Float, 0.25, "0 uniform, 1 much denser where curved; painted point 'density' multiplies.", {}, {}, 0.0, 1.0},
+            {"targetEdgeLength", "", T::Float, 0.0, "Edge length, cm. Overrides targetFaces when positive.", {}, {}, 0.0},
+            {"adaptivity", "", T::Float, 0.25, "0 uniform, 1 much denser where curved. Painted point 'density' multiplies it.", {}, {}, 0.0, 1.0},
             {"useHardEdges", "", T::Bool, true, "Follow edges marked hard."},
-            {"sharpAngle", "", T::Float, 40.0, "Also follow creases sharper than this, degrees; negative disables.", {}, {}, {}, 180.0},
-            {"symmetry", "", T::String, symmetry, "off, x, y or z: remesh half and mirror, exactly symmetric. The mesh has to be symmetric across that plane through its origin.",
-             {"off", "x", "y", "z"}},
+            {"sharpAngle", "", T::Float, 40.0, "Also follow creases sharper than this, degrees. Negative turns it off.", {}, {}, {}, 180.0},
+            std::string_view(symmetry) == "auto"
+                ? FlagDef{"symmetry", "", T::String, symmetry,
+                          "auto mirrors across the axis the mesh is symmetric across through its origin, and remeshes it whole when there is "
+                          "none. x, y or z: remesh half and mirror across that plane, exactly symmetric. off: no mirroring.",
+                          {"auto", "off", "x", "y", "z"}}
+                : FlagDef{"symmetry", "", T::String, symmetry,
+                          "off, x, y or z: remesh half and mirror, exactly symmetric. The mesh has to be symmetric across that plane through its origin.",
+                          {"off", "x", "y", "z"}},
             {"middleSmoothing", "", T::Float, 0.0,
              "With symmetry, fills a groove along the middle edge loop (a sternum, a spine) so the rows cross it level: 0 follows "
              "the source, 1 smooths six faces either side.",
@@ -339,15 +364,15 @@ std::vector<FlagDef> remeshFlags(const char* symmetry)
             {"featureGuidePoints", "", T::List, nullptr, "Feature guide polylines as lists of world [x, y, z]."},
             {"densityHandles", "", T::List, nullptr,
              "Local face size as {position: world [x, y, z], radius, scale}: scale times the edge length at the centre (0.35 to 2.8), easing out to the radius."},
-            {"pureQuads", "", T::Bool, true, "All quads; false allows a few triangles and pentagons."},
+            {"pureQuads", "", T::Bool, true, "All quads. False allows a few triangles and pentagons."},
             {"jointDensity", "", T::Float, 0.0, "Extra faces at joints, armpits and finger webs, where the mesh bends: 0 none, 1 about three times as dense there.", {}, {}, 0.0, 1.0},
-            {"jointDensityReach", "", T::Float, 6.0, "How far Joint Density's extra faces reach from a fold, in faces; lower keeps them tight to the joint.", {}, {}, 1.0, 12.0},
-            {"jointPoleAvoidance", "", T::Float, 30.0, "Keeps poles out of joints, armpits and finger webs; higher pushes them further onto flatter parts. 0 off.", {}, {}, 0.0, 100.0},
+            {"jointDensityReach", "", T::Float, 6.0, "How far Joint Density's extra faces reach from a fold, in faces. Lower keeps them tight to the joint.", {}, {}, 1.0, 12.0},
+            {"jointPoleAvoidance", "", T::Float, 30.0, "Keeps poles out of joints, armpits and finger webs. Higher pushes them further onto flatter parts. 0 is off.", {}, {}, 0.0, 100.0},
             {"edgesAround", "", T::Int, 12, "Thin round parts of a closed shape, like fingers, get at least this many edges round them, at the cost of faces elsewhere; 0 off.", {}, {}, 0.0, 64.0},
-            {"resolveGaps", "", T::Bool, true, "Finer where the surface comes close to itself across a gap (a ball in a pocket), so the gap isn't bridged; costs faces."},
+            {"resolveGaps", "", T::Bool, true, "Finer where the surface comes close to itself across a gap (a ball in a pocket), so the gap isn't bridged. It adds faces."},
             {"poles", "", T::List, nullptr,
              "The poles the edge flow turns at, as {position: world [x, y, z], valence: 3 or 5}, and nowhere else. Start from "
-             "retopoPoles; on a closed shell (4 - valence) must sum to what retopoPoles reports."}};
+             "retopoPoles. On a closed shell (4 - valence) must sum to what retopoPoles reports."}};
 }
 
 QuadRemeshOptions remeshOptions(const Args& given, const Node& src, const char* cmd)
@@ -366,9 +391,10 @@ QuadRemeshOptions remeshOptions(const Args& given, const Node& src, const char* 
     o.useHardEdges = a.get<bool>("useHardEdges", true);
     o.sharpAngle = a.get<double>("sharpAngle", 40.0);
     std::string sym = a.get<std::string>("symmetry", "off");
-    if (sym != "off" && (sym.size() != 1 || sym[0] < 'x' || sym[0] > 'z'))
+    o.autoSymmetry = sym == "auto" && std::string_view(cmd) == "quadRemesh";
+    if (!o.autoSymmetry && sym != "off" && (sym.size() != 1 || sym[0] < 'x' || sym[0] > 'z'))
         throw CommandError(std::string(cmd) + ": symmetry must be off, x, y or z");
-    o.symmetryAxis = sym == "off" ? -1 : sym[0] - 'x';
+    o.symmetryAxis = o.autoSymmetry || sym == "off" ? -1 : sym[0] - 'x';
     o.middleSmoothing = std::clamp(a.get<double>("middleSmoothing", 0.0), 0.0, 1.0);
     o.guides = guidesFor(a, src);
     o.featureGuides = guidesFor(a, src, "featureGuides", "featureGuidePoints");
@@ -455,13 +481,193 @@ Index addOrientedFace(geo::Mesh& m, std::vector<Index> pts)
     return m.addFace(pts);
 }
 
-/** A new retopo mesh's drawOffset: enough to clear the reference where it bulges between the new mesh's vertices. */
-double defaultDrawOffset(Graph& g, const Node& reference)
+/** Minimum corner angle of a polygon, degrees. */
+double polygonMinAngle(const geo::Mesh& m, std::span<const Index> pts)
 {
-    g.evaluate();
-    const geo::Bounds b = scene::worldBounds(g, reference.id());
-    return glm::length(b.size()) * 0.002;
+    double worst = 180.0;
+    for (size_t i = 0; i < pts.size(); ++i)
+    {
+        const glm::dvec3 b = m.position(pts[i]);
+        const glm::dvec3 u = m.position(pts[(i + pts.size() - 1) % pts.size()]) - b, v = m.position(pts[(i + 1) % pts.size()]) - b;
+        if (glm::length(u) > 1e-12 && glm::length(v) > 1e-12)
+            worst = std::min(worst, glm::degrees(std::acos(std::clamp(glm::dot(u, v) / (glm::length(u) * glm::length(v)), -1.0, 1.0))));
+    }
+    return worst;
 }
+
+/** The quads an even polygon splits into with the best worst corner, by cutting a quad off it at a time. */
+std::vector<std::vector<Index>> bestQuads(const geo::Mesh& m, const std::vector<Index>& poly, double& worst)
+{
+    if (poly.size() == 4)
+    {
+        worst = polygonMinAngle(m, poly);
+        return {poly};
+    }
+    std::vector<std::vector<Index>> best;
+    worst = -1.0;
+    for (size_t i = 0; i < poly.size(); ++i)
+    {
+        std::vector<Index> quad, rest;
+        for (size_t k = 0; k < 4; ++k)
+            quad.push_back(poly[(i + k) % poly.size()]);
+        for (size_t k = 3; k <= poly.size(); ++k)
+            rest.push_back(poly[(i + k) % poly.size()]);
+        double restWorst = 0.0;
+        std::vector<std::vector<Index>> split = bestQuads(m, rest, restWorst);
+        const double w = std::min(polygonMinAngle(m, quad), restWorst);
+        if (w > worst)
+        {
+            worst = w;
+            split.push_back(quad);
+            best = std::move(split);
+        }
+    }
+    return best;
+}
+
+/**
+ * Merges each new pentagon with a neighbouring triangle or pentagon and splits the pair into quads, where the quads come
+ * out no worse than 25 degrees at a corner. Faces below handFaces are the artist's and stay.
+ */
+void mergeNewPentagons(geo::Mesh& m, Index handFaces)
+{
+    for (Index f = handFaces; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f) || m.faceSize(f) != 5)
+            continue;
+        const std::vector<Index> a = m.facePoints(f);
+        for (size_t k = 0; k < a.size(); ++k)
+        {
+            const Index u = a[k], v = a[(k + 1) % a.size()];
+            const Index e = m.findEdge(u, v);
+            if (e == geo::kInvalid || m.edgeFaceCount(e) != 2)
+                continue;
+            Index g = geo::kInvalid;
+            m.forEachEdgeCorner(e, [&](Index c) {
+                if (m.cornerFace(c) != f)
+                    g = m.cornerFace(c);
+            });
+            if (g == geo::kInvalid || g < handFaces || (m.faceSize(g) != 3 && m.faceSize(g) != 5))
+                continue;
+            std::vector<Index> b = m.facePoints(g);
+            // One shared edge only, or the merged outline would run back over itself.
+            if (std::count_if(b.begin(), b.end(), [&](Index p) { return std::find(a.begin(), a.end(), p) != a.end(); }) != 2)
+                continue;
+            std::vector<Index> merged;
+            for (size_t i = 0; i < a.size(); ++i)
+                merged.push_back(a[(k + 1 + i) % a.size()]);
+            const size_t at = size_t(std::find(b.begin(), b.end(), u) - b.begin());
+            for (size_t i = 1; i + 1 < b.size(); ++i)
+                merged.push_back(b[(at + i) % b.size()]);
+            double worst = 0.0;
+            const std::vector<std::vector<Index>> quads = bestQuads(m, merged, worst);
+            if (worst < 25.0)
+                continue;
+            // The split's inner edges must not raise any point to six edges or more.
+            std::map<Index, int> gain{{u, -1}, {v, -1}};
+            for (const std::vector<Index>& q : quads)
+                for (size_t i = 0; i < 4; ++i)
+                {
+                    const Index p0 = q[i], p1 = q[(i + 1) % 4];
+                    const size_t i0 = size_t(std::find(merged.begin(), merged.end(), p0) - merged.begin());
+                    if (merged[(i0 + 1) % merged.size()] != p1 && merged[(i0 + merged.size() - 1) % merged.size()] != p1)
+                        ++gain[p0];
+                }
+            if (std::any_of(gain.begin(), gain.end(), [&](const auto& g2) { return g2.second > 0 && int(m.pointValence(g2.first)) + g2.second >= 6; }))
+                continue;
+            m.removeFace(f);
+            m.removeFace(g);
+            for (const std::vector<Index>& q : quads)
+                m.addFace(q);
+            break;
+        }
+    }
+    m.removeAllLoose();
+}
+
+/**
+ * Welds a new point into any other point of one of its faces closer than minLength (a built point when there is one),
+ * so a seam point the stitch left a hair from its partner doesn't leave a sliver or folded face.
+ */
+void weldShortEdges(geo::Mesh& m, Index handPoints, double minLength)
+{
+    std::vector<Index> target(m.pointCapacity(), geo::kInvalid);
+    std::vector<uint8_t> touched(m.pointCapacity(), 0);
+    bool any = false;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        const std::vector<Index> pts = m.facePoints(f);
+        for (size_t i = 0; i < pts.size(); ++i)
+            for (size_t j = i + 1; j < pts.size(); ++j)
+            {
+                Index a = pts[i], b = pts[j];
+                if ((a < handPoints && b < handPoints) || touched[a] || touched[b])
+                    continue;
+                if (glm::length(m.position(a) - m.position(b)) >= minLength)
+                    continue;
+                if (a < handPoints || (b >= handPoints && a < b))
+                    std::swap(a, b);
+                target[a] = b;
+                touched[a] = touched[b] = 1;
+                any = true;
+            }
+    }
+    if (any)
+    {
+        geo::weldPoints(m, target);
+        m.removeAllLoose();
+    }
+}
+
+/**
+ * Evens out the faces where the remesh, the grown rows and the zipped strips meet: thin or odd-sided faces and two rings
+ * of points round them, on the reference. Points the artist built (below handPoints) stay put.
+ */
+void relaxSeams(geo::Mesh& m, const geo::Mesh& reference, const glm::dmat4& refToRetopo, Index handPoints, double edge)
+{
+    std::vector<uint8_t> active(m.pointCapacity(), 0);
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        const std::vector<Index> pts = m.facePoints(f);
+        double worst = 180.0;
+        for (size_t i = 0; i < pts.size(); ++i)
+        {
+            const glm::dvec3 a = m.position(pts[(i + pts.size() - 1) % pts.size()]), b = m.position(pts[i]), c = m.position(pts[(i + 1) % pts.size()]);
+            const glm::dvec3 u = a - b, v = c - b;
+            if (glm::length(u) > 1e-12 && glm::length(v) > 1e-12)
+                worst = std::min(worst, glm::degrees(std::acos(std::clamp(glm::dot(u, v) / (glm::length(u) * glm::length(v)), -1.0, 1.0))));
+        }
+        if (pts.size() != 4 || worst < 40.0)
+            for (Index p : pts)
+                active[p] = 1;
+    }
+    for (int ring = 0; ring < 2; ++ring)
+    {
+        std::vector<uint8_t> grown = active;
+        for (Index p = 0; p < m.pointCapacity(); ++p)
+            if (active[p] && m.pointValid(p))
+                m.forEachPointEdge(p, [&](Index e) { grown[m.edgeOtherPoint(e, p)] = 1; });
+        active = std::move(grown);
+    }
+    for (Index p = 0; p < handPoints && p < active.size(); ++p)
+        active[p] = 0;
+    geo::Mesh surface = reference;
+    surface.compact();
+    for (glm::dvec3& q : surface.positions())
+        q = glm::dvec3(refToRetopo * glm::dvec4(q, 1.0));
+    const geo::MeshBvh bvh(surface);
+    LiveRelaxOptions o;
+    o.targetLength = edge;
+    o.evenSize = 0.3;
+    settleMesh(m, &bvh, o, 30, active);
+}
+
+/** A new retopo mesh's drawOffset, cm: enough to clear the reference where it bulges between the new mesh's vertices. */
+constexpr double kDefaultDrawOffset = 1.0;
 
 /** The retopo mesh, created on demand. With reference=, that mesh's outMesh is connected as its Retopo Draw reference. */
 Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
@@ -485,17 +691,46 @@ Node& retopoDrawTarget(const Args& a, const char* cmd, bool create)
     {
         if (ref->id() == n->id())
             throw CommandError(std::string(cmd) + ": the reference can't be the retopo mesh itself");
+        const bool firstReference = retopoDrawReference(g, n->id()) == scene::kNoNode;
         PlugRef dst{n->id(), MeshNode::kRetopoDrawReference, -1};
         if (auto src = g.source(dst); !src || src->node != ref->id())
-            g.connect({ref->id(), MeshNode::kOutMesh, -1}, dst, true);
+        {
+            // Swapping a pair's roles: the old link runs the other way and would close a cycle.
+            if (retopoDrawReference(g, ref->id()) == n->id())
+            {
+                g.disconnect({ref->id(), MeshNode::kRetopoDrawReference, -1});
+                log::info("{}: {} is no longer drawn on {}", cmd, ref->path(), n->path());
+            }
+            try
+            {
+                g.connect({ref->id(), MeshNode::kOutMesh, -1}, dst, true);
+            }
+            catch (const std::invalid_argument& e)
+            {
+                throw CommandError(std::string(cmd) + ": can't draw " + n->path() + " on " + ref->path() + ": " + e.what());
+            }
+        }
         if (created)
             for (int attr : {int(MeshNode::kSymmetry), int(MeshNode::kRadialCount), int(MeshNode::kRadialAxis), int(MeshNode::kRadialDirection),
                              int(MeshNode::kRadialMirror), int(MeshNode::kRadialPhase)})
                 g.setValue({n->id(), attr, -1}, ref->value(attr));
-        if (created)
-            g.setValue({n->id(), MeshNode::kDrawOffset, -1}, defaultDrawOffset(g, *ref));
+        if (created || (firstReference && scene::drawOffset(*n) == 0.0))
+            g.setValue({n->id(), MeshNode::kDrawOffset, -1}, kDefaultDrawOffset);
     }
     return *n;
+}
+
+/** A duplicated retopo mesh stays on its reference, or on the reference's copy when both were duplicated. */
+void connectCopiedReferences(Graph& g, const std::unordered_map<scene::NodeId, scene::NodeId>& copied)
+{
+    for (const auto& [from, to] : copied)
+    {
+        const scene::NodeId ref = retopoDrawReference(g, from);
+        if (ref == scene::kNoNode || !g.node(to))
+            continue;
+        const auto copy = copied.find(ref);
+        g.connect({copy != copied.end() ? copy->second : ref, MeshNode::kOutMesh, -1}, {to, MeshNode::kRetopoDrawReference, -1}, true);
+    }
 }
 } // namespace
 
@@ -503,6 +738,12 @@ scene::Node& retopoTargetNode(const Args& a, const char* cmd, bool create) { ret
 
 void registerCommands()
 {
+    static bool fixup = false;
+    if (!fixup)
+    {
+        fixup = true;
+        scene::duplicate::addFixup(connectCopiedReferences);
+    }
     using T = ArgType;
 
     // The option box offers the presets as a menu that fills in their settings, so they show and can be edited.
@@ -518,18 +759,18 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "quadRemesh",
-        .doc = "Auto quad remesh: a new all-quad mesh whose edge flow follows curvature, hard edges and guide curves, at about "
+        .doc = "Auto quad remesh. Makes a new all-quad mesh whose edge flow follows curvature, hard edges and guide curves, at about "
                "the target face count, optionally with UVs and normals transferred from the source. Open borders, sharp "
-               "creases, crease corners and cone tips are kept. Where the layout folds at a part too thin or tight for the "
-               "requested size (a strip narrower than the edge length) it retries finer, so the face count can come out higher. The kept source "
+               "creases and their corners and cone tips are kept. Where the layout folds at a part too thin or tight for the "
+               "requested size (a strip narrower than the edge length) it retries finer. The face count can then be higher. The kept source "
                "is hidden. Runs off the UI thread with a cancellable progress bar, and gives up after timeout= seconds with "
-               "an error saying how far it got, changing nothing. Returns {name, metrics, layout, attempts: [{layout, faces, defects, irregular}] for every layout tried, notes: where the result departs from what was asked}, and with poles= where each "
-               "pole landed: {point, position, valence, valenceMatched}, or null where none came out near it.",
+               "an error saying how far it got, changing nothing. Returns {name, metrics, layout, attempts: [{layout, faces, defects, irregular}] for every layout tried, notes: where the result departs from what was asked}. With poles= it also returns where each "
+               "pole ended up, {point, position, valence, valenceMatched}, or null where none came out near it.",
         .positionalDoc = "source",
-        .flags = flagsWith(remeshFlags("x"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
+        .flags = flagsWith(remeshFlags("auto"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
                   {"transferUvs", "", T::Bool, false, "Copy UV sets from the source."},
                   {"transferNormals", "", T::Bool, false, "Copy the source's normals as custom normals."},
-                  {"keepSource", "", T::Bool, true, "Keep the source mesh; false deletes it."},
+                  {"keepSource", "", T::Bool, true, "Keep the source mesh. False deletes it."},
                   {"hideSource", "", T::Bool, true, "Hide the kept source mesh."},
                   {"name", "", T::String, nullptr, "Name of the new mesh."}}),
         .run = [](const Args& a) -> json {
@@ -562,7 +803,7 @@ void registerCommands()
             }
             log::info("quadRemesh {}: {} ({:.2f} s)", src.path(), r.metrics.summary(), total);
             if (r.defects > 0)
-                log::warn("quadRemesh {}: {} folds or other flaws left; a higher targetFaces or adaptivity may clear them", src.path(), r.defects);
+                log::warn("quadRemesh {}: {} folds or other flaws left. A higher targetFaces or adaptivity may clear them", src.path(), r.defects);
             for (const std::string& note : r.notes)
                 log::warn("quadRemesh {}: {}", src.path(), note);
 
@@ -583,8 +824,8 @@ void registerCommands()
             std::string name = a.get<std::string>("name", src.name() + "_remesh");
             Node* out = g.createNode(*scene::types::find("mesh"), name, g.parent(src.id()), true);
             copyTransform(g, src, *out);
-            if (o.symmetryAxis >= 0)
-                g.setValue({out->id(), MeshNode::kSymmetry, -1}, int64_t(o.symmetryAxis + 1));
+            if (r.symmetryAxis >= 0)
+                g.setValue({out->id(), MeshNode::kSymmetry, -1}, int64_t(r.symmetryAxis + 1));
             g.setValue({out->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(r.mesh))));
 
             bool uvs = a.get<bool>("transferUvs") && srcMesh->cornerAttrs().has(geo::attr::uvName(0));
@@ -607,6 +848,334 @@ void registerCommands()
             if (o.poles)
                 result["poles"] = std::move(poles);
             return result;
+        },
+        // 2: symmetry defaults to auto, where it was x. A saved call that left it out, and wasn't steered by a saved
+        // preset, mirrored across x.
+        .version = 2,
+        .upgraders = {[](json call) {
+            const std::string preset = call.is_object() ? call.value("preset", std::string("none")) : std::string("none");
+            const auto& builtIn = remeshPresets();
+            const bool ownPreset = preset != "none" && std::none_of(builtIn.begin(), builtIn.end(), [&](const RemeshPreset& p) { return preset == p.name; });
+            if (call.is_object() && !call.contains("symmetry") && !ownPreset)
+                call["symmetry"] = "x";
+            return call;
+        }},
+    });
+
+    {
+        namespace opt = ops::options;
+        opt::Override o = opt::findOverride("retopoFillRest") ? *opt::findOverride("retopoFillRest") : opt::Override{};
+        o.hidden = {"preset", "mesh", "reference", "create", "method", "guides", "guidePoints", "featureGuides", "featureGuidePoints", "densityHandles", "poles"};
+        o.docs = "topology";
+        for (const RemeshPreset& p : remeshPresets())
+            o.fills.push_back({p.label, p.tip, [values = p.values] { return values; }});
+        opt::setOverride("retopoFillRest", o);
+    }
+
+    ops::registerCommand({
+        .name = "retopoFillRest",
+        .doc = "Topology: Quad Remesh the reference while keeping the retopo faces already built. The remesh lays an edge loop "
+               "on every open border of the retopo mesh and matches its density there, then the faces over existing retopo go "
+               "and the rest is welded along those borders. Target Faces counts the whole reference, as in Quad Remesh. "
+               "symmetry=auto follows the retopo mesh's symmetry. Returns {mesh, faces, borders, metrics}.",
+        .flags = flagsWith(
+            [] {
+                std::vector<FlagDef> f = remeshFlags("off");
+                for (FlagDef& d : f)
+                    if (d.name == "symmetry")
+                    {
+                        d.defaultValue = "auto";
+                        d.choices = {"auto", "off", "x", "y", "z"};
+                        d.doc = "auto follows the retopo mesh's symmetry; off, x, y or z remesh half and mirror.";
+                    }
+                return f;
+            }(),
+            {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
+             nodeFlag({"reference", "", T::String, nullptr, "Reference mesh, connected so the topology tools resume on this pair later."}, "mesh"),
+             {"create", "", T::Bool, false, "Create the retopo mesh if it doesn't exist."},
+             {"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
+             {"growBorders", "", T::Bool, true,
+              "Grow rows out from each retopo border first, keeping its point count, until they reach the remesh's edge length or "
+              "meet other faces. The hand-built loops carry on instead of stopping at a seam."},
+             {"growRows", "", T::Int, 16, "Most rows grown from a border.", {}, {}, 1.0, 64.0}}),
+        .run = [](const Args& given) -> json {
+            Graph& g = Graph::current();
+            Node& n = retopoDrawTarget(given, "retopoFillRest", given.get<bool>("create"));
+            Node* ref = g.node(retopoDrawReference(g, n.id()));
+            if (!ref)
+                throw CommandError("retopoFillRest: " + n.path() + " has no reference. Give reference=");
+            g.evaluate();
+            MeshPtr refMesh = ref->as<MeshPtr>(MeshNode::kOutMesh);
+            if (!refMesh || refMesh->numFaces() == 0)
+                throw CommandError("retopoFillRest: " + ref->path() + " has no faces");
+
+            Args a = given;
+            if (a.get<std::string>("symmetry", "auto") == "auto")
+            {
+                const int64_t axis = n.as<int64_t>(MeshNode::kSymmetry);
+                a.flags["symmetry"] = axis >= 1 && axis <= 3 ? std::string(1, char('x' + axis - 1)) : std::string("off");
+            }
+            // The Pencil guides steer the flow, mirrored when the result is.
+            const std::string sym = a.get<std::string>("symmetry");
+            json guidePoints = a.has("guidePoints") && a.flags["guidePoints"].is_array() ? a.flags["guidePoints"] : json::array();
+            const glm::dmat4 refWorld = worldOf(*ref);
+            // The remesh mirrors its guides itself, so each guide goes in once, on the side the remesh keeps.
+            for (const Guide& guide : retopoGuides(n))
+            {
+                const int axis = sym == "off" ? -1 : sym[0] - 'x';
+                double side = 0.0;
+                if (axis >= 0)
+                    for (const glm::dvec3& p : guide.points)
+                        side += glm::dvec3(glm::inverse(refWorld) * glm::dvec4(p, 1.0))[axis];
+                json pts = json::array();
+                for (const glm::dvec3& p : guide.points)
+                {
+                    glm::dvec3 w = p;
+                    if (side < 0.0)
+                    {
+                        glm::dvec3 l = glm::dvec3(glm::inverse(refWorld) * glm::dvec4(p, 1.0));
+                        l[axis] = -l[axis];
+                        w = glm::dvec3(refWorld * glm::dvec4(l, 1.0));
+                    }
+                    pts.push_back({w.x, w.y, w.z});
+                }
+                guidePoints.push_back(pts);
+            }
+            a.flags["guidePoints"] = guidePoints;
+            QuadRemeshOptions o = remeshOptions(a, *ref, "retopoFillRest");
+            o.relaxIterations = std::clamp(a.get<int>("relaxIterations"), 0, 100);
+
+            // Everything runs in the reference's space, where the remesh is made.
+            PlugRef base = scene::modifiers::editPlug(g, n.id());
+            geo::Mesh m = baseMesh(base);
+            const size_t startFaces = m.numFaces();
+            const Index handPoints = m.pointCapacity();
+            const Index handFaces = m.faceCapacity();
+            const glm::dmat4 retopoToRef = glm::inverse(refWorld) * worldOf(n);
+            const glm::dmat4 refToRetopo = glm::inverse(retopoToRef);
+            geo::Mesh mRef = m;
+            for (Index p = 0; p < mRef.pointCapacity(); ++p)
+                if (mRef.pointValid(p))
+                    mRef.setPosition(p, glm::dvec3(retopoToRef * glm::dvec4(m.position(p), 1.0)));
+
+            double area = 0.0;
+            for (Index f = 0; f < refMesh->faceCapacity(); ++f)
+                if (refMesh->faceValid(f))
+                    area += refMesh->faceArea(f);
+            const double halves = o.symmetryAxis >= 0 ? 2.0 : 1.0;
+            const double h0 = o.targetEdgeLength > 0.0 ? o.targetEdgeLength : std::sqrt(area / halves / std::max(8.0, double(o.targetFaces) / halves));
+            // The openings are the inner borders of what was built by hand; growing and bridging leave them as they are.
+            std::vector<uint8_t> openingPoint(mRef.pointCapacity(), 0);
+            {
+                const std::vector<geo::EdgePath> loops = geo::boundaryLoops(mRef);
+                const std::vector<uint8_t> inner = openingLoops(mRef, loops);
+                for (size_t l = 0; l < loops.size(); ++l)
+                    if (inner[l])
+                        for (Index p : loops[l].points)
+                            openingPoint[p] = 1;
+            }
+            int grown = 0, bridges = 0;
+            if (a.get<bool>("growBorders"))
+            {
+                // Rows grown out from the borders carry the hand-built loops on until they reach the remesh's size.
+                const Index before = mRef.pointCapacity();
+                std::optional<geo::SymmetryPlane> plane;
+                if (o.symmetryAxis >= 0)
+                    plane = geo::axisPlane(o.symmetryAxis);
+                const geo::MeshBvh refBvh(*refMesh);
+                grown = growBorders(mRef, refBvh, h0, plane, a.get<int>("growRows"));
+                // Where grown rows stopped short of each other, the strip between them is bridged instead of remeshed.
+                bridges = bridgeFacingBorders(mRef, h0, openingPoint);
+                geo::Mesh grownLocal = mRef;
+                for (Index p = 0; p < grownLocal.pointCapacity(); ++p)
+                    if (grownLocal.pointValid(p))
+                        grownLocal.setPosition(p, p < before ? m.position(p) : glm::dvec3(refToRetopo * glm::dvec4(mRef.position(p), 1.0)));
+                m = std::move(grownLocal);
+            }
+            // The borders the remesh is cut along and welded to; openings (eye sockets, the mouth) stay open.
+            const std::vector<geo::EdgePath> oldLoops = geo::boundaryLoops(mRef);
+            std::vector<uint8_t> opening(oldLoops.size(), 0);
+            for (size_t l = 0; l < oldLoops.size(); ++l)
+                opening[l] = std::all_of(oldLoops[l].points.begin(), oldLoops[l].points.end(),
+                                         [&](Index p) { return p < openingPoint.size() && openingPoint[p]; });
+
+            QuadRemeshResult r;
+            {
+                progress::Scope scope("Fill Rest on " + ref->name(), 1.0, progress::Cancellable);
+                progress::runOnWorker([&] { r = quadRemesh(*refMesh, o); });
+            }
+            if (!r.ok())
+                throw CommandError("retopoFillRest: " + r.error + (r.error.rfind("gave up", 0) == 0 ? "; raise timeout= or lower targetFaces" : ""));
+            for (const std::string& note : r.notes)
+                log::warn("retopoFillRest {}: {}", ref->path(), note);
+
+            // The remesh goes where the retopo mesh isn't, and its cut edge is welded onto the retopo borders.
+            geo::Mesh q = std::move(r.mesh);
+            double qEdge = 0.0;
+            for (Index e = 0; e < q.edgeCapacity(); ++e)
+                if (q.edgeValid(e))
+                    qEdge += q.edgeLength(e);
+            qEdge /= std::max<double>(1.0, double(q.numEdges()));
+            // The remesh is cut along each retopo border first, so what is left of it ends exactly on that border.
+            for (const geo::EdgePath& loop : oldLoops)
+            {
+                geo::MeshBvh qBvh(q);
+                std::vector<geo::KnifePoint> cut;
+                for (Index p : loop.points)
+                    if (geo::BvhClosest c; qBvh.closestPoint(mRef.position(p), c, qEdge))
+                        cut.push_back(geo::KnifePoint::face(c.face, c.point));
+                if (cut.size() >= 2)
+                    geo::knifeCut(q, cut, {.closed = loop.closed});
+            }
+            {
+                std::vector<glm::dvec3> centres, normals;
+                std::vector<Index> ids;
+                for (Index f = 0; f < q.faceCapacity(); ++f)
+                    if (q.faceValid(f))
+                    {
+                        centres.push_back(q.faceCentroid(f));
+                        normals.push_back(q.faceNormal(f));
+                        ids.push_back(f);
+                    }
+                const std::vector<uint8_t> over = overRetopo(centres, normals, mRef, qEdge);
+                std::vector<Index> drop;
+                for (size_t i = 0; i < ids.size(); ++i)
+                    if (over[i])
+                        drop.push_back(ids[i]);
+                geo::deleteFaces(q, drop);
+            }
+            // What the remesh put inside an opening, such as an eye socket or the mouth, goes: openings stay open.
+            {
+                std::vector<RegionBorder> openings;
+                for (size_t l = 0; l < oldLoops.size(); ++l)
+                    if (opening[l])
+                    {
+                        RegionBorder b;
+                        for (Index p : oldLoops[l].points)
+                            b.points.push_back(mRef.position(p));
+                        openings.push_back(std::move(b));
+                    }
+                dropInsideOpenings(q, openings);
+            }
+            dropSmallShells(q, 3);
+            q.removeAllLoose();
+            q.compact();
+            if (q.numFaces() == 0)
+            {
+                if (grown > 0)
+                {
+                    m.compact();
+                    g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+                }
+                log::info("retopoFillRest {}: the retopo mesh already covers the reference", n.path());
+                return {{"mesh", n.path()}, {"faces", 0}, {"borders", 0}, {"metrics", metricsJson(r.metrics)}};
+            }
+
+            std::vector<RegionBorder> borders;
+            std::vector<std::vector<glm::dvec3>> bordersLocal;
+            for (const geo::EdgePath& loop : oldLoops)
+            {
+                RegionBorder b;
+                b.closed = loop.closed;
+                std::vector<glm::dvec3> local;
+                for (Index p : loop.points)
+                {
+                    b.points.push_back(mRef.position(p));
+                    local.push_back(m.position(p));
+                }
+                borders.push_back(std::move(b));
+                bordersLocal.push_back(std::move(local));
+            }
+            int joined = 0;
+            for (size_t b = 0; b < borders.size(); ++b)
+            {
+                if (opening[b])
+                    continue;
+                if (stitchToBorder(q, borders, b, qEdge * 1.5))
+                    ++joined;
+                else
+                    log::warn("retopoFillRest {}: a retopo border of {} points had no remesh close enough to join", n.path(), borders[b].points.size());
+            }
+
+            GenResult gen;
+            std::vector<Index> map(q.pointCapacity(), geo::kInvalid);
+            for (Index p = 0; p < q.pointCapacity(); ++p)
+                if (q.pointValid(p))
+                {
+                    map[p] = Index(gen.positions.size());
+                    gen.positions.push_back(glm::dvec3(refToRetopo * glm::dvec4(q.position(p), 1.0)));
+                    gen.fixed.push_back(0);
+                    // A point on a border welds onto that border's own point, exactly.
+                    for (size_t b = 0; b < borders.size() && !gen.fixed.back(); ++b)
+                        for (size_t i = 0; i < borders[b].points.size(); ++i)
+                            if (borders[b].points[i] == q.position(p))
+                            {
+                                gen.positions.back() = bordersLocal[b][i];
+                                gen.fixed.back() = 1;
+                                break;
+                            }
+                }
+            for (Index f = 0; f < q.faceCapacity(); ++f)
+                if (q.faceValid(f))
+                {
+                    std::vector<Index> pts = q.facePoints(f);
+                    for (Index& p : pts)
+                        p = map[p];
+                    gen.faces.push_back(std::move(pts));
+                }
+            stitchConstruct(m, gen, 0, 1e-6, std::nullopt);
+            m.removeAllLoose();
+            weldShortEdges(m, handPoints, qEdge * 0.15);
+            relaxSeams(m, *refMesh, refToRetopo, handPoints, qEdge);
+
+            // Small gaps the weld left along a seam get a face each; larger holes are openings and stay.
+            std::vector<uint8_t> onOpening(m.pointCapacity(), 0);
+            for (size_t l = 0; l < oldLoops.size(); ++l)
+                if (opening[l])
+                    for (Index p : oldLoops[l].points)
+                        onOpening[p] = 1;
+            int gaps = 0;
+            auto closeGaps = [&] {
+                for (const geo::EdgePath& hole : geo::boundaryLoops(m))
+                    if (hole.closed && hole.points.size() >= 3 && hole.points.size() <= 12 &&
+                        !std::all_of(hole.points.begin(), hole.points.end(), [&](Index p) { return p < onOpening.size() && onOpening[p]; }))
+                        gaps += closeGap(m, hole.points);
+            };
+            closeGaps();
+            mergeNewPentagons(m, handFaces);
+            // The two sides weld their seams separately, so the kept side is mirrored to keep the mesh symmetric.
+            if (const int64_t axis = n.as<int64_t>(MeshNode::kSymmetry); axis >= 1 && axis <= 3)
+            {
+                std::vector<glm::dvec3> openingAt;
+                for (Index p = 0; p < m.pointCapacity() && p < onOpening.size(); ++p)
+                    if (m.pointValid(p) && onOpening[p])
+                        openingAt.push_back(m.position(p));
+                geo::symmetrizeTopology(m, int(axis - 1), 1, qEdge * 0.01, scene::symmetryOffset(n, int(axis - 1)));
+                // A gap across the middle was cut in half by the mirror; it closes again whole. Openings move with their points.
+                onOpening.assign(m.pointCapacity(), 0);
+                const geo::SymmetryPlane plane = geo::axisPlane(int(axis - 1), scene::symmetryOffset(n, int(axis - 1)));
+                for (Index p = 0; p < m.pointCapacity(); ++p)
+                    if (m.pointValid(p))
+                        for (const glm::dvec3& at : openingAt)
+                            if (glm::length(m.position(p) - at) < qEdge * 0.01 || glm::length(plane.reflect(m.position(p)) - at) < qEdge * 0.01)
+                            {
+                                onOpening[p] = 1;
+                                break;
+                            }
+                closeGaps();
+            }
+            m.compact();
+            const int open = int(geo::boundaryLoops(m).size());
+            const size_t added = m.numFaces() - startFaces;
+            g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+            scene::components::clear();
+            log::info("retopoFillRest {}: {} faces added, {} rows grown from the borders, {} gap(s) bridged, {} border(s) joined", n.path(), added, grown,
+                      bridges, joined);
+            if (gaps > 0)
+                log::info("retopoFillRest {}: closed {} small gap(s) along the seams", n.path(), gaps);
+            if (open > 0)
+                log::info("retopoFillRest {}: {} opening(s) left open, such as a mouth or eye socket", n.path(), open);
+            return {{"mesh", n.path()}, {"faces", added}, {"rows", grown}, {"borders", joined}, {"gaps", gaps}, {"open", open}, {"metrics", metricsJson(r.metrics)}};
         },
     });
 
@@ -645,9 +1214,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "meshRepair",
-        .doc = "Find or fix broken geometry. mode='select' selects what each enabled check finds and reports the counts; "
-               "mode='repair' fixes it: welds coincident points, collapses zero-length edges, drops lamina copies, merges "
-               "zero-area slivers into a neighbour, splits non-manifold edges and vertices apart, fills holes, joins triangles into quads, cuts n-gons "
+        .doc = "Find or fix broken geometry. mode='select' selects what each enabled check finds and reports the counts. "
+               "mode='repair' fixes it. It welds coincident points, collapses zero-length edges, drops lamina copies, merges "
+               "zero-area slivers into a neighbour and splits non-manifold edges and vertices apart. It also fills holes, joins triangles into quads, cuts n-gons "
                "and concave faces into quads and triangles, conforms winding, removes loose points and edges.",
         .positionalDoc = "objects",
         .flags = repairFlags(),
@@ -738,17 +1307,17 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "relaxMesh",
-        .doc = "Even out point spacing while keeping the form: points slide over the mesh's own starting surface (or a target "
-               "mesh), points on sharp creases and hard edges slide only along them, and crease corners and cone tips stay. "
+        .doc = "Even out point spacing while keeping the form: points slide over the mesh's own starting surface (a retopo mesh's "
+               "reference, or a target mesh), points on sharp creases and hard edges slide only along them, and crease corners and cone tips stay. "
                "No face is allowed to fold over. Moves only the selected components when there is a component selection. "
                "Honours the mesh's symmetry.",
         .positionalDoc = "objects",
         .flags = {{"iterations", "", T::Int, 10, "Smoothing passes, 1 to 1000.", {}, {}, 1.0, 1000.0},
                   {"strength", "", T::Float, 0.5, "Step toward the neighbour average per pass, 0 to 1.", {}, {}, 0.0, 1.0},
-                  nodeFlag({"target", "", T::String, nullptr, "Mesh to stay on; default is the mesh itself."}, "mesh"),
+                  nodeFlag({"target", "", T::String, nullptr, "Mesh to stay on. The default is a retopo mesh's reference, else the mesh itself."}, "mesh"),
                   {"project", "", T::Bool, true, "Keep points on the surface. Off is plain smoothing, which shrinks and rounds the shape."},
-                  {"pinBoundary", "", T::Bool, true, "Keep border points fixed; off lets them slide along the border, keeping its outline."},
-                  {"sharpAngle", "", T::Float, 12.0, "Edges whose faces meet sharper than this are creases that keep their line, degrees; negative turns it off.", {}, {}, {}, 180.0},
+                  {"pinBoundary", "", T::Bool, true, "Keep border points fixed. Off lets them slide along the border, keeping its outline."},
+                  {"sharpAngle", "", T::Float, 12.0, "Edges whose faces meet sharper than this are creases that keep their line, degrees. Negative turns it off.", {}, {}, {}, 180.0},
                   {"keepHardEdges", "", T::Bool, true, "Hard edges keep their line like creases do."},
                   {"pinCreases", "", T::Bool, false, "Keep points on creased edges fixed."},
                   {"pinHard", "", T::Bool, false, "Keep points on hard edges fixed."},
@@ -790,9 +1359,12 @@ void registerCommands()
                         ro.active[p] = 1;
                 }
                 std::optional<geo::MeshBvh> target;
+                const ReferenceSurface* reference = nullptr;
                 if (a.has("target"))
                     target.emplace(meshInSpaceOf(*targetNode, n));
-                relaxMesh(m, target ? &*target : nullptr, ro);
+                else
+                    reference = referenceSurface(n);
+                relaxMesh(m, target ? &*target : reference ? &reference->bvh : nullptr, ro);
                 if (map)
                     map->symmetrizeWedge(m, activeIds.empty() ? 0 : map->majorityWedge(activeIds));
                 g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
@@ -804,16 +1376,16 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "shrinkwrap",
-        .doc = "Reproject meshes onto a target surface: to the closest point, along each point's normal, or along a fixed "
-               "direction, optionally held off the surface by an offset; then relax them on it. Moves only the selected "
+        .doc = "Reproject meshes onto a target surface to the closest point, along each point's normal, or along a fixed "
+               "direction, optionally held off the surface by an offset, then relax them on it. Moves only the selected "
                "components when there is a component selection.",
         .positionalDoc = "objects",
         .flags = {nodeFlag({"target", "", T::String, nullptr, "Mesh to wrap onto."}, "mesh"),
                   {"iterations", "", T::Int, 3, "Relax passes after projecting.", {}, {}, 0.0, 1000.0},
                   {"method", "", T::String, "closest", "closest, normal or direction.", {"closest", "normal", "direction"}},
                   {"direction", "", T::Vec3, json::array({0.0, 0.0, -1.0}), "World direction for method='direction'."},
-                  {"offset", "", T::Float, 0.0, "Distance kept off the target along its normal, cm; negative goes inside."},
-                  {"maxDistance", "", T::Float, -1.0, "Leave points farther than this, cm; negative is unlimited."}},
+                  {"offset", "", T::Float, 0.0, "Distance kept off the target along its normal, cm. Negative goes inside."},
+                  {"maxDistance", "", T::Float, -1.0, "Leave points farther than this, cm. Negative is unlimited."}},
         .run = [](const Args& a) -> json {
             if (!a.has("target"))
                 throw CommandError("shrinkwrap: give target=");
@@ -977,11 +1549,72 @@ void registerCommands()
     });
 
     ops::registerCommand({
+        .name = "retopoConform",
+        .doc = "Retopo Draw: move every point of the retopo mesh, borders included, to the closest point of its reference. "
+               "area= limits it to the border points or to the rest. "
+               "Symmetry is kept. points= limits it to those base mesh point ids. fit=True then slides points along the reference so the "
+               "faces lie closer to it, and border=True matches the border to the reference's.",
+        .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
+                  {"points", "", T::List, nullptr, "Point ids to move. Moves all when not given."},
+                  {"maxDistance", "", T::Float, -1.0, "Leave points farther than this, cm. Negative is unlimited."},
+                  {"area", "", T::String, "all", "Points to move: all, interior or border.", {"all", "interior", "border"}},
+                  {"fit", "", T::Bool, false, "Slide points inside the mesh along the reference so the faces lie closer to it."},
+                  {"border", "", T::Bool, false, "Move border points onto the reference's open borders, creases and corners where they are near."},
+                  {"reach", "", T::Float, 0.5, "With fit or border: how far a point may slide, as a fraction of its edges' length.", {}, {}, 0.0, 2.0},
+                  {"creaseAngle", "", T::Float, 40.0, "With border: reference edges folded at least this far count, degrees.", {}, {}, 0.0, 180.0}},
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            Node& n = retopoDrawTarget(a, "retopoConform", false);
+            const ReferenceSurface* surface = referenceSurface(n);
+            if (!surface)
+                throw CommandError("retopoConform: " + n.path() + " has no reference");
+            PlugRef base = scene::modifiers::editPlug(g, n.id());
+            geo::Mesh m = baseMesh(base);
+            ProjectOptions po;
+            po.maxDistance = a.get<double>("maxDistance");
+            if (a.has("points"))
+                po.active = geo::makeMask(m.pointCapacity(), a.flags["points"].get<std::vector<Index>>());
+            const std::string area = a.get<std::string>("area");
+            const geo::Mesh start = m;
+            auto leftOut = [&](Index p) { return area != "all" && start.pointValid(p) && start.isBoundaryPoint(p) != (area == "border"); };
+            if (area != "all" && po.active.empty())
+                po.active.assign(m.pointCapacity(), 1);
+            for (Index p = 0; p < po.active.size(); ++p)
+                if (leftOut(p))
+                    po.active[p] = 0;
+            // Matched before projecting, while the two sides still line up.
+            std::optional<geo::SymmetryMap> map = scene::symmetryMapFor(n, m);
+            projectMesh(m, surface->mesh, surface->bvh, po);
+            if (a.get<bool>("border"))
+                logBorderMatch(n, matchBorder(m, surface->mesh, {a.get<double>("reach"), a.get<double>("creaseAngle"), po.active}));
+            if (a.get<bool>("fit"))
+            {
+                SurfaceFitOptions fo;
+                fo.reach = a.get<double>("reach");
+                fo.active = po.active;
+                const SurfaceFit r = fitToSurface(m, surface->mesh, surface->bvh, fo);
+                log::info("retopoConform {}: fit moved {} points, average gap to the reference {:.4g} to {:.4g} cm", n.path(), r.moved, r.gapBefore,
+                          r.gapAfter);
+            }
+            if (map)
+                map->symmetrizeWedge(m, 0);
+            // Symmetrizing evens out the whole mesh, left-out points too.
+            for (Index p = 0; p < m.pointCapacity(); ++p)
+                if (leftOut(p))
+                    m.setPosition(p, start.position(p));
+            g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+            return nullptr;
+        },
+    });
+
+    ops::registerCommand({
         .name = "retopoDrawDelete",
-        .doc = "Retopo Draw: delete faces and points (base mesh ids) of the retopo mesh, mirrored with symmetry.",
+        .doc = "Retopo Draw: delete faces and points (base mesh ids) of the retopo mesh, or dissolve edges, mirrored with symmetry.",
         .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
                   {"faces", "", T::List, json::array(), "Face ids."},
-                  {"points", "", T::List, json::array(), "Point ids."}},
+                  {"points", "", T::List, json::array(), "Point ids."},
+                  {"edges", "", T::List, json::array(), "Ids of edges to dissolve, joining the faces on either side. Border edges stay."},
+                  {"loopEdge", "", T::Int, -1, "Dissolve the whole edge loop through this edge.", {}, {}, -1.0}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = retopoDrawTarget(a, "retopoDrawDelete", false);
@@ -992,6 +1625,17 @@ void registerCommands()
                 map = geo::SymmetryMap::buildFor(m, *spec, symmetryTolerance(m));
             std::vector<Index> faces = a.flags["faces"].get<std::vector<Index>>();
             std::vector<Index> points = a.flags["points"].get<std::vector<Index>>();
+            std::vector<Index> dissolve = a.flags["edges"].get<std::vector<Index>>();
+            if (const int loopEdge = a.get<int>("loopEdge"); loopEdge >= 0)
+                std::ranges::copy(geo::edgeLoop(m, Index(loopEdge)), std::back_inserter(dissolve));
+            std::erase_if(dissolve, [&](Index e) { return !m.edgeValid(e); });
+            if (map)
+                dissolve = map->expandEdges(m, dissolve);
+            // Dissolving a border edge joins nothing but would still clean its points off the outline.
+            std::erase_if(dissolve, [&](Index e) { return m.isBoundaryEdge(e); });
+            if (!dissolve.empty() && geo::dissolveEdges(m, dissolve, true).empty())
+                log::warn("retopoDrawDelete: couldn't dissolve those edges. An edge there has more than two faces, which Mesh > Repair "
+                          "Mesh fixes");
             geo::deleteFaces(m, faces, map ? &*map : nullptr);
             geo::deletePoints(m, points, map ? &*map : nullptr);
             m.compact();
@@ -1003,7 +1647,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "retopoDrawMove",
-        .doc = "Retopo Draw: move points (base mesh ids) to world positions; mirror partners follow with symmetry.",
+        .doc = "Retopo Draw: move points (base mesh ids) to world positions. Mirror partners follow with symmetry.",
         .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
                   {"points", "", T::List, json::array(),
                    "Point ids. With symmetry, a point that is an earlier listed point's mirror image follows that point."},
@@ -1032,6 +1676,11 @@ void registerCommands()
                 glm::dvec3 at(toLocal * glm::dvec4(world[i], 1.0));
                 if (map)
                     at = map->constrain(p, at);
+                // Within weld reach of its own mirror image, a point meets it on the plane.
+                const double weldAt = a.get<double>("weld");
+                for (int k = 1; map && weldAt > 0.0 && k < map->order(); ++k)
+                    if (Index q = map->image(k, p); q != geo::kInvalid && q != p && glm::length(map->transform(k, at) - at) <= 2.0 * weldAt)
+                        at = (at + map->transform(k, at)) * 0.5;
                 m.setPosition(p, at);
                 placed[p] = 1;
                 for (int k = 1; map && k < map->order(); ++k)
@@ -1045,15 +1694,18 @@ void registerCommands()
             {
                 // Dropping a point onto another merges them, like Retopo Draw's auto-weld.
                 std::vector<Index> target(m.pointCapacity(), geo::kInvalid);
+                std::vector<uint8_t> taken(m.pointCapacity(), 0);
                 bool any = false;
-                for (Index p : points)
+                // Every placed point, so the mirrored side welds too. One already merged into stays, or welds would chain.
+                for (Index p = 0; p < m.pointCapacity(); ++p)
                 {
-                    if (!m.pointValid(p))
+                    if (!placed[p] || !m.pointValid(p) || taken[p])
                         continue;
                     for (Index q = 0; q < m.pointCapacity(); ++q)
                         if (q != p && m.pointValid(q) && target[q] == geo::kInvalid && glm::length(m.position(q) - m.position(p)) <= weld)
                         {
                             target[p] = q;
+                            taken[q] = 1;
                             any = true;
                             break;
                         }
@@ -1072,7 +1724,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "retopoDrawInsertLoop",
         .doc = "Retopo Draw: insert an edge loop across the ring through an edge (base mesh id), mirrored with symmetry. The new "
-               "points land on the reference surface.",
+               "points are put on the reference surface.",
         .flags = {nodeFlag({"mesh", "", T::String, nullptr, "Retopo mesh."}, "mesh"),
                   {"edge", "", T::Int, nullptr, "An edge the loop crosses.", {}, {}, 0.0},
                   {"fraction", "", T::Float, 0.5, "Where along the ring edges, 0 to 1.", {}, {}, 0.01, 0.99}},

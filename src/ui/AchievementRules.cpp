@@ -437,6 +437,16 @@ void presenterModeOn()
     A::unlock("GOING_LIVE");
 }
 
+void lessonChapterDone()
+{
+    A::unlock("FIRST_CHAPTER");
+}
+
+void lessonFinished()
+{
+    A::unlock("GRADUATE");
+}
+
 void todoListTicked(int items, int ticked)
 {
     if (items >= 10 && ticked == items)

@@ -20,7 +20,10 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QStatusBar>
 #include <QTimer>
 
@@ -84,6 +87,7 @@ struct Shape
     std::vector<std::pair<QPointF, QPointF>> solid;
     QPointF labelAt;
     QString label;
+    float labelScale = 1.0f;
     bool valid = false;
 
     void draw(OverlayPainter& p, const ViewInfo& view, const glm::vec4& color) const
@@ -95,7 +99,7 @@ struct Shape
             if (clip(a, b, view))
                 p.line(a, b, 1.5f, color);
         if (!label.isEmpty())
-            p.label(labelAt - QPointF(OverlayPainter::textWidth(label) / 2.0, 0.0), label, color);
+            p.label(labelAt - QPointF(OverlayPainter::textWidth(label) * labelScale / 2.0, 0.0), label, color, labelScale);
     }
 
     double distance(QPointF px) const
@@ -112,8 +116,8 @@ struct Shape
             best = std::min(best, seg(a, b));
         for (const auto& [a, b] : solid)
             best = std::min(best, seg(a, b));
-        double w = OverlayPainter::textWidth(label);
-        if (!label.isEmpty() && std::abs(px.x() - labelAt.x()) < w / 2 + 5 && px.y() < labelAt.y() + 5 && px.y() > labelAt.y() - 16)
+        double w = OverlayPainter::textWidth(label) * labelScale;
+        if (!label.isEmpty() && std::abs(px.x() - labelAt.x()) < w / 2 + 5 && px.y() < labelAt.y() + 5 && px.y() > labelAt.y() - 16 * labelScale)
             best = 0.0;
         return best;
     }
@@ -225,6 +229,56 @@ Shape circleShape(const glm::dvec3& c, const glm::dvec3& normal, double radius, 
     return s;
 }
 
+/** Where an annotation's text sits, in world space. */
+glm::dvec3 annotationTextAt(const scene::Node& n)
+{
+    return glm::dvec3(n.as<glm::dmat4>(scene::Transform::kWorldMatrix) * glm::dvec4(n.as<glm::dvec3>(scene::Annotation::kTextOffset), 1.0));
+}
+
+/**
+ * An annotation: a locator cross at the annotated point when showLocator is on, the text at its offset, and a leader
+ * with an arrowhead from the text to the point (or the connected target) when showArrow is on.
+ */
+Shape annotationShape(const scene::Node& n, const ViewInfo& view)
+{
+    using scene::Annotation;
+    Shape s;
+    const glm::dmat4 w = n.as<glm::dmat4>(scene::Transform::kWorldMatrix);
+    const glm::dvec3 origin(w[3]);
+    if (const double size = n.as<double>(Annotation::kLocatorSize); n.as<bool>(Annotation::kShowLocator) && size > 0.0)
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const glm::dvec3 d = glm::dvec3(w[axis]) * size;
+            if (auto a = view.project(origin - d), b = view.project(origin + d); a && b)
+            {
+                s.valid = true;
+                s.solid.push_back({*a, *b});
+            }
+        }
+    auto pt = view.project(annotationTextAt(n));
+    if (!pt)
+        return s;
+    s.valid = true;
+    s.label = QString::fromStdString(n.as<std::string>(Annotation::kText));
+    s.labelScale = float(n.as<double>(Annotation::kTextSize));
+    s.labelAt = *pt;
+    if (!n.as<bool>(Annotation::kShowArrow))
+        return s;
+    scene::Graph& g = scene::Graph::current();
+    const bool targeted = g.source({n.id(), Annotation::kTargetMatrix, -1}).has_value();
+    auto end = view.project(targeted ? glm::dvec3(n.as<glm::dmat4>(Annotation::kTargetMatrix)[3]) : origin);
+    // The leader starts under the text, so it doesn't cross it.
+    const QPointF from = *pt + QPointF(0, 9 * s.labelScale);
+    if (!end || std::hypot(end->x() - from.x(), end->y() - from.y()) < 2.0)
+        return s;
+    s.solid.push_back({from, *end});
+    const double head = n.as<double>(Annotation::kArrowSize);
+    QPointF u = unit(*end - from), nrm(-u.y(), u.x());
+    s.solid.push_back({*end, *end - u * head + nrm * head * 0.45});
+    s.solid.push_back({*end, *end - u * head - nrm * head * 0.45});
+    return s;
+}
+
 glm::dvec3 originOf(const scene::Node& n, int attr) { return glm::dvec3(n.as<glm::dmat4>(attr)[3]); }
 
 Shape shapeOf(const scene::Node& n, const ViewInfo& view)
@@ -236,6 +290,8 @@ Shape shapeOf(const scene::Node& n, const ViewInfo& view)
     if (n.type().isA("angleMeasure"))
         return angleShape(originOf(n, scene::AngleMeasure::kPoint1Matrix), originOf(n, scene::AngleMeasure::kVertexMatrix),
                           originOf(n, scene::AngleMeasure::kPoint2Matrix), label, view);
+    if (n.type().isA("annotation"))
+        return annotationShape(n, view);
     if (n.type().isA("radiusMeasure") && n.as<bool>(scene::RadiusMeasure::kValid))
         return circleShape(n.as<glm::dvec3>(scene::RadiusMeasure::kCenter), n.as<glm::dvec3>(scene::RadiusMeasure::kNormal),
                            n.as<double>(scene::RadiusMeasure::kRadius),
@@ -379,6 +435,102 @@ std::vector<viewportHooks::PickHit> pickMeasures(QPointF a, QPointF b, bool clic
             hits.push_back({n->path(), 0.0});
     }
     return hits;
+}
+
+// ------------------------------------------------------------------- dragging annotation text
+
+void runAction(const char* name, json args);
+
+struct TextDrag
+{
+    NodeId node = scene::kNoNode;
+    glm::dvec3 start{0.0};      // textOffset at the press
+    glm::dvec3 grabWorld{0.0};  // world point under the cursor at the press
+    glm::dvec3 planeNormal{0.0}; // the drag plane faces the camera through the text
+    bool moved = false;
+};
+
+TextDrag& textDrag()
+{
+    static TextDrag d;
+    return d;
+}
+
+bool onLabel(const Shape& s, QPointF px)
+{
+    if (s.label.isEmpty())
+        return false;
+    const double w = OverlayPainter::textWidth(s.label) * s.labelScale;
+    return std::abs(px.x() - s.labelAt.x()) < w / 2 + 5 && px.y() < s.labelAt.y() + 6 * s.labelScale && px.y() > s.labelAt.y() - 16 * s.labelScale;
+}
+
+std::optional<glm::dvec3> onPlane(QPointF px, const ViewInfo& view, const glm::dvec3& through, const glm::dvec3& normal)
+{
+    glm::dvec3 o, d;
+    view.ray(px, o, d);
+    const double den = glm::dot(d, normal);
+    if (std::abs(den) < 1e-9)
+        return std::nullopt;
+    return o + d * (glm::dot(through - o, normal) / den);
+}
+
+/** A left press on an annotation's text takes the drag: it selects the annotation and moves its text in the view plane. */
+bool pressText(QMouseEvent* e, const ViewInfo& view)
+{
+    if (e->button() != Qt::LeftButton || e->modifiers() != Qt::NoModifier || !scene::measure::shown())
+        return false;
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const QPointF px = e->position();
+    for (scene::Node* n : scene::sceneIndex::matching(g, "measure", scene::measure::isMeasure))
+    {
+        if (!n->type().isA("annotation") || !drawn(*n) || !onLabel(annotationShape(*n, view), px))
+            continue;
+        TextDrag& d = textDrag();
+        d.node = n->id();
+        d.start = n->as<glm::dvec3>(scene::Annotation::kTextOffset);
+        const glm::dvec3 text = annotationTextAt(*n);
+        d.planeNormal = view.viewDir(text);
+        d.grabWorld = onPlane(px, view, text, d.planeNormal).value_or(text);
+        d.moved = false;
+        if (!g.isSelected(n->id()) || g.selection().size() != 1)
+            runAction("select", {{"args", {n->path()}}});
+        return true;
+    }
+    return false;
+}
+
+void moveText(QMouseEvent* e, const ViewInfo& view)
+{
+    TextDrag& d = textDrag();
+    scene::Graph& g = scene::Graph::current();
+    scene::Node* n = g.node(d.node);
+    if (!n)
+        return;
+    auto hit = onPlane(e->position(), view, d.grabWorld, d.planeNormal);
+    if (!hit)
+        return;
+    const glm::dmat4 w = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+    const glm::dvec3 startWorld(w * glm::dvec4(d.start, 1.0));
+    const glm::dvec3 offset(glm::inverse(w) * glm::dvec4(startWorld + (*hit - d.grabWorld), 1.0));
+    g.setValue({d.node, scene::Annotation::kTextOffset, -1}, offset);
+    d.moved = true;
+    viewportTools::requestRedraw();
+}
+
+void releaseText(QMouseEvent*, const ViewInfo&)
+{
+    TextDrag& d = textDrag();
+    scene::Graph& g = scene::Graph::current();
+    scene::Node* n = g.node(d.node);
+    if (n && d.moved)
+    {
+        const glm::dvec3 end = n->as<glm::dvec3>(scene::Annotation::kTextOffset);
+        // Back to where it started, so the setAttr below records the whole drag as one undo step.
+        g.setValue({d.node, scene::Annotation::kTextOffset, -1}, d.start);
+        runAction("setAttr", {{"args", {n->path() + ".textOffset", end.x, end.y, end.z}}});
+    }
+    d = {};
 }
 
 // ------------------------------------------------------------------- snapping
@@ -762,6 +914,15 @@ std::string headline(const json& r)
     return r.value("text", std::string());
 }
 
+/** annotate on the selection, asking for the note first. */
+void annotateUi()
+{
+    bool ok = false;
+    QString text = QInputDialog::getText(QApplication::activeWindow(), "Annotate", "Note:", QLineEdit::Normal, QString(), &ok);
+    if (ok && !text.isEmpty())
+        runAction("annotate", {{"text", text.toStdString()}});
+}
+
 /** measureSelection with its HUD; copies the headline, the full report or nothing per /measure/clipboard. */
 void measureSelectionUi()
 {
@@ -816,7 +977,7 @@ void registerMeasureActions()
     };
     // The keyword also lets tear-off search find the Display > Measure section by "distance".
     add("measure.selection", "Measure Selection", measureSelectionUi, "lila.ops.measureSelection()",
-        "Distance, length, angle, circle, area or size of the selection, shown in the viewport and copied to the clipboard.", {"distance"});
+        "Distance, length, angle, circle, area or size of the selection. Shown in the viewport and copied to the clipboard.", {"distance"});
     add("measure.copyDistance", "Copy Distance", [] { copyField("distance", {"distance", "length"}); }, "lila.ops.measureSelection()[\"distance\"]",
         "Copies the distance across the selection to the clipboard, in the clipboard units.");
     add("measure.copyDiameter", "Copy Diameter", [] { copyField("diameter", {"diameter"}); }, "lila.ops.measureSelection()[\"diameter\"]",
@@ -830,11 +991,13 @@ void registerMeasureActions()
     add("measure.radiusTool", "Radius Tool", [] { viewportTools::set(std::make_unique<MeasureTool>(MeasureTool::Kind::Radius)); }, "",
         "Click three or more points on a round shape, then Enter, to place a best-fit radius and diameter.");
     add("measure.distanceFromSelection", "Distance Measure from Selection", [] { runAction("distanceMeasure", json::object()); },
-        "lila.ops.distanceMeasure()", "Places a distance measurement between the two selected points or objects; it updates as they move.");
+        "lila.ops.distanceMeasure()", "Places a distance measurement between the two selected points or objects. It updates as they move.");
     add("measure.angleFromSelection", "Angle Measure from Selection", [] { runAction("angleMeasure", json::object()); }, "lila.ops.angleMeasure()",
-        "Places an angle measurement on the three selected points; it updates as they move.");
+        "Places an angle measurement on the three selected points. It updates as they move.");
     add("measure.radiusFromSelection", "Radius Measure from Selection", [] { runAction("radiusMeasure", json::object()); },
-        "lila.ops.radiusMeasure()", "Places a best-fit circle through the selected vertices; it updates under edits.");
+        "lila.ops.radiusMeasure()", "Places a best-fit circle through the selected vertices. It updates when you edit them.");
+    add("measure.annotate", "Annotate Selection", [] { annotateUi(); }, "lila.ops.annotate(text=\"Note\")",
+        "Places a text note with an arrow to the selected object. The arrow follows the object as it moves.", {"note", "label", "text"});
     add("measure.toggleShow", "Show Measurements", [] {
             prefs().set("general", "/measure/show", !scene::measure::shown());
             viewportTools::requestRedraw();
@@ -851,6 +1014,7 @@ void registerMeasureUi()
     done = true;
     viewportHooks::addDrawer(drawMeasures);
     viewportHooks::addPicker(pickMeasures);
+    viewportHooks::setDragHook("lila.annotationText", {.press = pressText, .move = moveText, .release = releaseText});
     overlayIcons::add(kCopyIcon, {.tabler = kCopyIcon});
     viewportHooks::setClickHook("lila.measureHud", clickHud);
     registerMeasureActions();

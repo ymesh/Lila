@@ -37,6 +37,9 @@ class QScrollArea;
  */
 namespace lila::ui::controls
 {
+/** The property naming the action a button runs, which the Guide's Show and other "where is it" lookups find it by. */
+inline constexpr const char* kActionProperty = "lilaAction";
+
 /** A collapsible section: `content` under a text header. Collapsed state is remembered under prefsKey + "/" + title. */
 LILA_UI_API QWidget* section(const QString& title, QWidget* content, QWidget* parent, const char* prefsKey, bool openByDefault = true,
                              QToolButton** headerOut = nullptr);

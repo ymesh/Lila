@@ -939,7 +939,7 @@ const char* presetFlagDoc()
         std::string s = "A preset that fills the prop's settings (hands, hand poses, aim, holster spot, how its shape is read):";
         for (const Preset& p : presets())
             s += std::string(" ") + p.id;
-        return s + ". Default: none; a new prop takes its settings from its shape.";
+        return s + ". Default: none. A new prop takes its settings from its shape.";
     }();
     return doc.c_str();
 }
@@ -1294,7 +1294,7 @@ json aimCmd(const Args& a)
     at(g, t + blend);
     const NodeId holder = holderNow(g, p);
     if (!holder)
-        throw CommandError(std::string(cmd) + ": " + g.node(p.root)->name() + " isn't in a hand then; hold it first (puppeteerPropHold)");
+        throw CommandError(std::string(cmd) + ": " + g.node(p.root)->name() + " isn't in a hand then. Hold it first (puppeteerPropHold)");
 
     // The aims of this prop: one per holding joint, reused when aimed again.
     std::vector<NodeId> mine;
@@ -2060,7 +2060,7 @@ json throwCmd(const Args& a)
     else if (glm::length(v) < 100.0)
     {
         const double speed = 500.0, elev = glm::radians(35.0);
-        log::write(LogLevel::Warning, std::format("{}: {} barely moves at the release ({:.0f} cm/s); thrown forward at {:.0f} cm/s, 35 deg up (give speed, "
+        log::write(LogLevel::Warning, std::format("{}: {} barely moves at the release ({:.0f} cm/s), so it was thrown forward at {:.0f} cm/s, 35 deg up (give speed, "
                                                   "angle and direction, or animate the throw into the release)",
                                                   cmd, g.node(p.root)->name(), glm::length(v), speed));
         v = (cf[2] * std::cos(elev) + up() * std::sin(elev)) * speed;
@@ -2285,7 +2285,7 @@ json catchCmd(const Args& a)
         if (nearest.time < 0.0)
             throw CommandError(std::string(cmd) + ": the arc is too short to catch");
         best = nearest;
-        log::write(LogLevel::Warning, std::format("{}: the arc never comes within {}'s reach; caught at frame {:g}, {:.0f} cm short, the arm stretching as far as it goes",
+        log::write(LogLevel::Warning, std::format("{}: the arc never comes within {}'s reach. It was caught at frame {:g}, {:.0f} cm short, with the arm stretched as far as it goes",
                                                   cmd, g.node(catcher)->name(), best.time * fps(), best.short_));
     }
     const HandRef& h = hands[best.hand];
@@ -2372,7 +2372,7 @@ json placeCmd(const Args& a)
         // Laid on the object's top: below the given position, else below where it is held, else the top's middle.
         const Surfaces surfaces = surfacesFor(g, on);
         if (surfaces.items.empty())
-            throw CommandError(std::string(cmd) + ": " + onN.path() + " has no mesh to put it on; give hook to hang it from a point instead");
+            throw CommandError(std::string(cmd) + ": " + onN.path() + " has no mesh to put it on. Give hook to hang it from a point instead");
         geo::Bounds box;
         for (const Surfaces::Item& it : surfaces.items)
             box.extend(it.bvh->bounds());
@@ -2427,7 +2427,7 @@ json passCmd(const Args& a)
     const NodeId giver = characterArg(g, a, p, cmd);
     const NodeId receiver = characterArg(g, a, p, cmd, "to");
     if (giver == receiver)
-        throw CommandError(std::string(cmd) + ": " + g.node(giver)->name() + " already has it; to is another character");
+        throw CommandError(std::string(cmd) + ": " + g.node(giver)->name() + " already has it. Give another character for to");
     const NodeId grapple = propGrapple(g, giver, true);
     propGrapple(g, receiver, true);
     at(g, t);
@@ -2463,7 +2463,7 @@ json passCmd(const Args& a)
         d.frame[3] = glm::dvec4(from + toward * 10.0, 1.0);
         recvPt = writePoint(g, p, d, kNoNode, false);
         made = g.path(recvPt);
-        log::write(LogLevel::Warning, std::format("{}: {} has one grip, which {} holds; made {} 10 cm along for {} to take", cmd, g.node(p.root)->name(),
+        log::write(LogLevel::Warning, std::format("{}: {} has one grip, which {} holds, so {} was made 10 cm along for {} to take", cmd, g.node(p.root)->name(),
                                                   g.node(giver)->name(), g.node(recvPt)->name(), g.node(receiver)->name()));
     }
 
@@ -2647,12 +2647,12 @@ json unrealCmd(const Args& a)
         out["strayCm"] = strayCm;
         out["strayDeg"] = strayDeg;
         if (heldFrames == 0)
-            log::write(LogLevel::Warning, std::format("{}: {} is never held by {} in the range; the socket uses the pose now", cmd, g.path(p.root), bareBone));
+            log::write(LogLevel::Warning, std::format("{}: {} is never held by {} in the range, so the socket uses the pose now", cmd, g.path(p.root), bareBone));
         else if (strayCm > 0.5 || strayDeg > 1.0)
-            log::write(LogLevel::Warning, std::format("{}: {} moves against {} while held (up to {:.1f} cm, {:.1f} deg); a socket holds one offset",
+            log::write(LogLevel::Warning, std::format("{}: {} moves against {} while held (up to {:.1f} cm, {:.1f} deg), but a socket has only one offset",
                                                       cmd, g.path(p.root), bareBone, strayCm, strayDeg));
         if (heldFrames < frames + 1)
-            log::write(LogLevel::Warning, std::format("{}: {} is out of {} for {} of {} frames; a socket keeps it in the hand (mode=baked carries the rest)", cmd,
+            log::write(LogLevel::Warning, std::format("{}: {} is out of {} for {} of {} frames, but a socket keeps it in the hand (mode=baked includes the rest)", cmd,
                                                       g.path(p.root), bareBone, frames + 1 - heldFrames, frames + 1));
     }
 
@@ -2731,8 +2731,8 @@ void registerTypes(ext::Context& ctx)
     NodeType prop{.name = kPropType,
                   .base = transform,
                   .dag = true,
-                  .doc = "Marks its parent as a prop: any object a character holds (a weapon, a bottle, a chair leg). Its settings say "
-                         "which hand holds it, whether two do, the hand poses, how it aims and where it is put away; its points "
+                  .doc = "Marks its parent as a prop, which is any object a character holds (a weapon, a bottle, a chair leg). Its settings say "
+                         "which hand holds it, whether two do, the hand poses, how it aims and where it is put away. Its points "
                          "(puppeteerPropPoint children) say where hands take it and what aims. Made by puppeteerPropSetup.",
                   .icon = "sword",
                   .create = transform->create};
@@ -2766,10 +2766,10 @@ void registerTypes(ext::Context& ctx)
                    .create = transform->create};
     point.ownAttrs = {
         {.name = "role", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = io, .enumNames = roleIds(),
-         .doc = "main, off and alt are grips; muzzle and tip are aimed; stock goes to the shoulder; holster holds a put-away prop."},
+         .doc = "main, off and alt are grips, muzzle and tip are aimed, stock goes to the shoulder and holster holds a put-away prop."},
         number("radius", 1.6, "Grips: the handle's radius, cm, which sets how far the palm sits from it."),
         {.name = "fitted", .type = PlugType::Bool, .defaultValue = false, .flags = io | AttrHidden,
-         .doc = "Made by Fit Points, which replaces it when it fits again; points added by hand are kept."},
+         .doc = "Made by Fit Points, which replaces it when it fits again. Points added by hand are kept."},
     };
     NodeType arc{.name = kArcType,
                  .base = transform,
@@ -2838,7 +2838,7 @@ json pointCmd(const Args& a)
             if (Node* n = g.node(s); n && n->type().isA(kPointType) && (a.has("remove") || !a.has("role")))
                 edit = s;
     if (edit && roleOf(*g.node(edit)) == Role::Holster && !propFor(g, edit))
-        throw CommandError(std::string(cmd) + ": " + g.path(edit) + " is a holster; move it in the viewport, or give puppeteerPropHolster another");
+        throw CommandError(std::string(cmd) + ": " + g.path(edit) + " is a holster. Move it in the viewport, or give puppeteerPropHolster another");
     if (edit)
     {
         const std::string path = g.path(edit);
@@ -2893,11 +2893,11 @@ void registerCommands(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "puppeteerPropSetup",
-        .doc = "Makes a mesh or group a prop (any object a character holds) and fits its points to its shape: grips (main, off, "
-               "alternates), the tip or muzzle that aims, the stock, whatever the shape has. Its settings (hands, hand poses, aim, "
-               "holster spot) come from what the shape reads as, or from a preset. Points are transforms under the prop: move and "
-               "turn them in the viewport, add or remove them with puppeteerPropPoint. Already a prop: a preset fills its settings "
-               "and fits again. Returns the prop.",
+        .doc = "Makes a mesh or group a prop (any object a character holds) and fits its points to its shape. Depending on the shape "
+               "these are grips (main, off, alternates), the tip or muzzle that aims, and the stock. Its settings (hands, hand poses, "
+               "aim, holster spot) come from what the shape looks like, or from a preset. Points are transforms under the prop. Move "
+               "and turn them in the viewport, and add or remove them with puppeteerPropPoint. If it is already a prop, a preset "
+               "fills its settings and fits again. Returns the prop.",
         .positionalDoc = "mesh or group (default the selection)",
         .flags = {
             {"preset", "pr", T::String, nullptr, presetFlagDoc(), presetIds()},
@@ -3000,9 +3000,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropPoint",
-        .doc = "Adds, moves or removes a prop's point. Given a prop: adds a point (another grip, a muzzle, tip or stock), starting "
-               "on the point of that role or the main grip, at position if given. Given a point: moves it to position, turns its "
-               "+X to aim and its +Z (a grip's palm side) to palm, changes its role, radius or name; remove=True deletes it. "
+        .doc = "Adds, moves or removes a prop's point. Given a prop, it adds a point (another grip, a muzzle, tip or stock), starting "
+               "on the point of that role or the main grip, at position if given. Given a point, it moves it to position, turns its "
+               "+X to aim and its +Z (a grip's palm side) to palm, and changes its role, radius or name. With remove=True it deletes it. "
                "Returns the point.",
         .positionalDoc = "prop, or one of its points (default the selection)",
         .flags = {{"role", "r", T::String, nullptr, "main, off, alt, muzzle, tip or stock. Adding: default alt.", {"main", "off", "alt", "muzzle", "tip", "stock"}},
@@ -3018,9 +3018,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropHold",
-        .doc = "Puts a prop in a character's hand from time on: it switches into the hand's space there (no pop) and settles "
-               "into the grip by time + blend, the hand closing round it. hands=2 puts the other hand on the off grip too, held by "
-               "the solve, which shares the reach between both arms. A hand that held it before and doesn't now lets go. Use it "
+        .doc = "Puts a prop in a character's hand from time on. It switches into the hand's space there without a pop and settles "
+               "into the grip by time + blend as the hand closes round it. With hands=2 the other hand goes on the off grip too. "
+               "The solve holds it there and shares the reach between both arms. A hand that held it before and doesn't now lets go. Use it "
                "again later to hand it to the other hand or change grip. Returns the prop with its holds.",
         .positionalDoc = "prop (default the selection)",
         .flags = {
@@ -3045,9 +3045,9 @@ void registerCommands(ext::Context& ctx)
     const FlagDef fingersFlag{"fingers", "fi", T::Bool, true, "Open the hands that held it."};
     ctx.registerCommand({
         .name = "puppeteerPropPlant",
-        .doc = "Stands a held prop on its tip or base on the surface below it, a little ahead of the character: over blend the "
-               "hands carry it down (the arms follow it) and it settles leaning at lean degrees from the surface's normal, then "
-               "the hands let go and it stays there in the world. Surfaces are the scene's meshes (not props or characters) and "
+        .doc = "Stands a held prop on its tip or base on the surface below it, a little ahead of the character. Over blend the "
+               "hands move it down, with the arms following, and it settles leaning at lean degrees from the surface's normal. "
+               "Then the hands let go and it remains there in the world. Surfaces are the scene's meshes (not props or characters) and "
                "the ground. Returns the prop with where it stands.",
         .positionalDoc = "prop (default the selection)",
         .flags = {kCharacterFlag,
@@ -3065,11 +3065,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropThrow",
-        .doc = "Throws a held prop at time: it leaves the hands with the speed and spin the hand gave it (or speed, angle and "
-               "direction, or velocity, given) and flies a keyed ballistic arc until it meets a surface, where it settles lying "
-               "on it. physics=True simulates it with Jolt instead (bouncing, tumbling, coming to rest) and bakes that to keys. "
-               "The arc is a node under the prop: drag its path in the viewport or change it with puppeteerPropArc; "
-               "puppeteerPropCatch catches it. Returns the arc.",
+        .doc = "Throws a held prop at time. It leaves the hands with the speed and spin the hand gave it (or the speed, angle and "
+               "direction, or velocity, you give). It flies a keyed ballistic arc until it meets a surface, where it settles lying "
+               "on it. With physics=True, Jolt simulates it bouncing, tumbling and coming to rest, and that is baked to keys. "
+               "The arc is a node under the prop. Drag its path in the viewport or change it with puppeteerPropArc. Use "
+               "puppeteerPropCatch to catch it. Returns the arc.",
         .positionalDoc = "prop (default the selection)",
         .flags = {kCharacterFlag,
                   {"speed", "sp", T::Float, nullptr, "cm/s at the release. Default: the hand's, else 500.", {}, {}, 0.0},
@@ -3090,8 +3090,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropArc",
-        .doc = "Changes a throw's arc and keys it again: through a world point at a time on it (what dragging its path does), "
-               "or a new velocity, spin, axis, gravity or time limit, or physics on or off. Returns the arc.",
+        .doc = "Changes a throw's arc and keys it again. The arc can go through a world point at a time on it, which is what dragging "
+               "its path does. You can also give a new velocity, spin or axis, change the gravity or time limit, and turn physics on or off. Returns the arc.",
         .positionalDoc = "the arc (default the selection)",
         .flags = {{"through", "th", T::Vec3, nullptr, "World point its middle passes through, at at."},
                   {"at", "a", T::Float, nullptr, "Seconds on the arc for through. Default: its end."},
@@ -3108,14 +3108,14 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropCatch",
-        .doc = "Catches a thrown prop: finds the frame its grip comes nearest a hand (either, or the one given, of the thrower or "
-               "another character) within that arm's reach, ends the arc there, and the hand reaches for it over reach and takes "
-               "it. Out of reach, it is caught where it comes closest and says so. Returns when and by which hand.",
+        .doc = "Catches a thrown prop. Finds the frame its grip comes nearest a hand (either, or the one given, of the thrower or "
+               "another character) within that arm's reach. The arc ends there, and the hand reaches for it over reach and takes "
+               "it. If it is out of reach, it is caught where it comes closest and a warning says so. Returns when and by which hand.",
         .positionalDoc = "prop (default the selection)",
         .flags = {{"character", "ch", T::String, nullptr, "Who catches it. Default: whoever threw it."},
                   {"hand", "hd", T::String, "either", "either, right or left.", {"either", "right", "left"}},
                   {"point", "pt", T::String, nullptr, "The grip it is caught by. Default: main."},
-                  {"reach", "re", T::Float, 0.3, "Seconds the hand moves to meet it before the catch.", {}, {}, 0.0},
+                  {"reach", "re", T::Float, 0.3, "Seconds the hand moves to meet it before catching it.", {}, {}, 0.0},
                   {"time", "t", T::Float, nullptr, "Catches the throw launched by then. Default: now, else the first throw."},
                   {"blend", "b", T::Float, 0.2, "Seconds it settles into the grip after.", {}, {}, 0.0},
                   fingersFlag, kSolveFlag},
@@ -3125,10 +3125,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropPlace",
-        .doc = "Puts a held prop on an object (a table, a rack, a shelf) at time: over blend the hands carry it onto the "
-               "object's top below where it is held (or below position), where it settles lying on its thinnest side, or hang it "
-               "by a point from hook (a transform on a wall hook or rack); then the hands let go. From then on it rides the "
-               "object, following it when it moves. puppeteerPropHold with reach takes it back. Returns the prop.",
+        .doc = "Puts a held prop on an object (a table, a rack, a shelf) at time. Over blend the hands move it onto the "
+               "object's top below where it is held (or below position), where it settles lying on its thinnest side. With hook (a "
+               "transform on a wall hook or rack) they hang it there by a point. Then the hands let go. From then on it is fixed "
+               "to the object, following it when it moves. puppeteerPropHold with reach takes it back. Returns the prop.",
         .positionalDoc = "prop (default the selection)",
         .flags = {kCharacterFlag,
                   nodeFlag({"on", "on", T::String, nullptr, "The object it goes on."}, "transform"),
@@ -3144,8 +3144,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropPass",
-        .doc = "Hands a held prop to another character over duration from time: the receiver's hand takes it by its own grip "
-               "(off, alt or main, whichever the giver isn't holding), both hands holding it with both arms sharing the reach "
+        .doc = "Hands a held prop to another character over duration from time. The receiver's hand takes it by its own grip "
+               "(off, alt or main, whichever the giver isn't holding). Both hands hold it, with both arms sharing the reach, "
                "until the handover halfway through, and the giver lets go by the end. The solve moves both characters. "
                "Returns the handover.",
         .positionalDoc = "prop (default the selection)",
@@ -3169,8 +3169,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropHolster",
-        .doc = "Puts a prop away at time: it switches to its holster on the character (made from the class's default spot, "
-               "back, hip or thigh, the first time; move it to taste) and settles there by time + blend while the hands let go. "
+        .doc = "Puts a prop away at time. It switches to its holster on the character and settles there by time + blend while the "
+               "hands let go. The first time, the holster is made at the class's default spot (back, hip or thigh). Move it to taste. "
                "puppeteerPropHold draws it again. Returns the prop.",
         .positionalDoc = "prop (default the selection)",
         .flags = {kCharacterFlag,
@@ -3181,10 +3181,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropAim",
-        .doc = "Aims a held prop's muzzle or tip at a target from time on, weight blending in over blend; the arms and body "
-               "follow in the solve. style auto takes the class's: shoulder (rifles, shotguns, launchers: the stock to the "
-               "shoulder), extend (pistols, bows: held out toward the target), guard (blades: held out, dropped below the line), "
-               "turn (turns where it is). off=True blends the aim out. Returns the prop.",
+        .doc = "Aims a held prop's muzzle or tip at a target from time on, with weight blending in over blend. The arms and body "
+               "follow in the solve. Style auto takes the class's. With shoulder (rifles, shotguns, launchers) the stock goes to the "
+               "shoulder. With extend (pistols, bows) it is held out toward the target, and with guard (blades) it is held out and "
+               "dropped below the line. With turn it turns where it is. off=True blends the aim out. Returns the prop.",
         .positionalDoc = "prop (default the selection)",
         .flags = {kCharacterFlag,
                   nodeFlag({"target", "tg", T::String, nullptr, "The transform to aim at (a locator)."}, "transform"),
@@ -3236,8 +3236,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropPresets",
-        .doc = "The prop presets and the settings each fills: id, label, two-handed, hand poses, trigger, aim style, drop, reach, "
-               "holster spot and how the shape is read.",
+        .doc = "List the prop presets and the settings each fills. Each has an id, label, two-handed, hand poses and trigger. It "
+               "also has the aim style, drop, reach, holster spot and how the shape is read.",
         .undoable = false,
         .run = [](const Args&) -> json {
             json out = json::array();
@@ -3254,27 +3254,27 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "puppeteerPropUnreal",
-        .doc = "Sets a prop up for Unreal: it attaches to a bone of the character's skeletal mesh (by default the hand holding "
-               "it, hand_r) through a socket with the offset it is held at, which the Unreal link makes on the mesh when it sends "
-               "the prop; the character's own bones carry the animation. With ikBones, also keys the skeleton's hand IK bones "
+        .doc = "Sets a prop up for Unreal. It attaches to a bone of the character's skeletal mesh (by default the hand holding "
+               "it, hand_r) through a socket with the offset it is held at. The Unreal link makes the socket on the mesh when it "
+               "sends the prop. The animation is on the character's own bones. With ikBones, also keys the skeleton's hand IK bones "
                "(by default UE5's ik_hand_gun, ik_hand_r, ik_hand_l) to follow the hands every frame, for projects whose "
                "locomotion reads them. A prop that leaves the hand in the range (thrown, planted, put down, passed) is baked "
-               "instead: its motion keyed every frame onto a bone of its own under the skeleton's root (<prop>_motion), which "
-               "it attaches to with no offset, so the character's animation carries it. Returns the mode, socket and bone, and "
+               "instead. Its motion is keyed every frame onto a bone of its own under the skeleton's root (<prop>_motion). "
+               "It attaches to that bone with no offset, so the character's animation includes it. Returns the mode, socket and bone, and "
                "for a socket how far the prop strays against the bone while held.",
         .positionalDoc = "prop (default the selection)",
         .flags = {kCharacterFlag,
                   {"bone", "bn", T::String, nullptr, "The bone it attaches to. Default: the hand holding it now, else hand_r (hand_l left-handed)."},
                   {"socket", "sk", T::String, nullptr, "The socket's name. Default: weapon_r or weapon_l by the bone's side."},
-                  {"ikBones", "ik", T::Bool, false, "Key the hand IK bones to follow the hands. Off by default; needs the bones."},
+                  {"ikBones", "ik", T::Bool, false, "Key the hand IK bones to follow the hands. Off by default. The bones must exist."},
                   {"gunBone", "", T::String, "ik_hand_gun", "ikBones: the bone that follows the holding hand."},
                   {"rightBone", "", T::String, "ik_hand_r", "ikBones: the bone that follows the right hand."},
                   {"leftBone", "", T::String, "ik_hand_l", "ikBones: the bone that follows the left hand."},
-                  {"mode", "md", T::String, "auto", "socket: on the holding bone at the held offset. baked: its motion on a bone of its own "
-                                                    "under the skeleton's root, every frame. auto: socket while it never leaves the hand, else baked.",
+                  {"mode", "md", T::String, "auto", "socket puts it on the holding bone at the held offset. baked puts its motion on a bone of its "
+                                                    "own under the skeleton's root, every frame. auto is socket if it never leaves the hand, else baked.",
                    {"auto", "socket", "baked"}},
-                  {"start", "st", T::Float, nullptr, "Seconds; default the playback start."},
-                  {"end", "et", T::Float, nullptr, "Seconds; default the playback end."}},
+                  {"start", "st", T::Float, nullptr, "Seconds. Default: the playback start."},
+                  {"end", "et", T::Float, nullptr, "Seconds. Default: the playback end."}},
         .run = unrealCmd,
         .examples = {"puppeteerPropUnreal(\"rifle\")", "puppeteerPropUnreal(\"rifle\", ikBones=True)"},
     });

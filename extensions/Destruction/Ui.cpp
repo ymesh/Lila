@@ -237,7 +237,7 @@ void registerUi(ext::Context& ctx)
                                gShowLinks = !gShowLinks;
                                viewportTools::requestRedraw();
                            },
-                       .doc = "Draw the links holding the selected destruction's pieces together, coloured by strength; broken links disappear.",
+                       .doc = "Draw the links holding the selected destruction's pieces together, coloured by strength. Broken links disappear.",
                        .checked = [] { return gShowLinks; }});
     viewportTools::add(ctx, {.id = "destruction.impact", .label = "Break Apart", .icon = "bolt", .create = [] {
                                  return std::unique_ptr<ViewportTool>(std::make_unique<ImpactTool>());
@@ -284,7 +284,9 @@ void registerUi(ext::Context& ctx)
                            },
                        .doc = "Click the selected destruction where another explosion goes off, on the current frame.",
                        .python = "addExplosion(position=[x, y, z], frame=f)"});
-    menus::addMenu(ctx, {.id = "Effects", .title = "Effects", .before = "Rig", .docs = "destruction", .sets = {"Effects", "Level", "Animate"}});
+    // Destruction and Soft Bodies share the Effects menu; whichever loads first makes it.
+    if (!menus::menuRegistry().contains("Effects"))
+        menus::addMenu(ctx, {.id = "Effects", .title = "Effects", .before = "Rig", .docs = "destruction", .sets = {"Effects", "Level", "Animate"}});
     menus::addItem(ctx, {.id = "destruction.menu", .menu = "Effects", .kind = menus::Kind::Submenu, .label = "Destruction"});
     int sep = 0;
     for (const std::string& a : items)

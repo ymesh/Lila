@@ -27,6 +27,7 @@ bool gPivotEdit = false;
 bool gPivotKeyWasOn = false;
 std::chrono::steady_clock::time_point gPivotKeyDown;
 constexpr std::chrono::milliseconds kPivotTapTime{250};
+std::chrono::steady_clock::time_point gRotateKeyDown;
 bool gCloneDrag = false;
 bool gCloneKeyUsed = false;
 unsigned gHandleResets = 0;
@@ -92,7 +93,7 @@ void setPivotEdit(bool on)
 
 bool cloneDrag() { return gCloneDrag; }
 
-bool cloneShiftSwapped() { return PrefStore::get().value<bool>("general", "/manipulator/swapCloneShift", false); }
+bool cloneOnShift() { return PrefStore::get().value<bool>("general", "/manipulator/shiftClones", true); }
 
 void setCloneDrag(bool on)
 {
@@ -198,7 +199,7 @@ void registerActions()
                       .doc = doc,
                       .python = std::string("lila.ui.set_tool(\"") + name(t) + "\")"});
     };
-    tool("tool.select", "Select Tool", Tool::Select, "Click or drag a marquee to select, with no manipulator.");
+    tool("tool.select", "Select Tool", Tool::Select, "Click or drag a marquee to select. The manipulator is hidden.");
     tool("tool.move", "Move Tool", Tool::Move, "Drag the arrows, planes or center to move the selection.");
     tool("tool.rotate", "Rotate Tool", Tool::Rotate, "Drag the rings to rotate the selection, or the outer ring to turn it in screen space.");
     tool("tool.scale", "Scale Tool", Tool::Scale, "Drag the handles to scale the selection along an axis, a plane or uniformly from the center.");
@@ -213,18 +214,18 @@ void registerActions()
                       const bool tap = std::chrono::steady_clock::now() - gPivotKeyDown < kPivotTapTime;
                       setPivotEdit(tap && !gPivotKeyWasOn);
                   },
-                  .doc = "Release half of the pivot key: after a hold it returns the manipulator to moving the object; after a tap it leaves pivot editing toggled."});
+                  .doc = "Release half of the pivot key. After a hold it returns the manipulator to moving the object. After a tap it leaves pivot editing toggled."});
     actions::add({.id = "tool.cloneDragOn", .label = "Clone Drag (hold)", .category = "Tools", .run = [] { setCloneDrag(true); },
-                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies; on faces and edges it extrudes them and moves the extruded ones.",
+                  .doc = "While held, dragging a manipulator handle duplicates the selected objects and moves the copies. On faces and edges it extrudes them and moves the extruded ones. While Shift-drag clones (Preferences > Tools > Manipulators, on by default), it gives fine control instead.",
                   .keywords = {"extrude drag", "shift extrude", "duplicate drag", "alt drag"}});
     actions::add({.id = "tool.cloneDragOff", .label = "End Clone Drag", .category = "Tools", .run = [] { setCloneDrag(false); },
                   .doc = "Returns manipulator drags to moving the selected objects themselves."});
-    // Y: held, a manipulator drag clones; a tap without one reactivates the last viewport tool.
+    // Y: held, a manipulator drag clones (or drags finely while Shift clones); a tap without one reactivates the last viewport tool.
     actions::add({.id = "tool.cloneKeyDown", .label = "Clone Key Down", .category = "Tools", .run = [] {
                       gCloneKeyUsed = false;
                       setCloneDrag(true);
                   },
-                  .doc = "Press half of the clone key: hold and drag a manipulator handle to clone the selected objects, or extrude the selected faces or edges."});
+                  .doc = "Press half of the clone key: hold and drag a manipulator handle to clone the selected objects, or extrude the selected faces or edges. While Shift-drag clones (the default), it gives fine control instead."});
     actions::add({.id = "tool.cloneKeyUp", .label = "Clone Key Up", .category = "Tools", .run = [] {
                       setCloneDrag(false);
                       if (!gCloneKeyUsed)
@@ -401,7 +402,21 @@ void registerActions()
     snap("edge", "Snap to Edge (hold)", SnapEdge, "While held, moves snap onto the nearest edge under the cursor.");
     snap("vertex", "Snap to Vertex (hold)", SnapVertex, "While held, moves snap to the nearest vertex, locator or joint under the cursor.");
     snap("surface", "Snap to Surface (hold)", SnapSurface, "While held, moves slide along the mesh surface under the cursor.");
-    snap("rotateHold", "Toggle Rotate Snap (hold)", SnapRotateHold, "While held, flips rotate snapping on or off.");
+    actions::add({.id = "snap.rotateHoldOn", .label = "Rotate Snap (tap or hold)", .category = "Snapping", .run = [] {
+                      gRotateKeyDown = std::chrono::steady_clock::now();
+                      setSnap(SnapRotateHold, true);
+                  },
+                  .doc = "Press half of the rotate snap key: a tap turns rotate snapping on or off, holding flips it until release."});
+    actions::add({.id = "snap.rotateHoldOff", .label = "End Rotate Snap Hold", .category = "Snapping", .run = [] {
+                      setSnap(SnapRotateHold, false);
+                      if (std::chrono::steady_clock::now() - gRotateKeyDown < kPivotTapTime)
+                      {
+                          PrefStore& p = PrefStore::get();
+                          const std::string key = "/manipulator/snap/rotate/enabled";
+                          p.set("general", key, !p.value<bool>("general", key, false));
+                      }
+                  },
+                  .doc = "Release half of the rotate snap key. After a hold, rotate snapping returns to its setting. After a tap, the setting is flipped."});
 
     for (Tool t : {Tool::Move, Tool::Rotate, Tool::Scale})
     {

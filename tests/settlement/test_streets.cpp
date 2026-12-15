@@ -10,10 +10,13 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <random>
 #include <set>
+#include <thread>
 
 using namespace lila;
 using namespace settlement;
@@ -298,4 +301,56 @@ TEST_CASE("settlement: commands list, change and remove generated streets by id,
     CHECK(run("settlementInfo", {{"args", {mesh}}})["checks"]["staleOverrides"].empty());
     std::error_code ec;
     std::filesystem::remove(path, ec);
+}
+
+TEST_CASE("settlement: a saved scene keeps its settlements' meshes, which an open reads back, or lays out again when damaged")
+{
+    if (!gn::findDecl("Settlement"))
+        REQUIRE(extensions::ExtensionManager::get().load(LILA_TEST_SETTLEMENT_PACKAGE) == "Settlement");
+    run("newScene");
+    const json made = run("settlementCreate", {{"profile", "usTown"}, {"size", 60000.0}});
+    const std::string mesh = made["mesh"].get<std::string>();
+    auto shape = [&] {
+        const json i = run("meshInfo", {{"args", {mesh}}});
+        return json::array({i["points"], i["faces"], i["boundsMin"], i["boundsMax"]});
+    };
+    const json before = shape();
+    REQUIRE(before[1].get<int64_t>() > 0);
+
+    std::random_device rd;
+    const auto path = std::filesystem::temp_directory_path() / ("lila_settlement_cache_" + std::to_string(rd()) + ".lila");
+    const auto dir = path.parent_path() / (path.stem().string() + "_cache") / "settlement";
+    run("saveScene", {{"args", {path.string()}}});
+    // The cache is written after the save, off the main thread.
+    std::filesystem::path file;
+    for (int k = 0; k < 600 && file.empty(); ++k)
+    {
+        std::error_code ec;
+        if (std::filesystem::is_directory(dir, ec))
+            for (const auto& f : std::filesystem::directory_iterator(dir, ec))
+                if (f.path().extension() == ".bin")
+                    file = f.path();
+        if (file.empty())
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    REQUIRE_FALSE(file.empty());
+    {
+        std::ifstream f(file, std::ios::binary);
+        char magic[8] = {};
+        f.read(magic, 8);
+        CHECK(std::string(magic, 8) == "LILASTL1");
+    }
+    run("newScene");
+    run("openScene", {{"args", {path.string()}}});
+    CHECK(shape() == before);
+
+    // A damaged cache is passed over: the settlement is laid out again, the same.
+    std::filesystem::resize_file(file, 40);
+    run("newScene");
+    run("openScene", {{"args", {path.string()}}});
+    CHECK(shape() == before);
+
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    std::filesystem::remove_all(path.parent_path() / (path.stem().string() + "_cache"), ec);
 }

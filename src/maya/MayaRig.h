@@ -71,6 +71,11 @@ public:
     static bool convertsDeformer(std::string_view mayaType);
     /** Node types whose inputs (curves, set driven keys, dynamic attributes) the rig conversion takes care of. */
     static bool convertsInputsOf(std::string_view mayaType);
+    /**
+     * The HumanIK control rig (hikFKJoint and hikIKEffector nodes, and groups holding only them), which build() replaces
+     * with a Puppeteer character, so the DAG pass leaves it out. Empty without a HumanIK character or with Puppeteer not loaded.
+     */
+    static std::set<int> humanIkControlRig(const FileIndex& ix);
 
 private:
     struct Impl;

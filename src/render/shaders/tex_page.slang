@@ -8,7 +8,7 @@ static const uint kWholeSource = 0x200;
 
 struct ComposePush
 {
-    uint4 srcSize; // per channel: width | height << 16
+    uint4 srcSize; // per channel: width (a row's stride) | height << 16
     uint4 srcMode; // per channel: component | kHalfSource | kWholeSource (a whole buffer sampled at the page's uv, else the page's own region)
     float4 constants;
     uint* dst;
@@ -67,7 +67,7 @@ float channelValue(uint c, uint x, uint y)
     if (source(c) == nullptr)
         return cp.constants[c];
     if ((cp.srcMode[c] & kWholeSource) == 0)
-        return component(c, y * cp.width + x);
+        return component(c, y * (cp.srcSize[c] & 0xffff) + x);
     int w = int(cp.srcSize[c] & 0xffff), h = int(cp.srcSize[c] >> 16);
     float2 p = (float2(cp.x0 + float(x), cp.y0 + float(y)) + 0.5) * float2(float(w) / cp.levelW, float(h) / cp.levelH) - 0.5;
     float2 f = floor(p);

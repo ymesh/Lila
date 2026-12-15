@@ -4,6 +4,7 @@
 
 #include "core/Events.h"
 #include "core/Log.h"
+#include "ops/Command.h"
 #include "python/Python.h"
 #include "ui/Actions.h"
 #include "ui/AttributeEditor.h"
@@ -19,9 +20,12 @@
 #include "ui/PreferencesDialog.h"
 #include "ui/Shelf.h"
 
+#include <QApplication>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 
@@ -98,7 +102,7 @@ std::string menuPath(const std::string& path)
         if (title.toStdString() == head)
             return slash == std::string::npos ? m->id : m->id + path.substr(slash);
     }
-    log::warn("ui.add_menu_item: no menu '{}' yet, so its items stay hidden until one is added; paths start with the id add_menu was given", head);
+    log::warn("ui.add_menu_item: no menu '{}' yet, so its items stay hidden until one is added. Paths start with the id add_menu was given", head);
     return path;
 }
 
@@ -169,11 +173,22 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
     {
         PyCall run = fn(0);
         Action action{.id = str(a, "id"), .label = str(a, "label", str(a, "id")), .category = str(a, "category", "Python"),
-                      .run = [run] {
-                          if (run)
-                              run(json::array());
-                      },
                       .doc = str(a, "doc"), .python = str(a, "python"), .icon = str(a, "icon")};
+        // A command action runs the command with its option box's remembered values, which actions::add supplies.
+        if (std::string command = str(a, "command"); !command.empty())
+        {
+            if (!ops::find(command))
+                throw std::invalid_argument("action " + action.id + ": no command named " + command);
+            action.command = command;
+            action.call = a.value("args", json::object());
+            if (action.python.empty())
+                action.python = ops::toPython(command, action.call);
+        }
+        else
+            action.run = [run] {
+                if (run)
+                    run(json::array());
+            };
         if (PyCall checked = fn(1))
             action.checked = [checked] {
                 try
@@ -236,6 +251,7 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
                               .action = str(a, "action"),
                               .icon = str(a, "icon"),
                               .label = str(a, "label"),
+                              .iconSize = std::clamp(a.value("iconSize", 0), 0, 64),
                               .menuActions = std::move(rows),
                               .after = str(a, "after"),
                               .before = str(a, "before")},
@@ -359,9 +375,7 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
         if (!e)
             throw std::invalid_argument("no event named '" + str(a, "event") + "'");
         PyCall handler = fn(0);
-        return events::subscribe(
-            *e,
-            [handler](const events::EventData& d) {
+        events::Handler call = [handler](const events::EventData& d) {
                 auto utf8 = [](const std::filesystem::path& p) {
                     std::u8string s = p.generic_u8string();
                     return std::string(s.begin(), s.end());
@@ -374,9 +388,14 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
                                           {"paths", paths},
                                           {"name", d.name},
                                           {"node", d.node},
-                                          {"time", d.time}}}));
-            },
-            owner);
+                                          {"time", d.time},
+                                          {"key", d.key}}}));
+        };
+        const events::SubscriptionId id = events::subscribe(*e, call, owner);
+        // Startup is over for a late subscriber (a reload, or an extension loaded later): it runs now, as it would have then.
+        if (*e == events::Event::StartupComplete && events::startupCompleted())
+            QTimer::singleShot(0, qApp, [call] { call({.type = events::Event::StartupComplete}); });
+        return id;
     }
     if (op == "event.unsubscribe")
         return events::unsubscribe(a.value("id", uint64_t(0)));

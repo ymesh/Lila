@@ -28,6 +28,7 @@ public class LilaLink : ModuleRules
 			"MaterialEditor",
 			"Niagara",
 			"NiagaraCore",
+			"NiagaraEditor",
 			"AlembicLibrary",
 			"GeometryCache",
 			"Landscape",
@@ -56,6 +57,7 @@ public class LilaLink : ModuleRules
 			"BSPUtils",
 			"RenderCore",
 			"RHI",
+			"SparseVolumeTexture",
 			"LilaLinkRuntime",
 			"LevelSequence",
 			"MovieScene",
@@ -66,6 +68,8 @@ public class LilaLink : ModuleRules
 			"ControlRig",
 			"ControlRigDeveloper",
 			"HairStrandsCore",
+			"MeshDescription",
+			"StaticMeshDescription",
 		});
 
 		// Editor modules that register component exporters include LilaComponentExporter.h, which uses FJsonObject.

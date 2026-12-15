@@ -30,7 +30,7 @@ void registerJointToolCommands(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "puppeteerMirrorJoints",
-        .doc = "Mirror joints (and everything below them) to the other side, naming the copies by the side the joint's "
+        .doc = "Mirror joints and their hierarchy to the other side, naming the copies by the side the joint's "
                "own name gives (arm_l to arm_r, LeftArm to RightArm, l_arm to r_arm). Returns the new roots.",
         .positionalDoc = "joints (default the selection)",
         .flags = {

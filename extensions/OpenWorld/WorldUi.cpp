@@ -106,7 +106,7 @@ void buildWorldFromUi()
             log::info("Build World: to download {}", e.value("summary", std::string()));
         if (!offline && e.value("consentNeeded", false) && !consent)
         {
-            log::warn("Build World: about {:.1f} MB to download, over {:.0f} MB; turn on Allow Large Download in Build World's options to fetch it",
+            log::warn("Build World: about {:.1f} MB to download, over {:.0f} MB. Turn on Allow Large Download in Build World's options to fetch it",
                       e.value("megabytes", 0.0), e.value("consentMB", 25.0));
             return;
         }

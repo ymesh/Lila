@@ -212,7 +212,7 @@ void install(std::function<ViewportWidget*()> active)
                "Setting and clearing are scene undo steps. Returns whether it jumped, the slot set, or with query the slots in use.",
         .positionalDoc = "slot",
         .flags = {{.name = "set", .shortName = "s", .type = ArgType::Bool, .doc = "Save the view's camera in the slot instead of jumping to it."},
-                  {.name = "clear", .shortName = "c", .type = ArgType::Bool, .doc = "Remove the slot's bookmark; with no slot, every one on the camera."},
+                  {.name = "clear", .shortName = "c", .type = ArgType::Bool, .doc = "Remove the slot's bookmark, or with no slot, every one on the camera."},
                   {.name = "query", .shortName = "q", .type = ArgType::Bool, .doc = "Return the slots holding a bookmark."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

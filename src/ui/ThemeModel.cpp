@@ -431,7 +431,7 @@ const std::vector<Theme>& builtIns()
         out.push_back(make("High Contrast", "dark", "Black and white with yellow selection, for maximum legibility.", kHighContrast));
         out.push_back(withCategoryHues(make("Midnight", "dark", "Deep navy with a cyan accent, for long sessions in a dark room.", kMidnight)));
         out.push_back(withCategoryHues(
-            make("Ember", "dark", "Warm charcoal and amber, with no blue in the interface. Easy on the eyes late at night.", kEmber)));
+            make("Ember", "dark", "Warm charcoal and amber. The interface has no blue. Easy on the eyes late at night.", kEmber)));
         out.push_back(make("Paper", "light", "Warm off-white with dark ink and a terracotta accent, for bright rooms.", kPaper));
         return out;
     }();
@@ -662,7 +662,7 @@ void save(const Theme& t, PrefScope scope)
     if (t.name.empty())
         throw CommandError("a theme needs a name");
     if (isBuiltIn(t.name))
-        throw CommandError("\"" + t.name + "\" is a built-in theme; save it under another name");
+        throw CommandError("\"" + t.name + "\" is a built-in theme. Save it under another name");
     json doc = toJson(t);
     doc.erase("name");
     PrefStore::get().set("general", themeKey(t.name), doc, scope);
@@ -684,7 +684,7 @@ bool remove(const std::string& name)
 void rename(const std::string& from, const std::string& to)
 {
     if (isBuiltIn(from))
-        throw CommandError("\"" + from + "\" is a built-in theme; duplicate it instead");
+        throw CommandError("\"" + from + "\" is a built-in theme. Duplicate it instead");
     std::optional<Theme> t = find(from);
     if (!t)
         throw CommandError("no saved theme named \"" + from + "\"");
@@ -788,7 +788,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setTheme",
-        .doc = "Switch the interface theme; takes effect at once. workspace=True sets it for the open folder only.",
+        .doc = "Switch the interface theme. Takes effect at once. workspace=True sets it for the open folder only.",
         .positionalDoc = "name",
         .flags = {nameFlag, {"workspace", "ws", T::Bool, false, "Set in the workspace instead of the user prefs"}},
         .undoable = false,
@@ -828,7 +828,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "importTheme",
         .doc = "Add a theme from JSON text or a .lilatheme file and return its name. Fails with the problems found when the "
-               "text is not a valid theme; unknown tokens are skipped. name= saves it under another name, apply=True "
+               "text is not a valid theme. Unknown tokens are skipped. name= saves it under another name, apply=True "
                "switches to it, replace=True overwrites a saved theme of the same name.",
         .flags = {{"text", "t", T::String, nullptr, "Theme JSON"},
                   {"file", "f", T::String, nullptr, "A .lilatheme file"},
@@ -849,9 +849,9 @@ void registerCommands()
             if (std::string as = a.get<std::string>("name", ""); !as.empty())
                 r.theme->name = as;
             if (isBuiltIn(r.theme->name))
-                throw CommandError("importTheme: \"" + r.theme->name + "\" is a built-in theme; import it with name= set");
+                throw CommandError("importTheme: \"" + r.theme->name + "\" is a built-in theme. Import it with name= set");
             if (find(r.theme->name) && !a.get<bool>("replace", false))
-                throw CommandError("importTheme: a theme named \"" + r.theme->name + "\" exists; pass replace=True or name=");
+                throw CommandError("importTheme: a theme named \"" + r.theme->name + "\" exists. Pass replace=True or name=");
             for (const std::string& w : r.warnings)
                 log::warn("importTheme: {}", w);
             save(*r.theme, a.get<bool>("workspace", false) ? PrefScope::Workspace : PrefScope::User);
@@ -863,7 +863,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deleteTheme",
-        .doc = "Delete a saved theme. Built-ins can't be deleted; deleting the current theme switches to Monotone.",
+        .doc = "Delete a saved theme. Built-ins can't be deleted. Deleting the current theme switches to Monotone.",
         .positionalDoc = "name",
         .flags = {nameFlag},
         .undoable = false,
@@ -893,9 +893,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "duplicateTheme",
-        .doc = "Copy a theme to a new saved one you can edit; returns the new name.",
+        .doc = "Copy a theme to a new saved one you can edit. Returns the new name.",
         .positionalDoc = "name",
-        .flags = {nameFlag, {"to", "", T::String, nullptr, "Name of the copy; default \"<name> Copy\""}},
+        .flags = {nameFlag, {"to", "", T::String, nullptr, "Name of the copy. Default \"<name> Copy\""}},
         .undoable = false,
         .run = [](const Args& a) -> json { return duplicate(requireName(a, "duplicateTheme"), a.get<std::string>("to", "")); },
     });
@@ -910,7 +910,7 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             std::string name = requireName(a, "setThemeColor");
             if (isBuiltIn(name))
-                throw CommandError("setThemeColor: \"" + name + "\" is built in; duplicateTheme it first");
+                throw CommandError("setThemeColor: \"" + name + "\" is built in. Run duplicateTheme on it first");
             std::optional<Theme> t = find(name);
             if (!t)
                 throw CommandError("setThemeColor: no saved theme named \"" + name + "\"");

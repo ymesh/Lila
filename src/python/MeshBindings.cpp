@@ -741,7 +741,7 @@ void setPoints(const std::string& mesh, nb::ndarray<const double, nb::shape<-1, 
 void bindMeshArrays(nb::module_& m)
 {
     m.def("mesh_points_array", &pointsArray, nb::arg("mesh"), nb::arg("base") = false, nb::arg("world") = false, nb::arg("out") = nb::none(),
-          "(N, 3) float64 points, one row per point in meshData's order; a view of the mesh itself when it can be.");
+          "(N, 3) float64 points, one row per point in meshData's order. It is a view of the mesh itself when it can be.");
     m.def("mesh_face_arrays", &faceArrays, nb::arg("mesh"), nb::arg("base") = false, nb::arg("out") = nb::none(),
           "(counts, points): corners per face (F,) and every face's point indices in a row (sum of counts,), both uint32.");
     m.def("mesh_edge_arrays", &edgeArrays, nb::arg("mesh"), nb::arg("base") = false, nb::arg("out") = nb::none(),
@@ -751,11 +751,11 @@ void bindMeshArrays(nb::module_& m)
     m.def("mesh_tangents_array", &tangentsArray, nb::arg("mesh"), nb::arg("uv_set") = "uv0", nb::arg("base") = false,
           nb::arg("out") = nb::none(), "(C, 4) float32 MikkTSpace tangents per face-vertex, w the bitangent sign, in mesh_normals_array's order.");
     m.def("mesh_morph_targets", &morphTargets, nb::arg("mesh"),
-          "[{name, weight, indices, deltas}] of the mesh's morph targets, in-betweens expanded; sparse object-space deltas.");
+          "[{name, weight, indices, deltas}] of the mesh's morph targets, with in-betweens expanded and sparse object-space deltas.");
     m.def("mesh_uv_array", &uvArray, nb::arg("mesh"), nb::arg("uv_set") = "uv0", nb::arg("base") = false, nb::arg("out") = nb::none(),
           "(C, 2) float32 uvs per face-vertex, in mesh_normals_array's order.");
     m.def("mesh_selected_uvs", &selectedUvs, nb::arg("mesh"),
-          "(K,) uint32 face-vertex rows of the uvs picked in the UV Editor, sorted; empty when the vertices were picked elsewhere.");
+          "(K,) uint32 face-vertex rows of the uvs picked in the UV Editor, sorted. Empty when the vertices were picked elsewhere.");
     m.def("mesh_material_array", &materialArray, nb::arg("mesh"), nb::arg("base") = false, nb::arg("out") = nb::none(),
           "(slots, names): each face's material slot (F,) uint32 in mesh_face_arrays' face order, and the slot names it indexes.");
     m.def("mesh_uv_sets", &uvSets, nb::arg("mesh"), nb::arg("base") = false, "The mesh's uv set names (uv0, uv1, ...).");
@@ -765,6 +765,6 @@ void bindMeshArrays(nb::module_& m)
     m.def("mesh_attribute_array", &attributeArray, nb::arg("mesh"), nb::arg("name"), nb::arg("domain") = "", nb::arg("base") = false,
           nb::arg("out") = nb::none(), "(array, domain): an attribute in its domain's order, float32, int32 or bool.");
     m.def("set_mesh_points", &setPoints, nb::arg("mesh"), nb::arg("points"),
-          "Moves every base point from an (N, 3) float64 array through setMeshPoints; one undo step.");
+          "Moves every base point from an (N, 3) float64 array through setMeshPoints, in one undo step.");
 }
 } // namespace lila::python

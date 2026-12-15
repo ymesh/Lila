@@ -182,7 +182,7 @@ Turntable& target(Graph& g, const Args& a, const char* cmd)
         return *t;
     const std::vector<Turntable*> every = all(g);
     if (every.empty())
-        throw CommandError(std::string(cmd) + ": there is no turntable; put something on one first");
+        throw CommandError(std::string(cmd) + ": there is no turntable. Put something on one first");
     lastUsed = every.front()->id();
     return *every.front();
 }
@@ -805,12 +805,12 @@ void registerTypes()
         f("secondsPerTurn", 20.0, "How long one full turn takes while it spins.", 1.0, 120.0),
         AttrDef{.name = "direction", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
                 .enumNames = {"counterClockwise", "clockwise"}, .doc = "Which way it spins, seen from above."},
-        f("ease", 0.25, "Seconds to reach full speed or come to rest; steps and Front take about this long too.", 0.0, 5.0),
+        f("ease", 0.25, "Seconds to reach full speed or come to rest. Steps and Front take about this long too.", 0.0, 5.0),
         restAngle,
         f("stepAngle", 90.0, "The angle between stops for stepping (front, side, back, side at 90).", 1.0, 180.0),
-        b("lightsFollow", false, "Turn the scene's lights and the environment with it: the light stays put on the model. Off, highlights travel across it."),
+        b("lightsFollow", false, "Turn the scene's lights and the environment with it, so the light on the model doesn't move. When off, highlights move across it."),
         b("holdWhileEditing", true, "Stop quickly while a member is edited, and spin on after resumeAfter seconds of quiet."),
-        f("resumeAfter", 2.0, "Seconds of quiet after an edit before a held spin resumes; 0 waits for the next Spin.", 0.0, 30.0),
+        f("resumeAfter", 2.0, "Seconds of quiet after an edit before a held spin resumes. 0 waits for the next Spin.", 0.0, 30.0),
         b("includeInRenders", true, "Renders show the members turned as the viewport does."),
         AttrDef{.name = "members", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrStorable | AttrHidden,
                 .doc = "The objects it turns, with everything under them."},
@@ -840,11 +840,11 @@ void registerCommands()
         {"holdWhileEditing", "hwe", T::Bool, nullptr, "Stop while a member is edited."},
         {"resumeAfter", "rsa", T::Float, nullptr, "Seconds of quiet before a held spin resumes; 0 never.", {}, {}, 0.0, 600.0},
         {"includeInRenders", "iir", T::Bool, nullptr, "Renders show the turn."},
-        {"pivot", "pv", T::Vec3, nullptr, "World pivot; by default the centre of the members' footprint on the ground."},
+        {"pivot", "pv", T::Vec3, nullptr, "World pivot. Defaults to the centre of the members' footprint on the ground."},
     };
 
     std::vector<FlagDef> flags = attrFlags;
-    flags.push_back({"name", "n", T::String, nullptr, "Name of a new turntable; made unique."});
+    flags.push_back({"name", "n", T::String, nullptr, "Name of a new turntable, made unique."});
     flags.push_back({"edit", "e", T::String, nullptr, "Change this turntable instead of making one."});
     flags.push_back({"query", "q", T::String, nullptr, "Return this turntable's members, live state and settings."});
     flags.push_back(nodeFlag({"add", "a", T::List, nullptr, "With edit: objects to put on it."}, "transform"));
@@ -852,7 +852,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "turntable",
         .doc = "Make a turntable for objects (the selection by default), or change or query one. Members turn about the pivot "
-               "while the camera stays still; the turn is view-only, so exports never see it. Returns the turntable's name, "
+               "while the camera stays still. The turn is view-only, so it isn't exported. Returns the turntable's name, "
                "or with query its state.",
         .positionalDoc = "objects",
         .flags = flags,
@@ -939,7 +939,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "takeOffTurntable",
-        .doc = "Take objects (the selection by default) off their turntables; they go back to where they stand unturned. A "
+        .doc = "Take objects (the selection by default) off their turntables. They go back to where they stand unturned. A "
                "turntable left empty is deleted. Returns the objects taken off.",
         .positionalDoc = "objects",
         .run = [](const Args& a) -> json {
@@ -973,7 +973,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "turntablePlay",
-        .doc = "Spin a turntable (the selected one, the one the selection is on, else the last used), easing in; pause=True "
+        .doc = "Spin a turntable (the selected one, the one the selection is on, else the last used), easing in. pause=True "
                "eases it to rest, toggle=True flips it. Not undoable, like a camera move. Returns whether it spins.",
         .positionalDoc = "turntable",
         .flags = {{"pause", "p", T::Bool, false, "Ease to rest instead."},
@@ -1054,10 +1054,10 @@ void registerCommands()
                "turns from start= to end= (frames, the playback range by default), with the members parented under it. "
                "The members leave the turntable. Returns the new transform.",
         .positionalDoc = "turntable",
-        .flags = {{"start", "s", T::Float, nullptr, "First frame; the playback range's start by default."},
-                  {"end", "en", T::Float, nullptr, "Last frame; the playback range's end by default."},
+        .flags = {{"start", "s", T::Float, nullptr, "First frame. Defaults to the playback range's start."},
+                  {"end", "en", T::Float, nullptr, "Last frame. Defaults to the playback range's end."},
                   {"turns", "tu", T::Float, 1.0, "Full turns over the range.", {}, {}, 0.01, 1000.0},
-                  {"name", "n", T::String, "turntableSpin", "Name of the new transform; made unique."}},
+                  {"name", "n", T::String, "turntableSpin", "Name of the new transform, made unique."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Turntable& t = target(g, a, "turntableBake");

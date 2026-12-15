@@ -31,6 +31,15 @@ std::string utf8(const fs::path& p)
     std::u8string s = p.generic_u8string();
     return std::string(s.begin(), s.end());
 }
+
+/** The scene without materialId, which every new material draws at random. */
+json withoutMaterialIds(json scene)
+{
+    for (json& n : scene["nodes"])
+        if (n.contains("attrs"))
+            n["attrs"].erase("materialId");
+    return scene;
+}
 } // namespace
 
 TEST_CASE("maya progress: converting on workers builds the same scene as inline")
@@ -43,13 +52,13 @@ TEST_CASE("maya progress: converting on workers builds the same scene as inline"
         // Referenced files come in as plain nodes, so nothing is written next to the fixtures.
         const json call = {{"args", {utf8(f)}}, {"references", "import"}, {"force", true}};
         run("mayaOpen", call);
-        const json inline_ = io::serialize();
+        const json inline_ = withoutMaterialIds(io::serialize());
 
         int pumped = 0;
         progress::setPump([&] { ++pumped; }, 1);
         run("mayaOpen", call);
         progress::setPump(nullptr);
-        const json worker = io::serialize();
+        const json worker = withoutMaterialIds(io::serialize());
         CHECK(pumped > 0);
         CHECK(inline_ == worker);
     }

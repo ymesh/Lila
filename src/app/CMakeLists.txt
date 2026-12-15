@@ -1,7 +1,7 @@
 # Startup and shutdown shared by both hosts, without the UI.
 lila_module(lila_host Scene Host.cpp Host.h)
 target_link_libraries(lila_host PUBLIC lila_scene lila_io lila_python lila_mcp lila_extensions lila_vcs lila_link lila_stream lila_fbx lila_gltf lila_collada lila_maya lila_blend lila_gn
-    lila_uv_cmds lila_retopo_cmds lila_retarget lila_clay lila_groom lila_sculpt_cmds lila_vcolor lila_layouts lila_batch)
+    lila_learn lila_uv_cmds lila_retopo_cmds lila_retarget lila_clay lila_groom lila_sculpt_cmds lila_vcolor lila_layouts lila_batch)
 
 # lila is the GUI app (no console window); lilabatch is the console app for --batch from shells and CI, without the UI library.
 add_executable(lila WIN32 main.cpp $<$<PLATFORM_ID:Windows>:lila.rc>)
@@ -13,6 +13,10 @@ target_link_libraries(lilabatch PRIVATE LilaScene)
 add_dependencies(lilabatch LilaUI)
 target_compile_definitions(lilabatch PRIVATE LILA_UI_LIBRARY="$<TARGET_FILE_NAME:LilaUI>")
 add_dependencies(lila lilabatch)
+# Stdio bridge to the MCP server for agents that cannot fetch the token themselves (Help > Set Up Agent Integration).
+add_executable(lila-mcp lilamcp.cpp)
+target_link_libraries(lila-mcp PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
+add_dependencies(lila lila-mcp)
 # Opt-in for source builds: cmake --build build --target register_file_types (unregister_file_types to undo).
 add_custom_target(register_file_types COMMAND lilabatch -c "registerFileTypes()" DEPENDS lila VERBATIM)
 add_custom_target(unregister_file_types COMMAND lilabatch -c "unregisterFileTypes()" VERBATIM)

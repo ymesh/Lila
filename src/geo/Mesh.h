@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Export.h"
+#include "core/CowVector.h"
 #include "core/UninitVector.h"
 
 #include "geo/Attribute.h"
@@ -8,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <functional>
 #include <limits>
 #include <span>
 #include <string>
@@ -77,6 +79,20 @@ enum ValidateFlags : uint32_t
 class LILA_SCENE_API Mesh
 {
 public:
+    Mesh() = default;
+    Mesh(const Mesh&) = default;
+    Mesh(Mesh&&) = default;
+    Mesh& operator=(const Mesh&) = default;
+    Mesh& operator=(Mesh&&) = default;
+    /**
+     * A copy sharing other's arrays and attribute values until one of the two writes them: moving points copies the
+     * positions and nothing else. For edits that change a little of a large mesh, such as a script moving one vertex.
+     */
+    struct Share
+    {
+    };
+    Mesh(const Mesh& other, Share);
+
     Index pointCapacity() const { return Index(mPointPos.size()); }
     Index edgeCapacity() const { return Index(mEdges.size()); }
     Index faceCapacity() const { return Index(mFaces.size()); }
@@ -94,6 +110,8 @@ public:
     uint64_t topologyId() const { return mTopologyId; }
     /** Approximate heap bytes held: element arrays and attribute layers. */
     size_t memoryBytes() const;
+    /** Each array's storage and bytes; meshes sharing an array (a Share copy) give the same storage for it. */
+    void forEachArray(const std::function<void(const void* storage, size_t bytes)>& fn) const;
     bool empty() const { return mNumPoints == 0; }
 
     bool pointValid(Index p) const { return p < mPointDead.size() && !mPointDead[p]; }
@@ -319,12 +337,12 @@ private:
     static uint64_t newTopologyId();
     void touchTopology() { mTopologyId = newTopologyId(); }
 
-    UninitVector<glm::dvec3> mPointPos;
-    UninitVector<Index> mPointEdge;
-    UninitVector<uint8_t> mPointDead;
-    UninitVector<Edge> mEdges;
-    UninitVector<Corner> mCorners;
-    UninitVector<Face> mFaces;
+    CowVector<glm::dvec3> mPointPos;
+    CowVector<Index> mPointEdge;
+    CowVector<uint8_t> mPointDead;
+    CowVector<Edge> mEdges;
+    CowVector<Corner> mCorners;
+    CowVector<Face> mFaces;
     Index mNumPoints = 0;
     Index mNumEdges = 0;
     Index mNumFaces = 0;

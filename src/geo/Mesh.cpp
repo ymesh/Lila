@@ -1,4 +1,5 @@
 #include "geo/Mesh.h"
+#include "geo/Normals.h"
 
 #include "core/Profile.h"
 #include "core/UninitVector.h"
@@ -82,6 +83,39 @@ bool Mesh::hasDeleted() const
 {
     return mNumPoints != pointCapacity() || mNumEdges != edgeCapacity() || mNumFaces != faceCapacity()
         || mNumCorners != cornerCapacity();
+}
+
+Mesh::Mesh(const Mesh& other, Share)
+{
+    mPointPos.share(other.mPointPos);
+    mPointEdge.share(other.mPointEdge);
+    mPointDead.share(other.mPointDead);
+    mEdges.share(other.mEdges);
+    mCorners.share(other.mCorners);
+    mFaces.share(other.mFaces);
+    mNumPoints = other.mNumPoints;
+    mNumEdges = other.mNumEdges;
+    mNumFaces = other.mNumFaces;
+    mNumCorners = other.mNumCorners;
+    mLastSplitEdge = other.mLastSplitEdge;
+    mTopologyId = other.mTopologyId;
+    for (size_t d = 0; d < size_t(Domain::Count); ++d)
+        mAttrs[d].shareFrom(other.mAttrs[d]);
+    mMaterialNames = other.mMaterialNames;
+    mColorSetInfo = other.mColorSetInfo;
+}
+
+void Mesh::forEachArray(const std::function<void(const void*, size_t)>& fn) const
+{
+    fn(mPointPos.storage(), mPointPos.bytes());
+    fn(mPointEdge.storage(), mPointEdge.bytes());
+    fn(mPointDead.storage(), mPointDead.bytes());
+    fn(mEdges.storage(), mEdges.bytes());
+    fn(mCorners.storage(), mCorners.bytes());
+    fn(mFaces.storage(), mFaces.bytes());
+    for (const AttributeSet& set : mAttrs)
+        for (size_t i = 0; i < set.layerCount(); ++i)
+            fn(set.layer(i).storage(), set.layer(i).bytes());
 }
 
 size_t Mesh::memoryBytes() const
@@ -827,8 +861,20 @@ Index Mesh::append(const Mesh& other)
     touchTopology();
     LILA_ZONE();
 
+    // Stored split normals on only one side would leave the other side's corners zero (black): give it its computed ones.
+    const bool selfNormals = cornerAttrs().has(attr::kNormal);
+    const bool otherNormals = other.cornerAttrs().has(attr::kNormal);
+    std::vector<glm::vec3> selfComputed;
+    if (otherNormals && !selfNormals && numFaces() > 0)
+        selfComputed = cornerNormals(*this);
     for (size_t d = 0; d < size_t(Domain::Count); ++d)
         mAttrs[d].mergeLayout(other.mAttrs[d]);
+    if (!selfComputed.empty())
+    {
+        std::span<glm::vec3> dst = cornerAttrs().get<glm::vec3>(attr::kNormal);
+        std::copy_n(selfComputed.begin(), std::min(selfComputed.size(), dst.size()), dst.begin());
+    }
+    const std::vector<glm::vec3> otherComputed = selfNormals && !otherNormals ? cornerNormals(other) : std::vector<glm::vec3>{};
     if (mColorSetInfo.current.empty())
         mColorSetInfo.current = other.mColorSetInfo.current;
     for (const std::string& h : other.mColorSetInfo.half)
@@ -875,6 +921,8 @@ Index Mesh::append(const Mesh& other)
         Index c = mFaces[nf].corner;
         other.forEachFaceCorner(f, [&](Index oc) {
             cornerAttrs().copyFrom(other.cornerAttrs(), c, oc);
+            if (oc < otherComputed.size())
+                cornerAttrs().get<glm::vec3>(attr::kNormal)[c] = otherComputed[oc];
             c = mCorners[c].next;
         });
     }

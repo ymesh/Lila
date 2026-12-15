@@ -30,7 +30,7 @@ struct FMaterialRequest
 	FString AssetFolder;
 	/** Searched first, and where created materials and textures go. */
 	FString MaterialFolder;
-	/** Lila's inputs per material name: baseColor, roughness, baseColorMap (absolute), ... */
+	/** Lila's inputs per material name: baseColor, roughness, baseColorMap (absolute), and an instance's parent the same way. */
 	TMap<FName, TSharedPtr<FJsonObject>> Inputs;
 	/** Slot name to material on the asset before a reimport. */
 	TMap<FName, FSoftObjectPath> Previous;
@@ -87,6 +87,20 @@ void KeepGrayscale16(UTexture* Texture);
  * log line) when the texture isn't virtual and the project has virtual texturing off.
  */
 void WarnIfCapped(const UTexture* Texture, TArray<FString>& OutWarnings);
+
+/** A Lila material's entry (materialInputs) and the textures another sender made for its parameters. */
+struct FMaterialTextures
+{
+	TSharedPtr<FJsonObject> Material;
+	TMap<FName, UTexture*> Textures;
+};
+
+/**
+ * Sets textures on the materials' own assets, making those (and their parents) in Folder when the project has none. A
+ * material Lila didn't make is left alone, with a warning. One asset per entry, null where there is none.
+ */
+TArray<UMaterialInterface*> SetMaterialTextures(const FString& Folder, bool bRebuild, const TArray<FMaterialTextures>& Materials,
+	TArray<FString>& OutCreated, TArray<FString>& OutWarnings);
 
 /** Where the generated master materials live. */
 LILALINK_API const TCHAR* MastersFolderPath();

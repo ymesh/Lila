@@ -57,11 +57,11 @@ std::vector<AttrDef> lightAttrs()
     at(Light::kOuterConeAngle) = floatAttr("outerConeAngle", "oca", 45.0, "Spot: half angle where the light ends, degrees.", 0.0, 90.0);
     at(Light::kWidth) = floatAttr("width", "w", 100.0, "Area: width, cm. Disc: diameter.", 0.0);
     at(Light::kHeight) = floatAttr("height", "h", 100.0, "Area: height, cm.", 0.0);
-    at(Light::kSourceRadius) = floatAttr("sourceRadius", "sr", 0.0, "Point and spot: emitter radius for soft shadows, cm. Directional: the sun's angular radius, degrees.", 0.0);
+    at(Light::kSourceRadius) = floatAttr("sourceRadius", "sr", 0.0, "Emitter radius of point and spot lights for soft shadows, cm. For directional, the sun's angular radius, degrees.", 0.0);
     at(Light::kCastShadows) = {.name = "castShadows", .shortName = "cs", .type = PlugType::Bool, .defaultValue = true, .flags = kStoredFlags,
                                .doc = "Casts shadows."};
     at(Light::kTexture) = stringAttr("texture", "tex", "Dome: environment image. Point and spot: IES profile.", AttrFile | AttrImage);
-    at(Light::kProvider) = stringAttr("provider", "prv", "Light provider asked first for this light; empty lets any handle it.");
+    at(Light::kProvider) = stringAttr("provider", "prv", "Light provider asked first for this light. Empty lets any handle it.");
     at(Light::kSourceFormat) = stringAttr("sourceFormat", "sfm", "What the light was read as, empty when made in Lila.", AttrHidden);
     at(Light::kExtra) = stringAttr("extra", "ext", "JSON of the source format's settings beyond these, written back on export.", AttrHidden);
     at(Light::kLensFlare) = {.name = "lensFlare", .shortName = "lf", .type = PlugType::Bool, .defaultValue = false, .flags = kStoredFlags,
@@ -219,8 +219,8 @@ void registerLightTypes()
     t.icon = "bulb";
     t.base = types::find("locator");
     t.dag = true;
-    t.doc = "A light: kind, colour, intensity, falloff, cone and area. Lit and drawn by a light provider extension; a light "
-            "only a placeholder provider handles is flagged in the outliner.";
+    t.doc = "A light with a kind, colour, intensity, falloff, cone and area. A light provider extension lights and draws it. A "
+            "light only a placeholder provider handles is flagged in the outliner.";
     t.ownAttrs = lightAttrs();
     t.ownAttrs.insert(t.ownAttrs.begin(), Locator::hiddenDrawSize());
     t.create = [] { return std::make_unique<Light>(); };
@@ -237,13 +237,13 @@ void registerLightCommands()
         .doc = "Create a light. Returns its path. Flags left out keep the light's defaults.",
         .flags = {
             {"type", "t", T::String, "point", "point, spot, directional, area, disc or dome."},
-            {"name", "n", T::String, nullptr, "Name; made unique among its siblings. Defaults to <type>Light."},
+            {"name", "n", T::String, nullptr, "Name, made unique among its siblings. Defaults to <type>Light."},
             nodeFlag({"parent", "p", T::String, nullptr, "Parent transform."}, "transform"),
             {"position", "pos", T::Vec3, nullptr, "World position, cm."},
             {"color", "c", T::Vec3, nullptr, "Linear colour."},
             {"intensity", "i", T::Float, nullptr, "Brightness, in units.", {}, {}, 0.0},
             {"units", "u", T::String, nullptr, "unitless, candela, lumens, lux, nits or watts."},
-            {"temperature", "tmp", T::Float, nullptr, "Colour temperature in kelvin; turns useTemperature on.", {}, {}, 1000.0, 40000.0},
+            {"temperature", "tmp", T::Float, nullptr, "Colour temperature in kelvin. Turns useTemperature on.", {}, {}, 1000.0, 40000.0},
             {"range", "r", T::Float, nullptr, "Cutoff distance, cm. 0 has none.", {}, {}, 0.0},
             {"innerConeAngle", "ica", T::Float, nullptr, "Spot: half angle of full brightness, degrees.", {}, {}, 0.0, 90.0},
             {"outerConeAngle", "oca", T::Float, nullptr, "Spot: half angle where the light ends, degrees.", {}, {}, 0.0, 90.0},
@@ -316,12 +316,13 @@ void registerLightCommands()
 
     ops::registerCommand({
         .name = "lightRig",
-        .doc = "Light the selection (or everything shown) with a studio rig of area lights under one group, aimed and scaled to fit it. "
-               "threePoint: key, fill and rim; rim: two back lights for silhouettes; product: soft top and side boxes. Returns the group.",
+        .doc = "Light the selection (or everything shown) with a studio rig of area lights under one group, aimed "
+               "and scaled to fit it. threePoint: key, fill and rim. rim: two back lights for silhouettes. product: "
+               "soft top and side boxes. Returns the group.",
         .flags = {
             {"preset", "p", T::String, "threePoint", "threePoint, rim or product.", {"threePoint", "rim", "product"}},
             {"intensity", "i", T::Float, 1.0, "Scales every light of the rig.", {}, {}, 0.0},
-            {"name", "n", T::String, "lightRig", "The group's name; made unique."},
+            {"name", "n", T::String, "lightRig", "The group's name, made unique."},
         },
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

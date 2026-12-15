@@ -315,8 +315,8 @@ void registerCommands()
     };
     ops::registerCommand({
         .name = "lightingChannels",
-        .doc = "The lighting channels of lights and objects: a light lights the objects that share a channel with it (Unreal's "
-               "Lighting Channels, named and as many as you need). add, remove or set them; with none of those, returns "
+        .doc = "The lighting channels of lights and objects. A light lights the objects that share a channel with it (Unreal's "
+               "Lighting Channels, named and as many as you need). Use add, remove or set to change them. With none of those, returns "
                "{object: [channels]}. Unknown names are created.",
         .positionalDoc = "objects",
         .flags = {{"add", "a", T::List, nullptr, "Channels to put the objects in."},
@@ -354,11 +354,11 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "lightingChannel",
-        .doc = "Create, rename or delete a lighting channel; with no flag, list the channels.",
+        .doc = "Create, rename or delete a lighting channel. With no flag, lists the channels.",
         .positionalDoc = "[name]",
         .flags = {{"create", "c", T::Bool, false, "Add the channel."},
                   {"rename", "rn", T::String, nullptr, "A new name: every light and object in it follows."},
-                  {"delete", "d", T::Bool, false, "Remove it; lights and objects left in no channel go back to default."}},
+                  {"delete", "d", T::Bool, false, "Remove it. Lights and objects left in no channel go back to default."}},
         .run = [guarded](const Args& a) -> json {
             Graph& g = Graph::current();
             if (a.positional.empty())

@@ -172,7 +172,7 @@ bool importVolume(const View& node, const typename ShadersT::Context& ctx, const
         const View in = ShadersT::input(node, name);
         const typename ShadersT::Source src = shaders.follow(in, ctx);
         if (src.node)
-            r.skipped.push_back(std::format("material '{}': the volume's {} is driven by nodes; its unlinked value is used", material, name));
+            r.skipped.push_back(std::format("material '{}': the volume's {} is driven by nodes, so its unlinked value is used", material, name));
         return src.unlinked ? src.unlinked : in;
     };
     const glm::dvec3 color = glm::dvec3(socketColor(value("Color"), glm::dvec4(0.5, 0.5, 0.5, 1.0)));
@@ -186,7 +186,7 @@ bool importVolume(const View& node, const typename ShadersT::Context& ctx, const
         set(kVolumeEmissionColor, glm::dvec3(socketColor(value("Emission Color"), glm::dvec4(1.0))));
         set(kVolumeEmissionStrength, std::max(strength, 0.0));
         if (socketFloat(value("Blackbody Intensity"), 0.0) > 0.0)
-            r.skipped.push_back(std::format("material '{}': the volume's blackbody glow has no Lila match; use its emission", material));
+            r.skipped.push_back(std::format("material '{}': the volume's blackbody glow has no Lila match. Use its emission", material));
     }
     else if (kind == "ShaderNodeVolumeAbsorption")
     {
@@ -234,6 +234,8 @@ std::string Importer::imagePath(const View& image)
         if (target.extension().string() != ext)
             target += ext;
         std::error_code ec;
+        if (opts.keepNewerImages && fs::exists(target, ec) && fs::last_write_time(target, ec) >= fs::last_write_time(file.path(), ec))
+            return out = utf8(target);
         fs::create_directories(textureDir, ec);
         std::ofstream f(target, std::ios::binary);
         f.write(reinterpret_cast<const char*>(bytes->data), std::streamsize(size));
@@ -251,7 +253,7 @@ std::string Importer::imagePath(const View& image)
         r.skipped.push_back(std::format("image '{}': generated in Blender, not saved to a file", name));
         return out;
     case 3:
-    case 2: warnOnce("movie:" + name, std::format("image '{}': a movie or sequence; its first file is used", name)); break;
+    case 2: warnOnce("movie:" + name, std::format("image '{}': a movie or sequence, so its first file is used", name)); break;
     default: break;
     }
     fs::path p = file.resolvePath(image.str("name"), image.library());
@@ -259,7 +261,7 @@ std::string Importer::imagePath(const View& image)
     if (const size_t at = s.find("<UDIM>"); at != std::string::npos)
     {
         s.replace(at, 6, "1001");
-        warnOnce("udim:" + name, std::format("image '{}': UDIM tiles; only tile 1001 is used", name));
+        warnOnce("udim:" + name, std::format("image '{}': UDIM tiles, only tile 1001 is used", name));
     }
     std::error_code ec;
     if (!fs::exists(fs::path(std::u8string(s.begin(), s.end())), ec))

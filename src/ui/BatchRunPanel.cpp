@@ -215,7 +215,7 @@ BatchRunPanel::BatchRunPanel(QWidget* parent) : QWidget(parent)
     auto* actionsRow = new QHBoxLayout;
     mPreview = toolButton(results, "eye", "List the files, where each one saves and whether it can be written, without running anything", "Preview");
     mRun = toolButton(results, "player-play", "Run the script over every file, in background workers", "Run");
-    mCancel = toolButton(results, "player-stop", "End the running workers; files not started are left cancelled", "Cancel");
+    mCancel = toolButton(results, "player-stop", "End the running workers. Files not started are left cancelled", "Cancel");
     mRetry = toolButton(results, "refresh", "Run the failed and cancelled files again", "Retry Failed");
     mCsv = toolButton(results, "file-export", "Save the results table as CSV");
     mLogs = toolButton(results, "folder-open", "Open the run's folder: the job, each file's log and result");
@@ -414,7 +414,7 @@ QWidget* BatchRunPanel::buildFilesTab()
 
     auto* buttons = new QHBoxLayout;
     auto* addFiles = toolButton(page, "file-plus", "Add scene files");
-    auto* addFolder = toolButton(page, "folder-plus", "Add a folder; its scenes are found when the run starts");
+    auto* addFolder = toolButton(page, "folder-plus", "Add a folder. Its scenes are found when the run starts");
     auto* remove = toolButton(page, "x", "Remove the selected entries");
     auto* clear = toolButton(page, "trash", "Remove every entry");
     mFileLists = toolButton(page, "playlist-add", "Saved file lists", "Lists");
@@ -459,7 +459,7 @@ QWidget* BatchRunPanel::buildFilesTab()
     mRecursive = new QCheckBox("All subfolders", page);
     mDepth = new QSpinBox(page);
     mDepth->setRange(0, 64);
-    mDepth->setToolTip("How many folder levels below each added folder to search; 0 for the folder itself");
+    mDepth->setToolTip("How many folder levels below each added folder to search. 0 for the folder itself");
     depthRow->addWidget(mRecursive);
     depthRow->addWidget(new QLabel("Depth", page));
     depthRow->addWidget(mDepth);
@@ -505,7 +505,7 @@ QWidget* BatchRunPanel::buildSaveTab()
     mSave->addItem("Don't save", "none");
     mSave->addItem("Overwrite", "overwrite");
     mSave->addItem("Save as", "saveAs");
-    mSave->setToolTip("Overwrite saves in place; a scene Lila cannot write (.ma, .fbx) saves as .lila beside it.");
+    mSave->setToolTip("Overwrite saves in place. A scene Lila cannot write (.ma, .fbx) saves as .lila beside it.");
     form->addRow("After the script", mSave);
     auto* outRow = new QHBoxLayout;
     mOutputDir = new QLineEdit(page);
@@ -793,7 +793,7 @@ void BatchRunPanel::start(bool dryRun)
     json started = runUi("batchRun", c);
     if (started.is_null())
     {
-        QMessageBox::warning(this, "Batch Script Execution", "The run did not start; the Script Output has the reason.");
+        QMessageBox::warning(this, "Batch Script Execution", "The run did not start. The Script Output has the reason.");
         return;
     }
     if (started.contains("warnings"))

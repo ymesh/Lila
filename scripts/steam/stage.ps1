@@ -28,6 +28,8 @@ if (-not (Test-Path "$out\models\motionbricks\mmm_v6_soma_fp16.onnx")) { throw "
 
 robocopy "$repo\resources" "$out\resources" /E /NFL /NDL /NJH /NJS /NP | Out-Null
 robocopy "$repo\python" "$out\python" /E /NFL /NDL /NJH /NJS /NP /XD tests __pycache__ | Out-Null
+# Unreal plugin source for Install LilaLink in Project; users' Unreal compiles it.
+robocopy "$repo\ue" "$out\ue" /E /NFL /NDL /NJH /NJS /NP /XD Binaries Intermediate | Out-Null
 
 # Embedded interpreter: stdlib plus numpy, which Lila's own scripts use.
 $py = "$out\python-runtime"

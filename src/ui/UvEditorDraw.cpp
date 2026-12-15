@@ -1,4 +1,5 @@
 #include "ui/UvEditorInternal.h"
+#include "ui/Tools.h"
 #include "ui/ViewportDisplay.h"
 #include "uv/UvEdit.h"
 
@@ -394,8 +395,11 @@ void UvView::updateDrag(Qt::KeyboardModifiers mods)
             mDragAngle = -glm::radians((mMousePos - mPressPos).x() * 0.5);
         else
             mDragAngle = std::atan2(a.x * b.y - a.y * b.x, glm::dot(a, b));
+        // Shift: 15 degree steps. Otherwise the 3D rotate increment snap, which J flips while held.
         if (mods & Qt::ShiftModifier)
             mDragAngle = std::round(mDragAngle / glm::radians(15.0)) * glm::radians(15.0);
+        else if (const IncrementSnap inc = tools::incrementSnap(ui::Tool::Rotate); inc.enabled)
+            mDragAngle = std::round(mDragAngle / glm::radians(inc.step)) * glm::radians(inc.step);
     }
     else
     {

@@ -10,6 +10,10 @@ namespace lila::geo
 {
 class Mesh;
 }
+namespace lila::scene
+{
+class Graph;
+}
 
 namespace lila::ui
 {
@@ -25,6 +29,12 @@ LILA_UI_API bool needsTangents(const geo::Mesh& mesh);
  * share the slot names. Slots without a node get the neutral default. Maps still loading are left out until they arrive.
  */
 LILA_UI_API std::vector<render::Material> drawMaterials(const geo::Mesh& mesh);
+
+/**
+ * Starts loading every material's maps in the scene, shown or not, so their compressed copies are cached before they
+ * come into view. Main thread.
+ */
+LILA_UI_API void warmMaterialTextures(scene::Graph& g);
 
 /**
  * Changes whenever drawMaterials or needsTangents could answer differently for a mesh asked before: a material edited,

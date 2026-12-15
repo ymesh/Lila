@@ -1,7 +1,9 @@
 #include "render/TexEval.h"
+#include "render/PaintGpu.h"
 #include "render/TexEvalInternal.h"
 
 #include "core/Progress.h"
+#include "tex/SlangRt.h"
 #include "tex/TextRaster.h"
 
 #include <optional>
@@ -102,25 +104,23 @@ void texOut(uint i, float4 v)
     return texWords(gArena[asuint(d.x) + 2 * i], gArena[asuint(d.x) + 2 * i + 1]);
 }
 
+/** Where texel p of an n.x by n.y buffer sits: held to a region's edges, wrapped in a whole one. */
+uint texIndex(int2 p, int2 n, bool region)
+{
+    // Nearly every read is inside, and integer division is dear on some GPUs.
+    if (any(uint2(p) >= uint2(n)))
+        p = region ? clamp(p, int2(0, 0), n - 1) : ((p % n) + n) % n;
+    return uint(p.y * n.x + p.x);
+}
+
 float4 texFetchBuf(uint slot, int2 p)
 {
     float4 d = gU[slot];
-    int w = int(asuint(d.y));
-    int h = int(asuint(d.z));
     uint flags = asuint(d.w);
-    int x, y;
-    if ((flags & 2u) != 0)
-    {
-        float4 t = gU[flags >> 8];
-        x = clamp(p.x - int(t.x), 0, w - 1);
-        y = clamp(p.y - int(t.y), 0, h - 1);
-    }
-    else
-    {
-        x = ((p.x % w) + w) % w;
-        y = ((p.y % h) + h) % h;
-    }
-    return texFetchAt(d, uint(y * w + x));
+    bool region = (flags & 2u) != 0;
+    if (region)
+        p -= int2(gU[flags >> 8].xy);
+    return texFetchAt(d, texIndex(p, int2(asuint(d.yz)), region));
 }
 
 float2 texBufSize(uint slot)
@@ -132,15 +132,26 @@ float2 texBufSize(uint slot)
 
 float4 texReadBuf(uint slot, float2 uv)
 {
-    float2 size = texBufSize(slot);
-    float2 p = float2(uv.x, 1.0 - uv.y) * size - 0.5;
+    float4 d = gU[slot];
+    uint flags = asuint(d.w);
+    int2 n = int2(asuint(d.yz));
+    bool region = (flags & 2u) != 0;
+    float4 place = float4(0.0, 0.0, float2(n));
+    if (region)
+        place = gU[flags >> 8];
+    float2 p = float2(uv.x, 1.0 - uv.y) * place.zw - 0.5;
+    int2 origin = int2(place.xy);
+    // On a texel's centre to within float rounding, as a pass reading its own texel is: one fetch instead of a blend of four.
+    float2 nearest = round(p);
+    if (all(abs(p - nearest) < place.zw * max(abs(uv), 1.0) * 5e-7))
+        return texFetchAt(d, texIndex(int2(nearest) - origin, n, region));
     float2 f = floor(p);
     float2 t = p - f;
-    int2 i = int2(f);
-    float4 a = texFetchBuf(slot, i);
-    float4 b = texFetchBuf(slot, i + int2(1, 0));
-    float4 c = texFetchBuf(slot, i + int2(0, 1));
-    float4 e = texFetchBuf(slot, i + int2(1, 1));
+    int2 i = int2(f) - origin;
+    float4 a = texFetchAt(d, texIndex(i, n, region));
+    float4 b = texFetchAt(d, texIndex(i + int2(1, 0), n, region));
+    float4 c = texFetchAt(d, texIndex(i + int2(0, 1), n, region));
+    float4 e = texFetchAt(d, texIndex(i + int2(1, 1), n, region));
     return lerp(lerp(a, b, t.x), lerp(c, e, t.x), t.y);
 }
 )");
@@ -218,6 +229,16 @@ void installStopHook()
     std::call_once(once, [] { Renderer::get().addStopHook([](VulkanContext& vk) { releaseShared(vk); }); });
 }
 } // namespace
+
+void releaseCompiled()
+{
+    {
+        Shared& s = shared();
+        std::scoped_lock lock(s.mutex);
+        s.spirv.clear();
+    }
+    tex::slangrt::releaseIdleSessions();
+}
 
 // Leaked on purpose: evaluators may be dropped during static destruction.
 Shared& shared()
@@ -613,8 +634,8 @@ std::string Evaluator::setPlan(Plan plan, Inputs inputs, std::vector<StoreTarget
                 if (g->second->width() < plan.width || g->second->height() < plan.height)
                     size = {g->second->width(), g->second->height()};
             }
-            else if (auto c = inputs.cpuExternals.find(b.name); c != inputs.cpuExternals.end() && c->second.width > 0)
-                size = {c->second.width, c->second.height};
+            else if (auto c = inputs.cpuExternals.find(b.name); c != inputs.cpuExternals.end() && c->second && c->second->width > 0)
+                size = {c->second->width, c->second->height};
         }
         if (size.first < 1 || size.second < 1)
             size = {plan.width, plan.height};
@@ -648,47 +669,32 @@ std::string Evaluator::setPlan(Plan plan, Inputs inputs, std::vector<StoreTarget
 
     prep->pagePass.assign(plan.passes.size(), 0);
     prep->regionExternal.assign(plan.buffers.size(), 0);
+    prep->pageMargin.assign(plan.buffers.size(), 0);
+    prep->pageHalf.assign(plan.buffers.size(), 0);
     if (inputs.pages)
     {
         if (!prep->gpuForm)
             return "the plan's passes can't run per page";
         if (!stores.empty())
             return "a pages plan has no stores";
-        std::vector<int> readers(plan.buffers.size(), 0);
-        for (const Pass& p : plan.passes)
-            for (int r : p.reads)
-                ++readers[size_t(r)];
-        for (size_t i = 0; i < plan.passes.size(); ++i)
-        {
-            const Pass& p = plan.passes[i];
-            prep->pagePass[i] = p.kind == PassKind::Fused && plan.buffers[size_t(p.output)].kind == BufferKind::Output && readers[size_t(p.output)] == 0;
-        }
-        // An External every reader of is a page pass reading it at its own uv.
-        for (const BufferDesc& b : plan.buffers)
-        {
-            if (b.kind != BufferKind::External)
-                continue;
-            bool region = readers[size_t(b.id)] > 0;
-            for (size_t i = 0; i < plan.passes.size() && region; ++i)
-            {
-                const Pass& p = plan.passes[i];
-                if (std::find(p.reads.begin(), p.reads.end(), b.id) == p.reads.end())
-                    continue;
-                region = prep->pagePass[i] && std::find(p.local.begin(), p.local.end(), b.id) != p.local.end();
-            }
-            prep->regionExternal[size_t(b.id)] = region;
-        }
+        PageSplit split = splitPages(plan, inputs.pagesAtPlanSize);
+        prep->pagePass = std::move(split.pass);
+        prep->regionExternal = std::move(split.external);
+        prep->pageMargin = std::move(split.margin);
         for (size_t b = 0; b < plan.buffers.size(); ++b)
             if (prep->regionExternal[b])
             {
                 prep->sizes[b] = {1, 1};
                 prep->half[b] = 0;
+                prep->pageHalf[b] = inputs.halfRegions.contains(plan.buffers[b].name) && plan.buffers[b].format != "rgba32f";
             }
         for (size_t i = 0; i < plan.passes.size(); ++i)
             if (prep->pagePass[i])
             {
-                prep->sizes[size_t(plan.passes[i].output)] = {1, 1};
-                prep->half[size_t(plan.passes[i].output)] = 0;
+                const size_t out = size_t(plan.passes[i].output);
+                prep->pageHalf[out] = prep->half[out];
+                prep->sizes[out] = {1, 1};
+                prep->half[out] = 0;
             }
     }
 
@@ -788,7 +794,8 @@ bool Evaluator::step(VulkanContext& vk, double budgetMs)
             st.refresh = true;
         }
     }
-    if (st.cur && st.refresh.exchange(false))
+    // Once what is running has finished: starting over for each of a stroke's changes would never finish on a slow GPU.
+    if (st.cur && !st.anyWork() && st.regionQueue.empty() && st.refresh.exchange(false))
         st.markExternals();
     auto pendingNow = [&] {
         std::scoped_lock lock(st.mutex);
@@ -798,12 +805,14 @@ bool Evaluator::step(VulkanContext& vk, double budgetMs)
         st.nextRegion();
     if (!st.cur || !st.anyWork())
     {
+        st.wholeMade = st.cur != nullptr && !st.trimmed && st.arena.buffer;
         st.done = !pendingNow();
         return st.done;
     }
     if (st.trimmed)
     {
         st.dirtyAll();
+        st.maskPages();
         st.trimmed = false;
     }
     st.allocate(vk);
@@ -846,12 +855,28 @@ bool Evaluator::step(VulkanContext& vk, double budgetMs)
 bool Evaluator::trim(VulkanContext& vk)
 {
     State& st = *m;
-    if (!idle() || !st.cur || st.cur->inputs.pages || !st.arena.buffer)
+    if (!idle() || !st.cur || !st.arena.buffer)
         return false;
     st.freeDevice(vk);
     st.trimmed = true;
     st.arenaFresh = true;
     return true;
+}
+
+void Evaluator::release(VulkanContext& vk)
+{
+    m->release(vk);
+    m->wholeMade = false;
+}
+
+void Evaluator::wake()
+{
+    if (!m->trimmed)
+        return;
+    m->wholeMade = false;
+    m->dirtyAll();
+    m->maskPages();
+    m->done = false;
 }
 
 void Evaluator::setExternals(std::map<std::string, GpuImageRef> externals)
@@ -1132,6 +1157,9 @@ void recordCpuRegion(VulkanContext& vk, VkCommandBuffer cmd, const image::Image*
     dispatchLinear(cmd, count);
 }
 
+/** A slice of an evaluation nothing on screen waits for: short while a stroke paints, so its dabs don't queue behind it. */
+double backgroundSliceMs() { return paint::strokeRecent() ? 3.0 : 40.0; }
+
 /**
  * Runs a plan whose outputs don't fit one GPU buffer as virtual texture pages do: everything but the final output passes
  * at the plan's size, those page by page into host memory. Throws ArenaTooLarge when even that doesn't fit.
@@ -1171,7 +1199,7 @@ void evaluatePaged(const Plan& part, const tex::EvalOptions& options, uint64_t m
     Evaluator ev;
     if (std::string err = ev.setPlan(part, std::move(in)); !err.empty())
         throw std::runtime_error(err);
-    r.runTask([&ev](VulkanContext& vk) { return ev.step(vk) || ev.pagesReady(); }).get();
+    r.runTask([&ev](VulkanContext& vk) { return ev.step(vk, backgroundSliceMs()) || ev.pagesReady(); }).get();
 
     const int W = part.width, H = part.height;
     std::vector<PageLayer> layers;
@@ -1202,15 +1230,16 @@ void evaluatePaged(const Plan& part, const tex::EvalOptions& options, uint64_t m
     // Unpainted paint channels read as the CPU evaluator reads them: masks 1, the rest 0.
     static const image::Image kZero{1, 1, {0.0f, 0.0f, 0.0f, 0.0f}, {}}, kOne{1, 1, {1.0f, 1.0f, 1.0f, 1.0f}, {}};
     std::vector<compute::Buffer>* temps = nullptr;
-    const RegionLoader load = [&](VulkanContext& vk, VkCommandBuffer cmd, const std::string& name, int lw, int lh, const std::array<int, 4>& rect,
-                                  VkDeviceAddress dst, uint32_t stride) {
+    RegionSource load;
+    load.load = [&](VulkanContext& vk, VkCommandBuffer cmd, const Region& r) {
+        const std::string& name = r.name;
         const image::Image* img = nullptr;
         std::string channel;
-        if (auto it = options.externals.find(name); it != options.externals.end() && it->second.width > 0)
-            img = &it->second;
+        if (auto it = options.externals.find(name); it != options.externals.end() && it->second && it->second->width > 0)
+            img = it->second.get();
         else if (tex::paint::parseExternalName(name, nullptr, &channel))
             img = channel == tex::paint::kMaskChannel ? &kOne : &kZero;
-        recordCpuRegion(vk, cmd, img, options.uvOffset, lw, lh, rect, dst, stride, *temps);
+        recordCpuRegion(vk, cmd, img, options.uvOffset, r.levelWidth, r.levelHeight, r.rect, r.dst, r.stride, *temps);
         return true;
     };
 
@@ -1308,7 +1337,7 @@ void evaluateGroup(const Plan& plan, const tex::EvalOptions& options, std::span<
         throw std::runtime_error(err);
     try
     {
-        Renderer::get().runTask([&ev](VulkanContext& vk) { return ev.step(vk); }).get();
+        Renderer::get().runTask([&ev](VulkanContext& vk) { return ev.step(vk, backgroundSliceMs()); }).get();
     }
     catch (const ArenaTooLarge&)
     {
@@ -1362,32 +1391,100 @@ tex::EvalResult evaluate(const Plan& plan, const tex::EvalOptions& options, uint
     return result;
 }
 
-std::set<std::string> wholeExternals(const Plan& plan)
+PageSplit splitPages(const Plan& plan, bool atPlanSize)
 {
-    std::vector<int> readers(plan.buffers.size(), 0);
-    for (const Pass& p : plan.passes)
-        for (int r : p.reads)
-            ++readers[size_t(r)];
-    std::set<std::string> out;
-    for (const BufferDesc& b : plan.buffers)
+    PageSplit out;
+    out.pass.assign(plan.passes.size(), 0);
+    out.external.assign(plan.buffers.size(), 0);
+    out.margin.assign(plan.buffers.size(), 0);
+    std::vector<std::vector<size_t>> readers(plan.buffers.size());
+    for (size_t i = 0; i < plan.passes.size(); ++i)
     {
-        if (b.kind != BufferKind::External)
-            continue;
-        for (const Pass& p : plan.passes)
+        for (int r : plan.passes[i].reads)
+            readers[size_t(r)].push_back(i);
+        for (const auto& [id, r] : plan.passes[i].inputBuffers)
+            readers[size_t(r)].push_back(i);
+    }
+    // The margin a buffer needs for one reader, or -1 when that reader needs the whole buffer.
+    auto marginFor = [&](int b, size_t reader) {
+        const Pass& p = plan.passes[reader];
+        if (!out.pass[reader])
+            return -1;
+        const int around = out.margin[size_t(p.output)];
+        if (std::find(p.local.begin(), p.local.end(), b) != p.local.end())
+            return around + int(kPageMargin);
+        if (auto it = p.reach.find(b); atPlanSize && it != p.reach.end() && around + it->second <= kMaxPageMargin)
+            return around + it->second + int(kPageMargin);
+        return -1;
+    };
+    // Every reader of b in pages: the widest margin, else -1.
+    auto pageMargin = [&](int b) {
+        int margin = 0;
+        for (size_t r : readers[size_t(b)])
         {
-            if (std::find(p.reads.begin(), p.reads.end(), b.id) == p.reads.end())
-                continue;
-            const bool page = p.kind == PassKind::Fused && plan.buffers[size_t(p.output)].kind == BufferKind::Output && readers[size_t(p.output)] == 0;
-            if (!page || std::find(p.local.begin(), p.local.end(), b.id) == p.local.end())
-                out.insert(b.name);
+            const int m = marginFor(b, r);
+            if (m < 0)
+                return -1;
+            margin = std::max(margin, m);
+        }
+        return margin;
+    };
+    // Passes run in order, so from the last one back every reader of an output is decided before its writer.
+    for (size_t i = plan.passes.size(); i-- > 0;)
+    {
+        const Pass& p = plan.passes[i];
+        const BufferDesc& b = plan.buffers[size_t(p.output)];
+        if (p.kind != PassKind::Fused || (b.kind != BufferKind::Output && readers[size_t(p.output)].empty()))
+            continue;
+        // A node at a size of its own is resampled by what reads it: that needs its whole buffer.
+        if (b.kind != BufferKind::Output && b.width > 0 && (b.width != plan.width || b.height != plan.height))
+            continue;
+        if (const int m = pageMargin(p.output); m >= 0)
+        {
+            out.pass[i] = 1;
+            out.margin[size_t(p.output)] = m;
         }
     }
+    for (const BufferDesc& b : plan.buffers)
+        if (b.kind == BufferKind::External && !readers[size_t(b.id)].empty())
+            if (const int m = pageMargin(b.id); m >= 0)
+            {
+                out.external[size_t(b.id)] = 1;
+                out.margin[size_t(b.id)] = m;
+            }
     return out;
 }
 
-bool recordImageRegion(VulkanContext& vk, VkCommandBuffer cmd, const GpuImageRef& image, int levelWidth, int levelHeight, const std::array<int, 4>& rect,
-                       VkDeviceAddress dst, uint32_t dstStride, std::vector<compute::Buffer>& temps)
+std::set<std::string> wholeExternals(const Plan& plan, bool atPlanSize)
 {
+    const PageSplit split = splitPages(plan, atPlanSize);
+    std::set<std::string> out;
+    for (const Pass& p : plan.passes)
+        for (int r : p.reads)
+            if (plan.buffers[size_t(r)].kind == BufferKind::External && !split.external[size_t(r)])
+                out.insert(plan.buffers[size_t(r)].name);
+    return out;
+}
+
+void recordUvRegion(VulkanContext& vk, VkCommandBuffer cmd, const float uvOffset[2], const Region& region)
+{
+    const std::array<int, 4>& rect = region.rect;
+    const int levelWidth = region.levelWidth, levelHeight = region.levelHeight;
+    const uint32_t w = uint32_t(std::max(rect[2] - rect[0], 0)), h = uint32_t(std::max(rect[3] - rect[1], 0));
+    VkPipelineLayout layout;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, kernel(vk, "tex_uvfill.spv", "texUvFillCS", sizeof(UvPush), layout));
+    const float lw = float(std::max(levelWidth, 1)), lh = float(std::max(levelHeight, 1));
+    const UvPush push{region.dst, w, h, uvOffset[0] + float(rect[0]) / lw, uvOffset[1] - float(rect[1]) / lh, region.half ? 1u : 0u, uint32_t(lw), uint32_t(lh), 0};
+    vkCmdPushConstants(cmd, layout, kCompute, 0, sizeof(push), &push);
+    vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
+}
+
+bool recordImageRegion(VulkanContext& vk, VkCommandBuffer cmd, const GpuImageRef& image, const Region& region, std::vector<compute::Buffer>& temps)
+{
+    const std::array<int, 4>& rect = region.rect;
+    int levelWidth = region.levelWidth, levelHeight = region.levelHeight;
+    const VkDeviceAddress dst = region.dst;
+    const uint32_t dstStride = region.stride;
     const int w = rect[2] - rect[0], h = rect[3] - rect[1];
     if (!image || w <= 0 || h <= 0)
         return false;
@@ -1422,7 +1519,7 @@ bool recordImageRegion(VulkanContext& vk, VkCommandBuffer cmd, const GpuImageRef
                     uint32_t(sh),
                     {sx, sy},
                     {float(rect[0]) * sx - float(src[0]), float(rect[1]) * sy - float(src[1])},
-                    0,
+                    region.half ? 1u : 0u,
                     0};
     VkPipelineLayout layout;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, kernel(vk, "tex_decode.spv", "texDecodeCS", sizeof(DecodePush), layout));

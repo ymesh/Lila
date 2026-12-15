@@ -5,18 +5,39 @@
 #include "SettlementTerrain.h"
 #include "Generators.h"
 
+#include <lila/Events.h>
 #include <lila/Extension.h>
 #include <lila/GeometryNodes.h>
+#include <lila/Graph.h>
 #include <lila/Log.h>
 #include <lila/Profile.h>
+#include <lila/SceneFile.h>
 
 #include <algorithm>
 #include <cstring>
 #include <deque>
 #include <map>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
+#include <thread>
+
+#include <zstd.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace lila;
 
@@ -181,13 +202,189 @@ uint64_t execKey(ExecContext& c, const Site& site, double planeY)
 /** Each node's last meshes by execKey: a terrain whose paint or masks changed (not its shape) gives the same settlement. */
 struct ExecCache
 {
+    struct Entry
+    {
+        uint64_t key = 0;
+        uint64_t fileKey = 0; // the key of its file in a saved scene's cache: execKey, the parts made, this build
+        Parts parts;
+        GeometryPtr joined;
+    };
     std::mutex lock;
-    std::map<uint64_t, std::pair<uint64_t, std::pair<Parts, GeometryPtr>>> entries; // by node: key, parts, joined geometry
+    std::map<uint64_t, Entry> entries; // by node
 };
 ExecCache& execCache()
 {
     static ExecCache c;
     return c;
+}
+
+/** The Settlement module on disk (file, size, time): meshes a different build of it made are not trusted. */
+uint64_t buildId()
+{
+    static const uint64_t id = [] {
+        std::string who = "settlement";
+#ifdef _WIN32
+        HMODULE self = nullptr;
+        wchar_t file[MAX_PATH] = {};
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCWSTR>(&buildId), &self) &&
+            GetModuleFileNameW(self, file, MAX_PATH))
+        {
+            std::error_code ec;
+            const std::filesystem::path p(file);
+            who += "|" + p.filename().string() + "|" + std::to_string(std::filesystem::file_size(p, ec)) + "|" +
+                   std::to_string(std::filesystem::last_write_time(p, ec).time_since_epoch().count());
+        }
+#endif
+        return uint64_t(std::hash<std::string>{}(who));
+    }();
+    return id;
+}
+
+/**
+ * A saved scene keeps its settlements' meshes beside it, one file per settlement named by its key, so opening it again
+ * reads them instead of laying the town out again.
+ */
+std::filesystem::path diskCacheDir(const std::filesystem::path& sceneFile) { return sceneFile.parent_path() / (sceneFile.stem().string() + "_cache") / "settlement"; }
+std::filesystem::path diskCacheFile(const std::filesystem::path& sceneFile, uint64_t fileKey)
+{
+    return diskCacheDir(sceneFile) / std::format("{:016x}.bin", fileKey);
+}
+
+constexpr const char* kPartNames[] = {"streets", "lots", "buildings", "water", "levels", "ground"};
+/** A cache file: this magic, the raw size, then the parts as CBOR (gn::toBytes), zstd compressed. */
+constexpr char kCacheMagic[8] = {'L', 'I', 'L', 'A', 'S', 'T', 'L', '1'};
+GeometryPtr& partOf(Parts& p, size_t k)
+{
+    GeometryPtr* all[] = {&p.streets, &p.lots, &p.buildings, &p.water, &p.levels, &p.ground};
+    return *all[k];
+}
+
+/** The meshes the scene being opened saved for fileKey, if it did. */
+std::optional<ExecCache::Entry> readDiskCache(uint64_t fileKey)
+{
+    LILA_ZONE();
+
+    const std::filesystem::path& sceneFile = lila::io::loadingPath();
+    if (sceneFile.empty())
+        return std::nullopt;
+    const std::filesystem::path file = diskCacheFile(sceneFile, fileKey);
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec))
+        return std::nullopt;
+    try
+    {
+        std::ifstream f(file, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        uint64_t rawSize = 0;
+        if (bytes.size() < 16 || std::memcmp(bytes.data(), kCacheMagic, 8) != 0)
+            throw std::runtime_error("it is not a settlement cache");
+        std::memcpy(&rawSize, bytes.data() + 8, 8);
+        std::vector<uint8_t> raw(rawSize);
+        const size_t n = ZSTD_decompress(raw.data(), raw.size(), bytes.data() + 16, bytes.size() - 16);
+        if (ZSTD_isError(n) || n != raw.size())
+            throw std::runtime_error("it is damaged");
+        const json doc = gn::fromBytes(raw);
+        if (doc.value("key", uint64_t(0)) != fileKey)
+            throw std::runtime_error("it holds another settlement");
+        ExecCache::Entry e;
+        e.fileKey = fileKey;
+        for (size_t k = 0; k < std::size(kPartNames); ++k)
+            partOf(e.parts, k) = gn::geometryFromJson(doc.at("parts").at(kPartNames[k]));
+        return e;
+    }
+    catch (const std::exception& ex)
+    {
+        lila::log::info("Settlement: {} can't be read ({}), so the settlement is laid out again", file.generic_string(), ex.what());
+        return std::nullopt;
+    }
+}
+
+/** The cache write that follows a save. Its code is this library's, so it is joined before Settlement unloads. */
+std::mutex gWriterMutex;
+struct Writer : std::thread
+{
+    using std::thread::operator=;
+    ~Writer()
+    {
+        if (joinable())
+            join();
+    }
+} gWriter;
+
+/** Writes the meshes of the saved scene's settlements that its cache lacks, and drops files no settlement of it uses. */
+void writeDiskCache(const std::filesystem::path& sceneFile)
+{
+    LILA_ZONE();
+
+    std::vector<ExecCache::Entry> live;
+    {
+        ExecCache& cache = execCache();
+        std::lock_guard lock(cache.lock);
+        const scene::Graph& g = scene::Graph::current();
+        for (const auto& [owner, e] : cache.entries)
+            if (g.node(scene::NodeId(owner)))
+                live.push_back(e);
+    }
+    const std::filesystem::path dir = diskCacheDir(sceneFile);
+    std::error_code ec;
+    std::set<std::filesystem::path> keep;
+    for (const ExecCache::Entry& e : live)
+        keep.insert(diskCacheFile(sceneFile, e.fileKey).filename());
+    if (std::filesystem::is_directory(dir, ec))
+        for (const auto& f : std::filesystem::directory_iterator(dir, ec))
+            if (f.path().extension() == ".bin" && !keep.contains(f.path().filename()))
+                std::filesystem::remove(f.path(), ec);
+    std::erase_if(live, [&](const ExecCache::Entry& e) { return std::filesystem::exists(diskCacheFile(sceneFile, e.fileKey), ec); });
+    if (live.empty())
+        return;
+    std::lock_guard lock(gWriterMutex);
+    if (gWriter.joinable())
+        gWriter.join();
+    // The meshes are immutable and shared, so encoding them runs while the user carries on.
+    gWriter = std::thread([sceneFile, live = std::move(live)] {
+        for (const ExecCache::Entry& e : live)
+        {
+            const std::filesystem::path file = diskCacheFile(sceneFile, e.fileKey);
+            try
+            {
+                json parts = json::object();
+                for (size_t k = 0; k < std::size(kPartNames); ++k)
+                {
+                    Parts p = e.parts;
+                    const GeometryPtr& part = partOf(p, k);
+                    parts[kPartNames[k]] = part ? gn::geometryToJson(*part) : json::object();
+                }
+                const std::vector<uint8_t> raw = gn::toBytes({{"key", e.fileKey}, {"parts", std::move(parts)}});
+                ZSTD_CCtx* z = ZSTD_createCCtx();
+                ZSTD_CCtx_setParameter(z, ZSTD_c_compressionLevel, 3);
+                ZSTD_CCtx_setParameter(z, ZSTD_c_nbWorkers, int(std::max(1u, std::thread::hardware_concurrency() / 2)));
+                std::string bytes(16 + ZSTD_compressBound(raw.size()), '\0');
+                const size_t n = ZSTD_compress2(z, bytes.data() + 16, bytes.size() - 16, raw.data(), raw.size());
+                ZSTD_freeCCtx(z);
+                if (ZSTD_isError(n))
+                    throw std::runtime_error(ZSTD_getErrorName(n));
+                std::memcpy(bytes.data(), kCacheMagic, 8);
+                const uint64_t rawSize = raw.size();
+                std::memcpy(bytes.data() + 8, &rawSize, 8);
+                bytes.resize(16 + n);
+                std::filesystem::create_directories(file.parent_path());
+                std::filesystem::path temp = file;
+                temp += ".tmp";
+                {
+                    std::ofstream f(temp, std::ios::binary | std::ios::trunc);
+                    f.write(bytes.data(), std::streamsize(bytes.size()));
+                    if (!f)
+                        throw std::runtime_error("can't write it");
+                }
+                std::filesystem::rename(temp, file);
+            }
+            catch (const std::exception& ex)
+            {
+                lila::log::warn("Settlement: the settlement cache {} wasn't written ({}); the scene opens without it", file.generic_string(), ex.what());
+            }
+        }
+    });
 }
 
 void settlementExec(ExecContext& c)
@@ -198,23 +395,59 @@ void settlementExec(ExecContext& c)
     Site site = siteFrom(*c.geometry("site"), &planeY);
     site.size = std::max(100.0, c.f("size"));
     const uint64_t key = execKey(c, site, planeY);
+    // Parts neither shown nor wired on are not made: a city's lots, footprints and ground are millions of points.
+    auto wired = [&](const char* socket) {
+        return std::ranges::any_of(c.group.links, [&](const gn::GLink& k) { return k.fromNode == c.node.name && k.fromSocket == socket; });
+    };
+    OutputOptions out;
+    out.ground = c.b("showGround") || wired("ground");
+    out.lots = c.b("showLots") || wired("lots");
+    out.envelopes = c.b("showBuildings") || wired("buildings");
+    const uint64_t fileKey = mixKey(mixKey(key, uint64_t(out.ground) | uint64_t(out.lots) << 1 | uint64_t(out.envelopes) << 2), buildId());
+    auto send = [&](const Parts& parts, const GeometryPtr& joined) {
+        c.out("streets", parts.streets);
+        c.out("lots", parts.lots);
+        c.out("buildings", parts.buildings);
+        c.out("water", parts.water);
+        c.out("levels", parts.levels);
+        c.out("ground", parts.ground);
+        c.out("geometry", joined);
+    };
     {
         ExecCache& cache = execCache();
         std::lock_guard lock(cache.lock);
-        for (const auto& [owner, entry] : cache.entries)
-            if (owner == c.env.owner && entry.first == key)
-            {
-                const auto& made = entry.second;
-                const Parts& parts = made.first;
-                c.out("streets", parts.streets);
-                c.out("lots", parts.lots);
-                c.out("buildings", parts.buildings);
-                c.out("water", parts.water);
-                c.out("levels", parts.levels);
-                c.out("ground", parts.ground);
-                c.out("geometry", made.second);
-                return;
-            }
+        if (const auto it = cache.entries.find(c.env.owner); it != cache.entries.end() && it->second.key == key)
+        {
+            send(it->second.parts, it->second.joined);
+            return;
+        }
+    }
+    // The parts the settlement shows, as one geometry.
+    auto joinShown = [&](const Parts& parts) {
+        std::vector<GeometryPtr> shown;
+        if (c.b("showStreets"))
+        {
+            shown.push_back(parts.streets);
+            shown.push_back(parts.water);
+            shown.push_back(parts.levels);
+        }
+        if (c.b("showGround"))
+            shown.push_back(parts.ground);
+        if (c.b("showLots"))
+            shown.push_back(parts.lots);
+        if (c.b("showBuildings"))
+            shown.push_back(parts.buildings);
+        return gn::makeGeometry(gn::join(shown));
+    };
+    if (std::optional<ExecCache::Entry> saved = readDiskCache(fileKey))
+    {
+        saved->key = key;
+        saved->joined = joinShown(saved->parts);
+        send(saved->parts, saved->joined);
+        ExecCache& cache = execCache();
+        std::lock_guard lock(cache.lock);
+        cache.entries[c.env.owner] = std::move(*saved);
+        return;
     }
     Options o;
     try
@@ -238,14 +471,6 @@ void settlementExec(ExecContext& c)
     {
         throw gn::ExecError(std::string("Settlement: ") + e.what());
     }
-    // Parts neither shown nor wired on are not made: a city's lots, footprints and ground are millions of points.
-    auto wired = [&](const char* socket) {
-        return std::ranges::any_of(c.group.links, [&](const gn::GLink& k) { return k.fromNode == c.node.name && k.fromSocket == socket; });
-    };
-    OutputOptions out;
-    out.ground = c.b("showGround") || wired("ground");
-    out.lots = c.b("showLots") || wired("lots");
-    out.envelopes = c.b("showBuildings") || wired("buildings");
     const Parts parts = toGeometry(l, ground, out);
     c.out("streets", parts.streets);
     c.out("lots", parts.lots);
@@ -253,24 +478,11 @@ void settlementExec(ExecContext& c)
     c.out("water", parts.water);
     c.out("levels", parts.levels);
     c.out("ground", parts.ground);
-    std::vector<GeometryPtr> shown;
-    if (c.b("showStreets"))
-    {
-        shown.push_back(parts.streets);
-        shown.push_back(parts.water);
-        shown.push_back(parts.levels);
-    }
-    if (c.b("showGround"))
-        shown.push_back(parts.ground);
-    if (c.b("showLots"))
-        shown.push_back(parts.lots);
-    if (c.b("showBuildings"))
-        shown.push_back(parts.buildings);
-    const GeometryPtr joined = gn::makeGeometry(gn::join(shown));
+    const GeometryPtr joined = joinShown(parts);
     c.out("geometry", joined);
     ExecCache& cache = execCache();
     std::lock_guard lock(cache.lock);
-    cache.entries[c.env.owner] = {key, {parts, joined}};
+    cache.entries[c.env.owner] = {key, fileKey, parts, joined};
     // Nodes deleted since leave entries behind: the oldest ids go first.
     while (cache.entries.size() > 16)
         cache.entries.erase(cache.entries.begin());
@@ -286,22 +498,22 @@ gn::NodeDecl settlementDecl()
         .type = "Settlement",
         .label = "Settlement",
         .category = "Settlement",
-        .doc = "Lays out a settlement inside an outline: arterial roads routed over the ground from the centre to gates and "
-               "attractors, streets grown, gridded or ringed by the profile's pattern, blocks between them, lots along the "
-               "streets and a building envelope on each lot (the space a building may fill: footprint, floors, height, roof). "
-               "Exclusions (closed loops with int edge attribute exclude, or in edits) stay clear of all of it; edits add "
-               "streets and routes, routed over the ground or across the walkable mesh. "
+        .doc = "Lays out a settlement inside an outline. Arterial roads run over the ground from the centre to gates and "
+               "attractors, and streets are grown, gridded or ringed by the profile's pattern. Blocks fill the space between "
+               "streets. Lots line the streets, and each lot has a building envelope (the space a building may fill, with its "
+               "footprint, floors, height and roof). Exclusions (closed loops with int edge attribute exclude, or in edits) "
+               "are left empty. Edits add streets and routes, which go over the ground or across the walkable mesh. "
                "Streets are carriageway and sidewalk strips with face attributes street, class (0 arterial, 1 collector, 2 local, "
                "3 alley, 4 path), path (the edit id, -1 when generated) and material (asphalt, sidewalk, earth, paving or concrete "
-               "slots); ground is each block's yards, park or square and the lots that show their own ground (vacant lots, works "
-               "yards, fields, graveyards), face attributes block and material; lots are "
-               "outlines with an edge attribute lot; envelopes are closed volumes with face attributes lot, use (0 residential, "
-               "1 commercial, 2 civic), floors and part (0 wall, 1 roof, 2 floor). Curves carry the centrelines, lot outlines "
+               "slots). Ground is each block's yards, park or square and the lots that show their own ground (vacant lots, works "
+               "yards, fields, graveyards). It has face attributes block and material. Lots are "
+               "outlines with an edge attribute lot. Envelopes are closed volumes with face attributes lot, use (0 residential, "
+               "1 commercial, 2 civic), floors and part (0 wall, 1 roof, 2 floor). Curves has the centrelines, lot outlines "
                "and footprints. Lengths are cm, Y up.",
         .sockets = {.inputs = {geoSocket("site", "Outline (the largest closed curve or loose-edge loop), fixed streets (open lines) "
                                                  "and points (the first is the centre, the rest attractors main roads run to). Loose "
-                                                 "edges with int attribute road are main roads arriving from outside; with int "
-                                                 "attribute water they are rivers, float attribute width their width; loops with "
+                                                 "edges with int attribute road are main roads arriving from outside. With int "
+                                                 "attribute water they are rivers, and float attribute width is their width. Loops with "
                                                  "int attribute exclude are exclusions."),
                                geoSocket("ground", "Mesh the settlement stands on. Empty for flat ground at the site's height."),
                                in("profile", Socket::String, "medievalTown", "Style: " + profiles + "."),
@@ -333,8 +545,8 @@ gn::NodeDecl settlementDecl()
                                 geoSocket("buildings", "Building envelopes as closed meshes, footprints as closed curves."),
                                 geoSocket("water", "River ribbons."),
                                 geoSocket("ground", "Ground of blocks and lots: yards, parks, squares, vacant lots, works yards."),
-                                geoSocket("levels", "Levels above the ground as curves: deck streets and outlines, elevated roads, ramps, "
-                                                    "skybridges and air lanes, with class, layer and kind (0 deck, 1 elevated, 2 ramp, "
+                                geoSocket("levels", "Levels above the ground as curves. They are deck streets and outlines, elevated roads, ramps, "
+                                                    "skybridges and air lanes. Their attributes are class, layer and kind (0 deck, 1 elevated, 2 ramp, "
                                                     "3 skybridge, 4 air, 5 deck outline).")}},
         .exec = settlementExec,
     };
@@ -585,8 +797,21 @@ Parts toGeometry(const Layout& l, const Ground& ground, const OutputOptions& o)
             pack(geo::Mesh(), std::move(levels)), pack(std::move(meshes.ground), gn::CurveSet())};
 }
 
-bool registerNodes(ext::Context& ctx) { return gn::registerDecl(ctx, settlementDecl()) != nullptr; }
+bool registerNodes(ext::Context& ctx)
+{
+    lila::events::subscribe(lila::events::Event::SceneSaved, [](const lila::events::EventData& e) { writeDiskCache(e.path); }, "Settlement");
+    return gn::registerDecl(ctx, settlementDecl()) != nullptr;
+}
+
+void joinDiskCacheWriter()
+{
+    std::lock_guard lock(gWriterMutex);
+    if (gWriter.joinable())
+        gWriter.join();
+}
 } // namespace settlement
+
+LILA_EXTENSION_EXPORT void lilaExtensionUninit(lila::ext::Context&) { settlement::joinDiskCacheWriter(); }
 
 LILA_EXTENSION_EXPORT int lilaExtensionInit(lila::ext::Context& ctx)
 {

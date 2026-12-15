@@ -419,6 +419,17 @@ public:
             saveDrawHair();
         });
         options->addWidget(reset);
+        // Whole-groom steps, the same on both pages.
+        auto* hair = new QWidget(this);
+        std::vector<QWidget*> hairTiles = {controls::tile("groom.settle", "arrow-bar-to-down", hair, "Settle All"),
+                                           controls::tile("groom.colliders", "shield", hair, "Colliders"),
+                                           controls::tile("groom.shell", "blob", hair, "Shell"),
+                                           controls::tile("groom.stylizedHair", "feather", hair, "Stylized")};
+        auto* hairGrid = controls::grid(hairTiles, 4, hair);
+        auto* hairLayout = new QVBoxLayout(hair);
+        hairLayout->setContentsMargins(0, 0, 0, 0);
+        hairLayout->addWidget(hairGrid);
+        v->addWidget(controls::section("Hair", hair, this, kSections));
         v->addWidget(controls::section("Options", optionsBox, this, kSections));
         v->addStretch(1);
 
@@ -584,7 +595,8 @@ public:
             const double dx = e->position().x() - mSizePress.x(), dy = mSizePress.y() - e->position().y();
             s.width = std::clamp(mSizeStart.first * std::pow(2.0, dx / 120.0), 0.05, 20.0);
             setSizingSecond(mSizeStart.second * std::pow(2.0, dy / 120.0));
-            saveDrawHair();
+            // Saving rebuilds the palette, too slow for every move: the cursor shows the size and the release saves it.
+            viewportTools::requestRedraw();
             return true;
         }
         if (!groomNode())
@@ -612,7 +624,7 @@ public:
         if (mSizing)
         {
             mSizing = false;
-            viewportTools::requestRedraw();
+            saveDrawHair();
             return true;
         }
         if (e->button() != Qt::LeftButton || !mStroking)
@@ -802,6 +814,21 @@ private:
         return mScalp.get();
     }
 
+    /** The groom's colliders in world space (a face modelled apart from the skull), or null without any. */
+    const groom::Surface* colliders()
+    {
+        Node* gr = groomNode();
+        const size_t key = gr ? groom::collidersKey(*gr) : 0;
+        if (key != mCollidersKey)
+        {
+            mCollidersKey = key;
+            mColliders.reset();
+            if (geo::Mesh m = gr ? groom::collidersMesh(*gr) : geo::Mesh(); m.numFaces() > 0)
+                mColliders = std::make_unique<groom::Surface>(std::move(m));
+        }
+        return mColliders.get();
+    }
+
     /** Where the stroke is at px: on the scalp lifted off it, else on the plane through the last point facing the view. */
     bool point(QPointF px, const ViewInfo& view, bool first, Point3& out)
     {
@@ -810,13 +837,20 @@ private:
         d = glm::normalize(d);
         const DrawHairSettings& s = drawHairSettings();
         const bool parting = s.mode == HairMode::Part;
+        std::optional<groom::Surface::Hit> hit;
         if (const groom::Surface* sc = scalp())
-            if (auto h = sc->raycast(o, d))
-            {
-                // The first point sits on the scalp: it is the root.
-                out = h->point + h->normal * (first || parting ? 0.0 : s.lift);
-                return true;
-            }
+            hit = sc->raycast(o, d);
+        // Past the root the stroke can run over the colliders too, whichever is nearer.
+        if (!first && !parting)
+            if (const groom::Surface* co = colliders())
+                if (auto h = co->raycast(o, d); h && (!hit || glm::dot(h->point - o, d) < glm::dot(hit->point - o, d)))
+                    hit = h;
+        if (hit)
+        {
+            // The first point sits on the scalp: it is the root.
+            out = hit->point + hit->normal * (first || parting ? 0.0 : s.lift);
+            return true;
+        }
         if (first || mStroke.empty())
             return false;
         // Off the edge of the head: keep drawing at the depth of the last point.
@@ -901,6 +935,8 @@ private:
     const geo::Mesh* mScalpMesh = nullptr;
     glm::dmat4 mScalpMatrix{0.0};
     std::unique_ptr<groom::Surface> mScalp;
+    size_t mCollidersKey = 0;
+    std::unique_ptr<groom::Surface> mColliders;
 };
 
 /** Where a guide's lock handles sit, world space: the width handle on its edge 40% along, the twist handle 85% along. */
@@ -1386,6 +1422,8 @@ QWidget* stackPanel(NodeId id)
     button("Draw", "Draw Hair tool: draw locks, braids, partings and presets on the scalp.", [] { viewportTools::activate("groom.drawHair"); });
     button("Settle", "Settle the guides under gravity onto the scalp and each other.", [path] { runUiWithOptions("groomSettle", argsCall({path})); });
     button("Shell", "One mesh over all the locks, ready for retopology.", [path] { runUiWithOptions("groomShell", argsCall({path})); });
+    button("Stylized", "The locks as an anime-style game mesh: shell or pieces, soft normals, toon material.",
+           [path] { runUiWithOptions("stylizedHair", argsCall({path})); });
     button("Save Preset", "Save the lock settings and styles, and optionally the guides, as a hairstyle preset.", [path] {
         bool ok = false;
         const QString name = QInputDialog::getText(QApplication::activeWindow(), "Save Hair Preset", "Name", QLineEdit::Normal, {}, &ok);
@@ -1508,7 +1546,7 @@ void registerGroomUi()
                   .label = "Draw Hair",
                   .category = "Groom",
                   .run = [] { viewportTools::activate("groom.drawHair"); },
-                  .doc = "Draws locks, braids, ropes and ringlets on the scalp with pen pressure as width, parts the hair, and places "
+                  .doc = "Draws locks, braids, ropes and ringlets on the scalp with pen pressure as width. It can also part the hair and place "
                          "ponytails, buns and bangs. Select a groom, or a mesh to start one on it.",
                   .python = "lila.ui.run_action(\"groom.drawHair\")"});
     actions::add({.id = "groom.create",
@@ -1525,6 +1563,22 @@ void registerGroomUi()
                   .python = ops::toPython("groomSettle", json::object()),
                   .command = "groomSettle",
                   .call = json::object()});
+    actions::add({.id = "groom.colliders",
+                  .label = "Hair Colliders",
+                  .category = "Groom",
+                  .doc = "Makes the selected meshes ones the groom's locks rest on and you draw over, such as a face modelled apart from the skull. Select the groom (its guides or locks) and the meshes.",
+                  .python = ops::toPython("groomColliders", json::object()),
+                  .command = "groomColliders",
+                  .call = json::object(),
+                  .keywords = {"collision", "collide", "face", "head", "separate mesh", "scalp", "body", "rest on"}});
+    actions::add({.id = "groom.stylizedHair",
+                  .label = "Stylized Hair Mesh",
+                  .category = "Groom",
+                  .doc = "Turns the selected groom's locks into an anime-style game mesh in one step: shell or pieces, hair UVs, soft normals, toon material, optional outline.",
+                  .python = ops::toPython("stylizedHair", json::object()),
+                  .command = "stylizedHair",
+                  .call = json::object(),
+                  .keywords = {"anime", "toon", "stylized", "hair mesh", "hair to mesh", "groom to mesh", "chibi", "cel", "guilty gear"}});
     actions::add({.id = "groom.shell",
                   .label = "Hair Shell",
                   .category = "Groom",
@@ -1596,8 +1650,8 @@ void registerGroomUi()
     actions::add({.id = "groom.sendToUnreal",
                   .label = "Send Groom to Unreal",
                   .category = "Groom",
-                  .doc = "Sends the selected groom to the connected Unreal editor as a groom asset with its guides and M_LilaHair, built on "
-                         "MF_LilaHair. Sending again reimports the same asset.",
+                  .doc = "Sends the selected groom to the connected Unreal editor as a groom asset with its guides and M_LilaHair (based on "
+                         "MF_LilaHair). Sending again reimports the same asset.",
                   .python = ops::toPython("unrealSendGroom", json::object()),
                   .command = "unrealSendGroom",
                   .call = json::object(),
@@ -1605,7 +1659,7 @@ void registerGroomUi()
     actions::add({.id = "groom.cards",
                   .label = "Hair Cards Preset",
                   .category = "Groom",
-                  .doc = "Gives the selected groom a Cards node set from a hero, mid or low preset; outCards holds the cards.",
+                  .doc = "Gives the selected groom a Cards node set from a hero, mid or low preset. outCards has the cards.",
                   .python = ops::toPython("groomCards", {{"lod", "mid"}}),
                   .command = "groomCards",
                   .call = json::object(),
@@ -1619,7 +1673,7 @@ void registerGroomUi()
                           if (!folder.isEmpty())
                               actions::runWithOptions("groomBakeCards", {{"folder", folder.toStdString()}});
                       },
-                  .doc = "Bakes the selected groom's cards into texture maps and an atlas in a folder; the cards keep their cells from it.",
+                  .doc = "Bakes the selected groom's cards into texture maps and an atlas in a folder. The cards keep their cells from it.",
                   .python = ops::toPython("groomBakeCards", {{"folder", "cards"}}),
                   .keywords = {"cards", "bake", "atlas", "textures", "groom"}});
 }

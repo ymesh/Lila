@@ -37,7 +37,7 @@ void buildNodes()
         .type = "CombineMatrix",
         .label = "Combine Matrix",
         .category = "Utilities",
-        .doc = "A 4x4 matrix from its sixteen values, column by column; the last column is the translation.",
+        .doc = "A 4x4 matrix from its sixteen values, column by column. The last column is the translation.",
         .sockets = {.inputs = cellsIn, .outputs = {fout("matrix", T::Matrix)}},
         .exec =
             [](ExecContext& c) {
@@ -84,7 +84,7 @@ void buildNodes()
         .type = "SeparateTransform",
         .label = "Separate Transform",
         .category = "Utilities",
-        .doc = "A transform matrix's translation, rotation and scale. Shear is lost; a mirrored matrix gives a negative X scale.",
+        .doc = "A transform matrix's translation, rotation and scale. Shear is lost. A mirrored matrix gives a negative X scale.",
         .sockets = {.inputs = {fin("transform", T::Matrix)},
                     .outputs = {fout("translation", T::Vector), fout("rotation", T::Rotation), fout("scale", T::Vector)}},
         .exec =
@@ -132,7 +132,7 @@ void mathNodes()
         .type = "MatrixDeterminant",
         .label = "Matrix Determinant",
         .category = "Utilities",
-        .doc = "How much the transform scales volume; negative when it mirrors.",
+        .doc = "How much the transform scales volume. It is negative when it mirrors.",
         .sockets = {.inputs = {fin("matrix", T::Matrix)}, .outputs = {fout("determinant", T::Float)}},
         .exec = [](ExecContext& c) { c.out("determinant", map<double, M4>(T::Float, [](const M4& x) { return glm::determinant(x); }, {c.field("matrix")})); },
     });
@@ -177,7 +177,7 @@ void addMatrixMode(const char* type, SocketDecl matrixInput, std::vector<std::st
         return;
     NodeDecl d = *base;
     d.props.insert(d.props.begin(), prop("mode", {"components", "matrix"}, "components",
-                                         "components: separate translation, rotation and scale; matrix: one transform matrix."));
+                                         "components is separate translation, rotation and scale. matrix is one transform matrix."));
     Sockets plain = d.sockets;
     d.dynamicSockets = [plain, matrixInput, components](const Group&, const GNode& n) {
         auto it = n.values.find("mode");
@@ -219,7 +219,7 @@ void transformModes()
                   [](ExecContext& c) {
                       c.out("vector", map<D3, D3, M4>(T::Vector, [](D3 p, const M4& m) { return D3(m * D4(p, 1.0)); }, {c.field("vector"), c.field("transform")}));
                   });
-    addMatrixMode("TransformDirection", fin("transform", T::Matrix, nullptr, Implicit::None, "The transform to apply; its translation is ignored."),
+    addMatrixMode("TransformDirection", fin("transform", T::Matrix, nullptr, Implicit::None, "The transform to apply. Its translation is ignored."),
                   {"rotation", "scale"}, [](ExecContext& c) {
                       c.out("direction", map<D3, D3, M4>(T::Vector, [](D3 d, const M4& m) { return glm::dmat3(m) * d; },
                                                          {c.field("direction"), c.field("transform")}));

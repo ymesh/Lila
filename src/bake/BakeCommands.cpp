@@ -183,7 +183,7 @@ json runBakeCommand(Node& project, const Args& a, const char* cmd)
     }
 }
 
-const FlagDef kProjectFlag{"project", "pj", T::String, nullptr, "The bake project; defaults to the scene's only one."};
+const FlagDef kProjectFlag{"project", "pj", T::String, nullptr, "The bake project. Defaults to the scene's only one."};
 
 const FlagDef kOverrideGroupsFlag{"overrideGroups", "og", T::Bool, false,
                                   "Give every existing group the target's group defaults, including settings made on a group by hand."};
@@ -228,11 +228,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "createBakeProject",
-        .doc = "Create a bake project: output folder, file naming, resolution and the maps to bake (normal, object normal, height, "
-               "position, curvature, cavity, thickness and ao by default). Add groups with bakeGroup or autoGroupBake, then bake. Returns its name.",
-        .flags = {{"name", "n", T::String, "", "Name; bakeProject1 when empty."},
+        .doc = "Create a bake project with an output folder, file naming, resolution and the maps to bake. Default maps: normal, object "
+               "normal, height, position, curvature, cavity, thickness and ao. Add groups with bakeGroup or autoGroupBake, then bake. Returns its name.",
+        .flags = {{"name", "n", T::String, "", "Name. BakeProject1 when empty."},
                   {"target", "t", T::String, "", "Apply a target profile's maps and naming (see bakeTargets)."},
-                  {"folder", "fo", T::String, nullptr, "Output folder; relative paths are under the workspace, else the scene file's folder."}},
+                  {"folder", "fo", T::String, nullptr, "Output folder. Relative paths are under the workspace, else the scene file's folder."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             ProjectSettings s = ProjectSettings::defaults();
@@ -246,7 +246,7 @@ void registerCommands()
                 std::vector<std::string> skipped;
                 s = applyTarget(s, *t, false, &skipped);
                 for (const std::string& m : skipped)
-                    log::warn("createBakeProject: {} is not implemented yet; skipped", m);
+                    log::warn("createBakeProject: {} is not implemented yet and was skipped", m);
             }
             return createProject(g, a.get<std::string>("name", ""), s)->path();
         },
@@ -254,10 +254,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "bakeGroup",
-        .doc = "Create or edit a bake group: the lows that receive maps and the highs projected onto them. A group only traces "
-               "its own highs, so groups overlapping in space never affect each other, and several groups can write into one "
-               "texture. Each high carries a bake-only modifier stack (modifiers= or preset=, e.g. \"Smooth x2\") evaluated into "
-               "the bake's snapshot only: nothing is added to the scene. self=True bakes the lows onto themselves through such a "
+        .doc = "Create or edit a bake group, the lows that receive maps and the highs projected onto them. A group only traces "
+               "its own highs, so groups overlapping in space don't affect each other, and several groups can write into one "
+               "texture. Each high has a bake-only modifier stack (modifiers= or preset=, e.g. \"Smooth x2\") evaluated into "
+               "the bake's snapshot only, and the scene isn't changed. self=True bakes the lows onto themselves through such a "
                "stack. Creates the group (and a project) when the name is new. Returns the group.",
         .positionalDoc = "[group]",
         .flags = {kProjectFlag,
@@ -273,7 +273,7 @@ void registerCommands()
                    "highs given in this call (else every high). Kinds are modifierKinds(). A subdivision here blends its uvs unless "
                    "its params say uvs: 1 (Fit Surface), which takes many times longer on dense highs."},
                   {"preset", "ps", T::String, nullptr, "A bake modifier preset instead of modifiers=: Smooth x2, Smooth x1-x4, Auto Bevel + Smooth, none."},
-                  nodeFlag({"cage", "cg", T::String, nullptr, "A cage mesh with the low's topology (one low); empty uses the auto cage."}, "mesh"),
+                  nodeFlag({"cage", "cg", T::String, nullptr, "A cage mesh with the low's topology (one low). Empty uses the auto cage."}, "mesh"),
                   {"cageOffset", "co", T::Float, nullptr, "Scales the auto cage's push (frontal distance).", {}, {}, 0.0},
                   {"frontal", "fd", T::Float, nullptr, "How far outside the low rays start, cm; 0 is auto (measured against the highs).", {}, {}, 0.0},
                   {"rear", "rd", T::Float, nullptr, "How far inside the low rays reach, cm; 0 is auto (measured against the highs).", {}, {}, 0.0},
@@ -283,8 +283,8 @@ void registerCommands()
                   {"unlinks", "ul", T::Any, nullptr,
                    "Replace the unlinks: [{\"lows\": [...] (empty: every low), \"meshes\": [...], \"materials\": [...], \"occlusion\": True, "
                    "\"projection\": False}]. The lows' AO and other occlusion rays pass through those meshes (any high or occluder, a "
-                   "self high by its low's name) and through every high with faces of those materials; projection=True also bakes "
-                   "nothing from them onto the lows."},
+                   "self high by its low's name) and through every high with faces of those materials. With projection=True they "
+                   "aren't baked onto the lows either."},
                   {"addHighFile", "ahf", T::List, nullptr, "Add highs streamed from files at bake time (.fbx, .obj, .abc), never loaded into the scene."},
                   {"removeHighFile", "rhf", T::List, nullptr, "Remove file highs."},
                   {"fileObject", "fob", T::String, nullptr, "With addHighFile: only the file's meshes whose name contains this."},
@@ -437,16 +437,17 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setBakeMap",
-        .doc = "Add or change a map of a bake project: on/off, file suffix ({map}), bit depth, format and options (normal: greenUp, "
-               "flipX; height: range; id: source, palette; ao: rays, distance, scope). bakeMaps lists the maps. Returns the "
+        .doc = "Add or change a map of a bake project. Turn it on or off, and set its bit depth, format and file suffix ({map}). The "
+               "normal map has options greenUp and flipX, and height has range. The id map has source and palette. The ao map has "
+               "rays, distance and scope. bakeMaps lists the maps. Returns the "
                "project's maps.",
         .positionalDoc = "map",
         .flags = {kProjectFlag,
                   {"enabled", "en", T::Bool, nullptr, "Bake it."},
-                  {"suffix", "sx", T::String, nullptr, "The {map} token in file names; empty uses the map's default."},
+                  {"suffix", "sx", T::String, nullptr, "The {map} token in file names. Empty uses the map's default."},
                   {"bits", "b", T::Int, nullptr, "8, 16 or 32 (float EXR/TIFF); 0 uses the output's.", {}, {}, 0.0, 32.0},
-                  {"format", "f", T::String, nullptr, "png, exr, tga, tif or psd; empty uses the output's."},
-                  {"options", "o", T::Any, nullptr, "Map options to merge in (a dict); null values remove keys."},
+                  {"format", "f", T::String, nullptr, "png, exr, tga, tif or psd. Empty uses the output's."},
+                  {"options", "o", T::Any, nullptr, "Map options to merge in (a dict). Null values remove keys."},
                   {"remove", "rm", T::Bool, false, "Remove the map from the project."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -464,7 +465,7 @@ void registerCommands()
             else
             {
                 if (!findMap(id))
-                    log::warn("setBakeMap: {} is not implemented yet; bakes will skip it", id);
+                    log::warn("setBakeMap: {} is not implemented yet, so bakes will skip it", id);
                 if (it == s.maps.end())
                 {
                     s.maps.push_back(MapSettings{.map = id});
@@ -505,11 +506,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setBakeOutput",
-        .doc = "Set where and how a bake project writes: folder, file name template (tokens {project} {group} {mesh} {material} "
-               "{map} {udim} {res} {ext}; several groups share a texture when their names resolve to the same file), format, bit "
-               "depth, resolution, supersampling and padding. Returns the output settings.",
+        .doc = "Set where and how a bake project writes its files. The file name template takes the tokens {project} {group} {mesh} {material} "
+               "{map} {udim} {res} {ext}, and several groups share a texture when their names resolve to the same file. Also sets the "
+               "folder, format, bit depth, resolution, supersampling and padding. Returns the output settings.",
         .flags = {kProjectFlag,
-                  {"folder", "fo", T::String, nullptr, "Output folder; relative paths are under the workspace, else the scene file's folder."},
+                  {"folder", "fo", T::String, nullptr, "Output folder. Relative paths are under the workspace, else the scene file's folder."},
                   {"name", "n", T::String, nullptr, "File name template, e.g. T_{mesh}_{map} or {material}_{map}; .{ext} is added when absent."},
                   {"format", "f", T::String, nullptr,
                    "png, exr, tga, tif or psd (one layered file per texture set, a layer per map).", {"png", "exr", "tga", "tif", "tiff", "psd"}},
@@ -525,8 +526,8 @@ void registerCommands()
                   {"supersampling", "ss", T::Int, nullptr, "Samples per texel: 1, 4, 16 or 64.", {}, {}, 1.0, 64.0},
                   {"padding", "pad", T::Int, nullptr, "Texels of dilation past island borders; -1 fills the texture.", {}, {}, -1.0},
                   {"material", "mat", T::String, nullptr,
-                   "Set resolution, width, height, supersampling, padding, bits and format for this texture set ({material}) only; "
-                   "the name needs {material}."},
+                   "Use the size, supersampling, padding, bits and format flags for this texture set ({material}) only. "
+                   "The name needs {material}."},
                   {"clear", "clr", T::Bool, false, "With material: drop that texture set's own settings (all of them, or only the flags given)."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -576,7 +577,7 @@ void registerCommands()
                     throw CommandError(std::string("setBakeOutput: ") + e.what());
                 }
                 if (!s.output.materials.empty() && !hasToken(s.output.name, "material"))
-                    log::warn("setBakeOutput: per-material settings need {{material}} in the file name; they are ignored until it has it");
+                    log::warn("setBakeOutput: per-material settings need {{material}} in the file name. They are ignored until it has it");
                 setProjectSettings(g, project.id(), s);
                 return s.output.toJson();
             }
@@ -611,8 +612,8 @@ void registerCommands()
                   {"dryRun", "dr", T::Bool, false, "Return the files without baking or writing."},
                   {"backend", "be", T::String, "cpu", "Where to bake: cpu, or a GPU backend when one is registered."},
                   {"async", "as", T::Bool, false,
-                   "Return at once and bake off the main thread (bakeStatus shows it running, bakeCancel stops it); the result "
-                   "lands in bakeStatus last."}},
+                   "Return at once and bake off the main thread (bakeStatus shows it running, bakeCancel stops it). The result "
+                   "is in bakeStatus last."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -641,8 +642,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "bakeStatus",
-        .doc = "A bake project's settings, groups and last bake result this session; with several projects and no project=, "
-               "every project.",
+        .doc = "A bake project's settings, groups and last bake result this session. With several projects and no project=, "
+               "returns every project.",
         .flags = {kProjectFlag},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -665,16 +666,16 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "bakeForTarget",
-        .doc = "Bake everything a downstream tool needs in one go: applies the target profile's maps and file naming to the "
-               "project (creating one if needed), auto-groups by _low/_high names when the project has no groups, bakes, and "
-               "returns the bake result plus {target, skipped} (maps the target wants that are not implemented yet). Targets: "
+        .doc = "Bake everything a downstream tool needs in one go. It applies the target profile's maps and file naming to the "
+               "project (creating one if needed), auto-groups by _low/_high names when the project has no groups, and bakes. It "
+               "returns the bake result plus {target, skipped} (maps the target wants that are not implemented yet). Targets are "
                "unreal, substancePainter, or any in the user or workspace bake/targets folders (bakeTargets).",
         .flags = {kProjectFlag,
                   {"target", "t", T::String, nullptr, "Target profile name."},
                   {"optional", "op", T::Bool, false, "Also bake the target's optional maps."},
                   {"autoGroup", "ag", T::Bool, true, "Auto-group by name when the project has no groups."},
                   {"dryRun", "dr", T::Bool, false, "Apply the target and return the planned files without baking."},
-                  {"backend", "be", T::String, nullptr, "Where to bake; defaults to the target's backend, else cpu."},
+                  {"backend", "be", T::String, nullptr, "Where to bake. Defaults to the target's backend, else cpu."},
                   {"async", "as", T::Bool, false, "Return at once and bake off the main thread, as bake async=True."},
                   kOverrideGroupsFlag},
         .run = [](const Args& a) -> json {
@@ -723,9 +724,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "applyBakeTarget",
-        .doc = "Apply a target profile or saved preset to a project without grouping or baking: its maps, output settings and "
-               "group defaults. A group setting (or a high's modifier stack) takes the new default only while it still holds the "
-               "project's previous default, so settings made on one group by hand survive; overrideGroups=True replaces them too. "
+        .doc = "Apply a target profile or saved preset to a project without grouping or baking. It sets the maps, output settings and "
+               "group defaults. A group setting (or a high's modifier stack) takes the new default only while it still has the "
+               "project's previous default, so settings made on one group by hand are kept. overrideGroups=True replaces them too. "
                "Groups created later start from the defaults. Returns {target, backend, skipped}.",
         .positionalDoc = "target",
         .flags = {kProjectFlag,
@@ -748,14 +749,14 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "saveBakeTarget",
-        .doc = "Save a project's bake settings as a reusable preset (a target profile): output settings, maps with their options "
-               "and channel packs, the backend, and group defaults (distances, cage offset, AO occluders, backfaces, the bake-only "
-               "modifier stack, self as high) taken from group= or the project's first group. Meshes are never saved. scope=user "
+        .doc = "Save a project's bake settings as a reusable preset (a target profile). It has the output settings, maps with their options "
+               "and channel packs, and the backend. Group defaults (distances, cage offset, AO occluders, backfaces, the bake-only "
+               "modifier stack, self as high) come from group= or the project's first group. Meshes are never saved. scope=user "
                "(every project) or workspace (.lila/bake/targets). It then lists in bakeTargets and the Baker's target menu. "
                "Returns {name, file}.",
         .positionalDoc = "name",
         .flags = {kProjectFlag,
-                  {"label", "l", T::String, nullptr, "Display name; defaults to the name."},
+                  {"label", "l", T::String, nullptr, "Display name. Defaults to the name."},
                   {"scope", "sc", T::String, "user", "Where it is saved.", {"user", "workspace"}},
                   {"overwrite", "ow", T::Bool, false, "Replace a preset of the same name in that scope."},
                   {"group", "g", T::String, nullptr, "The group whose settings become the group defaults."},
@@ -805,7 +806,7 @@ void registerCommands()
         .doc = "Delete a saved bake preset (a user or workspace target profile file). Built-in targets can't be deleted. Returns "
                "the deleted file.",
         .positionalDoc = "name",
-        .flags = {{"scope", "sc", T::String, nullptr, "user or workspace; defaults to the one bakeTargets shows.", {"user", "workspace"}}},
+        .flags = {{"scope", "sc", T::String, nullptr, "user or workspace. Defaults to the one bakeTargets shows.", {"user", "workspace"}}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.positional.empty() || !a.positional[0].is_string())

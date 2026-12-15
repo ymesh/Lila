@@ -409,7 +409,7 @@ bool refValid(const Splines& s, const Plane& pl, const Ref& r, std::string* why)
     {
     case RefKind::Point:
         if (cf.shape == Shape::Circle)
-            return fail("a circle has no points to constrain; use its centre (o) or the curve (c)");
+            return fail("a circle has no points to constrain, use its centre (o) or the curve (c)");
         if (cf.shape == Shape::Arc && r.index > 0 && size_t(r.index) != lastIndex(sp))
             return fail("an arc's points are its ends: index 0 or end");
         if (pointIndex(sp, r.index) >= sp.size())
@@ -417,7 +417,7 @@ bool refValid(const Splines& s, const Plane& pl, const Ref& r, std::string* why)
         return true;
     case RefKind::Line:
         if (cf.shape != Shape::Points)
-            return fail("a circle or arc has no lines; use the curve (c)");
+            return fail("a circle or arc has no lines, use the curve (c)");
         if (r.index < 0 || size_t(r.index) >= lineCount(sp))
             return fail("no such line");
         return true;

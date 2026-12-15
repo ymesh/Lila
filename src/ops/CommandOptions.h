@@ -111,6 +111,11 @@ struct Override
      * otherwise. A Bool flag's values are "true" and "false".
      */
     std::map<std::string, std::pair<std::string, std::vector<std::string>>> enabledWhen;
+    /**
+     * Values of a flag that turn the command into an interactive tool: picking one in the adjust popup undoes the
+     * operation, remembers the value as the option box's and runs the command's action again, which starts the tool.
+     */
+    std::map<std::string, std::vector<std::string>> popupToTool;
 };
 
 LILA_FOUNDATION_API void setOverride(const std::string& command, Override o);

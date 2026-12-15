@@ -880,9 +880,9 @@ void registerPatchFillCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "texPatchFill",
-        .doc = "Patch Fill a texture set in uv space: the hole (holeUv, a uv polygon, or hole, a mask image) is rebuilt from patches of its "
-               "surroundings, every channel matched together, and lands as a new fill layer masked to the hole. With mesh=, each piece of the "
-               "hole draws only from the uv islands it sits on, and sees across their seams to the content on the other side. Returns {id, pieces, mask, channels}.",
+        .doc = "Patch Fill a texture set in uv space. The hole (holeUv, a uv polygon, or hole, a mask image) is rebuilt from patches of its "
+               "surroundings, with every channel matched together. The result is a new fill layer masked to the hole. With mesh=, each "
+               "piece of the hole draws only from the uv islands it is on, and sees across their seams to the content on the other side. Returns {id, pieces, mask, channels}.",
         .positionalDoc = "set",
         .flags = {{"holeUv", "", T::List, nullptr, "The hole: a polygon in uv space, [[u, v], ...]."},
                   {"hole", "", T::String, nullptr, "The hole: a mask image, white to fill."},
@@ -893,7 +893,7 @@ void registerPatchFillCommands()
                   {"patch", "", T::Int, 7, "Patch side in texels (odd).", {}, {}, 3.0, 31.0},
                   {"seed", "", T::Int, 1, "Random seed."},
                   {"name", "", T::String, "Patch Fill", "Layer name."},
-                  {"folder", "", T::String, nullptr, "Where the filled images go; textures/<set> under the workspace by default."}},
+                  {"folder", "", T::String, nullptr, "Where the filled images go. Defaults to textures/<set> under the workspace."}},
         .undoable = false,
         .run = patchFillCommand,
     });

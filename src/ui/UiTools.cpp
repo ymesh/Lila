@@ -107,7 +107,7 @@ QImage captureTarget(const std::string& target)
 {
     QWidget* main = mainWindow();
     if (!main)
-        throw std::runtime_error("needs the Lila window (batch mode has none; captureView renders offscreen)");
+        throw std::runtime_error("needs the Lila window (batch mode has none, use captureView to render offscreen)");
     if (target.empty() || target == "window")
         return captureAll();
     QWidget* w = nullptr;
@@ -164,7 +164,7 @@ void registerScreenshotCommand()
     ops::registerCommand({
         .name = "screenshot",
         .doc = "Save a PNG of Lila's UI as it is on screen: the whole window, the active viewport (HUD, gizmos and overlays "
-               "included) or one panel. Needs the window; captureView renders the scene offscreen instead, in batch mode too. "
+               "included) or one panel. Needs the window. captureView renders the scene offscreen instead, in batch mode too. "
                "Returns the path.",
         .flags = {{"path", "p", ArgType::String, nullptr, "PNG file to write; Lila's config folder/screenshot.png when left out."},
                   {"target", "t", ArgType::String, "window",
@@ -235,7 +235,7 @@ void registerUiTools()
 
     s.addTool({
         .name = "capture_window",
-        .description = "Screenshot of Lila's UI as shown, saved as PNG; returns the path. `target`: \"window\" (default: the main "
+        .description = "Screenshot of Lila's UI as shown, saved as PNG. Returns the path. `target`: \"window\" (default: the main "
                        "window with its floating windows), \"viewport\" (the active view with its HUD and overlays) or a panel's "
                        "name (\"outliner\", \"channelBox\"). The `screenshot` command does the same from Python.",
         .inputSchema = {{"type", "object"}, {"properties", {{"path", {{"type", "string"}}}, {"target", {{"type", "string"}}}}}},
@@ -253,8 +253,8 @@ void registerUiTools()
     s.addTool({
         .name = "send_keys",
         .description = "Press keys in Lila as if typed, through the real hotkey system. `keys` is a list like "
-                       "[\"W\", \"Ctrl+Z\"]. `hold_ms` keeps each key down that long (to trigger hold actions such as "
-                       "marking menus). `widget`: focus target, \"viewport\" (default) or \"focus\". `capture_path` saves a "
+                       "[\"W\", \"Ctrl+Z\"]. Use `hold_ms` to keep each key down that long (to trigger hold actions such as "
+                       "marking menus). The focus target is `widget`, \"viewport\" (default) or \"focus\". Use `capture_path` to save a "
                        "window capture while the last key is still held.",
         .inputSchema = {{"type", "object"},
                         {"properties", {{"keys", {{"type", "array"}, {"items", {{"type", "string"}}}}},

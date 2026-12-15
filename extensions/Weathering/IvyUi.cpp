@@ -489,7 +489,7 @@ void registerIvyUi(lila::ext::Context& ctx)
     actions::add(ctx, {.id = "weathering.ivy",
                        .label = "Ivy",
                        .category = "Weathering",
-                       .doc = "Grow ivy over the selected meshes from where they meet the ground; it regrows when they change.",
+                       .doc = "Grow ivy over the selected meshes from where they meet the ground. It regrows when they change.",
                        .python = "ivy('Wall', plant='ivy', length=300)",
                        .command = "ivy",
                        .call = json::object(),

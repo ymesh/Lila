@@ -50,7 +50,7 @@ QWidget* selectionPanel(NodeId mod)
         };
     };
     auto* row = new QHBoxLayout;
-    auto* edit = panelButton("Edit Selection", "Show the input mesh with these edges or faces selected; change them with normal selection.",
+    auto* edit = panelButton("Edit Selection", "Show the input mesh with these edges or faces selected. Change them with normal selection.",
                              call("splitRingsEditSelection"));
     auto* apply = panelButton("Apply", "Store the selected edges or faces and finish editing.", call("splitRingsApplySelection"));
     auto* cancel = panelButton("Cancel", "Finish editing without changing what is split.", call("splitRingsCancelSelection"));

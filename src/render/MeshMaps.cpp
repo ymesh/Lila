@@ -1366,7 +1366,7 @@ void registerLiveMapCommands()
         texgpu::meshMapsChanged(project);
     });
     using T = ArgType;
-    static const FlagDef kProject{"project", "pj", T::String, nullptr, "The bake project; defaults to the scene's only one."};
+    static const FlagDef kProject{"project", "pj", T::String, nullptr, "The bake project. Defaults to the scene's only one."};
     static const FlagDef kSet{"set", "st", T::String, "", "The set: empty for the project's own, cagePreview for the cage view's."};
     auto projectOf = [](const Args& a, const char* cmd) -> scene::Node& {
         scene::Graph& g = scene::Graph::current();
@@ -1386,21 +1386,21 @@ void registerLiveMapCommands()
         }
         const std::vector<NodeId> ps = bake::projects(g);
         if (ps.size() != 1)
-            throw CommandError(std::string(cmd) + (ps.empty() ? ": the scene has no bake project" : ": several bake projects; name one with project="));
+            throw CommandError(std::string(cmd) + (ps.empty() ? ": the scene has no bake project" : ": several bake projects. Name one with project="));
         return *g.node(ps.front());
     };
 
     ops::registerCommand({
         .name = "bakeLiveMaps",
-        .doc = "Live mesh maps: keeps a bake project's maps on the GPU at a preview resolution, for texture graphs and the viewport, and "
-               "rebakes only the texel tiles an edit to a low or cage touches. enable=True starts (or reconfigures) it, disable=True "
-               "drops it, update=True rebakes what changed now and waits; with none of them, returns the status.",
+        .doc = "Live mesh maps. Keeps a bake project's maps on the GPU at a preview resolution, for texture graphs and the viewport, and "
+               "rebakes only the texel tiles an edit to a low or cage touches. Use enable=True to start (or reconfigure) it, "
+               "disable=True to drop it, and update=True to rebake what changed and wait. With none of them, it returns the status.",
         .flags = {kProject,
                   {"enable", "e", T::Bool, false, "Start, or restart with these options."},
                   {"disable", "d", T::Bool, false, "Stop and drop the images."},
-                  {"update", "u", T::Bool, false, "Snapshot now and rebake what changed, waiting for it; returns the update's stats."},
-                  {"maps", "m", T::List, nullptr, "Map ids from the project's list; default every enabled map the GPU bakes."},
-                  {"groups", "g", T::List, nullptr, "Bake groups to include; default all of the project's."},
+                  {"update", "u", T::Bool, false, "Snapshot now and rebake what changed, waiting for it. Returns the update's stats."},
+                  {"maps", "m", T::List, nullptr, "Map ids from the project's list. Defaults to every enabled map the GPU bakes."},
+                  {"groups", "g", T::List, nullptr, "Bake groups to include. Defaults to all of the project's."},
                   {"resolution", "r", T::Int, 0, "Texels per side; 0 uses the bake/liveResolution pref (1024).", {}, {}, 0.0, 8192.0},
                   {"supersampling", "ss", T::Int, 0, "Samples per texel (1, 4, 16, 64); 0 uses the bake/liveSupersampling pref (1).", {}, {}, 0.0, 64.0},
                   {"padding", "pd", T::Int, -1, "Dilation in texels; -1 scales the project's padding to the resolution.", {}, {}, -1.0},

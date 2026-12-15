@@ -1,5 +1,6 @@
 set(LILA_UNITY_SKIP
     extensions/OpenUSD/UsdHydraInterop.cpp
+    extensions/Settlement/Settlement.cpp
     extensions/Terrain/Brushes.cpp
     extensions/Terrain/ErosionFilter.cpp
     extensions/Terrain/Landform.cpp
@@ -10,12 +11,16 @@ set(LILA_UNITY_SKIP
     src/core/PrefStore.cpp
     src/fbx/FbxImport.cpp
     src/fbx/ImportCommon.cpp
+    src/geo/Debevel.cpp
     src/gn/NodeLib.cpp
     src/scene/AttrCommands.cpp
+    src/scene/Debevel.cpp
     src/scene/Drivers.cpp
     src/scene/Morphs.cpp
+    src/scene/ProxyNormalsModifier.cpp
     src/scene/SceneGraphCommands.cpp
     src/ui/ArrayTool.cpp
+    src/ui/QtLayoutState.cpp
     src/ui/BakerPanel.cpp
     src/groom/GroomIo.cpp
     src/groom/GroomLook.cpp

@@ -116,18 +116,18 @@ std::vector<AttrDef> lookAttrs(int k)
     return {
         maskParam(lookName(k, kOn), PlugType::Bool, true, "Show this mask.", cat),
         maskParam(lookName(k, kLevel), PlugType::Float, d.level, "Where the mask starts, 0 to 1 (as the baked generators' level).", cat, 0.0, 1.0),
-        maskParam(lookName(k, kSoftness), PlugType::Float, d.softness, "Width of the blend at the level; near 0 is a hard edge.", cat, 0.0, 1.0),
+        maskParam(lookName(k, kSoftness), PlugType::Float, d.softness, "Width of the blend at the level. Near 0 is a hard edge.", cat, 0.0, 1.0),
         maskParam(lookName(k, kBreakup), PlugType::Float, d.breakup, "How much world noise breaks the edge up.", cat, 0.0, 2.0),
         maskParam(lookName(k, kNoiseScale), PlugType::Float, d.noiseScale, "Size of the breakup noise, cm.", cat, 0.1),
-        maskParam(lookName(k, kBands), PlugType::Int, int64_t(0), "Posterize into this many bands, for toon looks; 0 is smooth.", cat, 0.0, 8.0),
-        maskParam(lookName(k, kCut), PlugType::Float, 0.0, "Hard cut: below it nothing, above it full; 0 is off.", cat, 0.0, 1.0),
-        maskParam(lookName(k, kOutline), PlugType::Float, 0.0, "Outline along the mask's edge, in mask units; 0 is off.", cat, 0.0, 0.5),
+        maskParam(lookName(k, kBands), PlugType::Int, int64_t(0), "Posterize into this many bands, for toon looks. 0 is smooth.", cat, 0.0, 8.0),
+        maskParam(lookName(k, kCut), PlugType::Float, 0.0, "Hard cut: below it nothing, above it full. 0 is off.", cat, 0.0, 1.0),
+        maskParam(lookName(k, kOutline), PlugType::Float, 0.0, "Outline along the mask's edge, in mask units. 0 is off.", cat, 0.0, 0.5),
         maskParam(lookName(k, kStrength), PlugType::Float, d.strength, "How strongly the mask lays its colour over the surface.", cat, 0.0, 1.0),
         maskParam(lookName(k, kColor), PlugType::Vec3, d.color, "Colour where the mask is full: the ramp's top stop.", cat, {}, {}, AttrColor),
         maskParam(lookName(k, kLow), PlugType::Vec3, d.low, "Colour where the mask just starts: the ramp's bottom stop.", cat, {}, {}, AttrColor),
-        maskParam(lookName(k, kRoughness), PlugType::Float, d.roughness, "Roughness under the mask; below 0 leaves the surface's own.", cat, -1.0, 1.0),
+        maskParam(lookName(k, kRoughness), PlugType::Float, d.roughness, "Roughness under the mask. Below 0 leaves the surface's own.", cat, -1.0, 1.0),
         maskParam(lookName(k, kMultiply), PlugType::Bool, d.multiply,
-                  "Darken the surface by the colour, keeping its texture (grime); off lays the colour over it (paint, dust).", cat),
+                  "Darken the surface by the colour, keeping its texture (grime). Off puts the colour over it (paint, dust).", cat),
     };
 }
 
@@ -674,21 +674,21 @@ bool registerMaskNode(ext::Context& ctx)
     NodeType t;
     t.name = kGrungeType;
     t.icon = "spray";
-    t.doc = "Live grunge masks: edge wear on convex edges, dirt in cavities and where other objects touch, occlusion, top-down dust, "
-            "streaks running down from sills and overhangs, and fade near the ground, found from the mesh and its neighbours with "
-            "no UVs and no bake. The masks go into the mesh's corners (grungeEdge, grungeCavity, ...) and its vertex colours or "
-            "UV sets for Unreal; the look (level, softness, bands, cut, outline, colours) draws per pixel in the viewport. "
+    t.doc = "Live grunge masks for edge wear on convex edges and dirt in cavities and where other objects touch. Others are occlusion, top-down dust, "
+            "streaks running down from sills and overhangs, and fade near the ground. They come from the mesh and its neighbours and need "
+            "no UVs or bake. The masks go into the mesh's corners (grungeEdge, grungeCavity, ...) and its vertex colours or "
+            "UV sets for Unreal. The look (level, softness, bands, cut, outline, colours) draws per pixel in the viewport. "
             "Recomputes only when the mesh, a neighbour or a geometric setting changes.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         maskParam("enabled", PlugType::Bool, true, "Turn the masks off without removing them.", ""),
         {.name = "exportEnabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable, .doc = "Apply when exporting."},
         {.name = "hostMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden | AttrStorable,
-         .doc = "The mesh's world matrix, kept in step as it moves: up, the ground and the neighbours are in world space."},
+         .doc = "The mesh's world matrix, updated as it moves. Up, the ground and the neighbours are in world space."},
         {.name = "neighbours", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden | AttrArray,
          .doc = "Nearby objects' meshes (before their own masks)."},
         {.name = "neighbourMatrices", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden | AttrArray | AttrStorable,
-         .doc = "Their world matrices, kept in step as they move."},
+         .doc = "Their world matrices, updated as they move."},
         {.name = "neighbourNames", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrHidden | AttrArray | AttrStorable,
          .doc = "The neighbouring objects, by path."},
         maskParam("seed", PlugType::Int, int64_t(0), "Another seed gives other occlusion sampling and breakup noise.", "Masks"),
@@ -858,9 +858,9 @@ void registerMaskCommands(ext::Context& ctx)
     flags.insert(flags.begin() + 2, geo.begin(), geo.end());
     ctx.registerCommand({
         .name = "grungeMask",
-        .doc = "Add live grunge masks to meshes, or update the ones they have: edge wear, cavity dirt, occlusion, dust, streaks "
-               "below openings and ledges, and fade near the ground, found from the geometry and the meshes around it, with no UVs "
-               "and no bake. The look draws live in the viewport's materials; style=toon gives posterized bands, hard cuts, "
+        .doc = "Add live grunge masks to meshes, or update the ones they have. The masks are edge wear, cavity dirt, occlusion and dust. Others are streaks "
+               "below openings and ledges, and fade near the ground. They come from the geometry and the meshes around it and need no UVs "
+               "or bake. The look draws live in the viewport's materials. style=toon gives posterized bands, hard cuts, "
                "outlines and painted colours. Sends to Unreal as vertex colours or UV sets for MF_LilaGrunge (grungeSend). "
                "Run it again to pick up new neighbours. Returns {group, modifiers, objects, neighbours}.",
         .positionalDoc = "meshes (or groups)",
@@ -965,7 +965,7 @@ void registerMaskCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "grungeFromLayers",
-        .doc = "The reverse of grungeBake: live masks from a texture set's generator layers. Each layer masked by genEdgeWear, genDirt "
+        .doc = "The reverse of grungeBake. It makes live masks from a texture set's generator layers. Each layer masked by genEdgeWear, genDirt "
                "or genCavityGrime, genAoDarken, genDust, genDrips or genPositionGradient sets the matching live mask's level, softness, "
                "breakup and seed, and takes the layer's base colour and roughness. Masks with no such layer turn off. Returns the "
                "masks set per mesh.",

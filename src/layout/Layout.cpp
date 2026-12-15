@@ -1,5 +1,6 @@
 #include "layout/Layout.h"
 
+#include <unordered_set>
 #include <algorithm>
 #include <cmath>
 
@@ -158,9 +159,13 @@ int PanelLayout::degree(uint32_t j) const
 
 void PanelLayout::removeUnusedJunctions()
 {
-    std::erase_if(junctions, [&](const Junction& j) {
-        return std::none_of(runs.begin(), runs.end(), [&](const Run& r) { return r.a == j.id || r.b == j.id; });
-    });
+    std::unordered_set<uint32_t> used;
+    for (const Run& r : runs)
+    {
+        used.insert(r.a);
+        used.insert(r.b);
+    }
+    std::erase_if(junctions, [&](const Junction& j) { return !used.contains(j.id); });
 }
 
 PanelLayout PanelLayout::withDefaultSets()

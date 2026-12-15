@@ -30,7 +30,7 @@
       "default": 0.0,
       "softMin": -180,
       "softMax": 180,
-      "doc": "Degrees; linear only."
+      "doc": "Degrees. Linear only."
     },
     {
       "id": "repeat",

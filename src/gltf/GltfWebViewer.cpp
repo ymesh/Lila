@@ -130,19 +130,19 @@ void registerWebViewerCommand()
     using T = ArgType;
     ops::registerCommand({
         .name = "exportWebViewer",
-        .doc = "Write a folder to upload to a website for showing a model interactively: model.glb (exported as by exportGltf, "
-               "materials and textures embedded), index.html (Google's <model-viewer> loaded from a CDN, with orbit controls, "
-               "turntable and a caption) and environment.hdr (the viewport's HDRI).\n\n"
-               "The page must be served over http(s); browsers block model.glb when index.html is opened from disk. Returns the folder.",
+        .doc = "Write a folder to upload to a website for showing a model interactively. model.glb is exported as by exportGltf, "
+               "with materials and textures embedded. The page index.html is Google's <model-viewer> loaded from a CDN, with orbit "
+               "controls, turntable and a caption. The viewport's HDRI goes in environment.hdr.\n\n"
+               "The page must be served over http(s), because browsers block model.glb when index.html is opened from disk. Returns the folder.",
         .positionalDoc = "folder",
         .flags = {{"selection", "sl", T::Bool, nullptr, "Export the selection; False exports the whole scene. Default: the selection when there is one."},
                   {"title", "t", T::String, "", "Caption title, also the page title."},
                   {"author", "au", T::String, "", "Caption line under the title."},
                   {"autoRotate", "ar", T::Bool, true, "Start with the turntable spinning."},
-                  {"background", "bg", T::Vec3, nullptr, "Page background, sRGB 0 to 1; the viewport background by default."},
-                  {"exposure", "ex", T::Float, nullptr, "Exposure in stops; the viewport exposure by default."},
+                  {"background", "bg", T::Vec3, nullptr, "Page background, sRGB 0 to 1. The viewport background is the default."},
+                  {"exposure", "ex", T::Float, nullptr, "Exposure in stops. Defaults to the viewport exposure."},
                   {"tonemapper", "tm", T::String, "neutral", "Tone mapping: neutral, aces or agx.", {"neutral", "aces", "agx"}},
-                  {"environment", "env", T::Bool, true, "Light with the viewport's HDRI (copied as environment.hdr); off uses model-viewer's neutral lighting."}},
+                  {"environment", "env", T::Bool, true, "Light with the viewport's HDRI (copied as environment.hdr). Off uses model-viewer's neutral lighting."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.positional.empty() || !a.positional[0].is_string() || a.positional[0].get<std::string>().empty())
@@ -187,9 +187,9 @@ void registerWebViewerCommand()
                 std::string ext = utf8(hdri.extension());
                 std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
                 if (hdri.empty())
-                    log::info("exportWebViewer: the viewport uses the procedural studio; the page uses neutral lighting");
+                    log::info("exportWebViewer: the viewport uses the procedural studio, so the page uses neutral lighting");
                 else if (ext != ".hdr")
-                    log::warn("exportWebViewer: {} isn't a .hdr, which model-viewer needs; the page uses neutral lighting", utf8(hdri));
+                    log::warn("exportWebViewer: {} isn't a .hdr, which model-viewer needs, so the page uses neutral lighting", utf8(hdri));
                 else if (!fs::copy_file(hdri, envFile, fs::copy_options::overwrite_existing, ec))
                     log::warn("exportWebViewer: couldn't copy {}: {}", utf8(hdri), ec.message());
                 else

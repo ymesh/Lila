@@ -863,7 +863,7 @@ void registerAnimProxyUi()
                   .category = "Rig",
                   .run = togglePieceDisplay,
                   .doc = "Shows the true (real surface) piece of the selected joints while the rest stays proxy, for facial animation on "
-                         "the real head; again to follow the set.",
+                         "the real head. Run it again to follow the set.",
                   .python = "setProxyDisplay(piece=\"head\", pieceDisplay=\"real\")"});
 }
 } // namespace lila::ui

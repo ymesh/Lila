@@ -97,6 +97,27 @@ fs::path userConfigDir()
     return dir;
 }
 
+fs::path userCacheDir()
+{
+    static const fs::path dir = [] {
+        fs::path base;
+#ifdef _WIN32
+        base = envPath("LOCALAPPDATA") / "Lila" / "cache";
+#elif defined(__APPLE__)
+        base = envPath("HOME") / "Library" / "Caches" / "Lila";
+#else
+        base = envPath("XDG_CACHE_HOME");
+        base = (base.empty() ? envPath("HOME") / ".cache" : base) / "Lila";
+#endif
+        if (fs::path over = envPath("LILA_CONFIG_DIR"); !over.empty())
+            base = over / "cache";
+        std::error_code ec;
+        fs::create_directories(base, ec);
+        return base;
+    }();
+    return dir;
+}
+
 fs::path executableDir()
 {
     static const fs::path dir = [] {
@@ -125,6 +146,12 @@ fs::path resourcesDir()
 fs::path pythonDir()
 {
     static const fs::path dir = findDataDir("python");
+    return dir;
+}
+
+fs::path ueDir()
+{
+    static const fs::path dir = findDataDir("ue");
     return dir;
 }
 fs::path fromUtf8(std::string_view utf8)

@@ -66,10 +66,15 @@ QWidget* makeToolkit(QWidget* parent)
                                  {"tailor.drawPanel", "pencil", "Draw"},
                                  {"window.tailorPatternEditor", "layout-board-split", "Pattern"}},
                                 {"tailor.importGarmentCode"}, body));
-    v->addWidget(toolkitSection("Sew and Drape",
+    v->addWidget(toolkitSection("Drape",
                                 {{"tailor.simulate", "player-play", "Drape"},
                                  {"tailor.setFabric", "texture", "Fabric"},
-                                 {"tailor.sew", "arrows-join-2", "Sew"},
+                                 {"tailor.solver", "brain", "Solver"},
+                                 {"tailor.drapeMesh", "arrow-wave-right-down", "Drape Mesh"},
+                                 {"stagehand.drapeSheet", "tent", "Drape Sheet"}},
+                                {}, body));
+    v->addWidget(toolkitSection("Sew",
+                                {{"tailor.sew", "arrows-join-2", "Sew"},
                                  {"tailor.autoSew", "needle-thread", "Auto-Sew"},
                                  {"tailor.check", "checklist", "Check"}},
                                 {}, body));
@@ -86,6 +91,12 @@ QWidget* makeToolkit(QWidget* parent)
                                  {"tailor.freeze", "snowflake", "Freeze"},
                                  {"tailor.bake", "package-export", "Bake"}},
                                 {"tailor.unfreeze", "tailor.sendToUnreal"}, body));
+    // The SoftBody extension's tools share the NeDO solver; they show here when it is loaded.
+    v->addWidget(toolkitSection("Soft Bodies",
+                                {{"softbody.softBody", "droplet", "Soft Body"},
+                                 {"softbody.crush", "arrows-minimize", "Crush"},
+                                 {"softbody.shatter", "bolt", "Shatter"}},
+                                {}, body));
     v->addStretch(1);
     scroll->setWidget(body);
     controls::fitScrollWidth(scroll);
@@ -101,6 +112,7 @@ void registerToolkit(ext::Context& ctx)
                       .area = Qt::LeftDockWidgetArea,
                       .icon = "shirt",
                       .open = false,
+                      .keywords = {"cloth", "clothing", "garment"},
                       .docs = "tailor"});
 }
 } // namespace tailor

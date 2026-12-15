@@ -1,5 +1,6 @@
 #include "ui/Panels.h"
 
+#include "core/Aliases.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
@@ -93,15 +94,26 @@ bool panels::remove(const std::string& id)
     return registry().remove(id);
 }
 
+namespace
+{
+/** The panel's id now, through the alias registry when a saved layout or lesson names it by an old one. */
+std::string currentPanelId(const std::string& id)
+{
+    if (lila::ui::panels::registry().find(id))
+        return id;
+    return lila::aliases::resolve("panel", id).value_or(id);
+}
+} // namespace
+
 void panels::show(const std::string& id)
 {
     if (showDockHook())
-        showDockHook()(id.c_str());
+        showDockHook()(currentPanelId(id).c_str());
 }
 
 void panels::toggle(const std::string& id)
 {
-    lila::ui::toggleDockByName(id.c_str());
+    lila::ui::toggleDockByName(currentPanelId(id).c_str());
 }
 
 void panels::floatUnplaced(QDockWidget* dock)
@@ -256,7 +268,7 @@ void registerPanelActions()
                   .python = "lila.ui.run_action(\"window.displayLayers\")"});
     registerDisplayLayerActions();
     actions::add({.id = "window.undoHistory", .label = "Undo History", .category = "Windows", .run = [] { toggleDockByName(kUndoHistoryDock); },
-                  .doc = "Lists the undo steps; click one to undo or redo to it.",
+                  .doc = "Lists the undo steps. Click one to undo or redo to it.",
                   .python = "lila.ui.run_action(\"window.undoHistory\")"});
 }
 } // namespace lila::ui

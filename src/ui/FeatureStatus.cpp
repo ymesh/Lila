@@ -85,7 +85,7 @@ const features::Feature* ofAction(const std::string& actionId)
 
 bool marked(features::Status s)
 {
-    return s == features::Status::InDevelopment || s == features::Status::NotReady;
+    return s == features::Status::InDevelopment || s == features::Status::NotReady || s == features::Status::OnHold;
 }
 
 std::string label(const std::string& actionId)

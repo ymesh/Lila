@@ -1,0 +1,58 @@
+--- a/public/client/TracyProfiler.cpp
++++ b/public/client/TracyProfiler.cpp
+@@ -1513,6 +1513,9 @@
+ 
+ constexpr static size_t SafeSendBufferSize = 65536;
+ 
++static std::chrono::high_resolution_clock::time_point s_calibrationWall;
++static int64_t s_calibrationTicks = 0;
++
+ Profiler::Profiler()
+     : m_timeBegin( 0 )
+     , m_mainThread( detail::GetThreadHandleImpl() )
+@@ -1565,7 +1568,10 @@
+ #  endif
+ #endif
+ 
+-    CalibrateTimer();
++    // Lila: CalibrateTimer runs when a capture connects, measured from this point, so loading the client does not
++    // sleep 200 ms for a profiler nobody may connect to.
++    s_calibrationWall = std::chrono::high_resolution_clock::now();
++    s_calibrationTicks = GetTime();
+     CalibrateDelay();
+     ReportTopology();
+ 
+@@ -1858,6 +1864,7 @@
+     uint32_t cpuId = 0;
+ #endif
+ 
++    CalibrateTimer();
+     WelcomeMessage welcome;
+     MemWrite( &welcome.timerMul, m_timerMul );
+     MemWrite( &welcome.initBegin, GetInitTime() );
+@@ -4101,6 +4108,9 @@
+ 
+ void Profiler::CalibrateTimer()
+ {
++    static bool calibrated = false;
++    if( calibrated ) return;
++    calibrated = true;
+     m_timerMul = 1.;
+ 
+ #ifdef TRACY_HW_TIMER
+@@ -4112,11 +4122,10 @@
+ #  endif
+     if( needCalibration )
+     {
+-        std::atomic_signal_fence( std::memory_order_acq_rel );
+-        const auto t0 = std::chrono::high_resolution_clock::now();
+-        const auto r0 = GetTime();
+-        std::atomic_signal_fence( std::memory_order_acq_rel );
+-        std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
++        const auto t0 = s_calibrationWall;
++        const auto r0 = s_calibrationTicks;
++        const auto waited = std::chrono::high_resolution_clock::now() - t0;
++        if( waited < std::chrono::milliseconds( 200 ) ) std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) - waited );
+         std::atomic_signal_fence( std::memory_order_acq_rel );
+         const auto t1 = std::chrono::high_resolution_clock::now();
+         const auto r1 = GetTime();

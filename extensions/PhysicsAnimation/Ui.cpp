@@ -520,7 +520,7 @@ QWidget* solverControls(NodeId id, QWidget* parent = nullptr)
     });
     button(row2, "Snap", "Key the joints to the simulated pose at this frame", [name] { runCommand("snapToSimulation", {{"args", {name()}}}); });
     button(row2, "Live", "Drag the ragdoll around in the viewport", [] { viewportTools::activate("physics.live"); });
-    button(row2, "Clear Cache", "Throw the cache away; the next frame simulates from the start", [name] {
+    button(row2, "Clear Cache", "Throw the cache away. The next frame simulates from the start", [name] {
         runCommand("clearSimCache", {{"args", {name()}}});
     });
     v->addLayout(row1);
@@ -668,7 +668,7 @@ void registerUi(ext::Context& ctx)
     action("physics.retarget", "Retarget Physics Marker", "Point the selected marker (first) at the selected joint (second).",
            "retargetPhysicsMarker");
     action("physics.addPin", "Add Physics Pin", "A soft world-space pin on the selected marker or joint.", "createPhysicsPin");
-    action("physics.addCollider", "Add Environment Collider", "Make the selected meshes colliders the ragdoll lands on.", "createPhysicsCollider");
+    action("physics.addCollider", "Add Environment Collider", "Make the selected meshes colliders for the ragdoll.", "createPhysicsCollider");
     action("physics.addWind", "Add Wind Field", "A wind field on the ragdoll.", "createPhysicsField", {{"kind", "wind"}});
     action("physics.addTurbulence", "Add Turbulence Field", "Seeded turbulence on the ragdoll.", "createPhysicsField", {{"kind", "turbulence"}});
     action("physics.simulate", "Simulate Physics", "Simulate the selected (or every) solver to the current frame.", "simulate");

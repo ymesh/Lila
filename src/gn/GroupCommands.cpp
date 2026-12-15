@@ -1,6 +1,7 @@
 #include "gn/CommandArgs.h"
 #include "gn/Exec.h"
 #include "gn/Gn.h"
+#include "gn/NodeLayout.h"
 
 #include "ops/Command.h"
 #include "core/Paths.h"
@@ -365,7 +366,7 @@ Collapsed collapse(Group& outer, const std::vector<std::string>& names, const st
             if (sd.type == SocketType::Geometry)
             {
                 if (geometryIn && geometryInSource != key)
-                    throw CommandError(std::string(cmd) + ": the nodes take geometry from more than one place; a group has one geometry input");
+                    throw CommandError(std::string(cmd) + ": the nodes take geometry from more than one place, but a group has one geometry input");
                 geometryIn = true;
                 geometryInSource = key;
                 name = "geometry";
@@ -397,7 +398,7 @@ Collapsed collapse(Group& outer, const std::vector<std::string>& names, const st
             if (sd.type == SocketType::Geometry)
             {
                 if (geometryOut && geometryOutSource != key)
-                    throw CommandError(std::string(cmd) + ": more than one geometry leaves the nodes; a group has one geometry output");
+                    throw CommandError(std::string(cmd) + ": more than one geometry leaves the nodes, but a group has one geometry output");
                 geometryOut = true;
                 geometryOutSource = key;
                 name = "geometry";
@@ -569,33 +570,6 @@ std::vector<std::pair<std::string, std::string>> specLinks(const json& links, Sp
     return out;
 }
 
-/** Lays nodes out in columns by their longest path from a source, for specs without positions. */
-void autoLayout(Group& g, const std::set<std::string>& placed)
-{
-    std::map<std::string, int> depth;
-    std::function<int(const std::string&, int)> d = [&](const std::string& n, int guard) -> int {
-        if (auto it = depth.find(n); it != depth.end())
-            return it->second;
-        if (guard > 256)
-            return 0;
-        int best = 0;
-        for (const GLink& l : g.links)
-            if (l.toNode == n)
-                best = std::max(best, d(l.fromNode, guard + 1) + 1);
-        depth[n] = best;
-        return best;
-    };
-    std::map<int, int> rows;
-    for (GNode& n : g.nodes)
-    {
-        if (placed.contains(n.name))
-            continue;
-        int col = d(n.name, 0);
-        int row = rows[col]++;
-        n.position = {double(col) * 260.0 - 300.0, double(row) * 180.0};
-    }
-}
-
 /** Builds a group from a spec. Problems are collected rather than thrown one at a time. */
 Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json>& available)
 {
@@ -654,7 +628,7 @@ Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json
         g.outputs.push_back(std::move(o));
     }
 
-    std::set<std::string> placed;
+    layout::Positions placed;
     bool hasIn = false, hasOut = false;
     for (const json& nj : spec.value("nodes", json::array()))
     {
@@ -695,7 +669,7 @@ Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json
         if (auto p = nj.find("position"); p != nj.end() && p->is_array() && p->size() == 2)
         {
             n.position = {(*p)[0].get<double>(), (*p)[1].get<double>()};
-            placed.insert(n.name);
+            placed[n.name] = n.position;
         }
         json values = json::object();
         for (const char* key : {"props", "values"})
@@ -803,7 +777,8 @@ Group buildFromSpec(const json& spec, SpecError& err, std::map<std::string, json
         if (!plan->error.empty())
             err.add(plan->error);
     }
-    autoLayout(g, placed);
+    layout::arrange(g);
+    layout::keep(g, placed);
     return g;
 }
 
@@ -845,15 +820,15 @@ const std::vector<FlagDef>& infoFlags()
         {"label", "", Arg::String, nullptr, "Nice name shown in editors."},
         {"description", "", Arg::String, nullptr, "Tooltip and description."},
         {"tooltip", "", Arg::String, nullptr, "Same as description."},
-        {"subtype", "", Arg::String, nullptr, "factor, percentage, angle (float in degrees, radians in the graph), distance, color; empty clears.",
+        {"subtype", "", Arg::String, nullptr, "factor, percentage, angle (float in degrees, radians in the graph), distance, color. Empty clears it.",
          {"", "factor", "percentage", "angle", "distance", "color"}},
-        {"min", "", Arg::Any, nullptr, "Hard minimum; empty string clears."},
-        {"max", "", Arg::Any, nullptr, "Hard maximum; empty string clears."},
-        {"softMin", "", Arg::Any, nullptr, "Slider minimum; empty string clears."},
-        {"softMax", "", Arg::Any, nullptr, "Slider maximum; empty string clears."},
-        {"step", "", Arg::Any, nullptr, "Drag and spin step; empty string clears."},
+        {"min", "", Arg::Any, nullptr, "Hard minimum. An empty string clears it."},
+        {"max", "", Arg::Any, nullptr, "Hard maximum. An empty string clears it."},
+        {"softMin", "", Arg::Any, nullptr, "Slider minimum. An empty string clears it."},
+        {"softMax", "", Arg::Any, nullptr, "Slider maximum. An empty string clears it."},
+        {"step", "", Arg::Any, nullptr, "Drag and spin step. An empty string clears it."},
         {"default", "", Arg::Any, nullptr, "Default value."},
-        {"panel", "", Arg::String, nullptr, "Panel (category) the input shows under; empty for none."},
+        {"panel", "", Arg::String, nullptr, "Panel (category) the input shows under. Empty for none."},
     };
     return f;
 }
@@ -962,7 +937,7 @@ void registerGroupCommands()
         .doc = "Move an exposed input (or, with output=True, a group output) to a position in the interface order (0 is first), "
                "optionally into a panel.",
         .positionalDoc = "group input index",
-        .flags = {{"panel", "", Arg::String, nullptr, "Panel to put it in; empty for none."},
+        .flags = {{"panel", "", Arg::String, nullptr, "Panel to put it in. Empty for none."},
                   {"output", "", Arg::Bool, false, "Move a group output instead."}},
         .run = [](const Args& a) -> json {
             std::string name = positional(a, 1, "gnMoveInput", "input");
@@ -1055,7 +1030,7 @@ void registerGroupCommands()
         .doc = "Collapse nodes into a new group and put a Group node running it in their place. Links crossing the boundary become "
                "the new group's inputs and outputs. Returns {group, node}.",
         .positionalDoc = "group nodes...",
-        .flags = {{"name", "", Arg::String, "NodeGroup", "Name for the new group; made unique."}},
+        .flags = {{"name", "", Arg::String, "NodeGroup", "Name for the new group. It is made unique."}},
         .run = [](const Args& a) -> json {
             Node& n = groupNodeOf(positional(a, 0, "gnGroupNodes", "group"), "gnGroupNodes");
             Group outer = readOrFail(n, "gnGroupNodes");
@@ -1197,8 +1172,8 @@ void registerGroupCommands()
         .doc = "Create a group, or replace one's whole definition, from a compact spec: {name, description, inputs: [{name, type, "
                "default, label, description, subtype, min, max, softMin, softMax, step, panel}], outputs: [{name, type}], nodes: "
                "[{name, type, props: {...}, values: {...}, group (for Group nodes), position}], links: ['A.out -> B.in', ...], "
-               "dependencies: [spec, ...]}. GroupInput and GroupOutput are added when missing; positions are laid out when "
-               "omitted. Nothing changes unless the whole spec is valid; the error lists every problem with the valid socket "
+               "dependencies: [spec, ...]}. GroupInput and GroupOutput are added when missing, and positions are laid out when "
+               "omitted. Nothing changes unless the whole spec is valid. The error lists every problem with the valid socket "
                "names. Modifiers already using the group keep their values. Returns the group info.",
         .positionalDoc = "spec",
         .flags = {{"replace", "", Arg::Bool, true, "Replace an existing group of that name; False fails instead."}},

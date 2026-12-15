@@ -131,7 +131,7 @@ json buildControls(Graph& g, Node& c, const Args& a)
     if (!at.valid())
         throw CommandError("curveControls: " + c.name() + " can't take controls");
     if (hasControls(c) || !g.groupIndices(c.id(), "controls").empty())
-        throw CommandError("curveControls: " + c.name() + " already has controls; remove them first (removeCurveControls)");
+        throw CommandError("curveControls: " + c.name() + " already has controls. Remove them first (removeCurveControls)");
 
     // Controls drive the stored shape, so history feeding the curve is frozen into it.
     PlugRef create{c.id(), CurveShape::kCreate, -1};
@@ -428,7 +428,7 @@ void registerCurveControlCommands()
                   {"mirror", "m", T::Bool, false, "Name mirrored pairs of controls _l and _r so pose mirroring swaps them."},
                   {"mirrorAxis", "ma", T::String, "x", "The axis the mirror plane faces.", {"x", "y", "z"}},
                   {"size", "s", T::Float, 0.0, "Control draw size, cm; 0 sizes them to the curve.", {}, {}, 0.0},
-                  {"name", "n", T::String, nullptr, "Name prefix for the controls; default the curve's name."}},
+                  {"name", "n", T::String, nullptr, "Name prefix for the controls. Defaults to the curve's name."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             json out = json::array();

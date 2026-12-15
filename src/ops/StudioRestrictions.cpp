@@ -105,7 +105,7 @@ void registerBuiltins()
         .name = "studioRestrictions",
         .doc = "The prefs a studio can lock, from Lila and its extensions: id, label, doc, the pref (file and key) a studio "
                "folder's \"$locked\" list names, the owner, whether it is locked now and the value that applies. Any pref "
-               "can be locked; these are the ones documented for it. With an id, just that one.",
+               "can be locked. These are the ones documented for it. With an id, returns just that one.",
         .positionalDoc = "[id]",
         .flags = {{"lockedOnly", "lo", T::Bool, false, "Only the restrictions a studio folder locks now."}},
         .undoable = false,

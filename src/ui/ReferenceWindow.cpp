@@ -532,7 +532,7 @@ ReferenceWindow::ReferenceWindow(std::string windowId, QWidget* parent) : QWidge
         if (std::string id = currentImage(); !id.empty())
             runCommand("referenceImage", {{"edit", id}, {flag, value}});
     };
-    button("photo-plus", "Add images as tabs (or drop them here; hold Shift while dropping to replace the shown one)", [this] { openFiles(); });
+    button("photo-plus", "Add images as tabs (or drop them here, holding Shift to replace the shown one)", [this] { openFiles(); });
     mFlipH = button("flip-vertical", "Mirror left to right", [this, edit] {
         if (const Image* i = current().image(currentImage()))
             edit("flipH", !i->flipH);
@@ -549,7 +549,7 @@ ReferenceWindow::ReferenceWindow(std::string windowId, QWidget* parent) : QWidge
         if (const Image* i = current().image(currentImage()))
             edit("grayscale", !i->grayscale);
     }, true);
-    button("zoom-reset", "Fit (F); 1 shows actual pixels, double-click toggles", [this] { mView->fit(); });
+    button("zoom-reset", "Fit (F). 1 shows actual pixels, double-click toggles", [this] { mView->fit(); });
     mPick = button("color-picker", "Pick a paint color from the image (or Alt+click it). Shift keeps picking", [this] { mView->setPicking(mPick->isChecked()); }, true);
     button("layers-subtract", "Show in the active viewport as an overlay (or drag the tab onto a viewport)", [this] {
         if (std::string id = currentImage(); !id.empty())
@@ -585,8 +585,8 @@ ReferenceWindow::ReferenceWindow(std::string windowId, QWidget* parent) : QWidge
             if (const Image* i = current().image(currentImage()))
                 runCommand("referenceImage", {{"edit", i->id}, {"paused", !i->paused}});
         }, true);
-        videoButton("chevron-left", "Previous Frame\nWhile paused, the held frame; while playing, moves the video's sync a frame", [step] { step(-1); });
-        videoButton("chevron-right", "Next Frame\nWhile paused, the held frame; while playing, moves the video's sync a frame", [step] { step(1); });
+        videoButton("chevron-left", "Previous Frame\nSteps the held frame while paused. Moves the video's sync a frame while playing", [step] { step(-1); });
+        videoButton("chevron-right", "Next Frame\nSteps the held frame while paused. Moves the video's sync a frame while playing", [step] { step(1); });
         auto* label = new QLabel("Offset", mVideoBar);
         label->setEnabled(false);
         vb->addSpacing(4);

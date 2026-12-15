@@ -417,7 +417,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "brushPresets",
-        .doc = "The brush presets in Lila's, the extensions', the studio's, your and the project's brushes folders: "
+        .doc = "The brush presets in the brushes folders of Lila, its extensions and the project, and in yours and the studio's: "
                "[{id, label, tool, brush, icon, doc, source, category, file, alpha}].",
         .flags = {{"tool", "", T::String, "", "Only presets for this tool (sculpt)."}},
         .undoable = false,
@@ -436,9 +436,9 @@ void registerCommands()
         .positionalDoc = "label",
         .flags = {{"brush", "", T::String, "draw", "The brush it drives: a built-in's name or a registered brush's."},
                   {"tool", "", T::String, "sculpt", "The tool it is for."},
-                  {"settings", "", T::Any, json::object(), "Stroke settings (radius, strength, falloff, spacing, ...); missing keys take the defaults."},
+                  {"settings", "", T::Any, json::object(), "Stroke settings (radius, strength, falloff, spacing, ...). Missing keys take the defaults."},
                   {"alpha", "", T::String, "", "Alpha image: a file or a library alpha (alpha://...)."},
-                  {"icon", "", T::String, "", "An icon name; empty uses the brush's."},
+                  {"icon", "", T::String, "", "An icon name. Leave empty for the brush's."},
                   {"doc", "", T::String, "", "Tooltip text."},
                   {"scope", "", T::String, "user", "user or project.", scopes},
                   {"replace", "", T::Bool, false, "Overwrite a preset of the same name instead of numbering the new one."}},

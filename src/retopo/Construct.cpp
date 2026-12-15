@@ -14,7 +14,7 @@ namespace lila::retopo
 {
 namespace
 {
-constexpr std::array<const char*, 7> kKindNames = {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region"};
+constexpr std::array<const char*, 8> kKindNames = {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region", "loops"};
 
 /** The existing point within weld of p, else a new one. */
 Index pointNear(geo::Mesh& m, const glm::dvec3& p, double weld)
@@ -125,6 +125,46 @@ bool constructKindFromName(std::string_view name, ConstructKind& out)
 
 ConstructKind constructKind(const ConstructSpec& spec) { return ConstructKind(spec.index()); }
 
+namespace
+{
+/**
+ * Whether the points cross the plane and each has a mirror partner within tol; if so they are moved to be exactly
+ * symmetric, points paired with themselves onto the plane.
+ */
+bool mirrorsItself(std::vector<glm::dvec3>& pos, const geo::SymmetryPlane& plane, double tol)
+{
+    bool ahead = false, behind = false;
+    for (const glm::dvec3& p : pos)
+    {
+        ahead |= plane.distance(p) > tol;
+        behind |= plane.distance(p) < -tol;
+    }
+    if (!ahead || !behind)
+        return false;
+    std::vector<size_t> partner(pos.size());
+    for (size_t i = 0; i < pos.size(); ++i)
+    {
+        const glm::dvec3 m = plane.reflect(pos[i]);
+        double best = tol;
+        size_t at = pos.size();
+        for (size_t j = 0; j < pos.size(); ++j)
+            if (double d = glm::length(pos[j] - m); d <= best)
+            {
+                best = d;
+                at = j;
+            }
+        if (at == pos.size())
+            return false;
+        partner[i] = at;
+    }
+    std::vector<glm::dvec3> exact = pos;
+    for (size_t i = 0; i < pos.size(); ++i)
+        exact[i] = partner[i] == i ? plane.project(pos[i]) : (pos[i] + plane.reflect(pos[partner[i]])) * 0.5;
+    pos = std::move(exact);
+    return true;
+}
+} // namespace
+
 StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, double weld, const std::optional<geo::SymmetryPlane>& symmetry,
                              double snap)
 {
@@ -132,27 +172,36 @@ StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, doub
 
     StitchResult out;
     std::vector<glm::dvec3> pos = gen.positions;
+    // A construct that is already its own mirror image (drawn across the middle) goes in whole, made exact: cutting it in
+    // half and mirroring would fold a centre pole over or tear the strip along the plane.
+    std::optional<geo::SymmetryPlane> sym = symmetry;
+    if (sym && mirrorsItself(pos, *sym, std::max(weld, snap) * 0.5))
+        sym.reset();
     // With symmetry the construct keeps the half most of it lies in, clamped to the plane, and the mirror builds the other.
-    std::vector<uint8_t> beyond(pos.size(), 0);
-    if (symmetry)
+    std::vector<uint8_t> beyond(pos.size(), 0), onPlane(pos.size(), 0);
+    if (sym)
     {
         double ahead = 0.0, behind = 0.0;
         for (const glm::dvec3& p : pos)
-            (symmetry->distance(p) > 0.0 ? ahead : behind) += std::abs(symmetry->distance(p));
+            (sym->distance(p) > 0.0 ? ahead : behind) += std::abs(sym->distance(p));
         const double side = ahead >= behind ? 1.0 : -1.0;
         const double tol = std::max(weld, 1e-9);
         const double planeSnap = std::max(tol, snap);
         for (size_t i = 0; i < pos.size(); ++i)
         {
-            const double d = symmetry->distance(pos[i]) * side;
-            beyond[i] = d <= -tol;
+            const double d = sym->distance(pos[i]) * side;
+            // Within snap of the plane counts as on it from either side, so a point a hair past it doesn't drop its faces.
+            beyond[i] = d <= -planeSnap;
+            onPlane[i] = !beyond[i] && d < planeSnap;
             if (d < planeSnap)
-                pos[i] = symmetry->project(pos[i]);
+                pos[i] = sym->project(pos[i]);
         }
     }
 
+    // A face on the far side goes, even where it touches the plane: once clamped it would lie flat in it.
     auto dropped = [&](const std::vector<Index>& face) {
-        return std::all_of(face.begin(), face.end(), [&](Index i) { return beyond[i] != 0; });
+        return std::any_of(face.begin(), face.end(), [&](Index i) { return beyond[i] != 0; }) &&
+               std::all_of(face.begin(), face.end(), [&](Index i) { return beyond[i] || onPlane[i]; });
     };
     std::vector<uint8_t> used(pos.size(), 0);
     for (const std::vector<Index>& face : gen.faces)
@@ -177,21 +226,24 @@ StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, doub
     };
     std::vector<Index> ids = place(pos);
     std::vector<Index> mirrorIds;
-    if (symmetry)
+    if (sym)
     {
         std::vector<glm::dvec3> mirrored(pos.size());
         for (size_t i = 0; i < pos.size(); ++i)
-            mirrored[i] = symmetry->reflect(pos[i]);
+            mirrored[i] = sym->reflect(pos[i]);
         mirrorIds = place(mirrored);
     }
 
     mesh.faceAttrs().getOrAdd<int32_t>(kConstructAttr);
-    auto add = [&](const std::vector<Index>& local, const std::vector<Index>& map) {
+    auto add = [&](const std::vector<Index>& local, const std::vector<Index>& map, bool mirror) {
         if (dropped(local))
             return;
         std::vector<Index> pts;
         for (Index i : local)
             pts.push_back(map[i]);
+        // Reflection turns the winding over; a mirrored face that touches nothing yet has no neighbour to correct it.
+        if (mirror)
+            std::reverse(pts.begin(), pts.end());
         Index f = addOriented(mesh, pts);
         if (f == geo::kInvalid)
             return;
@@ -199,10 +251,10 @@ StitchResult stitchConstruct(geo::Mesh& mesh, const GenResult& gen, int id, doub
         out.faces.push_back(f);
     };
     for (const std::vector<Index>& face : gen.faces)
-        add(face, ids);
-    if (symmetry)
+        add(face, ids, false);
+    if (sym)
         for (const std::vector<Index>& face : gen.faces)
-            add(face, mirrorIds);
+            add(face, mirrorIds, true);
 
     for (Index p = before; p < mesh.pointCapacity(); ++p)
         if (mesh.pointValid(p))

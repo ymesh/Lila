@@ -53,7 +53,7 @@ void addScalar(Library& lib)
         over(f, "a b", "result", [](Col a, Col b) { return Col{a.rgb - b.rgb}; });
     }
     {
-        auto& f = lib.fn("multiply", "arithmetic", "A * B. Vectors and colours multiply per component; quats apply B first, then A; matrices "
+        auto& f = lib.fn("multiply", "arithmetic", "A * B. Vectors and colours multiply per component. Quats apply B first, then A. Matrices "
                                                    "apply A first, then B, as in Unreal.");
         over(f, "a b=1", "result", [](double a, double b) { return a * b; });
         over(f, "a b=1", "result", [](I a, I b) { return a * b; });
@@ -75,7 +75,7 @@ void addScalar(Library& lib)
     }
     over(lib.fn("safeDivide", "arithmetic", "A / B, or 0 when B is 0."), "a b=1", "result", [](double a, double b) { return b == 0.0 ? 0.0 : a / b; });
     {
-        auto& f = lib.fn("percent", "arithmetic", "The remainder of A / B (A % B), with A's sign; 0 where B is 0.");
+        auto& f = lib.fn("percent", "arithmetic", "The remainder of A / B (A % B), with A's sign. 0 where B is 0.");
         over(f, "a b=1", "result", [](double a, double b) { return b == 0.0 ? 0.0 : std::fmod(a, b); });
         over(f, "a b=1", "result", [](I a, I b) { return b == 0 ? I(0) : a % b; });
     }
@@ -98,7 +98,7 @@ void addScalar(Library& lib)
 
     // Comparison
     {
-        auto& f = lib.fn("equal", "comparison", "A == B; vectors, rotators and matrices compare within the tolerance, rotator angles modulo 360.");
+        auto& f = lib.fn("equal", "comparison", "A == B. Vectors, rotators and matrices compare within the tolerance, rotator angles modulo 360.");
         over(f, "a b", "result", [](double a, double b) { return a == b; });
         over(f, "a b", "result", [](I a, I b) { return a == b; });
         over(f, "a b", "result", [](bool a, bool b) { return a == b; });
@@ -113,7 +113,7 @@ void addScalar(Library& lib)
         over(f, "a b errorTolerance=0.0001", "result", [](Col a, Col b, double t) { return math::Vector(a.rgb).equals(b.rgb, t); });
     }
     {
-        auto& f = lib.fn("notEqual", "comparison", "A != B; vectors and matrices compare within the tolerance.");
+        auto& f = lib.fn("notEqual", "comparison", "A != B, where vectors and matrices compare within the tolerance.");
         over(f, "a b", "result", [](double a, double b) { return a != b; });
         over(f, "a b", "result", [](I a, I b) { return a != b; });
         over(f, "a b", "result", [](bool a, bool b) { return a != b; });
@@ -142,19 +142,19 @@ void addScalar(Library& lib)
 
     // Range
     {
-        auto& f = lib.fn("min", "range", "The smaller of A and B; vectors per component.");
+        auto& f = lib.fn("min", "range", "The smaller of A and B, per component for vectors.");
         over(f, "a b", "result", [](double a, double b) { return std::min(a, b); });
         over(f, "a b", "result", [](I a, I b) { return std::min(a, b); });
         over(f, "a b", "result", [](D3 a, D3 b) { return glm::min(a, b); });
     }
     {
-        auto& f = lib.fn("max", "range", "The larger of A and B; vectors per component.");
+        auto& f = lib.fn("max", "range", "The larger of A and B, per component for vectors.");
         over(f, "a b", "result", [](double a, double b) { return std::max(a, b); });
         over(f, "a b", "result", [](I a, I b) { return std::max(a, b); });
         over(f, "a b", "result", [](D3 a, D3 b) { return glm::max(a, b); });
     }
     {
-        auto& f = lib.fn("clamp", "range", "Value limited to min..max; vectors per component.");
+        auto& f = lib.fn("clamp", "range", "Value limited to min..max, per component for vectors.");
         over(f, "value min max=1", "result", [](double v, double lo, double hi) { return std::max(lo, std::min(v, hi)); });
         over(f, "value min max=1", "result", [](I v, I lo, I hi) { return std::max(lo, std::min(v, hi)); });
         over(f, "value min max=1,1,1", "result", [](D3 v, D3 lo, D3 hi) { return glm::max(lo, glm::min(v, hi)); });
@@ -166,7 +166,7 @@ void addScalar(Library& lib)
         over(f, "a", "result", [](D3 a) { return glm::abs(a); });
     }
     {
-        auto& f = lib.fn("sign", "range", "-1, 0 or 1 by A's sign; vectors per component.");
+        auto& f = lib.fn("sign", "range", "-1, 0 or 1 by A's sign, per component for vectors.");
         over(f, "a", "result", [](double a) { return signOf(a); });
         over(f, "a", "result", [](I a) { return I(a > 0) - I(a < 0); });
         over(f, "a", "result", [](D3 a) { return D3(signOf(a.x), signOf(a.y), signOf(a.z)); });
@@ -177,12 +177,12 @@ void addScalar(Library& lib)
     rounding(lib, "truncate", "A with its fraction dropped (toward zero).", [](double a) { return std::trunc(a); });
     over(lib.fn("fraction", "range", "The fractional part of A: A - floor(A)."), "a", "result", [](double a) { return a - std::floor(a); });
     {
-        auto& f = lib.fn("wrap", "range", "Value wrapped into min..max as a cycle; ints treat both ends as part of the cycle.");
+        auto& f = lib.fn("wrap", "range", "Value wrapped into min..max as a cycle. Ints treat both ends as part of the cycle.");
         over(f, "value min max=1", "result", [](double v, double lo, double hi) { return math::wrap(v, lo, hi); });
         over(f, "value min max=1", "result", [](I v, I lo, I hi) { return wrapInt(v, lo, hi); });
     }
     {
-        auto& f = lib.fn("gridSnap", "range", "Value snapped to the nearest multiple of grid; vectors per component.");
+        auto& f = lib.fn("gridSnap", "range", "Value snapped to the nearest multiple of grid, per component for vectors.");
         over(f, "value grid=1", "result", [](double v, double g) { return math::gridSnap(v, g); });
         over(f, "value grid=1", "result", [](D3 v, double g) { return D3(math::gridSnap(v.x, g), math::gridSnap(v.y, g), math::gridSnap(v.z, g)); });
     }
@@ -196,35 +196,35 @@ void addScalar(Library& lib)
     over(lib.fn("clampAxis", "range", "An angle in degrees wrapped into [0, 360)."), "angle", "result", [](double a) { return math::clampAxis(a); });
     over(lib.fn("clampAngle", "range", "An angle in degrees limited to the arc min..max, going the shorter way round."),
          "angleDegrees minAngleDegrees=-90 maxAngleDegrees=90", "result", [](double a, double lo, double hi) { return math::clampAngle(a, lo, hi); });
-    over(lib.fn("maxOfFloatArray", "range", "The largest value and its index; -1 and 0 for an empty array."), "floatArray", "indexOfMaxValue maxValue",
+    over(lib.fn("maxOfFloatArray", "range", "The largest value and its index. -1 and 0 for an empty array."), "floatArray", "indexOfMaxValue maxValue",
          [](std::vector<double> v) {
              if (v.empty())
                  return std::tuple{I(-1), 0.0};
              auto it = std::max_element(v.begin(), v.end());
              return std::tuple{I(it - v.begin()), *it};
          });
-    over(lib.fn("minOfFloatArray", "range", "The smallest value and its index; -1 and 0 for an empty array."), "floatArray", "indexOfMinValue minValue",
+    over(lib.fn("minOfFloatArray", "range", "The smallest value and its index. -1 and 0 for an empty array."), "floatArray", "indexOfMinValue minValue",
          [](std::vector<double> v) {
              if (v.empty())
                  return std::tuple{I(-1), 0.0};
              auto it = std::min_element(v.begin(), v.end());
              return std::tuple{I(it - v.begin()), *it};
          });
-    over(lib.fn("maxOfIntArray", "range", "The largest value and its index; -1 and 0 for an empty array."), "intArray", "indexOfMaxValue maxValue",
+    over(lib.fn("maxOfIntArray", "range", "The largest value and its index. -1 and 0 for an empty array."), "intArray", "indexOfMaxValue maxValue",
          [](std::vector<I> v) {
              if (v.empty())
                  return std::tuple{I(-1), I(0)};
              auto it = std::max_element(v.begin(), v.end());
              return std::tuple{I(it - v.begin()), *it};
          });
-    over(lib.fn("minOfIntArray", "range", "The smallest value and its index; -1 and 0 for an empty array."), "intArray", "indexOfMinValue minValue",
+    over(lib.fn("minOfIntArray", "range", "The smallest value and its index. -1 and 0 for an empty array."), "intArray", "indexOfMinValue minValue",
          [](std::vector<I> v) {
              if (v.empty())
                  return std::tuple{I(-1), I(0)};
              auto it = std::min_element(v.begin(), v.end());
              return std::tuple{I(it - v.begin()), *it};
          });
-    over(lib.fn("averageOfFloatArray", "range", "The mean of the values; 0 for an empty array."), "floatArray", "result", [](std::vector<double> v) {
+    over(lib.fn("averageOfFloatArray", "range", "The mean of the values. 0 for an empty array."), "floatArray", "result", [](std::vector<double> v) {
         double s = 0.0;
         for (double x : v)
             s += x;
@@ -234,7 +234,7 @@ void addScalar(Library& lib)
     // Interpolation
     over(lib.fn("lerp", "interpolation", "A + alpha * (B - A)."), "a b=1 alpha=0.5", "result", [](double a, double b, double t) { return math::lerp(a, b, t); });
     over(lib.fn("finterpTo", "interpolation",
-                "One step of easing current toward target: closes deltaTime * interpSpeed of the gap; a speed of 0 or less snaps."),
+                "One step of easing current toward target. It closes deltaTime * interpSpeed of the gap. A speed of 0 or less snaps."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result", [](double c, double t, double dt, double s) { return math::finterpTo(c, t, dt, s); });
     over(lib.fn("finterpToConstant", "interpolation", "One step of moving current toward target at interpSpeed units a second."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result",
@@ -278,13 +278,13 @@ void addScalar(Library& lib)
     over(lib.fn("radiansToDegrees", "trig", "Radians to degrees."), "a", "result", [](double a) { return math::radiansToDegrees(a); });
 
     // Exponential
-    over(lib.fn("pow", "exponential", "base raised to exp; 0 for a negative base with a fractional exponent."), "base=2 exp=2", "result",
+    over(lib.fn("pow", "exponential", "base raised to exp. 0 for a negative base with a fractional exponent."), "base=2 exp=2", "result",
          [](double b, double e) { return powSafe(b, e); });
-    over(lib.fn("sqrt", "exponential", "Square root; 0 for a negative A."), "a=1", "result", [](double a) { return safeSqrt(a); });
+    over(lib.fn("sqrt", "exponential", "Square root. 0 for a negative A."), "a=1", "result", [](double a) { return safeSqrt(a); });
     over(lib.fn("square", "exponential", "A * A."), "a", "result", [](double a) { return a * a; });
     over(lib.fn("exp", "exponential", "e raised to A."), "a", "result", [](double a) { return std::exp(a); });
     over(lib.fn("loge", "exponential", "Natural logarithm; 0 for A <= 0."), "a=1", "result", [](double a) { return a > 0.0 ? std::log(a) : 0.0; });
-    over(lib.fn("log", "exponential", "Logarithm of A to base; 0 when either is out of range."), "a=1 base=10", "result",
+    over(lib.fn("log", "exponential", "Logarithm of A to base. 0 when either is out of range."), "a=1 base=10", "result",
          [](double a, double b) { return a > 0.0 && b > 0.0 && b != 1.0 ? std::log(a) / std::log(b) : 0.0; });
     over(lib.fn("hypotenuse", "exponential", "sqrt(width^2 + height^2)."), "width height", "result", [](double w, double h) { return std::hypot(w, h); });
 }

@@ -40,7 +40,7 @@ Volume Volume::grid(const geo::Bounds& box, double voxelSize, Kind kind, float b
     for (int a = 0; a < 3; ++a)
         v.dims[a] = int(std::ceil(size[a] / voxelSize - 1e-9)) + 1;
     if (double(v.dims.x) * v.dims.y * v.dims.z > double(volume_detail::kMaxVoxels))
-        throw std::runtime_error("the volume would have over 64 million voxels; raise the voxel size");
+        throw std::runtime_error("the volume would have over 64 million voxels. Raise the voxel size");
     v.indexToWorld = glm::dmat4(voxelSize);
     v.indexToWorld[3] = glm::dvec4(origin, 1.0);
     v.values.assign(size_t(v.dims.x) * v.dims.y * v.dims.z, background);

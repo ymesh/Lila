@@ -306,7 +306,7 @@ void LilaLinkActions::ReimportSelected()
 	{
 		bSuccess = FReimportManager::Instance()->ReimportMultiple(Objects, false, true, FString(), nullptr, INDEX_NONE, false, true);
 		Message = bSuccess ? FText::Format(LOCTEXT("ReimportStarted", "Reimporting {0} asset(s) from the Lila cache."), FText::AsNumber(Objects.Num()))
-						   : LOCTEXT("ReimportFailed", "Reimport from the Lila cache failed; see the Output Log.");
+						   : LOCTEXT("ReimportFailed", "Reimport from the Lila cache failed. See the Output Log.");
 	}
 	else
 	{
@@ -344,7 +344,7 @@ void LilaLinkActions::ShowSourceFile()
 			if (FPaths::DirectoryExists(FPaths::GetPath(Source)))
 			{
 				FPlatformProcess::ExploreFolder(*FPaths::GetPath(Source));
-				Report(FText::Format(LOCTEXT("SourceGone", "{0} is no longer there; showing its folder."), FText::FromString(Source)), false);
+				Report(FText::Format(LOCTEXT("SourceGone", "{0} is no longer there. Showing its folder."), FText::FromString(Source)), false);
 				return;
 			}
 			Report(FText::Format(LOCTEXT("SourceFolderGone", "Neither {0} nor its folder exists any more."), FText::FromString(Source)), false);
@@ -381,7 +381,7 @@ void LilaLinkActions::SetUpSelectedMeshesForVat()
 	}
 	if (Jobs.IsEmpty())
 	{
-		Report(LOCTEXT("VatNoBake", "No VAT bake chosen; nothing set up."), false);
+		Report(LOCTEXT("VatNoBake", "No VAT bake chosen, so nothing was set up."), false);
 		return;
 	}
 

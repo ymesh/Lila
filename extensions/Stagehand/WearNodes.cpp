@@ -348,8 +348,8 @@ bool registerWearNodes(ext::Context& ctx)
         {.type = "DentAtContacts",
          .label = "Dent At Contacts",
          .category = "Stagehand",
-         .doc = "Pushes a mesh's surface in where it was hit hard: a dinged corner, a dented tin. Hits under minImpulse leave no "
-                "mark; at fullImpulse the dent is the full depth.",
+         .doc = "Pushes a mesh's surface in where it was hit hard, like a dinged corner or a dented tin. Hits under minImpulse leave "
+                "no mark, and at fullImpulse the dent is the full depth.",
          .sockets = {.inputs = {geoIn("geometry", "The mesh to dent, in the contacts' space."),
                                 geoIn("contacts", kContactsDoc),
                                 in("radius", Socket::Float, 2.0, "Dent size, cm.", 1e-3),
@@ -376,10 +376,10 @@ bool registerWearNodes(ext::Context& ctx)
         {.type = "VariantPool",
          .label = "Variant Pool",
          .category = "Stagehand",
-         .doc = "Gives instances bowed and bulged versions of their meshes, driven by an attribute (random, pose, impact...). "
-                "pool: a few variants per mesh, shared, so it stays cheap to draw and ships as instanced meshes. unique: one "
-                "mesh per instance. Adds variant.",
-         .props = {{.id = "mode", .options = {"pool", "unique"}, .defaultValue = "pool", .doc = "pool shares a few variants; unique makes one per instance."}},
+         .doc = "Gives instances bowed and bulged versions of their meshes. An attribute drives it (random, pose, impact...). "
+                "With pool, instances share a few variants per mesh, which is cheap to draw and exports as instanced meshes. "
+                "With unique, each instance has its own mesh. Adds variant.",
+         .props = {{.id = "mode", .options = {"pool", "unique"}, .defaultValue = "pool", .doc = "pool shares a few variants. unique makes one per instance."}},
          .sockets = {.inputs = {geoIn("instances", "The instances to vary."),
                                 in("variants", Socket::Int, 5, "Variants per mesh in pool mode.", 1, 64),
                                 in("bow", Socket::Float, 0.6, "Most an item's middle bows sideways, cm.", 0.0),

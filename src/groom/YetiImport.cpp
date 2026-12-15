@@ -660,13 +660,13 @@ void registerCommands()
 {
     ops::registerCommand({
         .name = "importYeti",
-        .doc = "Reads the Yeti grooms of a Maya ASCII (.ma) file into Lila grooms, without Maya or Yeti: each pgYetiMaya node's "
-               "groom strands become guides, its Scatter, Clumping, Scraggle and Width nodes the groom graph's Scatter, Clump, "
-               "Noise and Width. The scalp is the mesh given, else the scene node named as the Yeti node's mesh in the file "
+        .doc = "Reads the Yeti grooms of a Maya ASCII (.ma) file into Lila grooms, without Maya or Yeti. Each pgYetiMaya node's "
+               "groom strands become guides. Its Scatter, Clumping, Scraggle and Width nodes become the groom graph's Scatter, "
+               "Clump, Noise and Width. The scalp is the mesh given, else the scene node named as the Yeti node's mesh in the file "
                "(import the .ma first). Returns [{yeti, groom, guides, report: {mapped, approximated, skipped}}].",
         .positionalDoc = "file",
         .flags = {{"mesh", "m", ArgType::String, nullptr, "The scalp mesh for every groom."},
-                  {"nodes", "", ArgType::List, nullptr, "The pgYetiMaya nodes to read; every one when left out."}},
+                  {"nodes", "", ArgType::List, nullptr, "The pgYetiMaya nodes to read. Reads every one when left out."}},
         .run = [](const Args& a) -> json {
             if (a.positional.empty())
                 throw CommandError("importYeti: give a .ma file");
@@ -701,7 +701,7 @@ void registerCommands()
                 scene::Node* mesh = meshName.empty() ? nullptr : g.find(meshName);
                 if (!mesh || !mesh->type().isA("mesh"))
                     throw CommandError("importYeti: no mesh " + (meshName.empty() ? std::string("for ") + d.node : meshName) +
-                                            " in the scene; import the .ma first or give mesh");
+                                            " in the scene. Import the .ma first or give mesh");
                 const std::string base = d.transform.empty() ? d.node : d.transform;
                 json call = {{"args", {mesh->path()}}, {"strands", true}, {"name", base}, {"symmetry", "off"}};
                 if (!im.guides.empty())

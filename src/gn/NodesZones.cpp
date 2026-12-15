@@ -73,6 +73,7 @@ std::vector<Value> runInner(const ExecContext& c, const Plan& plan, GeometryPtr 
 {
     ExecEnv env;
     env.time = c.env.time;
+    env.stepSeconds = c.env.stepSeconds;
     env.tool = c.env.tool;
     env.input = std::move(input);
     env.params = std::move(params);
@@ -175,7 +176,7 @@ void repeatNode()
         .props = {prop("group", {}, "", "Name of the node group to repeat.")},
         .dynamicSockets =
             [](const Group& g, const GNode& n) {
-                return zoneSockets(g, n, {bounded(in("iterations", T::Int, 1, "Number of passes; 0 passes the input through."), 0, 100000)},
+                return zoneSockets(g, n, {bounded(in("iterations", T::Int, 1, "Number of passes. 0 passes the input through."), 0, 100000)},
                                    driven);
             },
         .exec =
@@ -221,11 +222,12 @@ void forEachNode()
         .label = "For Each Element",
         .category = "Group",
         .doc = "Runs a node group once per element of the geometry, each run seeing only that element, and joins what they return. "
-               "Int inputs named index and count read the element's number and how many there are. Runs are evaluated in parallel; "
-               "data outputs come from the last element.",
+               "Int inputs named index and count read the element's number and how many there are. Runs are evaluated in parallel. "
+               "Data outputs come from the last element.",
         .props = {prop("group", {}, "", "Name of the node group to run per element."),
                   prop("element", {"part", "face", "curve", "instance"}, "part",
-                       "part: each connected mesh part; face: each mesh face; curve: each curve; instance: each instance, realized.")},
+                       "part: each connected mesh part. face: each mesh face. curve: each curve. instance: each instance, "
+                       "realized.")},
         .dynamicSockets = [](const Group& g, const GNode& n) { return zoneSockets(g, n, {}, driven); },
         .exec =
             [](ExecContext& c) {
@@ -296,6 +298,7 @@ public:
         json last = fromBytes(state);
         ExecEnv env;
         env.time = at.seconds;
+        env.stepSeconds = at.dt;
         env.input = geometryFromJson(last.at("geometry"));
         for (const GInput& i : plan->group.inputs)
         {
@@ -379,7 +382,7 @@ void addItemSockets(std::vector<SocketDecl>& list, const std::vector<ZoneItem>& 
 const char* lanesDoc(const ZoneKind& k)
 {
     return std::string_view(k.input) == "ClosureInput" ? " Its inputs and outputs are set in the Node Editor's side panel."
-                                                       : " Values carried through besides the geometry are items, added in the Node Editor's side panel.";
+                                                       : " Values passed through besides the geometry are items, added in the Node Editor's side panel.";
 }
 
 /** A zone's input node. own: its inputs ahead of the items; drivenDocs: one per ZoneKind::driven value. */
@@ -444,19 +447,20 @@ void zoneNodes()
     zoneInputNode(kinds[0],
                   "Start of a repeat zone: the nodes between it and Repeat Output run Iterations times, each pass taking the last one's "
                   "geometry and items.",
-                  {bounded(in("iterations", T::Int, 1, "Number of passes; 0 passes the inputs through."), 0, 100000)}, {"The pass number, from 0."});
+                  {bounded(in("iterations", T::Int, 1, "Number of passes. 0 passes the inputs through."), 0, 100000)}, {"The pass number, from 0."});
     zoneOutputNode(kinds[0], "End of a repeat zone: what reaches it feeds the next pass, and after the last pass comes out here.");
     zoneInputNode(kinds[1],
                   "Start of a for-each zone: the nodes between it and For Each Output run once per element (each mesh part, face, curve or "
                   "instance), in parallel, each seeing only its element as the geometry.",
                   {}, {"The element's number.", "How many elements there are."},
                   {prop("element", {"part", "face", "curve", "instance"}, "part",
-                        "part: each connected mesh part; face: each mesh face; curve: each curve; instance: each instance, realized.")});
-    zoneOutputNode(kinds[1], "End of a for-each zone: the elements' geometry joined; items come from the last element.");
+                        "part: each connected mesh part. face: each mesh face. curve: each curve. instance: each instance, "
+                        "realized.")});
+    zoneOutputNode(kinds[1], "End of a for-each zone. The elements' geometry is joined, and items come from the last element.");
     zoneInputNode(kinds[2],
-                  "Start of a simulation zone: the nodes between it and Simulation Output step the geometry and items forward one frame at a "
-                  "time from Start Frame, each step starting from the last. Items keep single values; store per-element state as attributes.",
-                  {in("startFrame", T::Int, 1, "Frame the simulation starts on; before it, the inputs pass through."),
+                  "Start of a simulation zone. The nodes between it and Simulation Output step the geometry and items forward one frame at a "
+                  "time from Start Frame, each step starting from the last. Items keep single values. Store per-element state as attributes.",
+                  {in("startFrame", T::Int, 1, "Frame the simulation starts on. Before it, the inputs pass through."),
                    bounded(in("substeps", T::Int, 1, "Steps per frame."), 1, 64)},
                   {"Seconds the step covers."});
     zoneOutputNode(kinds[2], "End of a simulation zone: the state at the current frame, cached frame by frame.");

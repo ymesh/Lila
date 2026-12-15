@@ -6,6 +6,7 @@
 #include "core/Version.h"
 #include "io/SceneFile.h"
 #include "ui/FileDialog.h"
+#include "ui/Updater.h"
 
 #include <QCheckBox>
 #include <QDate>
@@ -153,6 +154,7 @@ bool writeBundle(const fs::path& zipFile, bool includeScene, std::string* error,
     zip.add("README.txt", "Lila support bundle, " + version::full() +
                               "\n\nsession.txt     this session: version, system, GPU, recent log and commands\n"
                               "crashes/        the newest crash reports and their minidumps\n"
+                              "update/         the last update installer's log, if there is one\n"
                               "prefs/          preferences, with tokens and passwords removed\n"
                               "scene/          the open scene, if it was included\n");
     zip.add("session.txt", crash::liveReport());
@@ -172,6 +174,9 @@ bool writeBundle(const fs::path& zipFile, bool includeScene, std::string* error,
                 zip.add(dir + file, readFile(reports[i] / file));
         }
     }
+
+    if (std::error_code ec; fs::exists(updater::installerLog(), ec))
+        zip.add("update/install.log", readFile(updater::installerLog()));
 
     addPrefs(zip);
 

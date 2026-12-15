@@ -67,6 +67,9 @@ def build(build_dir, args):
         code = configure(build_dir)
         if code != 0:
             return code
+    code = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "cmake_stamp.py"), build_dir]).returncode
+    if code != 0:
+        return code
     config, targets = config_and_rest(args)
     command = ["cmake", "--build", build_dir, "--config", config]
     for target in targets:

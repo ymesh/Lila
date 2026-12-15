@@ -77,11 +77,12 @@ void registerMaskUnreal(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "grungeSend",
-        .doc = "Send meshes' grunge looks to Unreal: builds MF_LilaGrunge with its materials (M_LilaGrunge reads vertex colour and "
-               "UV 3, M_LilaGrungeUV reads UV 3 to 5; edge wear takes the per-pixel distance to sharp edges from UV 4-5, or 6-7) when missing or older, and a material instance per mesh (MI_Grunge_<mesh> in "
-               "/Game/LilaLink/Grunge) with the mesh's levels, bands, cuts, outlines and colours. The masks travel with the mesh "
-               "itself on any mesh send. To use your own material, drop MF_LilaGrunge into it and feed BaseColor and Roughness "
-               "through. dryRun returns the instances without sending. Returns {materials, instances, warnings}; dryRun instances name the channels they read.",
+        .doc = "Send meshes' grunge looks to Unreal. Builds MF_LilaGrunge with its materials when missing or older. M_LilaGrunge reads "
+               "vertex colour and UV 3, and M_LilaGrungeUV reads UV 3 to 5. Edge wear takes the per-pixel distance to sharp edges "
+               "from UV 4-5, or 6-7. Each mesh gets a material instance (MI_Grunge_<mesh> in /Game/LilaLink/Grunge) with its "
+               "levels, bands, cuts, outlines and colours. The masks are sent with the mesh on any mesh send. To use your own "
+               "material, drop MF_LilaGrunge into it and feed BaseColor and Roughness through. dryRun returns the instances without "
+               "sending, and they name the channels they read. Returns {materials, instances, warnings}.",
         .positionalDoc = "meshes",
         .flags = {{"regenerate", "rg", ArgType::Bool, false, "Rebuild the function and materials even when current."},
                   {"dryRun", "dr", ArgType::Bool, false, "Only return what would be sent."}},
@@ -119,7 +120,7 @@ void registerMaskUnreal(ext::Context& ctx)
             auto client = link::Link::get().client();
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::find(features.begin(), features.end(), json("grunge")) == features.end())
-                throw CommandError("grungeSend: this LilaLink has no grunge feature; update the plugin");
+                throw CommandError("grungeSend: this LilaLink has no grunge feature, update the plugin");
             link::RpcResult r = client->call("grungeMaterials", {{"regenerate", a.get<bool>("regenerate", false)}, {"instances", instances}},
                                              link::importCallOptions());
             if (!r.ok)

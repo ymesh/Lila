@@ -97,6 +97,8 @@ public:
      */
     void setParent(NodeId child, NodeId parent, bool keepWorld = true, size_t index = SIZE_MAX);
     NodeId parent(NodeId id) const;
+    /** Left out of saved scenes: transient itself, or under a transient node. */
+    bool unsaved(NodeId id) const;
     const std::vector<NodeId>& children(NodeId id) const;
     const std::vector<NodeId>& roots() const { return mRoots; }
     std::vector<NodeId> descendants(NodeId id) const;
@@ -116,6 +118,14 @@ public:
      * the hook.
      */
     void setValue(const PlugRef& p, PlugValue v);
+
+    /**
+     * Records every stored input as it is now, so undo and redo past this point both put the values back whatever an
+     * evaluation wrote there in between. For inputs a node's compute rewrites (AttrInherits).
+     */
+    void recordInputs(NodeId id);
+    /** Tells the listeners a node's values changed without an edit of its own, as an inherited one does. */
+    void notifyValue(NodeId id) { changed(Change::Value, id); }
 
     /**
      * Maya's attribute lock: a locked plug rejects setValue (the channel box, manipulators and setAttr all go through
@@ -165,8 +175,23 @@ public:
      */
     PlugRef connect(const PlugRef& src, const PlugRef& dst, bool force = false);
     void disconnect(const PlugRef& dst);
+    /**
+     * While one is alive, connect() takes a connection that closes a loop between nodes as long as some plug on it is a
+     * plain unconnected input (see passive()), as Maya's per-plug graph does. Scene loads take them too.
+     */
+    struct AllowLoops
+    {
+        explicit AllowLoops(Graph& graph) : g(graph) { ++g.mAllowLoops; }
+        ~AllowLoops() { --g.mAllowLoops; }
+        AllowLoops(const AllowLoops&) = delete;
+        AllowLoops& operator=(const AllowLoops&) = delete;
+        Graph& g;
+    };
     std::optional<PlugRef> source(const PlugRef& dst) const;
     std::vector<PlugRef> destinations(const PlugRef& src) const;
+    /** (destination, source) of every connection into and out of one node. */
+    std::vector<std::pair<PlugRef, PlugRef>> incoming(NodeId node) const;
+    std::vector<std::pair<PlugRef, PlugRef>> outgoing(NodeId node) const;
 
     // Arrays
     /** An array's elements, connected or holding a value, by ascending index. */
@@ -258,6 +283,11 @@ public:
     /** Bumped on every change; the renderer uses it to skip unchanged frames. */
     uint64_t version() const { return mVersion.load(std::memory_order_relaxed); }
     /**
+     * Bumped by edits (values, connections, nodes, selection) and time changes, but not by nodes merely marked dirty to
+     * recompute (view-dependent modifiers on every camera move): for caches of what the scene holds.
+     */
+    uint64_t editVersion() const { return mEditVersion.load(std::memory_order_relaxed); }
+    /**
      * Changes whenever a node is created or deleted or the graph is cleared, to a value no other graph has had, so caches
      * keyed on it never mistake one graph for another.
      */
@@ -326,6 +356,7 @@ private:
     void renameRaw(NodeId id, const std::string& name);
     void setRaw(const PlugRef& p, const PlugValue& v);
     void setLockRaw(NodeId id, int attr, uint8_t mask);
+    void setInputsRaw(NodeId id, const std::vector<std::pair<int, PlugValue>>& values);
     void connectRaw(const PlugRef& src, const PlugRef& dst);
     /** The element's stored slot, made (holding the attr's default) when missing. */
     PlugValue& elementRaw(const PlugRef& p);
@@ -357,7 +388,30 @@ private:
     /** evaluate(), computing only what `only` depends on when given. */
     void evaluateWith(const std::vector<NodeId>* only);
     void evaluateDirty(const std::vector<NodeId>* only = nullptr);
-    bool dependsOn(NodeId node, NodeId upstream) const;
+    /** ignorePassive leaves out every connection passive() says could be loose, as well as those that are. */
+    /** upstreamAttr: the plug of upstream that is read; a mesh's transform plugs depend on none of its shape's inputs. */
+    bool dependsOn(NodeId node, NodeId upstream, bool ignorePassive = false, int upstreamAttr = -1) const;
+    /**
+     * An unconnected stored input: its value is there without evaluating its node, so a connection out of it can be left
+     * out of the evaluation order (be loose) where it would close a loop.
+     */
+    bool passive(const PlugRef& src) const;
+    /** A node whose type evaluates its transform ahead of its shape (NodeType::shapeAfterTransform). */
+    bool splitsTransform(NodeId id) const;
+    /** A transform attribute other than the bounding box, which comes from the shape. */
+    static bool transformAttr(int attr);
+    bool loops(const PlugRef& src, const PlugRef& dst) const { return src.node == dst.node || dependsOn(src.node, dst.node, false, dst.attr); }
+    /** Makes loose the connections that let src -> dst, just made, close no loop. */
+    void loosen(const PlugRef& src, const PlugRef& dst);
+    /**
+     * After moved is parented: connections out of it and what is under it that now close a loop through the hierarchy read
+     * lazily, as connectAttr makes them. Returns the plugs loosened, or {kNoNode} when one can't be.
+     */
+    std::vector<PlugRef> loosenLoopsThrough(NodeId moved);
+    /** connectRaw for undo and redo, which put loops back too. */
+    void reconnect(const PlugRef& src, const PlugRef& dst);
+    /** The loose connections out of a plug stop being so now it is driven. Throws when that leaves a loop. */
+    void firm(const PlugRef& plug, NodeId driver);
     /** Puts back what the node computed at the current time, if kept. Thread-safe. */
     bool restoreCached(Node& n);
     /** Returns whether it was kept. */
@@ -378,6 +432,8 @@ private:
     std::unordered_map<NodeId, std::vector<PlugRef>> mOutgoingDst; // src node -> dst plugs it drives
     std::vector<NodeId> mSelection;
     uint64_t mSelectionSerial = 0;
+    int mAllowLoops = 0;
+    std::set<PlugRef> mLoose; // destinations of connections the evaluation order leaves out, see passive()
     std::set<PlugRef> mHeld; // driven plugs keeping a user-set value
     DrivenSetHook mDrivenSet;
     DrivenVecSetHook mDrivenVecSet;
@@ -398,6 +454,7 @@ private:
     EvalContext mCtx;
     NamingPolicy mNaming;
     std::atomic<uint64_t> mVersion{1};
+    std::atomic<uint64_t> mEditVersion{1};
     uint64_t mStructure = 0;
     uint64_t mVisibilityVersion = 0;
     void restructured();

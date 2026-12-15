@@ -86,7 +86,7 @@ std::string nodeCatalogue()
     std::map<std::string, std::vector<const json*>> byCategory;
     for (const json& t : types)
         byCategory[t.value("category", "Other")].push_back(&t);
-    std::string out = "\n\n## Node catalogue\n\nSockets are listed as they are with default properties; nodes marked \"sockets follow props\" change "
+    std::string out = "\n\n## Node catalogue\n\nSockets are listed as they are with default properties. Nodes marked \"sockets follow props\" change "
                       "their sockets with their properties (gnGroupInfo shows the resolved ones).\n";
     for (auto& [cat, list] : byCategory)
     {
@@ -196,43 +196,43 @@ struct Doc
 
 const Doc kDocs[] = {
     {"lila://guide/modeling", "modeling", "guide-modeling.md", "Modeling guide",
-     "How to model in Lila from code: one connected mesh grown from one primitive with symmetry and extrusion, recipes for "
-     "limbs, head, snout, eyes, ears and tail, selecting components by position and normal, checking with mesh_check and "
-     "captures, cheap token use. Read before modeling anything."},
+     "How to model in Lila from code. Grow one connected mesh from one primitive with symmetry and extrusion. Has recipes for "
+     "limbs, head, snout, eyes, ears and tail. Covers selecting components by position and normal, checking with mesh_check "
+     "and captures, and cheap token use. Read before modeling anything."},
     {"lila://guide/api", "api", "guide-api.md", "API guide", "Where Lila's commands and Python modules live and how to call them, plus an index of every command.",
      commandIndex},
     {"lila://guide/geometry-nodes", "geometryNodes", "guide-geometry-nodes.md", "Geometry nodes guide",
-     "Authoring geometry-node groups from code: the one-call gnBuildGroup spec, group interfaces, nested groups, colours and "
-     "normals for export, sharing as .lilanodes, and the full node catalogue with sockets and options.",
+     "Authoring geometry-node groups from code. Covers the one-call gnBuildGroup spec, group interfaces, nested groups and "
+     "colours and normals for export. Also has sharing as .lilanodes, and the full node catalogue with sockets and options.",
      nodeCatalogue},
     {"lila://guide/materials", "materials", "guide-materials.md", "Materials guide",
-     "Procedural materials as texture graphs: the one-call texBuildGraph spec, channels, mesh maps from bakes, previewing, "
-     "exporting maps and sending to Unreal, and the full texture node catalogue. Read before building a material node setup.",
+     "Procedural materials as texture graphs. Covers the one-call texBuildGraph spec, channels, mesh maps from bakes and "
+     "previewing. Also has exporting maps and sending to Unreal, and the full texture node catalogue. Read before building a material node setup.",
      textureCatalogue},
     {"lila://guide/set-dressing", "setDressing", "guide-set-dressing.md", "Set dressing guide",
-     "Dressing scenes with props: library search and placement, physics settle/push/drop, shelf fills, scatters and piles, "
-     "modular kit snapping, and dressCheck to verify. Read before placing or arranging props."},
+     "Dressing scenes with props. Covers library search and placement, physics settle/push/drop, shelf fills, and scatters and "
+     "piles. Also has modular kit snapping, and dressCheck to verify. Read before placing or arranging props."},
     {"lila://guide/weathering", "weathering", "guide-weathering.md", "Weathering guide",
-     "Ageing, damaging and overgrowing meshes and levels: age presets in realistic or toon, the user's own pieces before "
-     "placeholders, base and ground dressing, ground tint, grunge, edge decals and chipping, ivy, roof, window and wire "
-     "generators, tiled ageing of Blockwork levels, and the Unreal material functions. Read before weathering anything."},
+     "Ageing, damaging and overgrowing meshes and levels. Covers age presets in realistic or toon, the user's own pieces before "
+     "placeholders, and base and ground dressing. Covers ground tint, grunge, edge decals and chipping. Also has the ivy, roof, "
+     "window and wire generators. Covers tiled ageing of Blockwork levels, and the Unreal material functions. Read before weathering anything."},
     {"lila://guide/terrain", "terrain", "guide-terrain.md", "Terrain guide",
-     "Building terrain from code: recipes first, one-JSON specs and presets, named places (terrainQuery, region:<name>), wedges, "
-     "create, import and erode, sample and route, sculpt strokes, building pads and plaza stamps "
-     "(cut and fill, walls, piles), and sending the landscape with its paint layers to Unreal. Read before any terrain work."},
+     "Building terrain from code. Starts with recipes, then one-JSON specs and presets, and named places (terrainQuery, "
+     "region:<name>). Covers wedges, create, import and erode, sample and route, and sculpt strokes. Also has building pads and plaza "
+     "stamps (cut and fill, walls, piles), and sending the landscape with its paint layers to Unreal. Read before any terrain work."},
     {"lila://guide/settlement", "settlement", "guide-settlement.md", "Settlement guide",
-     "Building villages, towns, cities and regions from code: recipes first, settlementCreate on flat ground or a Terrain "
-     "(settlementSuggest for the site, settlementGrade to build it into the ground), styles, eras, walls and districts, editing "
-     "streets and lots by stable id, settlementCheck, settlementExplain and framed captures to verify, and settlementSendToUnreal "
-     "or settlementExport to ship. Read before any settlement work."},
+     "Building villages, towns, cities and regions from code. Starts with recipes, then settlementCreate on flat ground or a "
+     "Terrain (settlementSuggest for the site, settlementGrade to build it into the ground). Covers styles, eras, walls and "
+     "districts, and editing streets and lots by stable id. Also has settlementCheck, settlementExplain and framed captures to "
+     "verify, and settlementSendToUnreal or settlementExport to ship. Read before any settlement work."},
     {"lila://guide/masonry", "masonry", "guide-masonry.md", "Masonry guide",
-     "Building masonry from code: recipes first (ruined round tower, building from one spec, stone over a blockout, walls on "
-     "terrain), the masonryBuilding spec keys, ruin, age, wedges, masonryCheck and captures, and shipping instanced stones to "
+     "Building masonry from code. Starts with recipes (ruined round tower, building from one spec, stone over a blockout, walls on "
+     "terrain). Covers the masonryBuilding spec keys, ruin, age, wedges, masonryCheck and captures. Also has shipping instanced stones to "
      "Unreal on MF_LilaMasonry. Read before building walls, towers or ruins."},
     {"lila://guide/foliage", "foliage", "guide-foliage.md", "Foliage guide",
-     "Growing trees and plants from code: recipes first (windswept pines, broadleaf, bush), the presets and the settings that "
-     "matter (lengths in metres), leaf cards and detail levels, bark and leaf texture sets, checking with meshInfo and captures, "
-     "and sending trees to Unreal or exporting the bake pair. Read before making any tree or plant."},
+     "Growing trees and plants from code. Starts with recipes (windswept pines, broadleaf, bush), then the presets and the "
+     "settings that matter (lengths in metres). Covers leaf cards and detail levels, and bark and leaf texture sets. Also has "
+     "checking with meshInfo and captures, and sending trees to Unreal or exporting the bake pair. Read before making any tree or plant."},
     {"lila://examples/low-poly-dog", "example", "examples/low_poly_dog.py", "Example: low-poly dog",
      "A complete script: a very low-poly dog as one closed symmetric mesh (legs, head, snout, nose, eyes, floppy ears, tail "
      "all extruded), checked with meshCheck and captures."},
@@ -300,7 +300,7 @@ void registerAgentResources()
 
     s.addPrompt({
         .name = "dress_scene",
-        .description = "Dress a space with props: pick from the library, place and arrange them, settle with physics, and check "
+        .description = "Dress a space with props. Pick them from the library, place and arrange them, and settle them with physics. Check "
                        "until nothing floats, overlaps or would fall.",
         .arguments = json::array({
             {{"name", "brief"}, {"description", "What to dress and how, e.g. \"a cluttered study: full bookshelf, papers on the desk\""}, {"required", true}},

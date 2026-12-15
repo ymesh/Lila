@@ -1,6 +1,8 @@
 #include "render/Baker.h"
 #include "render/BakerInternal.h"
 
+#include "core/Log.h"
+
 namespace lila::render
 {
 namespace detail
@@ -198,6 +200,9 @@ void GpuBackend::initDevice(VulkanContext& vk) const
     LILA_ZONE();
 
     mSub.init(vk);
+    if (const double scale = compute::startingRateScale(vk); scale < 1.0)
+        for (std::atomic<double>* rate : {&mProjectRate, &mShadeRate, &mRayRate, &mRasterRate, &mImageRate})
+            *rate = rate->load() * scale;
     struct Module
     {
         std::vector<uint32_t> code;
@@ -566,20 +571,20 @@ void GpuBackend::prepare(const bake::BakeInputs& in)
         steps.push_back([this, k, &highs, &flat, &info](VulkanContext& vk) {
             const bake::MeshSoup& soup = highs[k]->soup;
             GpuHigh& gh = *mHighs[k];
+            // Staging buffer i fills device buffer targets[i]. Indices, not pointers: staging reallocates as it grows.
             std::vector<GpuBuffer> staging;
-            auto upload = [&](const void* data, size_t size) {
+            std::vector<GpuBuffer*> targets;
+            auto upload = [&](GpuBuffer& to, const void* data, size_t size) {
                 staging.push_back(hostBuffer(vk, data, size));
-                return makeBuffer(vk, size, 0, Host::None);
+                targets.push_back(&to);
+                to = makeBuffer(vk, size, 0, Host::None);
             };
-            gh.normals = upload(soup.normals.data(), soup.normals.size() * sizeof(glm::vec3));
-            gh.materials = upload(soup.materials.data(), soup.materials.size() * sizeof(uint32_t));
-            std::vector<std::pair<const GpuBuffer*, GpuBuffer*>> copies{{&staging[0], &gh.normals}, {&staging[1], &gh.materials}};
+            upload(gh.normals, soup.normals.data(), soup.normals.size() * sizeof(glm::vec3));
+            upload(gh.materials, soup.materials.data(), soup.materials.size() * sizeof(uint32_t));
             if (!flat.empty() && !flat[k].nodes.empty())
             {
-                gh.nodes = upload(flat[k].nodes.data(), flat[k].nodes.size() * sizeof(geo::FlatBvh::Node));
-                gh.corners = upload(flat[k].corners.data(), flat[k].corners.size() * sizeof(glm::vec4));
-                copies.push_back({&staging[2], &gh.nodes});
-                copies.push_back({&staging[3], &gh.corners});
+                upload(gh.nodes, flat[k].nodes.data(), flat[k].nodes.size() * sizeof(geo::FlatBvh::Node));
+                upload(gh.corners, flat[k].corners.data(), flat[k].corners.size() * sizeof(glm::vec4));
             }
             info[k].normals = gh.normals.address;
             info[k].materials = gh.materials.address;
@@ -588,8 +593,8 @@ void GpuBackend::prepare(const bake::BakeInputs& in)
             try
             {
                 mSub.run(vk, [&](VkCommandBuffer cmd) {
-                    for (auto [from, to] : copies)
-                        copy(cmd, *from, *to, from->size);
+                    for (size_t i = 0; i < staging.size(); ++i)
+                        copy(cmd, staging[i], *targets[i], staging[i].size);
                 });
             }
             catch (...)
@@ -705,7 +710,19 @@ std::unique_ptr<bake::Backend> createGpuBakeBackend(GpuTrace trace)
 
 void registerGpuBakeBackend()
 {
-    bake::registerBackend("gpu", [] { return createGpuBakeBackend(GpuTrace::Auto); });
+    bake::registerBackend("gpu", []() -> std::unique_ptr<bake::Backend> {
+        Renderer& r = Renderer::get();
+        constexpr uint32_t kIntel = 0x8086;
+        if (const VulkanContext* vk = r.running() || r.start() ? r.context() : nullptr; vk && !vk->rayQuery && vk->properties.vendorID == kIntel &&
+                                                                                       !std::getenv("LILA_BAKE_GPU_TRACE"))
+        {
+            // Tracing in compute gives wrong maps on these and can hang the GPU, which loses it for the whole app.
+            static std::once_flag told;
+            std::call_once(told, [&] { log::warn("bake: {} has no ray tracing Lila can trust, so maps bake on the CPU", vk->deviceName); });
+            return bake::createBackend("cpu");
+        }
+        return createGpuBakeBackend(GpuTrace::Auto);
+    });
     static std::once_flag commands;
     std::call_once(commands, [] { registerLiveMapCommands(); });
 }

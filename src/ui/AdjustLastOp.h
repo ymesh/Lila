@@ -42,6 +42,10 @@ private:
     void rebuild();
     void setFlag(const std::string& name, const nlohmann::json& value);
     void applyPending();
+    /** A popupToTool value was picked: undo the operation and start the command's tool instead. */
+    void handOffToTool(const std::string& flag, const nlohmann::json& value);
+    /** Hides the fields whose enabledWhen the op's current values do not meet. */
+    void updateRows();
 
     QLabel* mTitle = nullptr;
     QHBoxLayout* mTitleRow = nullptr;
@@ -60,6 +64,8 @@ private:
     std::vector<std::string> mDragFlags;
     /** Shows a flag's value in its field without applying it, by flag name. */
     std::map<std::string, std::function<void(const nlohmann::json&)>> mShow;
+    /** Each field's label and editor, so fields that do not apply to the current settings hide. */
+    std::map<std::string, std::pair<QWidget*, QWidget*>> mRows;
     bool mUpdating = false;
     bool mSelfRerun = false;
     int mLastOpListener = 0;

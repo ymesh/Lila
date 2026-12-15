@@ -151,7 +151,7 @@ void stamp(Graph& g, NodeId id, const json& values, const std::string& preset, c
 {
     Node* n = g.node(id);
     if (!n || !ours(*n))
-        throw CommandError("Only nodes built by the Tree Generator carry its settings; " + (n ? n->path() : std::string("that node")) + " is not one.");
+        throw CommandError("Only nodes built by the Tree Generator have its settings, and " + (n ? n->path() : std::string("that node")) + " is not one.");
     setStr(g, id, kAttrSettings, sanitize(values).dump());
     setStr(g, id, kAttrSources, (sources.is_object() ? sources : json::object()).dump());
     setStr(g, id, kAttrPreset, preset);
@@ -1223,7 +1223,7 @@ bool registerTypes(ext::Context& ctx)
         text(kAttrParts, "Parts built a step at a time that belong to this tree, as a json list of paths."),
         text(kAttrOwner, "The tree this part belongs to when it is not parented under it."),
         AttrDef{.name = kAttrLod, .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = AttrInput | AttrStorable,
-                .doc = "Detail level of a leaf output built from several leaf meshes; -1 for none.", .minValue = -1.0},
+                .doc = "Detail level of a leaf output built from several leaf meshes. -1 for none.", .minValue = -1.0},
     };
     NodeType tree{.name = kTreeType,
                   .base = transform,
@@ -1251,7 +1251,7 @@ const std::vector<FlagDef>& settingsFlags()
 {
     using T = ArgType;
     static const std::vector<FlagDef> f = {
-        {"preset", "p", T::String, nullptr, "Preset the settings start from (built in or saved); defaults when not given."},
+        {"preset", "p", T::String, nullptr, "Preset the settings start from (built in or saved). Uses the defaults when not given."},
         {"settings", "s", T::Any, nullptr, "{\"section.name\": value} overrides on top of the preset, lengths in metres (\"trunk.height\": 6.0)."},
     };
     return f;
@@ -1267,8 +1267,8 @@ std::vector<FlagDef> withSettings(std::vector<FlagDef> extra)
 void registerCommands(ext::Context& ctx)
 {
     using T = ArgType;
-    const FlagDef leafFlag{"leaf", "l", T::Any, nullptr, "Leaf mesh(es), densest first for detail levels; a list or a space separated string."};
-    const FlagDef canopyFlag{"canopy", "c", T::Any, nullptr, "Canopy mesh(es) to scatter over; a list or a space separated string."};
+    const FlagDef leafFlag{"leaf", "l", T::Any, nullptr, "Leaf mesh(es), densest first for detail levels. Give a list or a space separated string."};
+    const FlagDef canopyFlag{"canopy", "c", T::Any, nullptr, "Canopy mesh(es) to scatter over. Give a list or a space separated string."};
 
     ctx.registerCommand({
         .name = "treeGrowTrunk",
@@ -1439,7 +1439,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "treeSettings",
-        .doc = "The settings, sources and preset stored on a tree: {tree, values, sources, preset}, or null when the selection is no tree.",
+        .doc = "The settings, sources and preset stored on a tree. Returns {tree, values, sources, preset}, or null when the selection is not a tree.",
         .positionalDoc = "tree (default the selection)",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1549,7 +1549,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "treePresets",
-        .doc = "Preset names, built in first then saved ones.",
+        .doc = "Preset names. Built-in presets come first, then saved ones.",
         .undoable = false,
         .run = [](const Args&) -> json { return presetNames(userPresets()); },
     });
@@ -1631,16 +1631,17 @@ void registerCommands(ext::Context& ctx)
 
     {
         std::vector<FlagDef> flags = settingsFlags();
-        flags.push_back({"name", "", T::String, nullptr, "Base name of the sets (<name>_Bark, <name>_Leaves); the tree's by default."});
+        flags.push_back({"name", "", T::String, nullptr, "Base name of the sets (<name>_Bark, <name>_Leaves). Defaults to the tree's."});
         flags.push_back({"season", "", T::String, "summer", "Leaf palette: spring, summer, autumn or lateAutumn."});
         flags.push_back({"target", "", T::String, "unreal", "Bake target and export preset."});
         flags.push_back({"bake", "", T::Bool, true, "Make the bake project when the tree is exported."});
         flags.push_back({"replace", "", T::Bool, false, "Replace texture sets of those names."});
         ctx.registerCommand({
             .name = "treeTextureSet",
-            .doc = "Make native texture sets for a tree instead of handing the palette to Painter: <name>_Bark (the species' bark tones over "
-                   "cavity, edges and AO) and <name>_Leaves (the season's leaf tones over the leaf colour set: R exposure, G per leaf, B per "
-                   "bunch), on the trunk and leaf materials, with a bake project from the export when there is one. Returns {sets, "
+            .doc = "Make native texture sets for a tree instead of sending the palette to Painter. The <name>_Bark set has the species' "
+                   "bark tones over cavity, edges and AO. The <name>_Leaves set has the season's leaf tones over the leaf colour set "
+                   "(R exposure, G per leaf, B per bunch). They go on the trunk and leaf materials, "
+                   "with a bake project from the export when there is one. Returns {sets, "
                    "bakeProject, season, species, warnings}.",
             .positionalDoc = "tree (default the selection)",
             .flags = flags,

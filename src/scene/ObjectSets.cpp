@@ -361,7 +361,7 @@ std::vector<Member> parse(const Graph& g, const std::vector<std::string>& items)
         if (const Node* n = g.find(item))
         {
             if (isSet(*n))
-                throw std::invalid_argument(item + " is a set; sets can't hold sets");
+                throw std::invalid_argument(item + " is a set, and sets can't hold sets");
             out.push_back({n->id()});
             continue;
         }
@@ -553,8 +553,8 @@ void registerTypes()
     NodeType t;
     t.name = kTypeName;
     t.icon = "list-details";
-    t.doc = "An object set: a named list of objects and mesh components. Quick select sets select theirs from Edit > "
-            "Quick Select Sets; the game exporter and the Unreal link export a set as one unit.";
+    t.doc = "An object set is a named list of objects and mesh components. You select a quick select set's members from Edit > "
+            "Quick Select Sets. The game exporter and the Unreal link export a set as one unit.";
     t.ownAttrs = {
         {.name = "quickSelect", .shortName = "qs", .type = PlugType::Bool, .defaultValue = false,
          .flags = AttrInput | AttrStorable, .doc = "List it under Edit > Quick Select Sets."},
@@ -576,7 +576,7 @@ void registerCommands()
                "objects). Members are object names or components like pCube1.vtx[0:3], pCube1.e[5], pCube1.f[2]. Returns "
                "its name.",
         .positionalDoc = "members",
-        .flags = {{"name", "n", T::String, "", "Name; set1 when empty, made unique."},
+        .flags = {{"name", "n", T::String, "", "Name, made unique. set1 when empty."},
                   {"quickSelect", "qs", T::Bool, false, "Make it a quick select set (Edit > Quick Select Sets)."},
                   {"empty", "e", T::Bool, false, "Make it with no members, whatever is selected."}},
         .run = [](const Args& a) -> json {
@@ -645,7 +645,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deleteSet",
-        .doc = "Delete sets; their members stay.",
+        .doc = "Delete sets. Their members are kept.",
         .positionalDoc = "sets",
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -658,7 +658,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "listSets",
         .doc = "Every object set's name in creation order. quickSelect=True lists only quick select sets, False only plain "
-               "ones; object= lists the sets that hold that object. info=True returns {name, quickSelect, members} each.",
+               "ones. object= lists the sets that contain that object. info=True returns {name, quickSelect, members} each.",
         .flags = {{"quickSelect", "qs", T::Bool, nullptr, "Only quick select sets (True) or only plain sets (False)."},
                   nodeFlag({"object", "o", T::String, nullptr, "Only sets holding this object, whole or by its components."}, "transform"),
                   {"info", "i", T::Bool, false, "Return each set as a dict instead of its name."}},

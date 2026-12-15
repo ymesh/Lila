@@ -77,7 +77,7 @@ UMaterialFunction* LilaLink::HeightNormalFunction(bool bRebuild, TArray<FString>
 	auto* Up = G.New<UMaterialExpressionConstant3Vector>(-1500);
 	Up->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
 	UMaterialExpression* Detail = G.Input(TEXT("DetailNormal"), FunctionInput_Vector3, Up,
-		TEXT("Tangent normal laid on top: a sampled detail normal map; flat when unconnected."));
+		TEXT("Tangent normal added on top, from a sampled detail normal map. Flat when unconnected."));
 	UMaterialExpression* Depth = G.ScalarInput(TEXT("HeightDepth"), 5.0f, TEXT("Height Normal"), TEXT("cm from height 0 to height 1."));
 	UMaterialExpression* Width = G.ScalarInput(TEXT("HeightUVWidth"), 100.0f, TEXT("Height Normal"), TEXT("World size of the UV square along U, cm."));
 	UMaterialExpression* Tall = G.ScalarInput(TEXT("HeightUVHeight"), 100.0f, TEXT("Height Normal"), TEXT("World size of the UV square along V, cm."));

@@ -447,6 +447,24 @@ TEST(Stroke, CtrlTakesHairAwayOnADensityOrWidthMapWhateverTheValue) {
     }
 }
 
+TEST(Stroke, CtrlPaintsOneMinusValueWhenAskedLikeMaya) {
+    const ToolView view = frontView();
+    const auto path = screenLine(view, Vec3f(-0.2f, 0.9f, 0.5f).normalized(), Vec3f(0.2f, 0.9f, 0.5f).normalized(), 8);
+    StrokeGroom g(4);
+    BrushTool tool;
+    const PaintableSetting* setting = paintableSetting("density");
+    ASSERT_TRUE(setting);
+    paintParamMap(*g.host, tool.settings, firstNodeOfType(g.session->data().graphJson, setting->type), setting->param);
+    tool.settings.brush.value = 0.3f;
+    tool.settings.brush.strength = 1.0f;
+    tool.settings.brush.hardness = 1.0f;
+    tool.settings.screenRadius = 60.0f;
+    tool.settings.ctrlOneMinus = true;
+    ASSERT_TRUE(tool.stroke(*g.host, view, path, 1.0f, kStrokeCtrl));
+    const std::vector<float>& values = g.session->scalpMaps().maps.at("scatter_density").values;
+    EXPECT_NEAR(*std::min_element(values.begin(), values.end()), 0.7f, 1e-4f);
+}
+
 TEST(Stroke, PickLevelAndHover) {
     StrokeGroom g(20, 4);
     const ToolView view = frontView();

@@ -19,7 +19,9 @@
 #include "ui/Tools.h"
 #include "ui/UiCommon.h"
 #include "ui/ViewportToolMath.h"
+#include "ui/ViewInfo.h"
 
+#include <optional>
 #include <cmath>
 #include <map>
 #include <utility>
@@ -173,7 +175,43 @@ bool ExtrudeHandles::modifierFrame(uint64_t modifier, Frame& f) const
     return true;
 }
 
-bool ExtrudeHandles::frame(Frame& f) const
+namespace
+{
+/** One extruded face's frame, kept when the faces' normals cancel and no average direction exists. */
+struct FaceFrame
+{
+    glm::dvec3 center{0.0};
+    glm::dvec3 normal{0, 1, 0};
+    double worldPerLocal = 1.0;
+    double facing = -2.0;
+};
+
+void keepFacing(std::optional<FaceFrame>& best, const geo::Mesh& m, geo::Index face, const glm::dmat4& world, const ViewInfo* view)
+{
+    const glm::dmat3 w(world);
+    const glm::dvec3 nl = m.faceNormal(face);
+    const glm::dvec3 nw = glm::transpose(glm::inverse(w)) * nl;
+    if (glm::length(nw) < 1e-12 || glm::length(nl) < 1e-12)
+        return;
+    glm::dvec3 centre(0.0);
+    int corners = 0;
+    m.forEachFaceCorner(face, [&](geo::Index c) {
+        centre += glm::dvec3(world * glm::dvec4(m.position(m.cornerPoint(c)), 1.0));
+        ++corners;
+    });
+    if (corners == 0)
+        return;
+    FaceFrame ff;
+    ff.center = centre / double(corners);
+    ff.normal = glm::normalize(nw);
+    ff.worldPerLocal = std::max(1e-9, std::abs(glm::dot(w * glm::normalize(nl), ff.normal)));
+    ff.facing = view ? -glm::dot(ff.normal, view->viewDir(ff.center)) : 0.0;
+    if (!best || ff.facing > best->facing)
+        best = ff;
+}
+} // namespace
+
+bool ExtrudeHandles::frame(Frame& f, const ViewInfo* view) const
 {
     LILA_ZONE();
 
@@ -186,6 +224,8 @@ bool ExtrudeHandles::frame(Frame& f) const
     glm::dvec3 normalSum(0.0), outSum(0.0), pointSum(0.0);
     size_t points = 0;
     bool scaled = false;
+    double normalLengths = 0.0;
+    std::optional<FaceFrame> facing;
     for (auto& [node, made] : extruded())
     {
         scene::Node* n = g.node(node);
@@ -228,6 +268,8 @@ bool ExtrudeHandles::frame(Frame& f) const
                 glm::dvec3 nl = m.faceNormal(face);
                 localSum += nl;
                 normalSum += normalXform * nl;
+                normalLengths += glm::length(normalXform * nl);
+                keepFacing(facing, m, face, world, view);
             }
         }
         if (!scaled && glm::length(localSum) > 1e-12)
@@ -240,10 +282,22 @@ bool ExtrudeHandles::frame(Frame& f) const
             scaled = true;
         }
     }
-    if (glm::length(normalSum) < 1e-12 || points == 0)
+    if (points == 0)
         return false;
-    f.normal = glm::normalize(normalSum);
-    f.center = pointSum / double(points);
+    // Faces all the way round a loop (a ring on a neck) cancel out: the handles go on the face turned most to the viewer.
+    if (glm::length(normalSum) < 0.25 * normalLengths && facing)
+    {
+        f.normal = facing->normal;
+        f.center = facing->center;
+        f.worldPerLocal = facing->worldPerLocal;
+    }
+    else if (glm::length(normalSum) < 1e-12)
+        return false;
+    else
+    {
+        f.normal = glm::normalize(normalSum);
+        f.center = pointSum / double(points);
+    }
     // The offset handle sits on a diagonal of the cap's plane, clear of the move manipulator's axis arrows.
     glm::dvec3 ref = std::abs(f.normal.y) < 0.9 ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0);
     glm::dvec3 t1 = glm::normalize(glm::cross(f.normal, ref));
@@ -272,7 +326,7 @@ ExtrudeHandle ExtrudeHandles::pick(QPointF px, const ViewInfo& view) const
         return ExtrudeHandle::None;
     Frame f;
     QPointF base, tip, offset;
-    if (!frame(f) || !layout(f, view, base, tip, offset))
+    if (!frame(f, &view) || !layout(f, view, base, tip, offset))
         return ExtrudeHandle::None;
     if (std::abs(px.x() - offset.x()) <= 8 && std::abs(px.y() - offset.y()) <= 8)
         return ExtrudeHandle::Offset;
@@ -286,13 +340,13 @@ void ExtrudeHandles::draw(OverlayPainter& p, const ViewInfo& view, Handle hover)
     LILA_ZONE();
 
     Frame f = mDrag.frame;
-    if (!dragging() && !frame(f))
+    if (!dragging() && !frame(f, &view))
         return;
     if (dragging())
     {
         // The live frame follows the cap while the start frame anchors the drag.
         Frame now;
-        if (frame(now))
+        if (frame(now, &view))
             f = now;
     }
     QPointF base, tip, offset;
@@ -330,7 +384,7 @@ void ExtrudeHandles::draw(OverlayPainter& p, const ViewInfo& view, Handle hover)
 void ExtrudeHandles::begin(Handle h, QPointF px, const ViewInfo& view)
 {
     Drag d;
-    if (h == ExtrudeHandle::None || !frame(d.frame))
+    if (h == ExtrudeHandle::None || !frame(d.frame, &view))
         return;
     d.modifier = extrudeLive() ? scene::kNoNode : selectedModifier();
     if (!d.modifier)
@@ -416,5 +470,13 @@ void ExtrudeHandles::cancel()
         return;
     }
     lo::endDrag(false);
+}
+
+bool ExtrudeHandles::finish()
+{
+    if (dragging() || !extrudeLive() || extruded().empty())
+        return false;
+    lo::clear();
+    return true;
 }
 } // namespace lila::ui

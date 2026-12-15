@@ -100,7 +100,7 @@ void registerCommands()
                "Material Output input, shades in the viewport and the path-traced view, and exports under the name the preset's "
                "renderer uses. The ior channel holds (IOR - 1) / 2. Returns the channels added.",
         .positionalDoc = "texture set",
-        .flags = {{"channels", "c", T::List, nullptr, "Channel names; all of them when left out.", names}},
+        .flags = {{"channels", "c", T::List, nullptr, "Channel names. Defaults to all of them.", names}},
         .run = [names](const Args& a) -> json {
             if (a.positional.empty() || !a.positional[0].is_string())
                 throw CommandError("texAddShadingChannels: name a texture set");

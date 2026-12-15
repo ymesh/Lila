@@ -1,4 +1,5 @@
 #include "ui/ViewportWidgetDetail.h"
+#include "ui/VolumeDisplay.h"
 #include "ui/ViewportToast.h"
 #include "ui/FeatureStatus.h"
 #include "ui/Hotkeys.h"
@@ -158,7 +159,7 @@ bool ViewportWidget::beginCameraEdit()
         if (double now = nowMs(); now - mLockedWarnMs > 1500.0)
         {
             mLockedWarnMs = now;
-            log::warn("Camera '{}' is locked; unlock it (locked attribute) to move it through the view.", n->path());
+            log::warn("Camera '{}' is locked. Unlock it (locked attribute) to move it through the view.", n->path());
         }
         return false;
     }
@@ -196,7 +197,7 @@ void ViewportWidget::previewCameraEdit()
             if (double ms = nowMs(); ms - mLockedWarnMs > 1500.0)
             {
                 mLockedWarnMs = ms;
-                log::warn("Camera '{}' is driven by a constraint or connection, so the view can't move it; look through a free camera or "
+                log::warn("Camera '{}' is driven by a constraint or connection, so the view can't move it. Look through a free camera or "
                           "the perspective view instead.",
                           n->path());
             }
@@ -502,6 +503,7 @@ void ViewportWidget::setIsolation(scene::isolation::Set set)
     clearPreselect();
     requestFrame();
     Q_EMIT viewStateChanged();
+    scene::isolation::notifyChanged();
 }
 
 render::Renderer::FrameStats ViewportWidget::frameStats() const
@@ -599,6 +601,9 @@ void ViewportWidget::drawHud(OverlayPainter& p)
     ctx.flareMs = stats.flareMs;
     ctx.dofMs = stats.dofMs;
     ctx.motionBlurMs = stats.motionBlurMs;
+    ctx.streamedTextures = stats.streamedTextures;
+    ctx.streamedBytes = stats.streamedBytes;
+    ctx.textureReads = stats.streamReads;
     if (!stats.reflectionNote.empty())
         ctx.fallbacks.emplace_back("Reflections:", QString::fromStdString(stats.reflectionNote));
     if (const std::string note = viewportDisplay::colorNote(); !note.empty())
@@ -909,15 +914,62 @@ std::string ViewportWidget::skinnedMeshAt(QPointF at)
 namespace
 {
 /** How much closer than a plain fit a framing ends, from its Preferences > Viewport factor. */
-double frameZoom(const char* key)
+/** Half the diagonal of the mesh's bounds once placed at world. */
+double worldRadius(const scene::MeshPtr& mesh, const glm::dmat4& world)
 {
-    return std::max(PrefStore::get().value<double>("general", key, 1.0), 0.01);
+    const auto rm = renderMeshFor(mesh);
+    if (!rm || rm->vertices.empty())
+        return 0.0;
+    glm::dvec3 lo(1e300), hi(-1e300);
+    for (int c = 0; c < 8; ++c)
+    {
+        const glm::dvec3 corner((c & 1) ? rm->boundsMax.x : rm->boundsMin.x, (c & 2) ? rm->boundsMax.y : rm->boundsMin.y,
+                                (c & 4) ? rm->boundsMax.z : rm->boundsMin.z);
+        const glm::dvec3 w(world * glm::dvec4(corner, 1.0));
+        lo = glm::min(lo, w);
+        hi = glm::max(hi, w);
+    }
+    return glm::length(hi - lo) * 0.5;
+}
+
+double frameZoom(const char* key, double fallback)
+{
+    return std::max(PrefStore::get().value<double>("general", key, fallback), 0.01);
 }
 } // namespace
 
 void ViewportWidget::frameSelection(bool all)
 {
-    const double zoom = frameZoom(all ? "/viewport/frameAll/zoomFactor" : "/viewport/frameSelected/zoomFactor");
+    // Destroyed on every way out, so a frame that stops early is logged too.
+    struct LogFrame
+    {
+        const ViewportWidget& view;
+        Camera before;
+        bool all;
+        ~LogFrame()
+        {
+            const Camera& c = view.mCamera;
+            log::info("frame: {} in '{}'{}, {} selected; target ({:.2f}, {:.2f}, {:.2f}) at {:.2f} to ({:.2f}, {:.2f}, {:.2f}) at {:.2f}", all ? "all" : "selection",
+                      view.mViewName, view.isVisible() ? "" : " (hidden)", scene::Graph::current().selection().size(), before.target.x, before.target.y,
+                      before.target.z, before.distance, c.target.x, c.target.y, c.target.z, c.distance);
+        }
+    } logFrame{*this, mCamera, all};
+    // Components stay picked on a mesh after another object is selected; then the object is what F means. A selected
+    // material or other node with no place in the scene leaves nothing to frame, as an empty selection does.
+    bool anyPicked = false, pickedSelected = false, anyPlaced = false;
+    if (scene::components::mode() != scene::ComponentMode::Object)
+        for (const auto& [id, picked] : scene::components::selected(scene::components::mode()))
+            if (!picked.empty() && scene::Graph::current().node(id))
+            {
+                anyPicked = true;
+                pickedSelected = pickedSelected || scene::Graph::current().isSelected(id);
+            }
+    for (scene::NodeId id : scene::Graph::current().selection())
+        if (const scene::Node* n = scene::Graph::current().node(id))
+            anyPlaced = anyPlaced || n->type().dag;
+    const bool components = anyPicked && (pickedSelected || !anyPlaced || !scene::components::objectsSelectedSince());
+    all = all || (!anyPlaced && !anyPicked);
+    const double zoom = (all ? frameZoom("/viewport/frameAll/zoomFactor", 1.0) : frameZoom("/viewport/frameSelected/zoomFactor", 3.0));
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
     if (mLookThrough != scene::kNoNode)
@@ -930,8 +982,18 @@ void ViewportWidget::frameSelection(bool all)
     std::vector<scene::NodeId> ids = all ? g.nodes() : g.selection();
     const bool inherit = scene::inheritVisibility();
     glm::dvec3 lo(1e30), hi(-1e30);
-    int count = 0;
-    if (!all && scene::components::mode() != scene::ComponentMode::Object)
+    int count = 0, invalid = 0;
+    auto extend = [&](const glm::dvec3& w) {
+        if (!std::isfinite(w.x + w.y + w.z))
+        {
+            ++invalid;
+            return false;
+        }
+        lo = glm::min(lo, w);
+        hi = glm::max(hi, w);
+        return true;
+    };
+    if (!all && components)
     {
         for (const auto& [id, picked] : scene::components::selected(scene::components::mode()))
         {
@@ -944,9 +1006,7 @@ void ViewportWidget::frameSelection(bool all)
                 for (auto& [cid, w] : worldPoints(g, id))
                     if (want.contains(cid))
                     {
-                        lo = glm::min(lo, w);
-                        hi = glm::max(hi, w);
-                        ++count;
+                        count += extend(w);
                     }
                 continue;
             }
@@ -958,9 +1018,7 @@ void ViewportWidget::frameSelection(bool all)
                 if (mesh->pointValid(p))
                 {
                     glm::dvec3 w(world * glm::dvec4(mesh->position(p), 1.0));
-                    lo = glm::min(lo, w);
-                    hi = glm::max(hi, w);
-                    ++count;
+                    count += extend(w);
                 }
         }
         if (count > 0)
@@ -980,13 +1038,23 @@ void ViewportWidget::frameSelection(bool all)
         if (scene::components::pointProvider(*n))
         {
             auto pts = worldPoints(g, n->id());
+            bool any = false;
             for (auto& [cid, w] : pts)
-            {
-                lo = glm::min(lo, w);
-                hi = glm::max(hi, w);
-            }
-            return !pts.empty();
+                any = extend(w) || any;
+            return any;
         }
+        if (const drawOverrides::DrawOverride* ov = drawOverrides::forType(n->type()); ov && ov->bounds)
+            if (const auto box = ov->bounds(*n))
+            {
+                const glm::dmat4 world = shownWorld(*n);
+                for (int c = 0; c < 8; ++c)
+                {
+                    const glm::dvec3 w(world * glm::dvec4((c & 1) ? box->second.x : box->first.x, (c & 2) ? box->second.y : box->first.y,
+                                                          (c & 4) ? box->second.z : box->first.z, 1.0));
+                    extend(w);
+                }
+                return true;
+            }
         if (!n->type().isA("mesh"))
             return false;
         auto rm = renderMeshFor(n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh));
@@ -1002,8 +1070,7 @@ void ViewportWidget::frameSelection(bool all)
                 glm::dvec3 corner((c & 1) ? rm->boundsMax.x : rm->boundsMin.x, (c & 2) ? rm->boundsMax.y : rm->boundsMin.y,
                                   (c & 4) ? rm->boundsMax.z : rm->boundsMin.z);
                 glm::dvec3 w(at * glm::dvec4(corner, 1.0));
-                lo = glm::min(lo, w);
-                hi = glm::max(hi, w);
+                extend(w);
             }
         return true;
     };
@@ -1015,20 +1082,32 @@ void ViewportWidget::frameSelection(bool all)
             continue;
         bool geometry = addGeometry(n);
         if (!all)
+        {
             for (scene::NodeId d : g.descendants(id))
                 if (scene::Node* dn = g.node(d); dn && dn->type().dag && scene::effectivelyVisible(g, d, inherit) && addGeometry(dn))
                 {
                     group = group || !n->type().isA("mesh");
                     geometry = true;
                 }
+        }
+        else
+            for (scene::NodeId child : g.descendants(id))
+                if (scene::Node* cn = g.node(child); !geometry && cn && cn->type().dag && scene::effectivelyVisible(g, child, inherit))
+                    geometry = addGeometry(cn);
         // Only geometry decides the framing; a bare pivot counts when nothing under it has any.
         if (!geometry)
         {
             glm::dvec3 p(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
-            lo = glm::min(lo, p - 1.0);
-            hi = glm::max(hi, p + 1.0);
+            extend(p - 1.0);
+            extend(p + 1.0);
         }
         ++count;
+    }
+    if (count > 0 && lo.x > hi.x)
+    {
+        viewportToast::show("Nothing to frame: the object's position or points are not valid numbers", this, 4000, viewportToast::Kind::Warning);
+        commitCameraEdit();
+        return;
     }
     if (count == 0)
     {
@@ -1048,7 +1127,7 @@ void ViewportWidget::frameSelection(bool all)
     requestFrame();
 }
 
-std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
+std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px, double* radius)
 {
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
@@ -1062,17 +1141,25 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
     {
         scene::Node* n = g.node(id);
         if (!n->type().isA("mesh") || overridden(*n) || !scene::effectivelyVisible(g, id, inherit) || !mIsolation.shows(id) ||
-            !scene::selectionMask::shown(*n) || viewportHooks::hiddenInView(id) || lodHidden.contains(id))
+            !scene::selectionMask::shown(*n) || viewportHooks::hiddenInView(id) || lodHidden.contains(id) || n->type().isA("lattice") ||
+            scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template)
             continue;
         const int smooth = int(n->as<int64_t>(scene::MeshNode::kSmoothPreview));
         const scene::MeshPtr& mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+        // Only drawn surfaces: a volume's mesh just bounds its medium.
+        if (mesh && volumeDisplay::isVolumeMesh(*mesh))
+            continue;
         const glm::dmat4 world = shownWorld(*n);
         std::vector<glm::dmat4> placed{world};
         for (const scene::arrays::Copy& c : scene::arrays::copiesOf(g, id))
             placed.push_back(c.transform * world);
         for (const glm::dmat4& at : placed)
             if (auto hit = isolate::raycast(&mIsolation, id, mesh, at, o, d, smooth); hit && hit->distance < nearest)
+            {
                 nearest = hit->distance;
+                if (radius)
+                    *radius = worldRadius(mesh, at);
+            }
     }
     if (nearest == 1e300)
         return std::nullopt;
@@ -1081,7 +1168,8 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px)
 
 bool ViewportWidget::frameAt(QPointF px)
 {
-    std::optional<glm::dvec3> hit = surfaceAt(px);
+    double radius = 0.0;
+    std::optional<glm::dvec3> hit = surfaceAt(px, &radius);
     if (!hit)
         return false;
     if (mLookThrough != scene::kNoNode)
@@ -1092,14 +1180,25 @@ bool ViewportWidget::frameAt(QPointF px)
     }
     CameraView before = cameraView();
     const glm::dvec3 eye = mCamera.eye();
-    mCamera.target = *hit;
-    const double zoom = PrefStore::get().value<bool>("general", "/viewport/frameUnderCursor/zoom", true)
-                            ? std::max(PrefStore::get().value<double>("general", "/viewport/frameUnderCursor/zoomFactor", 8.0), 0.01)
-                            : 1.0;
-    if (mCamera.ortho)
-        mCamera.orthoWidth /= zoom;
+    const double here = glm::length(*hit - eye);
+    if (PrefStore::get().value<bool>("general", "/viewport/frameUnderCursor/zoom", true))
+    {
+        // The zoom is taken from the size of the object under the cursor, so pressing again keeps the same distance.
+        const double zoom = std::max(PrefStore::get().value<double>("general", "/viewport/frameUnderCursor/zoomFactor", 8.0), 0.01);
+        Camera framed = mCamera;
+        framed.frame(*hit, radius / zoom, aspect());
+        mCamera.target = *hit;
+        if (mCamera.ortho)
+            mCamera.orthoWidth = std::min(mCamera.orthoWidth, framed.orthoWidth);
+        else
+            mCamera.distance = std::min(here, framed.distance);
+    }
     else
-        mCamera.distance = std::max(glm::length(*hit - eye) / zoom, 0.5);
+    {
+        mCamera.target = *hit;
+        if (!mCamera.ortho)
+            mCamera.distance = std::max(here, 0.5);
+    }
     if (mLookThrough != scene::kNoNode)
         previewCameraEdit();
     recordCamera(before);

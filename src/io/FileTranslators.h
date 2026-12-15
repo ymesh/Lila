@@ -17,6 +17,11 @@ namespace lila::ext
 class Context;
 }
 
+namespace lila::scene
+{
+class Graph;
+}
+
 /**
  * File translators (Maya's MPxFileTranslator): what File > Open, Import and Export offer and which code reads or writes
  * each extension. Built-ins (.lila/.lilaa, FBX, OBJ, Maya) and extensions register here alike. Main thread only.
@@ -62,9 +67,17 @@ struct FileTranslator
     Operation exportSelection;
     /** Higher wins when two translators claim an extension for the same operation. */
     int priority = 0;
+    /**
+     * Makes the file referenceable: reads its contents into an empty graph that is not the scene. Names must come out
+     * the same each time, since reference edits find nodes by name. Throws on failure.
+     */
+    std::function<void(scene::Graph& graph, const fs::path& path, std::vector<std::string>& warnings)> readInto = {};
+    /** Instead of readInto: the command that references the file, called as createReference is. */
+    std::string referenceCommand = {};
 
     const Operation& operation(Op op) const;
     bool handles(const fs::path& path) const;
+    bool referenceable() const { return readInto || !referenceCommand.empty(); }
 };
 
 LILA_SCENE_API Registry<FileTranslator>& registry();
@@ -89,6 +102,11 @@ LILA_SCENE_API std::vector<const FileTranslator*> supporting(Op op);
  * op. all names the combined entry ("Scenes and meshes").
  */
 LILA_SCENE_API std::string dialogFilter(Op op, std::string_view all);
+
+/** The translator File > Create Reference uses for path, or null. */
+LILA_SCENE_API const FileTranslator* forReference(const fs::path& path);
+/** dialogFilter for the files that can be referenced. */
+LILA_SCENE_API std::string referenceFilter(std::string_view all);
 
 /**
  * Reads or writes path with the translator for its extension (or translatorId when given). The command form runs

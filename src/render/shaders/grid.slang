@@ -13,6 +13,8 @@ struct GridPush
     float4 axisZ;  // the other ground axis: Z, or Y when Z-up
     float4 origin; // the display origin the grid is drawn around, relative to the eye
     float4 offset; // the eye's ground coordinates from the origin: xy exact for the axes, zw wrapped by a major cell for the lines
+    float4* volumes; // volume.slang's light and transmittance, null without volumes
+    uint2 volumeSize;
 };
 
 [[vk::push_constant]] GridPush pc;
@@ -110,6 +112,11 @@ PSOut gridPS(VSOut i)
     // origin.w: how many pixels of depth slope to sink the grid by, so a ground-plane surface stays over it in a depth
     // buffer drawn with a sub-pixel jitter the grid doesn't share.
     depth -= (abs(ddx_fine(depth)) + abs(ddy_fine(depth))) * pc.origin.w;
+    if (pc.volumes != nullptr)
+    {
+        uint2 at = min(uint2(saturate(i.ndc * 0.5 + 0.5) * float2(pc.volumeSize)), pc.volumeSize - 1);
+        alpha *= pc.volumes[at.y * pc.volumeSize.x + at.x].a;
+    }
     if (!hitsGround || alpha < 0.002)
         discard;
 

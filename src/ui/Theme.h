@@ -2,6 +2,8 @@
 
 #include "core/Export.h"
 
+#include <string>
+
 #include <glm/vec4.hpp>
 
 #include <QColor>
@@ -22,6 +24,8 @@ namespace lila::ui
 LILA_UI_API void applyTheme(QApplication& app);
 /** Code/output font from prefs (default JetBrains Mono). */
 LILA_UI_API QFont monoFont();
+/** Rounded corners, a shadow and an edge in that colour on a frameless window, on Windows 11; nothing elsewhere. */
+LILA_UI_API void roundWindow(QWidget* window, const QColor& edge);
 
 /** A panel's empty-state hint: dim, centred and wrapped, for the space a panel's content would fill. */
 LILA_UI_API QLabel* emptyStateLabel(const QString& text, QWidget* parent);
@@ -55,9 +59,15 @@ inline constexpr const char* kTelemetryUsagePref = "/telemetry/usage";
 inline constexpr const char* kTelemetryCrashPref = "/telemetry/crashReports";
 /**
  * The first-run setup: theme, viewport quality and telemetry, application modal until Continue, which is the only
- * way out.
+ * way out. True when the choice needs a restart.
  */
-LILA_UI_API void runFirstRunSetup(QWidget* parent);
+LILA_UI_API bool runFirstRunSetup(QWidget* parent);
+/** What the last page of first-run setup picked: "lesson", "sample" or "empty"; empty when it wasn't reached. */
+LILA_UI_API std::string firstRunStartChoice();
+/** Set once "How do you want to start?" has been shown, in first-run setup or on its own. */
+inline constexpr const char* kStartPageShownPref = "/apprentice/startPageShown";
+/** "How do you want to start?" on its own, for a user who never saw it. Returns the choice, or empty when closed with Esc or its close button. */
+LILA_UI_API std::string runStartPage(QWidget* parent);
 /**
  * Asks once what to do with crash reports: send automatically (preselected), ask each time, or never. Does nothing
  * once the user has answered, or where the studio or the environment has decided.

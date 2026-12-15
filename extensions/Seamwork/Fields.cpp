@@ -58,7 +58,7 @@ geo::Mesh applyField(const geo::Mesh& in, const Node& n)
     if (!f || f->distance.empty())
         return m;
     if (f->distance.size() != m.pointCapacity())
-        throw std::runtime_error("the field is out of date (the mesh's points changed); move the mesh or run seamUpdate");
+        throw std::runtime_error("the field is out of date (the mesh's points changed). Move the mesh or run seamUpdate");
     const auto get = [&](const char* name) { return n.value(n.type().attrIndex(name)); };
     Band b = f->band;
     if (const double w = std::get<double>(get("width")); w >= 0.0)
@@ -124,7 +124,7 @@ bool registerFieldModifier(ext::Context& ctx)
     t.icon = "gradienter";
     t.doc = "Writes how close each vertex is to where the mesh meets the ground or another object into a vertex colour or UV "
             "channel, for contact materials (MF_LilaContactMask). Its seam node keeps it up to date as things move.";
-    AttrDef target = fparam("target", PlugType::Enum, int64_t(0), "color writes a vertex colour channel; uv writes a UV set (U weight, V distance).");
+    AttrDef target = fparam("target", PlugType::Enum, int64_t(0), "color writes a vertex colour channel. uv writes a UV set (U weight, V distance).");
     target.enumNames = kTargets;
     AttrDef channel = fparam("channel", PlugType::Enum, int64_t(0), "Vertex colour channel the weight goes in.");
     channel.enumNames = kChannels;
@@ -136,11 +136,11 @@ bool registerFieldModifier(ext::Context& ctx)
         target,
         channel,
         {.name = "colorSet", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Colour set to write; the first set (or a new Contact set) when empty."},
+         .doc = "Colour set to write. When empty, the first set (or a new Contact set)."},
         fparam("uvSet", PlugType::Int, int64_t(2), "UV set to write, uv<n>.", 1.0, 7.0),
-        fparam("width", PlugType::Float, -1.0, "Band width for this mesh, cm; below 0 takes the seam node's.", -1.0),
+        fparam("width", PlugType::Float, -1.0, "Band width for this mesh, cm. Below 0 uses the seam node's.", -1.0),
         fparam("strength", PlugType::Float, 1.0, "Scales the weight.", 0.0, 1.0),
-        fparam("noise", PlugType::Float, -1.0, "Width noise for this mesh; below 0 takes the seam node's.", -1.0, 4.0),
+        fparam("noise", PlugType::Float, -1.0, "Width noise for this mesh. Below 0 uses the seam node's.", -1.0, 4.0),
         fparam("paintOverride", PlugType::Bool, true, "Multiply by the colour set's painted alpha, so painting alpha down hides the blend there."),
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
     };

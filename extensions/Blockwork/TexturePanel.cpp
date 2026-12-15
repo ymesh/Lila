@@ -214,7 +214,7 @@ public:
             f->addRow(label, row);
         };
         pair("Shift", "Shift: offset in repeats", -1e4, 1e4, 3, {}, mShiftU, mShiftV);
-        pair("Scale", "Scale: cm per repeat; 0 uses the block's tile size", 0.0, 1e6, 1, "cm", mScaleU, mScaleV);
+        pair("Scale", "Scale: cm per repeat. 0 uses the block's tile size", 0.0, 1e6, 1, "cm", mScaleU, mScaleV);
         mRotate = controls::valueField(-360.0, 360.0, 1, "\xc2\xb0", face);
         mRotate->setToolTip("Rotate: turn on the face");
         f->addRow("Rotate", mRotate);
@@ -251,7 +251,7 @@ public:
         auto* mh = new QHBoxLayout(misc);
         mh->setContentsMargins(0, 0, 0, 0);
         mh->setSpacing(2);
-        push(mh, misc, "Reset", "Reset: face aligned at the tile size, no shift or turn", {{"reset", true}});
+        push(mh, misc, "Reset", "Reset: face aligned at the tile size, unshifted and unturned", {{"reset", true}});
         auto* hot = new QToolButton(misc);
         hot->setText("Hotspot");
         hot->setToolTip("Hotspot: map the faces onto the current trim sheet's best fitting trims (selected blocks stay hotspotted as they change)");
@@ -273,7 +273,7 @@ public:
         mh->addWidget(hot);
         f->addRow("", misc);
         mLock = new QCheckBox("Texture Lock", face);
-        mLock->setToolTip("Texture Lock: the texture stays put on the surface through edits; off, the uvs stretch with them");
+        mLock->setToolTip("Texture Lock: the texture doesn't move on the surface when you edit it. When off, the uvs stretch with edits");
         f->addRow("", mLock);
         v->addWidget(controls::section("Faces", face, this, "blockworkTextures"));
         v->addStretch();

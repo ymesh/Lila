@@ -118,7 +118,7 @@ ScalarField::ScalarField(const ParamSet& params, const std::string& name, const 
                     break;
                 }
                 if (!guideSampler_->roots.empty() && !guideSampler_->carried) {
-                    throw GraphError(where + "no guide carries the layer '" + map_.name + "'");
+                    throw GraphError(where + "no guide has the layer '" + map_.name + "'");
                 }
             } else if (scalp_ && scalp_->hasColorSet(map_.name)) {
                 map_.source = MapRef::Source::ColorSet;
@@ -214,7 +214,7 @@ void ScalarField::validate(const StrandSet& strands) const {
         boundPoints_ = strands.pointCount();
         if (!boundStrandChannel_ && !guideSampler_) {
             throw GraphError("param '" + param_ + "': no guide layer '" + map_.name +
-                             "' on the strands (Interpolate writes it; paint it on the guides)");
+                             "' on the strands (paint it on the guides, and Interpolate writes it)");
         }
     }
     if (hasMap_ && map_.source == MapRef::Source::Attribute) {

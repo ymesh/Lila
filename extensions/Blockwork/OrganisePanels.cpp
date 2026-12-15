@@ -119,7 +119,7 @@ private:
             it->setData(Qt::UserRole, name);
             it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
             it->setCheckState(gr["hidden"].get<bool>() ? Qt::Unchecked : Qt::Checked);
-            it->setToolTip("Tick shows the group; an object stays hidden while any of its hidden groups is");
+            it->setToolTip("Tick to show the group. An object is hidden while any of its groups is hidden");
             if (name == current)
                 mList->setCurrentItem(it);
         }
@@ -162,7 +162,7 @@ public:
         mList->setToolTip("Click to place it with the Prefab tool");
         v->addWidget(mList, 1);
         mFollow = new QCheckBox("Follow Surface", this);
-        mFollow->setToolTip("Follow Surface: placed prefabs turn their up to the surface they land on");
+        mFollow->setToolTip("Follow Surface: placed prefabs turn their up to the surface you place them on");
         mFollow->setChecked(settings().prefabFollowsNormal);
         connect(mFollow, &QCheckBox::clicked, this, [](bool on) { settings().prefabFollowsNormal = on, saveSettings(); });
         v->addWidget(mFollow);

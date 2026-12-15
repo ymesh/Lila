@@ -214,7 +214,7 @@ void registerTypes()
                "Seconds the cache starts later: cache time is (scene time - timeOffset) * speed."),
          cacheAttr("speed", PlugType::Float, 1.0, AttrInput | AttrStorable | AttrKeyable, "Playback rate of the cache; 2 plays twice as fast."),
          cacheAttr("interpolate", PlugType::Bool, true, AttrInput | AttrStorable,
-               "Blend linearly between samples; off holds each sample until the next."),
+               "Blend linearly between samples. Off holds each sample until the next."),
          {.name = "outOfRange", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
           .enumNames = {"hold", "loop"}, .doc = "Before the first or after the last sample: hold that sample, or loop the cache."}},
         [] { return std::make_unique<MeshCacheNode>(); }};
@@ -231,8 +231,8 @@ void registerCommands()
         .doc = "Record each mesh's points over a frame range into a meshCache deformer on top of its stack, which then plays "
                "them back as they were (turn it off to see the live stack again). Returns the deformers.",
         .positionalDoc = "meshes",
-        .flags = {{"start", "", T::Int, nullptr, "First frame; the playback start by default."},
-                  {"end", "", T::Int, nullptr, "Last frame; the playback end by default."},
+        .flags = {{"start", "", T::Int, nullptr, "First frame. Defaults to the playback start."},
+                  {"end", "", T::Int, nullptr, "Last frame. Defaults to the playback end."},
                   {"step", "", T::Int, 1, "Frames between samples."},
                   {"name", "", T::String, nullptr, "Name for the deformers."}},
         .run = [](const Args& a) -> json {

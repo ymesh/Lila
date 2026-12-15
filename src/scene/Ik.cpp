@@ -468,7 +468,7 @@ NodeType makeHandleType(const NodeType& base)
         {.name = "maxStretch", .shortName = "mxs", .type = PlugType::Float, .defaultValue = 1.5, .flags = keyable,
          .doc = "The longest the chain stretches, as a multiple of its length.", .minValue = 1.0},
         {.name = "stretchFactor", .shortName = "sfc", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrOutput | AttrHidden,
-         .doc = "What the bones' lengths are multiplied by, blended by ikBlend; drives the joints' ikStretch."},
+         .doc = "What the bones' lengths are multiplied by, blended by ikBlend. Drives the joints' ikStretch."},
         {.name = "inCurve", .shortName = "ic", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrHidden,
          .doc = "ikSplineSolver: the curve the chain follows, as world points (a curveToPoints node's output)."},
         {.name = "roll", .shortName = "rol", .type = PlugType::Float, .defaultValue = 0.0, .flags = keyable,
@@ -945,8 +945,8 @@ void registerIkCommandsImpl()
     using T = ArgType;
     ops::registerCommand({
         .name = "ikLimit",
-        .doc = "Set how far IK may turn joints (default the selection): a hinge about one axis within min..max degrees, or a "
-               "cone the bone swings within; plus stiffness and the preferred angle. Only the flags given change. The IK "
+        .doc = "Set how far IK may turn joints (default the selection). It can be a hinge about one axis within min..max degrees, or "
+               "a cone the bone swings within. Also sets stiffness and the preferred angle. Only the flags given change. The IK "
                "handles solving the joints pick the limits up at once. Returns the joints.",
         .positionalDoc = "joints",
         .flags = {
@@ -956,7 +956,7 @@ void registerIkCommandsImpl()
             {"max", "mx", T::Float, nullptr, "Largest hinge rotate, degrees."},
             {"cone", "cn", T::Float, nullptr, "How far the bone may swing from rotate zero, degrees."},
             {"stiffness", "st", T::Float, nullptr, "0 turns freely, toward 1 the joint resists turning.", {}, {}, 0.0, 1.0},
-            {"preferredAngle", "pa", T::Vec3, nullptr, "Rotate IK starts from, degrees; picks the bend of a straight chain."},
+            {"preferredAngle", "pa", T::Vec3, nullptr, "Rotate IK starts from, degrees. Picks the bend of a straight chain."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -966,17 +966,17 @@ void registerIkCommandsImpl()
     ops::registerCommand({
         .name = "ikHandle",
         .doc = "Create an IK handle that solves the chain from startJoint down to endEffector (or the first and last "
-               "selected joints); the handle starts on the end joint, so nothing moves. The joints keep their keyable "
+               "selected joints). The handle starts on the end joint, so nothing moves. The joints keep their keyable "
                "rotate as FK and the handle's ikBlend crossfades to the solution. With refresh=True, re-reads the rest "
                "layout of the given handles' chains after joints were edited. Returns the handle.",
         .positionalDoc = "handles (refresh only)",
         .flags = {
             nodeFlag({"startJoint", "sj", T::String, nullptr, "First joint of the chain."}, "joint"),
-            nodeFlag({"endEffector", "ee", T::String, nullptr, "Last joint of the chain; the one placed on the handle."}, "joint"),
-            {"solver", "sol", T::String, "", "IK solver id; empty picks ik2BoneSolver for three joints, else ikFabrikSolver.",
+            nodeFlag({"endEffector", "ee", T::String, nullptr, "Last joint of the chain, the one placed on the handle."}, "joint"),
+            {"solver", "sol", T::String, "", "IK solver id. Empty picks ik2BoneSolver for three joints, else ikFabrikSolver.",
              {"", kTwoBone, kFabrik}},
             {"name", "n", T::String, nullptr, "Handle name."},
-            {"poleVector", "pv", T::Vec3, nullptr, "Bend direction from the start joint; defaults to the chain's current bend."},
+            {"poleVector", "pv", T::Vec3, nullptr, "Bend direction from the start joint. Defaults to the chain's current bend."},
             {"poleAngle", "pa", T::Float, nullptr, "Roll of the bend plane, degrees."},
             {"refresh", "rf", T::Bool, false, "Re-read the rest layout of the given handles' chains."},
         },
@@ -1019,7 +1019,7 @@ void registerIkTypes()
                                    "by roll and twisted toward the end by poleAngle.",
                             .minJoints = 2, .solve = solveSpline});
     if (!ik::findSolver(kFabrik))
-        ik::registerSolver({.name = kFabrik, .doc = "Iterative FABRIK solve for chains of any length; the bend swings toward the pole vector.",
+        ik::registerSolver({.name = kFabrik, .doc = "Iterative FABRIK solve for chains of any length. The bend swings toward the pole vector.",
                             .minJoints = 2, .solve = solveFabrik});
     if (types::find("ikHandle"))
         return;

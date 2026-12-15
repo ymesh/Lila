@@ -431,15 +431,15 @@ bool registerGround(ext::Context& ctx)
     NodeType t;
     t.name = kTintType;
     t.icon = "brush";
-    t.doc = "Ground Tint: darkens the ground under and round what stands on it (walls, rubble, plants) and marks its low spots wet, "
+    t.doc = "Ground Tint darkens the ground under and round what stands on it (walls, rubble, plants) and marks its low spots wet, "
             "live. Writes the weathering colour set (R tint, G wet) and the point attributes weatheringTint and weatheringWet for "
-            "materials to read; in Unreal, MF_LilaGroundTint reads the colours.";
+            "materials to read. In Unreal, MF_LilaGroundTint reads the colours.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         param("enabled", PlugType::Bool, true, "Turn the tint off without removing it."),
         {.name = "exportEnabled", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable, .doc = "Apply when exporting."},
         {.name = "matrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden | AttrStorable,
-         .doc = "The ground's world matrix when the tint was made; run groundTint again after moving the ground itself."},
+         .doc = "The ground's world matrix when the tint was made. Run groundTint again after moving the ground itself."},
         hiddenArray("sources", PlugType::Mesh, MeshPtr(), false, "Meshes the ground darkens round."),
         hiddenArray("matrices", PlugType::Matrix, glm::dmat4(1.0), false, "Each source's world matrix."),
         hiddenArray("reach", PlugType::Float, 40.0, true, "How far out each source darkens the ground, cm."),
@@ -466,7 +466,7 @@ bool registerGround(ext::Context& ctx)
                "wet) for materials and MF_LilaGroundTint in Unreal. Returns modifier, live and static (source paths) and a note "
                "when anything is static.",
         .positionalDoc = "ground mesh",
-        .flags = {nodeFlag({"sources", "src", T::List, nullptr, "Meshes to darken round; default every visible mesh standing on the ground."}, "mesh"),
+        .flags = {nodeFlag({"sources", "src", T::List, nullptr, "Meshes to darken round. The default is every visible mesh standing on the ground."}, "mesh"),
                   nodeFlag({"spotsFrom", "sp", T::List, nullptr, "Meshes lying on the ground (a scatter's output): spots under them darken as they lie now."}, "mesh"),
                   {"spotRadius", "spr", T::Float, 25.0, "How far round those spots the ground darkens, cm.", {}, {}, 0.0},
                   {"reach", "r", T::Float, 60.0, "How far out each source darkens the ground, cm.", {}, {}, 0.0},
@@ -584,18 +584,18 @@ bool registerGround(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "groundDressing",
-        .doc = "Dress a ground in one step: scatter pieces over it (a live Stagehand scatter), give it a ground material, and "
-               "tint it darker round walls and the scattered pieces, wetter in the dips. Presets: Rubble Ground, Asphalt Crack, "
-               "Dirt and Litter, Grass Patches, Moss Floor, each in realistic or toon. items= swaps in your own pieces and "
+        .doc = "Dress a ground in one step. This scatters pieces over it (a live Stagehand scatter) and gives it a ground material. It "
+               "also tints it darker round walls and the scattered pieces, and wetter in the dips. Presets: Rubble Ground, Asphalt "
+               "Crack, Dirt and Litter, Grass Patches, Moss Floor. Each comes in realistic and toon. items= swaps in your own pieces and "
                "material= your own material. Returns group (the scatter), scatter (Stagehand's result), tint (the modifier) "
                "and material.",
         .positionalDoc = "ground mesh",
         .flags = {{"preset", "p", T::String, "Rubble Ground", "Rubble Ground, Asphalt Crack, Dirt and Litter, Grass Patches or Moss Floor.",
                    {"Rubble Ground", "Asphalt Crack", "Dirt and Litter", "Grass Patches", "Moss Floor"}},
                   styleFlag(),
-                  piecesFlag("items", "it", "Pieces to scatter (meshes, library ids, tag:a+b); default the preset's roles from the library."),
+                  piecesFlag("items", "it", "Pieces to scatter (meshes, library ids, tag:a+b). The default is the preset's roles from the library."),
                   {"density", "de", T::Float, nullptr, "Pieces per square metre (default the preset's).", {}, {}, 0.0},
-                  {"material", "mat", T::String, nullptr, "Your own material for the ground; default a new one in the preset's colour."},
+                  {"material", "mat", T::String, nullptr, "Your own material for the ground. The default is a new one in the preset's colour."},
                   {"tint", "ti", T::Bool, true, "Darken the ground round walls and pieces, and wet the dips."},
                   {"wetness", "we", T::Float, nullptr, "How wet the dips get, 0 to 1 (default the preset's).", {}, {}, 0.0, 1.0},
                   {"mask", "mk", T::String, "", "Point attribute (0 to 1) on the ground that thins the scatter."},

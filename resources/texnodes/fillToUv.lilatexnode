@@ -4,7 +4,7 @@
   "type": "fillToUv",
   "label": "Fill to UV",
   "category": "Fill",
-  "doc": "Each Flood Fill region's own 0 to 1 uv across its bounding box; z is 1 inside a region.",
+  "doc": "Each Flood Fill region's own 0 to 1 uv across its bounding box. Z is 1 inside a region.",
   "inputs": [
     {
       "id": "input",

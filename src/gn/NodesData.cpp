@@ -324,8 +324,8 @@ void readDataTable()
         .label = "Read Data Table",
         .category = "Input",
         .doc = "A point per row of a CSV file (header row first) or JSON array of objects. Columns x, y, z (or position_x...) place "
-               "the points; other columns become point attributes: numbers, true/false, vectors from name_x/_y/_z or three-number "
-               "arrays, and text as ints numbering its distinct values. Reread when the file changes.",
+               "the points. Other columns become point attributes. They can be numbers, true/false, vectors from name_x/_y/_z or three-number "
+               "arrays. Text becomes ints numbering its distinct values. Reread when the file changes.",
         .props = {prop("format", {"auto", "csv", "json"}, "auto")},
         .sockets = {.inputs = {in("path", T::String, "")}, .outputs = {geoOut("points"), fout("rows", T::Int)}},
         .exec =

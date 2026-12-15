@@ -205,7 +205,7 @@ gn::NodeDecl seamPointsDecl()
                                sock("angleMax", S::Float, 180.0, "Widest wedge kept, degrees.", 0.0, 180.0),
                                sock("exposureMin", S::Float, 0.0, "Least sky visibility kept.", 0.0, 1.0),
                                sock("exposureMax", S::Float, 1.0, "Most sky visibility kept.", 0.0, 1.0),
-                               sock("depthMax", S::Float, 0.0, "Deepest join kept, cm; 0 keeps all.", 0.0),
+                               sock("depthMax", S::Float, 0.0, "Deepest join kept, cm. 0 keeps all.", 0.0),
                                sock("density", S::Float, 1.0, "Share of the points kept.", 0.0, 1.0),
                                sock("seed", S::Int, 0, "Which points the density keeps.")},
                     .outputs = {{.id = "points", .type = S::Geometry}}},
@@ -380,9 +380,9 @@ void registerScatterCommands(ext::Context& ctx)
     }
     ctx.registerCommand({
         .name = "seamScatter",
-        .doc = "Spawn things along a seam node's contacts: rubble, gravel, grass, moss, roots, snow or leaves from a preset, or your own "
+        .doc = "Spawn things along a seam node's contacts. Use a preset (rubble, gravel, grass, moss, roots, snow or leaves) or your own "
                "meshes and library assets.\n\nEach is an instance of a hidden prototype, wedged into the crease and sunk a little, in "
-               "clumps that thin out away from the join. settle=True lets Stagehand settle them; check runs dressCheck after. Flags "
+               "clumps that thin out away from the join. settle=True lets Stagehand settle them. check runs dressCheck after. Flags "
                "left out take the preset's values. Presets:" + presetDocs,
         .positionalDoc = "seam node (or its curves or points object)",
         .flags = {{"preset", "p", T::String, "rubble", "Settings and built-in asset.", presetNames},

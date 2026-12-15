@@ -409,7 +409,7 @@ public:
                 for (size_t i = 0; i < set.size(); ++i)
                     set[i] = (*road)[i] > 0.5f;
             else
-                warnings.push_back("the terrain has no roads (mask roadSurface); distanceToRoads reads as infinitely far");
+                warnings.push_back("the terrain has no roads (mask roadSurface), so distanceToRoads reads as infinitely far");
             v = distanceTo(h, set);
             for (float& f : v)
                 f *= float(mT.across);
@@ -439,7 +439,7 @@ public:
                 known += ", " + f;
             for (const auto& [name, values] : h.masks)
                 known += ", " + name;
-            throw CommandError(cmd + ": nothing named " + key + " to test; use one of " + known);
+            throw CommandError(cmd + ": nothing named " + key + " to test. Use one of " + known);
         }
         return mCache.emplace(key, std::move(v)).first->second;
     }
@@ -860,7 +860,7 @@ json runQuery(const Args& a)
                         set[h.index(px + dx, pz + dz)] = 1;
         }
         if (points.empty())
-            warnings.push_back("no saddle between higher ground was found where asked; the terrain has no pass there");
+            warnings.push_back("no saddle between higher ground was found where asked, so the terrain has no pass there");
     }
 
     const double cellM2 = t.cellAreaM2();
@@ -914,7 +914,7 @@ json runQuery(const Args& a)
     out["points"] = pointsJson;
     out["dropped"] = int64_t(dropped);
     if (regions.empty())
-        warnings.push_back("nothing matched; loosen the ranges");
+        warnings.push_back("nothing matched, so loosen the ranges");
 
     if (a.has("store"))
     {
@@ -989,7 +989,7 @@ json resolveFlag(const std::string& terrain, const json& v, RefKind kind, const 
     if (kind == RefKind::Point || kind == RefKind::Polygon)
         return isRef(v) ? resolveRegionRef(terrain, v.get<std::string>(), kind == RefKind::Polygon, cmd) : v;
     if (isRef(v))
-        throw CommandError(cmd + ": a path is a list of points; put " + v.get<std::string>() + " in it as one point");
+        throw CommandError(cmd + ": a path is a list of points, so put " + v.get<std::string>() + " in it as one point");
     if (!v.is_array())
         return v;
     json out = json::array();
@@ -1048,7 +1048,7 @@ json resolveRegionRef(const std::string& terrain, const std::string& ref, bool p
         std::string have;
         for (const auto& [n, r] : stored.items())
             have += (have.empty() ? "" : ", ") + n;
-        throw CommandError(cmd + ": no region named " + name + " on the terrain (stored: " + (have.empty() ? "none; terrainQuery(store=) makes one" : have) + ")");
+        throw CommandError(cmd + ": no region named " + name + " on the terrain (stored: " + (have.empty() ? "none, but terrainQuery(store=) makes one" : have) + ")");
     }
     const json& r = stored[name];
     const json parts = r.value("parts", json::array());
@@ -1077,18 +1077,20 @@ bool registerQuery(ext::Context& ctx)
         shortcuts += (shortcuts.empty() ? "" : ", ") + n;
     ctx.registerCommand({
         .name = "terrainQuery",
-        .doc = "Find places on a terrain in words: regions where predicates hold over its fields and masks, or a named shortcut, "
-               "returned as world-space polygons with area, centroid, a point inside, lowest and highest points and height and "
-               "slope stats, largest first. store= keeps the result as a named region (mask region_<name>, kept in a Terrain "
-               "Regions node) that other terrain commands take as 'region:<name>' (or 'region:<name>/<k>' for its k-th part) "
-               "wherever they take a point, path point or polygon.\n\n"
-               "where keys: x and z (ground coordinates, cm; x and y on a Z-up scene), height (cm along the up axis), relativeHeight (0 lowest to 1 highest), slope and aspect (degrees; "
-               "aspect also 'north', 'southwest', ... as a 90 degree sector of the downhill direction), curvature (per m, "
-               "positive on ridges), flow (0 to 1), distanceToWater and distanceToRoads (cm), water, region (inside a stored "
-               "region), every terrainField field (hand, prominence, buildability, ...) and every mask. A value is [min, max] "
+        .doc = "Find places on a terrain in words. Give predicates over its fields and masks, or a named shortcut. "
+               "The regions come back largest first as world-space polygons with area, centroid and a point inside. Each has its "
+               "lowest and highest points and height and slope stats. Use store= to keep the result as a named region (mask "
+               "region_<name> in a Terrain Regions node). Other terrain commands take it as 'region:<name>' (or 'region:<name>/<k>' "
+               "for its k-th part) wherever they take a point, path point or polygon.\n\n"
+               "The where keys for shape are x and z (ground coordinates in cm, x and y on a Z-up scene), height (cm along the up axis) "
+               "and relativeHeight (0 lowest to 1 highest). There are also slope and aspect (degrees), and curvature (per m, positive "
+               "on ridges). An "
+               "aspect can also be 'north', 'southwest', ... as a 90 degree sector of the downhill direction. Other keys are "
+               "flow (0 to 1), distanceToWater and distanceToRoads (cm), water, and region (inside a stored region). Each "
+               "terrainField field (hand, prominence, buildability, ...) and each mask is a key too. A value is [min, max] "
                "(None for open), a number (at least), or {above, below}.\n\n"
                "named: " + shortcuts + ". highestPeak, lowestPoint and passes are points among the "
-               "samples where holds (passes: saddles ranked by how high the ridge rises either side). list=True lists stored regions; remove=<name> drops one.",
+               "samples that match where (passes are saddles ranked by how high the ridge rises either side). list=True lists stored regions and remove=<name> drops one.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"where", "w", T::Any, nullptr, "{field or mask: [min, max]}, all must hold."},
                   {"named", "nm", T::String, "", "A shortcut: " + shortcuts + "."},

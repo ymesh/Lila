@@ -186,7 +186,7 @@ UserMenuEditor::UserMenuEditor(QWidget* parent) : QWidget(parent)
         });
         addRowButtons->addWidget(b);
     };
-    addButton("Action", "Add a row after the selected one; into a selected submenu", {{"action", ""}});
+    addButton("Action", "Add a row after the selected one, or into a selected submenu", {{"action", ""}});
     addButton("Python", "Add a row that runs Python", {{"action", {{"python", ""}}}, {"label", "Script"}});
     addButton("Separator", "Add a divider line", {{"separator", true}});
     addButton("Section", "Add a titled divider; Shift+T can tear off its rows", {{"section", "Section"}});
@@ -270,7 +270,7 @@ UserMenuEditor::UserMenuEditor(QWidget* parent) : QWidget(parent)
     mProblem->setStyleSheet(QString("color: %1").arg(themeColor("statusError").name()));
     bottom->addWidget(mProblem, 1);
     mTearOff = new QPushButton("Tear Off");
-    mTearOff->setToolTip("Tear the saved menu off under the cursor; click to drop it");
+    mTearOff->setToolTip("Tear the saved menu off under the cursor. Click to drop it");
     mRevert = new QPushButton("Revert");
     mSave = new QPushButton("Save");
     bottom->addWidget(mTearOff);

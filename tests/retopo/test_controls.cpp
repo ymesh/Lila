@@ -103,6 +103,25 @@ TEST_CASE("quad remesh density handles change face size where they sit")
     }
 }
 
+TEST_CASE("quad remesh painted density makes a smooth shape finer where it is painted")
+{
+    geo::Mesh sphere = controlSphere();
+    std::span<float> density = sphere.pointAttrs().getOrAdd<float>("density");
+    for (Index p = 0; p < sphere.pointCapacity(); ++p)
+        if (sphere.pointValid(p))
+            density[size_t(p)] = sphere.position(p).x > 0.0 ? 4.0f : 1.0f;
+    retopo::QuadRemeshOptions o;
+    o.targetFaces = 1500;
+    o.adaptivity = 0.0;
+    retopo::QuadRemeshResult r = retopo::quadRemesh(sphere, o);
+    REQUIRE(r.ok());
+    const double painted = controlMeanEdgeNear(r.mesh, [](const glm::dvec3& p) { return p.x > 30.0; });
+    const double plain = controlMeanEdgeNear(r.mesh, [](const glm::dvec3& p) { return p.x < -30.0; });
+    INFO("painted " << painted << " plain " << plain);
+    // Unpainted the two halves come out within a few percent; relaxing evens edges out, so the change is gentler than asked.
+    CHECK(painted < 0.9 * plain);
+}
+
 TEST_CASE("quad remesh feature guides put an edge loop on the curve")
 {
     // A loop round the tube at an angle nothing else picks out.
@@ -288,4 +307,38 @@ TEST_CASE("quad remesh puts enough edges round thin parts")
     INFO("plain " << around(plain.mesh) << " capped " << around(capped.mesh));
     CHECK(around(capped.mesh) > around(plain.mesh));
     CHECK(around(capped.mesh) >= 12);
+}
+
+TEST_CASE("quad remesh auto symmetry mirrors only a symmetric mesh, and a given axis always mirrors")
+{
+    geo::Mesh offset = controlSphere(32);
+    for (Index p = 0; p < offset.pointCapacity(); ++p)
+        if (offset.pointValid(p))
+            offset.setPosition(p, offset.position(p) + glm::dvec3(70.0, 30.0, 20.0));
+    retopo::QuadRemeshOptions o;
+    o.targetFaces = 600;
+    o.autoSymmetry = true;
+    retopo::QuadRemeshResult whole = retopo::quadRemesh(offset, o);
+    REQUIRE(whole.ok());
+    CHECK(whole.symmetryAxis == -1);
+    CHECK(whole.mesh.bounds().min.x > 0.0);
+    CHECK(!whole.notes.empty());
+
+    // Centred in y only, so y is the plane it is symmetric across.
+    for (Index p = 0; p < offset.pointCapacity(); ++p)
+        if (offset.pointValid(p))
+            offset.setPosition(p, offset.position(p) - glm::dvec3(0.0, 30.0, 0.0));
+    retopo::QuadRemeshResult picked = retopo::quadRemesh(offset, o);
+    REQUIRE(picked.ok());
+    CHECK(picked.symmetryAxis == 1);
+
+    retopo::QuadRemeshResult centred = retopo::quadRemesh(controlSphere(32), o);
+    REQUIRE(centred.ok());
+    CHECK(centred.symmetryAxis == 0);
+
+    o.autoSymmetry = false;
+    o.symmetryAxis = 0;
+    retopo::QuadRemeshResult told = retopo::quadRemesh(offset, o);
+    REQUIRE(told.ok());
+    CHECK(told.symmetryAxis == 0);
 }

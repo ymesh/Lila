@@ -167,8 +167,8 @@ float fresnelAt(json values)
     Plan p = plan(into(g, "F.out"), "Output", "baseColor", 4, PortType::Gray);
     REQUIRE_MESSAGE(p.error.empty(), p.error);
     EvalOptions o;
-    o.externals["worldNormal"] = flatImage(0.5f, 0.5f, 1.0f);
-    o.externals["position"] = flatImage(0.5f, 0.5f, 0.5f);
+    o.externals["worldNormal"] = shareImage(flatImage(0.5f, 0.5f, 1.0f));
+    o.externals["position"] = shareImage(flatImage(0.5f, 0.5f, 0.5f));
     return texel(evaluateCpu(p, o).outputs.at("out"), 1, 1)[0];
 }
 } // namespace
@@ -189,7 +189,7 @@ TEST_CASE("tex more nodes: Image wraps past its edge by repeat, extend, mirror o
         Plan p = plan(into(g, "I.out"), "Output", "baseColor", 8);
         REQUIRE_MESSAGE(p.error.empty(), p.error);
         EvalOptions o;
-        o.externals["ramp"] = file;
+        o.externals["ramp"] = shareImage(file);
         return texel(evaluateCpu(p, o).outputs.at("out"), x, 7)[0];
     };
     // Column 5 reads image texel 5 and column 7 texel 7, one and three past the last.

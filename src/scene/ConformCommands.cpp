@@ -242,13 +242,13 @@ std::optional<geo::Mesh> worldGeometry(Graph& g, Node& n)
 void registerConformCommands()
 {
     using T = ArgType;
-    const FlagDef strength{"strength", "", T::Float, 1.0, "How far toward the shape, 0 to 1; soft selection fades it further.", {}, {}, 0.0, 1.0};
+    const FlagDef strength{"strength", "", T::Float, 1.0, "How far toward the shape, 0 to 1. Soft selection fades it further.", {}, {}, 0.0, 1.0};
     const std::vector<std::string> spacings = {"even", "keep", "project"};
 
     ops::registerCommand({
         .name = "polyStraighten",
         .doc = "Straighten the selected edge chains (or chains of selected vertices) into lines between their ends. Several separate "
-               "chains straighten separately; closed loops are left alone. Vertices with no edges between them line up on their best-fit line.",
+               "chains straighten separately. Closed loops are left alone. Vertices with no edges between them line up on their best-fit line.",
         .flags = {{"spacing", "", T::String, "keep", "keep (relative distances along the chain), even or project (straight across).", spacings},
                   {"fitLine", "", T::Bool, false, "Use the line through all of a chain's points instead of its ends."},
                   strength},
@@ -269,7 +269,7 @@ void registerConformCommands()
                   {"radius", "", T::Float, 0.0, "Radius, cm; 0 keeps the loop's average radius.", {}, {}, 0.0},
                   {"rotation", "", T::Float, 0.0, "Extra turn about the circle's axis, degrees."},
                   {"sides", "", T::Int, 0, "3 or more: conform to a regular polygon with this many sides, its corners on the circle.", {}, {}, 0.0, 64.0},
-                  {"flatten", "", T::Bool, true, "Put the points in the circle's plane; off keeps each one's height off it."},
+                  {"flatten", "", T::Bool, true, "Put the points in the circle's plane. When off, each one keeps its height off it."},
                   strength},
         .run = [](const Args& a) -> json {
             std::vector<double> radii;
@@ -292,14 +292,14 @@ void registerConformCommands()
     ops::registerCommand({
         .name = "polySpherize",
         .doc = "Push the selected components (whole meshes in object mode) onto a sphere fitted to them, or onto an ellipsoid with scale. center and radius override "
-               "the fit (world space, cm); radiusMode picks the radius from the points otherwise. With alongNormals each point slides along "
+               "the fit (world space, cm). radiusMode picks the radius from the points otherwise. With alongNormals each point slides along "
                "its own normal to the sphere. Returns the sphere used: {center, radius, scale, rotation}, world space.",
-        .flags = {{"amount", "", T::Float, 1.0, "How far toward the sphere, 0 to 1; soft selection fades it further.", {}, {}, 0.0, 1.0},
+        .flags = {{"amount", "", T::Float, 1.0, "How far toward the sphere, 0 to 1. Soft selection fades it further.", {}, {}, 0.0, 1.0},
                   {"fit", "", T::String, "best", "best (least-squares sphere) or center (around the points' centroid).", {"best", "center"}},
                   {"radiusMode", "", T::String, "average", "Radius when radius is 0: average distance, fit (the fitted radius), min, max or explicit.",
                    {"average", "fit", "min", "max", "explicit"}},
-                  {"radius", "", T::Float, 0.0, "Radius, cm; above 0 it replaces radiusMode.", {}, {}, 0.0},
-                  {"center", "", T::Vec3, nullptr, "Sphere centre, world space cm; default: the fitted centre."},
+                  {"radius", "", T::Float, 0.0, "Radius, cm. Above 0 it replaces radiusMode.", {}, {}, 0.0},
+                  {"center", "", T::Vec3, nullptr, "Sphere centre, world space cm. Default: the fitted centre."},
                   {"scale", "", T::Vec3, json::array({1.0, 1.0, 1.0}), "Ellipsoid semi-axis factors along its X, Y and Z."},
                   {"rotation", "", T::Vec3, json::array({0.0, 0.0, 0.0}), "Turn of the ellipsoid's axes in world space, degrees (XYZ)."},
                   {"alongNormals", "", T::Bool, false, "Move each point along its own normal onto the sphere."}},
@@ -380,12 +380,12 @@ void registerConformCommands()
 
     ops::registerCommand({
         .name = "polyConformToObject",
-        .doc = "Conform the selected components onto another mesh or a curve. loop: each selected edge loop (or face region border) lands "
-               "one to one on the target's nearest closed loop (a cylinder's rim, a ring), at the turn that moves it least, or "
-               "spread along it when the counts differ; face interiors follow. surface: every point to the nearest surface point. "
-               "vertex: every point to the nearest target vertex. A curve target works through its line: loop spreads a loop along a "
-               "closed curve, surface puts each point on the nearest point of the curve.",
-        .flags = {nodeFlag({"target", "", T::String, nullptr, "Mesh or curve to conform to; default: the selected mesh or curve that has no components selected."}, "mesh|curve"),
+        .doc = "Conform the selected components onto another mesh or a curve. With loop, each selected edge loop (or face region border) "
+               "goes one to one on the target's nearest closed loop (a cylinder's rim, a ring), at the turn that moves it least. If "
+               "the counts differ it is spread along it. Face interiors follow. With surface, every point goes to the nearest surface point. "
+               "With vertex, every point goes to the nearest target vertex. For a curve target its line is used. Then loop spreads a loop along a "
+               "closed curve, and surface puts each point on the nearest point of the curve.",
+        .flags = {nodeFlag({"target", "", T::String, nullptr, "Mesh or curve to conform to. Default: the selected mesh or curve that has no components selected."}, "mesh|curve"),
                   {"mode", "", T::String, "loop", "loop, surface or vertex.", {"loop", "surface", "vertex"}},
                   {"spacing", "", T::String, "even", "Loop mode with unequal counts: even, keep or project.", spacings},
                   strength},
@@ -408,7 +408,7 @@ void registerConformCommands()
             geo::ConformOptions o{mode == "surface" ? geo::ConformMode::Surface : mode == "vertex" ? geo::ConformMode::Vertex : geo::ConformMode::Loop,
                                   spacingArg(a, "even")};
             if (components::selected(components::mode()).contains(t.id()))
-                throw CommandError("polyConformToObject: " + t.path() + " cannot conform to itself; deselect its components");
+                throw CommandError("polyConformToObject: " + t.path() + " cannot conform to itself. Deselect its components");
             int edited = deformSelectedComponents("polyConformToObject", [&](const geo::Mesh& m, const glm::dmat4& world, ComponentMode kind,
                                                                              const Ids& ids) -> PointTarget {
                 geo::Mesh local = *target;
@@ -425,19 +425,19 @@ void registerConformCommands()
                 return targetOfMoves(m, moves, a.get<double>("strength", 1.0));
             });
             if (edited == 0)
-                throw CommandError("polyConformToObject: nothing to conform; select components on another mesh");
+                throw CommandError("polyConformToObject: nothing to conform. Select components on another mesh");
             return nullptr;
         },
     });
 
     ops::registerCommand({
         .name = "polyEditEdgeFlow",
-        .doc = "Move the selected edge loops onto the curvature of the surface around them (Maya's Edit Edge Flow). Each vertex lands "
-               "on a curve through the nearest unselected vertices across the loop, shaped by the vertices beyond them, and neighbouring "
+        .doc = "Move the selected edge loops onto the curvature of the surface around them (Maya's Edit Edge Flow). Each vertex goes "
+               "onto a curve through the nearest unselected vertices across the loop, shaped by the vertices beyond them, and neighbouring "
                "selected loops spread evenly between those, as subdividing would place them. Selected vertices off any chain, and "
                "face selections, fit both directions across each vertex.",
         .flags = {{"adjustEdgeFlow", "", T::Float, 1.0, "0 flat between the neighbours, 1 on the curve, above 1 exaggerated, negative inverted."},
-                  {"edgeFlow", "", T::Bool, true, "Shape the curve from the vertices beyond the neighbours; off, from the surface normals at the neighbours."},
+                  {"edgeFlow", "", T::Bool, true, "Shape the curve from the vertices beyond the neighbours. When off, it is shaped from the surface normals at the neighbours."},
                   {"tension", "", T::Float, 0.0, "Toward 1 flattens the curve, negative makes it fuller."},
                   {"loopSmooth", "", T::Float, 0.0, "Also smooth each loop along its length, 0 to 1, keeping its spacing.", {}, {}, 0.0, 1.0},
                   {"iterations", "", T::Int, 1, "Passes of Smooth Along Loop.", {}, {}, 1.0, 100.0}},

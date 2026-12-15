@@ -4,6 +4,8 @@ add_executable(lila_masonry_tests main.cpp test_masonry.cpp test_masonry_build.c
     ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryBuilding.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryRuin.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryDress.cpp
+    ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryCoat.cpp
+    ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryKit.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryTools.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryShip.cpp
     ${CMAKE_SOURCE_DIR}/extensions/Masonry/MasonryBake.cpp)

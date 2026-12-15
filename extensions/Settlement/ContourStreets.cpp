@@ -45,7 +45,7 @@ void layContour(Layout& l, const Ground& g, const Options& o, std::span<const Co
     }
     else if (!g.isPlane())
     {
-        gen.warnings.push_back("contour: no terrain contour streets (terrainContourStreets needs a Terrain ground); streets traced "
+        gen.warnings.push_back("contour: no terrain contour streets (terrainContourStreets needs a Terrain ground), so streets were traced "
                                "along the contours of the settlement's ground grid instead");
         TensorSpec t;
         TensorBasis height;
@@ -60,7 +60,7 @@ void layContour(Layout& l, const Ground& g, const Options& o, std::span<const Co
         layTensor(l, g, o, t, limit);
     }
     else
-        gen.warnings.push_back("contour: flat ground has no contours; the streets were grown organically instead");
+        gen.warnings.push_back("contour: flat ground has no contours, so the streets were grown organically instead");
     // Growth fills the flatter ground and links the hillside streets to the centre.
     Options grow = o;
     grow.growth = std::clamp(o.growth * (streets.empty() && g.isPlane() ? 1.0 : 0.5), 0.0, 1.0);

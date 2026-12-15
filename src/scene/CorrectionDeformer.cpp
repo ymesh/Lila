@@ -147,12 +147,12 @@ void registerType()
         return;
     data::registerKind("correctionDeltas", &CorrectionDeltas::fromJson);
     deformers::registerDeformer({"correction", "brush",
-                                 "Sculpted fixes that ride on the deformation below: point offsets kept in the tangent space of the "
+                                 "Sculpted fixes on top of the deformation below. They are point offsets in the tangent space of the "
                                  "incoming shape, so they follow it. Put it anywhere in the stack and sculpt it with editCorrection.",
                                  {attrDef("deltas", PlugType::Data, DataPtr(), AttrInput | AttrStorable | AttrHidden,
                                        "The sculpted offsets, each in its point's tangent frame."),
                                   attrDef("editMesh", PlugType::Mesh, MeshPtr(), AttrInput | AttrHidden | AttrResetOnDisconnect,
-                                       "The mesh being sculpted while editing; the deformer shows it as is.")},
+                                       "The mesh being sculpted while editing. The deformer shows it as is.")},
                                  [] { return std::make_unique<CorrectionNode>(); }});
 }
 
@@ -191,8 +191,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "editCorrection",
-        .doc = "Sculpt a correction: on copies the mesh as the correction outputs it into <deformer>_sculpt, in place, hides the "
-               "mesh and selects the copy (the correction shows it live). off stores the sculpt as offsets in the incoming "
+        .doc = "Sculpt a correction. Use on to copy the mesh as the correction outputs it into <deformer>_sculpt, in place. It hides "
+               "the mesh and selects the copy (the correction shows it live). off stores the sculpt as offsets in the incoming "
                "shape's tangent space, deletes the copy and shows the mesh. Returns the sculpt mesh while on.",
         .positionalDoc = "correction",
         .flags = {{"on", "", T::Bool, nullptr, "Default: toggle."}},
@@ -236,7 +236,7 @@ void registerCommands()
             if (edited && edited->pointCapacity() == in->pointCapacity())
                 graph.setValue({d.id(), d.attr("deltas"), -1}, DataPtr(deltasTo(*in, edited->positions())));
             else
-                log::warn("editCorrection: the sculpt's points no longer match the mesh; the correction is unchanged");
+                log::warn("editCorrection: the sculpt's points no longer match the mesh, so the correction is unchanged");
             graph.deleteNode(editNode);
             setVisible(graph, mesh, true);
             graph.select({mesh});

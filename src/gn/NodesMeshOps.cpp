@@ -9,6 +9,7 @@
 #include "geo/Ops.h"
 #include "geo/Primitives.h"
 #include "geo/Reduce.h"
+#include "geo/SplitRandom.h"
 #include "retopo/Retopo.h"
 
 #include <climits>
@@ -554,7 +555,7 @@ void topologyOps()
         "Bevel", "Bevel", Domain::Edge,
         {bounded(in("offset", T::Float, 5.0, "Width from each edge to the new edges."), 0.0), bounded(in("segments", T::Int, 1), 1, 100),
          bounded(in("profile", T::Float, 0.5, "0.5 round, 0.25 straight, towards 1 square."), 0.0, 1.0), in("clamp", T::Bool, true, "Keep offsets from overlapping."),
-         in("smoothingAngle", T::Float, 30.0, "New edges sharper than this many degrees are hard; negative leaves them soft.")},
+         in("smoothingAngle", T::Float, 30.0, "New edges sharper than this many degrees are hard. Negative leaves them soft.")},
         {}, {fout("bevel", T::Bool, "The new bevel faces.")},
         [](geo::Mesh& m, std::vector<Index>& sel, ExecContext& c) {
             geo::BevelOptions o;
@@ -594,7 +595,7 @@ void topologyOps()
 
     meshOp(
         "BridgeEdgeLoops", "Bridge Edge Loops", Domain::Edge,
-        {bounded(in("divisions", T::Int, 0, "Extra rows of faces between the loops; -1 picks them from the gap and the open ends."), -1, 1000),
+        {bounded(in("divisions", T::Int, 0, "Extra rows of faces between the loops. -1 picks them from the gap and the open ends."), -1, 1000),
          bounded(in("smoothness", T::Float, 1.0, "0 straightens the curve, 1 is the full curve."), 0.0, 1.0),
          in("tensionSource", T::Float, 1.0), in("tensionTarget", T::Float, 1.0),
          in("offset", T::Int, 0, "Steps the pairing round closed loops."), in("twist", T::Float, 0.0, "Degrees from source to target."),
@@ -633,7 +634,7 @@ void topologyOps()
             o.mergeFactor = std::clamp(c.f("mergeFactor"), 0.0, 1.0);
             markFaces(m, c.anonymous("bridge"), geo::bridgeEdges(m, sel, o));
         },
-        "Joins pairs of open border loops among the selected edges with faces; loops of different lengths make up the difference with quads.");
+        "Joins pairs of open border loops among the selected edges with faces. Loops of different lengths make up the difference with quads.");
 
     meshOp(
         "MirrorMesh", "Mirror Mesh", Domain::Point,
@@ -674,7 +675,7 @@ void topologyOps()
         "QuadRemesh", "Quad Remesh",
         {bounded(in("targetFaces", T::Int, 500), 1, 10000000), bounded(in("targetEdgeLength", T::Float, 0.0, "Positive overrides the face count."), 0.0),
          bounded(in("adaptivity", T::Float, 0.25, "0 uniform, 1 denser where curved."), 0.0, 1.0),
-         in("sharpAngle", T::Float, 40.0, "Edges sharper than this many degrees steer the flow; negative off."), in("pureQuads", T::Bool, true)},
+         in("sharpAngle", T::Float, 40.0, "Edges sharper than this many degrees steer the flow. Negative is off."), in("pureQuads", T::Bool, true)},
         {prop("symmetry", {"none", "x", "y", "z"}, "none")},
         [](const geo::Mesh& m, ExecContext& c) {
             retopo::QuadRemeshOptions o;
@@ -706,7 +707,7 @@ void topologyOps()
     meshOp(
         "SmoothMesh", "Smooth Mesh", Domain::Point,
         {bounded(in("iterations", T::Int, 5), 0, 1000), bounded(in("strength", T::Float, 0.5), 0.0, 1.0), in("pinBorders", T::Bool, true)},
-        {prop("mode", {"relax", "laplacian"}, "relax", "Relax evens the points out on the surface; laplacian smooths the shape, which shrinks it.")}, {},
+        {prop("mode", {"relax", "laplacian"}, "relax", "Relax evens the points out on the surface. Laplacian smooths the shape, which shrinks it.")}, {},
         [](geo::Mesh& m, std::vector<Index>& sel, ExecContext& c) {
             retopo::RelaxOptions o;
             o.iterations = clampInt(c.i("iterations"), 0, 1000);
@@ -734,7 +735,7 @@ void topologyOps()
         .props = {prop("mode", {"nearestSurface", "normal", "direction", "nearestVertex"}, "nearestSurface")},
         .sockets = {.inputs = {geoIn("mesh"), selectionIn(), geoIn("target", "Mesh to wrap onto."), in("offset", T::Float, 0.0, "Distance to stay off the target, outward."),
                                in("direction", T::Vector, vec(0, -1, 0), "Projection direction for direction mode."),
-                               in("maxDistance", T::Float, -1.0, "Points farther than this stay put; negative is unlimited.")},
+                               in("maxDistance", T::Float, -1.0, "Points farther than this don't move. Negative is unlimited.")},
                     .outputs = {geoOut("mesh")}},
         .exec =
             [](ExecContext& c) {
@@ -782,6 +783,22 @@ void topologyOps()
 
     meshOp("SplitEdges", "Split Edges", Domain::Edge, {}, {}, {}, [](geo::Mesh& m, std::vector<Index>& sel, ExecContext&) { splitEdges(m, sel); },
            "Disconnects the faces on either side of the selected edges.");
+
+    meshOp(
+        "SplitFacesRandom", "Split Faces Random", Domain::Face,
+        {bounded(in("levels", T::Int, 3), 1, 8), bounded(in("minPiece", T::Float, 0.2), 0.02, 0.5), bounded(in("splitChance", T::Float, 0.85), 0.0, 1.0),
+         in("seed", T::Int, 0)},
+        {}, {},
+        [](geo::Mesh& m, std::vector<Index>& sel, ExecContext& c) {
+            geo::RandomSplitOptions o;
+            o.levels = clampInt(c.i("levels"), 1, 8);
+            o.minPiece = std::clamp(c.f("minPiece"), 0.02, 0.5);
+            o.splitChance = std::clamp(c.f("splitChance"), 0.0, 1.0);
+            o.seed = uint32_t(c.i("seed"));
+            geo::splitFacesRandom(m, sel, o);
+        },
+        "Cuts each selected quad into random rectangles, for panels and greebles: follow it with Extrude Mesh and a Random Value "
+        "into its Offset Scale. Min Piece is the smallest side as a share of the face. Faces that aren't quads stay whole.");
 
     registerDecl({
         .type = "ScaleElements",
@@ -841,7 +858,7 @@ void shapeNodes()
         .label = "Convex Hull",
         .category = "Geometry",
         .doc = "The smallest convex mesh round every point of the geometry.",
-        .sockets = {.inputs = {geoIn(), bounded(in("maxPoints", T::Int, 0, "Above this many points the hull is built from extreme points only; 0 uses all."), 0, INT_MAX)},
+        .sockets = {.inputs = {geoIn(), bounded(in("maxPoints", T::Int, 0, "Above this many points the hull is built from extreme points only. 0 uses all."), 0, INT_MAX)},
                     .outputs = {geoOut("convexHull")}},
         .exec =
             [](ExecContext& c) {
@@ -876,7 +893,7 @@ void deformers()
     deformerNode(
         "Bend", "Bend", {in("angle", T::Float, 90.0, "Degrees bent across the range.")},
         [](ExecContext& c) -> PointMap { return [o = deform::BendParams{c.f("angle"), c.f("low"), c.f("high")}](const D3& p) { return deform::bend(p, o); }; },
-        "Bends geometry round an arc across a range of the axis; past the range it carries on straight.");
+        "Bends geometry round an arc across a range of the axis. Past the range it carries on straight.");
     deformerNode(
         "Twist", "Twist", {in("startAngle", T::Float, 0.0, "Degrees at the low end."), in("endAngle", T::Float, 90.0, "Degrees at the high end.")},
         [](ExecContext& c) -> PointMap {

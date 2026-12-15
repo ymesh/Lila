@@ -93,7 +93,7 @@ void BuildContactMask(UMaterialFunction* Function)
 	UMaterialExpression* Uvs = G.Input(TEXT("ContactUVs"), FunctionInput_Vector2, UV2, TEXT("UV set Lila wrote with field='uv'; UV channel 2 when unconnected."));
 	auto* ObjPos = G.New<UMaterialExpressionObjectPositionWS>(-1700);
 	UMaterialExpression* SeedDefault = Custom(G, TEXT("seed"), TEXT("return frac(dot(P, float3(0.1031, 0.1030, 0.0973)));"), CMOT_Float1, {{TEXT("P"), Pin(ObjPos)}}, -1400);
-	UMaterialExpression* Seed = G.Input(TEXT("Seed"), FunctionInput_Scalar, SeedDefault, TEXT("Per-instance dither seed; the object's position when unconnected."));
+	UMaterialExpression* Seed = G.Input(TEXT("Seed"), FunctionInput_Scalar, SeedDefault, TEXT("Per-instance dither seed. Uses the object's position when unconnected."));
 	auto* VC = G.New<UMaterialExpressionVertexColor>(-1700);
 
 	UMaterialExpression* Mask = Custom(G, TEXT("mask"),
@@ -167,8 +167,8 @@ void BuildSkirt(UMaterialFunction* Function)
 	UMaterialExpression* Contrast = G.ScalarInput(TEXT("SkirtContrast"), 2.0f, TEXT("Skirt"), TEXT("Sharpness of the blend line."));
 	auto* VC = G.New<UMaterialExpressionVertexColor>(-1700);
 	UMaterialExpression* GroundColor = G.Input(TEXT("GroundBaseColor"), FunctionInput_Vector3, VC,
-		TEXT("The ground's colour; the terrain colour Lila baked into vertex RGB when unconnected (or an RVT sample)."));
-	UMaterialExpression* Side = G.Input(TEXT("Side"), FunctionInput_Scalar, VC, TEXT("0 at the wall border, 1 at the ground; vertex alpha when unconnected."), 4);
+		TEXT("The ground's colour. Uses the terrain colour Lila baked into vertex RGB when unconnected (or an RVT sample)."));
+	UMaterialExpression* Side = G.Input(TEXT("Side"), FunctionInput_Scalar, VC, TEXT("0 at the wall border, 1 at the ground. Uses vertex alpha when unconnected."), 4);
 	auto* World = G.New<UMaterialExpressionWorldPosition>(-1700);
 	UMaterialExpression* Noisy = Custom(G, TEXT("blend"),
 		TEXT("float3 p = W / max(Scale, 1.0);\n"

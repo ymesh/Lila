@@ -68,7 +68,7 @@ struct SteamApi
                   resolve(displayAttribute, "SteamAPI_ISteamUserStats_GetAchievementDisplayAttribute");
         if (!ok)
         {
-            log::warn("steam: steam_api64.dll is missing an entry point; achievements are off");
+            log::warn("steam: steam_api64.dll is missing an entry point, so achievements are off");
             return false;
         }
         char err[1024] = {};
@@ -160,7 +160,7 @@ void run()
         return;
     }
     w.connected = true;
-    log::info("steam: connected; achievements are on");
+    log::info("steam: connected, achievements are on");
 #ifdef _WIN32
     std::vector<Op> pending;
     bool dirty = false;

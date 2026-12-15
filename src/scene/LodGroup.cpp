@@ -121,7 +121,7 @@ void generateLevels(Graph& g, NodeId group, int count, double ratio)
         const size_t index = levels(g, group).size();
         if (index >= size_t(kMaxLevels))
         {
-            log::warn("lodGroup: Unreal takes at most {} LODs; stopped generating at LOD{}", kMaxLevels, index - 1);
+            log::warn("lodGroup: Unreal takes at most {} LODs. Stopped generating at LOD{}", kMaxLevels, index - 1);
             break;
         }
         json made = ops::execute("duplicate", {{"args", {g.path(lv[0])}}});
@@ -320,7 +320,7 @@ void registerTypes()
          .doc = "Unreal LOD screen size per level, space separated (1 0.5 0.25). Levels without one use Unreal's automatic sizes.",
          .niceName = "Screen Sizes"},
         {.name = "lodDisplay", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored, .enumNames = kDisplayNames,
-         .doc = "Which level views show: viewport follows each view's LOD setting; the others override it for this group.", .niceName = "LOD Display"},
+         .doc = "Which level views show. viewport follows each view's LOD setting, and the others override it for this group.", .niceName = "LOD Display"},
         {.name = "displayLevel", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = kStored,
          .doc = "The level shown when lodDisplay is level.", .minValue = 0.0, .maxValue = double(kMaxLevels - 1)},
     };

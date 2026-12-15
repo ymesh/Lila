@@ -51,7 +51,7 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     remesh.enabledWhen["middleSmoothing"] = {"symmetry", {"x", "y", "z"}};
     remesh.choices["symmetry"] = {{"off", "Off"}, {"x", "X"}, {"y", "Y"}, {"z", "Z"}};
     remesh.choices["method"] = {{"flow", "Flow"}, {"grid", "Grid (Flat Sheets)"}};
-    remesh.choiceDocs["method"] = {{"flow", "Quads follow the shape; loops run unbroken between a few poles. For anything that deforms, gets baked or edited by hand."},
+    remesh.choiceDocs["method"] = {{"flow", "Quads follow the shape and loops run unbroken between a few poles. Use it for anything you deform, bake or edit by hand."},
                                    {"grid", "A straight grid seen down the sheet's normal, for terrain tiles and panels. Closed shapes get Flow."}};
     for (const char* f : {"targetFaces", "countTolerance", "targetEdgeLength", "adaptivity", "jointDensity", "jointDensityReach", "edgesAround"})
         remesh.sections[f] = "Density";
@@ -82,7 +82,7 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     O mirror;
     mirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
     mirror.choices["direction"] = {{"positive", "+ to -"}, {"negative", "- to +"}, {"both", "Both"}};
-    mirror.choices["space"] = {{"object", "Object"}, {"world", "World"}};
+    mirror.choices["space"] = {{"object", "Pivot"}, {"boundingBox", "Bounding Box"}, {"world", "World"}};
     mirror.order = {"axis", "direction", "space", "weld", "tolerance"};
     mirror.labels = {{"axis", "Mirror Axis"}, {"direction", "Mirror Direction"}, {"space", "Mirror Axis Position"}, {"tolerance", "Merge Threshold"}};
     mirror.ranges["tolerance"] = {0.0, 10.0, 0.001, " cm"};
@@ -328,6 +328,13 @@ std::string sentence(std::string s)
     return s;
 }
 
+/** Whether a sentence or clause begins at i. */
+bool startsClause(std::string_view doc, size_t i)
+{
+    const size_t before = i == 0 ? std::string_view::npos : doc.find_last_not_of(' ', i - 1);
+    return before == std::string_view::npos || std::string_view(".;:").find(doc[before]) != std::string_view::npos;
+}
+
 std::string docOfChoice(std::string_view doc, std::string_view lower, const std::string& choice)
 {
     std::string c(choice);
@@ -348,10 +355,14 @@ std::string docOfChoice(std::string_view doc, std::string_view lower, const std:
             if (close != std::string_view::npos && close > end + 2)
                 return sentence(std::string(doc.substr(end + 2, close - end - 2)));
         }
+        // "With slerp, the speed is constant" or "With slerp the speed is constant" describes slerp.
+        if (end < doc.size() && (doc[end] == ',' || (doc[end] == ' ' && alnumAt(doc, end + 1))))
+            for (std::string_view lead : {"with ", "for ", "in "})
+                if (at >= lead.size() && lower.substr(at - lead.size(), lead.size()) == lead && startsClause(doc, at - lead.size()))
+                    if (std::string d = clauseFrom(doc, end + 1); !d.empty())
+                        return sentence(d);
         // A clause that opens with the choice and goes on to describe it: "linear steps each copy by offset".
-        size_t before = doc.find_last_not_of(' ', at == 0 ? std::string_view::npos : at - 1);
-        const bool opens = at == 0 || before == std::string_view::npos || std::string_view(".;:").find(doc[before]) != std::string_view::npos;
-        if (opens && end < doc.size() && doc[end] == ' ' && alnumAt(doc, end + 1))
+        if (startsClause(doc, at) && end < doc.size() && doc[end] == ' ' && alnumAt(doc, end + 1))
             return sentence(clauseFrom(doc, at));
     }
     return {};

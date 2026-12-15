@@ -146,12 +146,12 @@ bool registerSkirtNodes(ext::Context& ctx)
     t.doc = "A filleted band bridging an object and the ground along their contact, its borders lying on both surfaces with their "
             "normals, so it disappears at its edges while its material blends wall into ground (MF_LilaSkirtBlend). Follows the "
             "contacts live.";
-    AttrDef method = kp("method", PlugType::Enum, int64_t(0), "auto sweeps straight runs and unions the rest; union or sweep forces one.");
+    AttrDef method = kp("method", PlugType::Enum, int64_t(0), "auto sweeps straight runs and unions the rest. Set union or sweep to force one.");
     method.enumNames = skirtMethodNames();
     t.ownAttrs = {
         {.name = "seams", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrHidden, .doc = "A seam node's outSeams."},
         {.name = "object", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
-         .doc = "Only this object's contacts; every object when empty."},
+         .doc = "Only this object's contacts. Leave empty for all objects."},
         kp("width", PlugType::Float, 40.0, "How far the skirt reaches up the wall and over the ground, cm.", 0.5),
         kp("radius", PlugType::Float, 0.0, "Fillet radius, cm; 0 follows width.", 0.0),
         kp("segments", PlugType::Int, int64_t(6), "Rows across the fillet.", 2.0, 32.0),
@@ -176,13 +176,13 @@ void registerSkirtCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "seamSkirt",
-        .doc = "Contact skirts: a blend mesh bridging each object and the ground, the alternative to screen-space mesh blending that "
-               "works in mobile forward too.\n\n"
-               "Each skirt is a live seamSkirt node and its mesh, one per object. method='auto' sweeps a fillet profile along "
-               "contacts that run straight (turning less than straightAngle) and builds the rest by a boolean union with a fillet cut "
-               "back to the band; the method used per contact and why is in the result. Borders lie on the source surfaces with "
-               "their normals; point attr side runs 0 (wall) to 1 (ground), also in vertex alpha, with the terrain colour baked into "
-               "vertex RGB. Each skirt mesh is mapped for Unreal (non-Nanite LODs, complex-as-simple collision, Nanite when its "
+        .doc = "Contact skirts are blend meshes bridging each object and the ground. Use them instead of screen-space mesh blending. "
+               "They work in mobile forward too.\n\n"
+               "Each skirt is a live seamSkirt node and its mesh, one per object. With method='auto', a fillet profile is swept along "
+               "contacts that run straight (turning less than straightAngle). The rest is a boolean union with a fillet cut "
+               "back to the band. The method used per contact and why is in the result. Borders lie on the source surfaces with "
+               "their normals. The point attr side runs 0 (wall) to 1 (ground), also in vertex alpha, and the terrain colour is baked "
+               "into vertex RGB. Each skirt mesh is mapped for Unreal (non-Nanite LODs, complex-as-simple collision, Nanite when its "
                "object's mapping has it) with material slot LilaSkirtBlend (M_LilaSkirtBlend / MF_LilaSkirtBlend).",
         .positionalDoc = "seam node",
         .flags = {{"width", "w", T::Float, 40.0, "How far the skirt reaches up the wall and over the ground, cm.", {}, {}, 0.5},
@@ -191,7 +191,7 @@ void registerSkirtCommands(ext::Context& ctx)
                   {"segments", "sg", T::Int, int64_t(6), "Rows across the fillet.", {}, {}, 2.0, 32.0},
                   {"spacing", "sp", T::Float, 15.0, "Rows along swept contacts every this many cm.", {}, {}, 0.5},
                   {"straightAngle", "sa", T::Float, 25.0, "Auto sweeps contacts turning no more than this, degrees.", {}, {}, 0.0, 180.0},
-                  {"perObject", "po", T::Bool, true, "One skirt per object (for export); off makes one for all."},
+                  {"perObject", "po", T::Bool, true, "One skirt per object (for export). When off, makes one for all."},
                   {"map", "mp", T::Bool, true, "Map each skirt for Unreal under /Game/LilaLink/Contacts."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();

@@ -66,10 +66,10 @@ gn::NodeDecl remixDecl()
         .type = "WorldRemix",
         .label = "World Remix",
         .category = "Terrain",
-        .doc = "Real places composed onto one map: each source's elevation, OSM data and land cover scaled and placed, regions cut, moved, "
-               "duplicated and deleted, pins warping the land between, seams blended and eroded, roads reconnected, rivers re-solved "
-               "and coastline re-merged. The spec is the remix's JSON (lila://schema/remix-spec); before shows the base map with no "
-               "regions or pins. Outputs the heightfield with land cover masks and remixSeam, remixHole.",
+        .doc = "Puts real places together on one map. It scales and places each source's elevation, OSM data and land cover. Regions can be "
+               "cut, moved, duplicated and deleted, and pins warp the land between them. It blends and erodes the seams. Roads are "
+               "reconnected, rivers solved again and the coastline merged again. The spec is the remix's JSON (lila://schema/remix-spec). "
+               "before shows the base map without regions or pins. Outputs the heightfield with land cover masks and remixSeam, remixHole.",
         .sockets = {.inputs = {{.id = "spec", .type = Socket::String, .defaultValue = "{}", .doc = "The remix spec, JSON.", .editor = "multiline"},
                                {.id = "before", .type = Socket::Bool, .defaultValue = false, .doc = "Show the base map: sources placed, nothing moved."}},
                     .outputs = {{.id = "heightfield", .type = Socket::Geometry}}},

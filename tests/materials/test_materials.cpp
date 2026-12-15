@@ -8,6 +8,7 @@
 #include "scene/Components.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
+#include "scene/Modifiers.h"
 
 #include <filesystem>
 #include <map>
@@ -517,4 +518,38 @@ TEST_CASE("texture colour space names from other apps")
     CHECK(colorSpaceFor(scene::material::kBaseColorMap, false) == TextureColorSpace::Linear);
     CHECK(colorSpaceFor(scene::material::kRoughnessMap, false) == TextureColorSpace::Auto);
     CHECK(colorSpaceFor(scene::material::kRoughnessMap, true) == TextureColorSpace::Srgb);
+}
+
+TEST_CASE("assigning to a generated mesh keeps its generator")
+{
+    run("newScene");
+    run("createMaterial", {{"args", {"M_A"}}});
+    run("createMaterial", {{"args", {"M_B"}}});
+    std::string sphere = run("polySphere")[0];
+    scene::Graph& g = scene::Graph::current();
+    const scene::NodeId id = g.find(sphere)->id();
+    const scene::NodeId gen = scene::modifiers::stackSource(g, id);
+    REQUIRE(gen != scene::kNoNode);
+    const std::string genPath = g.node(gen)->path();
+
+    run("assignMaterial", {{"args", {"M_A", sphere}}});
+    run("assignMaterial", {{"args", {"M_B", sphere}}, {"faces", {0, 1, 2}}});
+    CHECK(scene::modifiers::stackSource(g, id) == gen);
+    const auto before = slots(sphere);
+    CHECK(before.at("M_B") == 3);
+
+    run("renameMaterial", {{"args", {"M_A", "M_C"}}});
+    CHECK(slots(sphere).count("M_C") == 1);
+    CHECK(scene::modifiers::stackSource(g, id) == gen);
+
+    // The generator's settings still apply: a whole-mesh material follows a topology change.
+    run("assignMaterial", {{"args", {"M_B", sphere}}});
+    run("setAttr", {{"args", {genPath + ".subdivisionsAxis", 8}}});
+    const auto after = slots(sphere);
+    CHECK(after.size() == 1);
+    CHECK(after.count("M_B") == 1);
+
+    run("undo");
+    run("undo");
+    CHECK(slots(sphere).count("M_C") == 1);
 }

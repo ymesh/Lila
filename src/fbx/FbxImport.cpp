@@ -306,6 +306,13 @@ glm::dmat4 importLightFrame(const glm::dmat3& fileToLila)
     return glm::dmat4(fileToLila * glm::transpose(lilaFromFbx));
 }
 
+/** Undoes the export's socketFrame: a socket's file-local X and up become its Lila-local X and up. */
+glm::dmat4 importSocketFrame(const glm::dmat3& fileToLila)
+{
+    const glm::dmat3 f = socketFrame(glm::transpose(fileToLila), math::axisBasis(math::upAxis()).up);
+    return glm::dmat4(fileToLila * glm::transpose(f) * glm::transpose(fileToLila));
+}
+
 /**
  * A file light's settings. FBX knows kind, colour, intensity (in percent), whole cone angles, decay and shadows;
  * lights Lila wrote also carry its own settings as user properties, which win.
@@ -937,6 +944,8 @@ ImportResult importFbx(scene::Graph& graph, const fs::path& path, const ImportOp
             scene::lights::setSettings(graph, n->id(), lightSettings(*fn->light, unitScale));
             r.lights.push_back(n->id());
         }
+        if (!isMesh && !isJoint && !isCamera && !isLight && !isLod && isSocketName(fbxName))
+            nf.after = importSocketFrame(C3);
         if (auto above = fn->parent ? frames.find(fn->parent->element_id) : frames.end(); above != frames.end())
             nf.before = glm::transpose(above->second.after);
         const glm::dmat4 local = nf.before * C * toGlm(fn->node_to_parent) * Cinv * nf.after;

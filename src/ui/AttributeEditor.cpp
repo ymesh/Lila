@@ -28,6 +28,8 @@
 #include "ui/ImagePicker.h"
 #include "ui/Issues.h"
 #include "ui/CodeEdit.h"
+#include "ui/ExpressionEdit.h"
+#include "rigmath/PythonExpression.h"
 #include "ui/MultilineEdit.h"
 #include "ui/NumberExpr.h"
 #include "ui/SceneLights.h"
@@ -975,6 +977,44 @@ Registry<attributeEditor::AttrFilter>& attributeEditor::filters()
                       return true;
                   }},
                  kLilaOwner);
+        made.put("lila.inkSet",
+                 {.typeName = "inkSet",
+                  .enabled = [](const scene::Node& n, const std::string& attr) {
+                      const auto on = [&n](const char* a) {
+                          const int i = n.type().attrIndex(a);
+                          return i >= 0 && n.as<bool>(i);
+                      };
+                      const auto number = [&n](const char* a) {
+                          const int i = n.type().attrIndex(a);
+                          return i >= 0 ? n.as<double>(i) : 0.0;
+                      };
+                      const auto choice = [&n](const char* a) {
+                          const int i = n.type().attrIndex(a);
+                          return i >= 0 ? n.as<int64_t>(i) : 0;
+                      };
+                      if (attr == "contourThreshold")
+                          return on("contour");
+                      if (attr == "innerWidth")
+                          return on("crease") || on("materialEdges") || on("intersections");
+                      if (attr == "maxWidth")
+                          return choice("widthUnits") == 1;
+                      if (attr == "taperMin")
+                          return number("taperDistance") > 0.0;
+                      if (attr == "surfaceDarken")
+                          return number("surfaceTint") > 0.0;
+                      if (attr == "wobbleScale")
+                          return number("wobble") > 0.0;
+                      if (attr.starts_with("stroke") && attr != "strokes")
+                          return on("strokes") && (attr != "strokeCreaseAngle" || on("strokeCreases"));
+                      if (attr == "hiddenLines" || attr == "dashLength")
+                          return on("strokes");
+                      if (attr == "hiddenOpacity")
+                          return on("strokes") && choice("hiddenLines") != 0;
+                      if (attr == "gapLength")
+                          return on("strokes") && number("dashLength") > 0.0;
+                      return true;
+                  }},
+                 kLilaOwner);
         return made;
     }();
     return r;
@@ -1013,6 +1053,18 @@ void attributeEditor::revealIssue(uint64_t id)
     for (AttributeEditor* e : gEditors)
         if (e->reveal(id))
             gPendingReveal = 0;
+}
+
+void attributeEditor::rebuildAll()
+{
+    for (AttributeEditor* e : gEditors)
+        e->requestRebuild();
+}
+
+void AttributeEditor::requestRebuild()
+{
+    mRebuild = true;
+    scheduleRefresh();
 }
 
 bool attributeEditor::removeSection(const std::string& typeName, const std::string& title)
@@ -1145,7 +1197,7 @@ AttributeEditor::AttributeEditor(QWidget* parent) : QWidget(parent)
     mIssueListener = dx::addListener([this] {
         if (mHadIssues || !dx::issuesOf(mNode).empty())
         {
-            mRebuild = true;
+            mIssuesChanged = true;
             scheduleRefresh();
         }
     });
@@ -1183,6 +1235,35 @@ bool AttributeEditor::reveal(uint64_t issue)
         if (to)
             mScroll->ensureWidgetVisible(to, 0, 40);
     });
+    return true;
+}
+
+std::string AttributeEditor::issueShape() const
+{
+    std::string shape;
+    for (const dx::Issue* i : dx::issuesOf(mNode))
+    {
+        shape += std::to_string(int(i->severity)) + (i->blocking() ? "b" : "") + "\n";
+        if (i->attr.empty() && i->component.empty())
+            continue;
+        shape += i->attr + "\n" + i->component + "\n" + i->message + "\n" + i->fix + "\n";
+        for (const std::string& b : i->blocks)
+            shape += b + "\n";
+    }
+    return shape;
+}
+
+bool AttributeEditor::refreshIssueList()
+{
+    if (!mIssueList || mRebuild || shownNode() != mNode || issueShape() != mIssueShape)
+        return false;
+    QWidget* parent = mIssueList->parentWidget();
+    QWidget* fresh = parent && parent->layout() ? issueList() : nullptr;
+    if (!fresh)
+        return false;
+    delete parent->layout()->replaceWidget(mIssueList, fresh);
+    mIssueList->deleteLater();
+    mIssueList = fresh;
     return true;
 }
 
@@ -1255,6 +1336,10 @@ void AttributeEditor::scheduleRefresh()
     // While a drag edits the scene every frame, the fields catch up ten times a second instead of every frame.
     QTimer::singleShot(QGuiApplication::mouseButtons() != Qt::NoButton ? 100 : 0, this, [this] {
         mQueued = false;
+        // Issues are cleared and reported again in steps, so they are compared once they have settled.
+        if (mIssuesChanged && !refreshIssueList())
+            mRebuild = true;
+        mIssuesChanged = false;
         if (mRebuild || shownNode() != mNode || Graph::current().selection() != mLastSelection)
             rebuild();
         else
@@ -1545,6 +1630,8 @@ void AttributeEditor::rebuild()
     mAdd->setEnabled(n != nullptr);
     const std::vector<const dx::Issue*> nodeIssues = dx::issuesOf(mNode);
     mHadIssues = !nodeIssues.empty();
+    mIssueList = nullptr;
+    mIssueShape = issueShape();
     if (!n)
     {
         mBodyLayout->addStretch(1);
@@ -1553,7 +1640,10 @@ void AttributeEditor::rebuild()
         return;
     }
     if (QWidget* list = issueList())
+    {
+        mIssueList = list;
         mBodyLayout->addWidget(aeSection("Issues", list).box);
+    }
     if (n->type().isA("light"))
         mBodyLayout->addWidget(sceneLights::attributeNote(mBody));
     /** The issues on a component as a whole: a type, a category or a section by its title. */
@@ -1651,7 +1741,7 @@ void AttributeEditor::rebuild()
             {
                 scrubbed.push_back({ref, component, target, def.minValue, def.maxValue, def.type == PlugType::Int});
                 new NumberScrub(e, {scrubbed.back()}, commit, e, span);
-                setUsageHint(e, "Drag sideways to scrub; Ctrl for fine steps, Shift for coarse; middle-drag up or down to pick the step");
+                setUsageHint(e, "Drag sideways to scrub, with Ctrl for fine steps or Shift for coarse. Middle-drag up or down to pick the step");
                 if (std::optional<json> d = valueReset::plugDefault(def, component))
                     onMiddleClickReset(e, [this, target, v = *d] { set(target, v); }, QString::fromStdString(valueReset::describe(*d)));
             }
@@ -1799,7 +1889,7 @@ void AttributeEditor::rebuild()
             }
             if (def.flags & scene::AttrCode)
             {
-                auto* box = new CodeEdit;
+                CodeEdit* box = n->type().registered().name == scene::pyexpr::kType ? expressionCodeEdit(nullptr, ref.node, false) : new CodeEdit;
                 box->setReadOnly(readOnly);
                 connect(box, &CodeEdit::applied, this, [this, attr](const QString& text) { set(attr, text.toStdString()); });
                 mUpdaters.push_back([box, ref] { box->showText(std::get<std::string>(Graph::current().value(ref))); });
@@ -2369,7 +2459,7 @@ void AttributeEditor::rebuild()
             auto* heading = new QLabel(label);
             heading->setObjectName("componentHeading");
             aeBold(heading);
-            heading->setToolTip(QString::fromStdString(c) + "\nDrag onto another heading to move its attributes; right-click for more");
+            heading->setToolTip(QString::fromStdString(c) + "\nDrag onto another heading to move its attributes. Right-click for more");
             QLabel* tag = nullptr;
             if (usd)
             {

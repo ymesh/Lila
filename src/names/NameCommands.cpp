@@ -71,9 +71,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "realNameCheck",
-        .doc = "Finds output text that matches a real name: names written by imports and generators (osmFeatures, osmBuildings, "
-               "osmPlaces, sign text, labels), node names, and any texts given, compared with the real names imports replaced "
-               "(kept in hidden sourceNames attributes) and the brand blocklist (OpenStreetMap name-suggestion-index). Node "
+        .doc = "Finds output text that matches a real name. It checks names written by imports and generators (osmFeatures, osmBuildings, "
+               "osmPlaces, sign text, labels), node names and any texts given. They are compared with the real names imports replaced "
+               "(stored in hidden sourceNames attributes) and the brand blocklist (OpenStreetMap name-suggestion-index). Node "
                "names are compared with imported names only. report=True lists each leak in the Validation panel on its "
                "node. Returns ok, the leaks (where, text, the real name, where that came from) and how many real names were "
                "compared.",

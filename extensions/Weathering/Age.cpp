@@ -108,7 +108,7 @@ std::vector<json> builtins(const std::string& style)
     out.push_back(scatter("Litter", "Paper, cans and leaves blown against the walls.", {"litter", "leaf"},
                           {{"width", 120.0}, {"density", 1.2 * few}, {"falloff", 0.6}, {"scaleNear", 1.0}, {"scaleFar", 1.0}}));
 
-    out.push_back(effect("Grunge", "surface", "Grime at the foot and in the corners, worn edges, dust and streaks; keeps the surface's own texture.",
+    out.push_back(effect("Grunge", "surface", "Grime at the foot and in the corners, worn edges, dust and streaks. Keeps the surface's texture.",
                          "grungeMask", json::object()));
     out.push_back(effect("Worn Edges", "surface", "Chipped and worn decal strips along the outer edges.", "edgeDecals", {{"edges", "convex"}}));
     out.push_back(effect("Corner Dirt", "surface", "Dirt and moss decal strips packed into the inner corners.", "edgeDecals", {{"edges", "concave"}}));
@@ -272,10 +272,10 @@ bool registerAge(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "weatherPresets",
-        .doc = "The weathering presets in the library, each one effect: scatter sets (Concrete Debris, Leaning Planks, Weeds, ...), "
-               "surface (Grunge, Worn Edges, Corner Dirt, Chipped Edges), growth (Ivy, Vines, Roots), generators (Roof Sheets, "
-               "Windows, Rooftop Clutter), each with a Toon version, and any arrangement preset saved with category 'Weathering'. "
-               "Each has name, kind, description, style, slots and steps, as arrangementPresets gives them.",
+        .doc = "The weathering presets in the library, each one effect. There are scatter sets (Concrete Debris, Leaning Planks, "
+               "Weeds, ...), surface (Grunge, Worn Edges, Corner Dirt, Chipped Edges), growth (Ivy, Vines, Roots) and generators "
+               "(Roof Sheets, Windows, Rooftop Clutter). Each has a Toon version. Arrangement presets saved with category "
+               "'Weathering' are listed too. Each has name, kind, description, style, slots and steps, as arrangementPresets gives them.",
         .undoable = false,
         .run = [](const Args&) -> json { return agePresetList(); },
         .examples = {"[p['name'] for p in weatherPresets()]"},
@@ -283,9 +283,9 @@ bool registerAge(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "weather",
-        .doc = "Apply one weathering preset to objects, as dragging its tile onto them does: one effect (a scatter set, grunge, "
-               "edge decals, ivy, a roof), one undo step. Objects may be meshes, groups (every mesh under them) or object sets "
-               "such as Blockwork visgroups. Piece slots left out use the library's pieces for their role: your own assets "
+        .doc = "Apply one weathering preset to objects, as dragging its tile onto them does. It adds one effect (a scatter set, "
+               "grunge, edge decals, ivy, a roof) in one undo step. Objects may be meshes, groups (every mesh under them) or object "
+               "sets such as Blockwork visgroups. Piece slots left out use the library's pieces for their role. Your own assets "
                "tagged 'weathering' and the role win over the placeholders. Returns group, preset and each step's result.",
         .positionalDoc = "objects to age (default the selection)",
         .flags = {{"preset", "p", T::String, "Concrete Debris", "Preset name (weatherPresets lists them)."},
@@ -293,9 +293,9 @@ bool registerAge(ext::Context& ctx)
                   {"slots", "sl", T::Any, nullptr, "Piece slots to fill yourself: {slot: [meshes, library ids or tag:a+b]}."},
                   {"seed", "s", T::Int, int64_t(1), "Another seed gives another result."},
                   {"tile", "ti", T::Float, nullptr,
-                   "Dress in tiles this wide (cm), so editing one block rebuilds only its tile; 0 for one piece. Default 1500 "
+                   "Dress in tiles this wide (cm), so editing one block rebuilds only its tile. 0 for one piece. Default 1500 "
                    "when there are more than 12 meshes, else 0.", {}, {}, 0.0},
-                  {"visgroup", "vg", T::String, "Weathering", "Blockwork visgroup the result joins, so it hides in one click; empty for none."},
+                  {"visgroup", "vg", T::String, "Weathering", "Blockwork visgroup the result joins, so it hides in one click. Leave empty for none."},
                   {"name", "n", T::String, nullptr, "Name of the group made (default the preset's name)."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -379,9 +379,9 @@ bool registerAge(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "weatheringLive",
-        .doc = "Pause or resume weathering while blocking out: live=False hides what the presets made for the objects and turns "
-               "off their grunge and edge chipping, so editing blocks costs nothing; live=True brings it all back, rebuilt for "
-               "the blocks as they are now. Objects are weathered meshes or groups, or the groups a preset made (default the "
+        .doc = "Pause or resume weathering while blocking out. With live=False it hides what the presets made for the objects and "
+               "turns off their grunge and edge chipping, so editing blocks isn't slowed down. With live=True it brings it all back, "
+               "rebuilt for the current blocks. Objects are weathered meshes or groups, or the groups a preset made (default the "
                "selection). Returns groups and modifiers (how many were switched).",
         .positionalDoc = "weathered objects or weathering groups (default the selection)",
         .flags = {{"live", "l", T::Bool, true, "True resumes, False pauses."}},
@@ -457,9 +457,9 @@ bool registerAge(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "weatheringAddPieces",
-        .doc = "Make your own meshes the pieces for a role: each selected object goes into the library tagged 'weathering', "
-               "the role and the style, so every preset that uses the role picks them instead of the placeholders. Roles in "
-               "use: rubble, rock, brick, plank, beam, charred, plant, grass, moss, bush, pebble, litter, leaf, and the ones "
+        .doc = "Make your own meshes the pieces for a role. Each selected object goes into the library tagged 'weathering', "
+               "the role and the style, so presets that use the role pick them instead of the placeholders. The roles in "
+               "use are rubble, rock, brick, plank, beam, charred, plant, grass, moss, bush, pebble, litter, leaf, and the ones "
                "edge decals, ivy and the generators list. Returns the asset ids.",
         .positionalDoc = "objects (default the selection)",
         .flags = {{"role", "r", T::String, nullptr, "The role: rubble, plank, plant, ..."},

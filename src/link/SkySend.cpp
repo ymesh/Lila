@@ -9,6 +9,7 @@
 #include "math/Unreal.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/Ink.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "scene/PostProcess.h"
@@ -43,7 +44,7 @@ std::shared_ptr<RpcClient> connected(const char* command, const char* feature)
     }
     const json features = Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json(feature)) == features.end())
-        throw CommandError(std::string(command) + ": the LilaLink plugin predates it; rebuild it from Lila's ue/LilaLink");
+        throw CommandError(std::string(command) + ": the LilaLink plugin predates it. Update it with File > Install LilaLink in Project...");
     std::shared_ptr<RpcClient> client = Link::get().client();
     if (!client)
         throw CommandError("not connected to Unreal");
@@ -129,9 +130,9 @@ void registerSkySendCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "unrealSendSky",
-        .doc = "Send the scene's sky to Unreal's open level: the sky atmosphere as a SkyAtmosphere (Unreal's own model, settings "
-               "unchanged), a SkyLight capturing it in real time, the sun as its atmosphere sun light, and the active post "
-               "process's height fog as an ExponentialHeightFog with volumetric fog. Each is made when the level has none. "
+        .doc = "Send the scene's sky to Unreal's open level. The sky atmosphere becomes a SkyAtmosphere (Unreal's own model, settings "
+               "unchanged) with a SkyLight that captures it in real time. The sun becomes its atmosphere sun light, and the active post "
+               "process's height fog becomes an ExponentialHeightFog with volumetric fog. Each is made when the level has none. "
                "Returns what was set.",
         .flags = {{"sun", "s", T::Bool, true, "Place the sun light too, marked as the atmosphere's sun."},
                   {"fog", "f", T::Bool, true, "Send the height fog too."}},
@@ -156,10 +157,84 @@ void registerSkySendCommands()
     });
 
     ops::registerCommand({
+        .name = "unrealSendInk",
+        .doc = "Send the scene's Line Sets to Unreal's open level as post process lines: each becomes an instance of M_LilaInk (built on "
+               "MF_LilaInk, which your own post process materials can use) on an unbound post process volume labelled LilaInk. Objects "
+               "a Line Set includes by name, and objects with ink off, get a custom stencil the lines read; send them first with "
+               "unrealPlaceInstances. Unreal draws outlines, contours and creases; strokes and the other line types stay in Lila. "
+               "Returns what was set.",
+        .undoable = false,
+        .run = [](const Args&) -> json {
+            scene::Graph& g = scene::Graph::current();
+            g.evaluate();
+            namespace ik = scene::ink;
+            std::vector<scene::Node*> sets = ik::sets(g);
+            // Bit 7 marks objects with ink off; the others are one per Line Set.
+            if (sets.size() > 7)
+                sets.resize(7);
+            if (sets.empty())
+                throw CommandError("unrealSendInk: the scene has no enabled Line Set");
+            json setsJson = json::array();
+            uint32_t everyone = 0;
+            for (size_t i = 0; i < sets.size(); ++i)
+                if (ik::coversAll(*sets[i]))
+                    everyone |= 1u << i;
+            json objects = json::array();
+            bool anyOff = false;
+            for (const scene::Node* n : scene::sceneIndex::ofType(g, "mesh"))
+            {
+                const std::string* id = n->type().attrs.size() > size_t(scene::Transform::kLinkId)
+                                            ? std::get_if<std::string>(&n->value(scene::Transform::kLinkId))
+                                            : nullptr;
+                if (!id || id->empty())
+                    continue;
+                const int lines = n->type().attrIndex(ik::kObjectLines);
+                uint32_t mask = 0;
+                for (size_t i = 0; i < sets.size(); ++i)
+                    if (ik::includes(g, *sets[i], n->id()))
+                        mask |= 1u << i;
+                if (lines >= 0 && !n->as<bool>(lines))
+                {
+                    mask = 0x80;
+                    anyOff = true;
+                }
+                if (mask != everyone)
+                    objects.push_back({{"id", *id}, {"stencil", mask}});
+            }
+            for (size_t i = 0; i < sets.size(); ++i)
+            {
+                const scene::Node& n = *sets[i];
+                const bool all = (everyone >> i) & 1u;
+                const glm::dvec3 c = n.as<glm::dvec3>(ik::kColor);
+                setsJson.push_back({{"name", n.name()},
+                                    {"width", n.as<double>(ik::kWidth)},
+                                    {"worldWidth", n.as<int64_t>(ik::kWidthUnits) == 1 ? 1.0 : 0.0},
+                                    {"maxWidth", n.as<double>(ik::kMaxWidth)},
+                                    {"innerWidth", n.as<double>(ik::kInnerWidth)},
+                                    {"outline", n.as<bool>(ik::kOutline) ? 1.0 : 0.0},
+                                    {"contour", n.as<bool>(ik::kContour) || n.as<bool>(ik::kObjectEdges) ? 1.0 : 0.0},
+                                    {"crease", n.as<bool>(ik::kCrease) ? 1.0 : 0.0},
+                                    {"creaseAngle", n.as<double>(ik::kCreaseAngle)},
+                                    {"contourThreshold", n.as<double>(ik::kContourThreshold)},
+                                    {"color", vec3(c)},
+                                    {"opacity", n.as<double>(ik::kOpacity)},
+                                    {"useStencil", !all || anyOff ? 1.0 : 0.0},
+                                    {"stencilMask", double(1u << i)},
+                                    {"defaultMember", all ? 1.0 : 0.0}});
+            }
+            std::shared_ptr<RpcClient> client = connected("unrealSendInk", "ink");
+            RpcResult r = client->call("setInk", {{"sets", setsJson}, {"objects", objects}}, placementTimeoutMs(0));
+            if (!r.ok)
+                throw CommandError("unrealSendInk: " + r.error);
+            return r.result;
+        },
+    });
+
+    ops::registerCommand({
         .name = "unrealSendVolumes",
-        .doc = "Send meshes with a volume material to Unreal's open level: each grid written as OpenVDB, imported as a Sparse Volume "
-               "Texture and shown by a Heterogeneous Volume with a material instance of M_LilaVolume (built on MF_LilaVolume, which "
-               "your own Volume materials can use). With no objects, the selected volumes, else every volume in the scene. Needs the "
+        .doc = "Send meshes with a volume material to Unreal's open level. Each grid is written as OpenVDB, imported as a Sparse Volume "
+               "Texture and shown by a Heterogeneous Volume. Its material is an instance of M_LilaVolume (built on MF_LilaVolume, which "
+               "your own Volume materials can use). With no objects, sends the selected volumes, else every volume in the scene. Needs the "
                "NanoVDB extension. Returns "
                "one entry per volume.",
         .positionalDoc = "objects",

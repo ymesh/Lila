@@ -5,6 +5,7 @@
 #include "core/Paths.h"
 #include "core/PrefStore.h"
 #include "ops/Command.h"
+#include "tex/GraphLayout.h"
 #include "tex/Layers.h"
 #include "tex/MaterialFromMaps.h"
 #include "tex/Ports.h"
@@ -839,9 +840,8 @@ private:
         // Procedural: a constant per plain value, the stand-in nodes for the rest.
         l.kind = LayerKind::Procedural;
         json g = {{"name", l.id + "_content"}, {"inputs", json::array()}, {"outputs", json::array()}, {"links", json::array()}};
-        json gn = json::array({{{"name", "GroupInput"}, {"type", "GroupInput"}, {"position", {-600, 0}}},
-                               {{"name", "GroupOutput"}, {"type", "GroupOutput"}, {"position", {400, 0}}}});
-        double y = 0;
+        json gn = json::array({{{"name", "GroupInput"}, {"type", "GroupInput"}},
+                               {{"name", "GroupOutput"}, {"type", "GroupOutput"}}});
         std::set<std::string> outs;
         auto output = [&](const std::string& ch, const std::string& node, const std::string& socket) {
             if (!outs.insert(ch).second)
@@ -852,17 +852,16 @@ private:
         for (const Source& s : nodes)
         {
             std::string node = "N_" + s.channel;
-            gn.push_back({{"name", node}, {"type", s.nodeType}, {"position", {-300, y}}, {"values", s.values}});
+            gn.push_back({{"name", node}, {"type", s.nodeType}, {"values", s.values}});
             std::string socket = s.output;
             if (s.invertGloss != s.invert)
             {
-                gn.push_back({{"name", node + "_inv"}, {"type", "invert"}, {"position", {-100, y}}, {"values", json::object()}});
+                gn.push_back({{"name", node + "_inv"}, {"type", "invert"}, {"values", json::object()}});
                 g["links"].push_back({node, socket, node + "_inv", "input"});
                 node += "_inv";
                 socket = "out";
             }
             output(s.channel, node, socket);
-            y += 140;
         }
         for (const auto& [ch, v] : material.items())
         {
@@ -870,12 +869,13 @@ private:
                 continue;
             const std::string node = "C_" + ch;
             json values = v.is_array() ? json{{"color", v}} : json{{"value", v}};
-            gn.push_back({{"name", node}, {"type", v.is_array() ? "color" : "constant"}, {"position", {-300, y}}, {"values", values}});
+            gn.push_back({{"name", node}, {"type", v.is_array() ? "color" : "constant"}, {"values", values}});
             output(ch, node, "out");
-            y += 140;
         }
         g["nodes"] = gn;
-        l.graph = g;
+        Graph laid = Graph::fromJson(g);
+        layout::arrange(laid);
+        l.graph = laid.toJson();
         prune(l);
         return l;
     }
@@ -1294,13 +1294,13 @@ void registerPainterCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "texImportPainterSmartMaterials",
-        .doc = "Convert Substance 3D Painter smart materials (.spsm), smart masks (.spmsk) and brush presets (.sppr), or folders of them: "
-               "smart materials and masks as .lilasmart beside their embedded images, brush presets into Imported in your brushes. "
-               "Painter's generators, noises and filters become their nearest Lila nodes and brush tips the nearest library alpha; "
-               "custom Substance graphs and painted strokes can't come across. Returns per file {file, materials, brushes, approximated, "
+        .doc = "Convert Substance 3D Painter smart materials (.spsm), smart masks (.spmsk) and brush presets (.sppr), or folders of them. "
+               "Smart materials and masks go to .lilasmart beside their embedded images, and brush presets to Imported in your brushes. "
+               "Painter's generators, noises and filters become their nearest Lila nodes and brush tips the nearest library alpha. "
+               "Custom Substance graphs and painted strokes can't be converted. Returns per file {file, materials, brushes, approximated, "
                "dropped, error}.",
         .positionalDoc = "file|folder [file|folder...]",
-        .flags = {{"folder", "", T::String, nullptr, "Where they go; your smart materials folder by default."},
+        .flags = {{"folder", "", T::String, nullptr, "Where they go. Defaults to your smart materials folder."},
                   {"brushFolder", "", T::String, nullptr, "Where brush presets go; Imported in your brushes folder by default."},
                   {"overwrite", "", T::Bool, true, "Replace ones of the same name there."}},
         .undoable = false,

@@ -201,7 +201,7 @@ fs::path outputFolder(const std::string& name, std::vector<std::string>* notes)
     if (!root.empty())
         return root / "openworld" / "remix" / name;
     const fs::path tmp = fs::temp_directory_path() / "lila_remix" / name;
-    notes->push_back("no workspace open; files went to " + paths::toUtf8(tmp));
+    notes->push_back("no workspace is open, so the files went to " + paths::toUtf8(tmp));
     return tmp;
 }
 
@@ -233,19 +233,19 @@ void registerRemix(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "remixCreate",
-        .doc = "Make a World Remix: real places composed onto one map before they become terrain and settlements. The result is a "
-               "terrain (a mesh whose World Remix node makes the heightfield), so every Terrain command and node works on it, and it "
-               "stays live: remixSource, remixAddRegion and remixPin edit its spec and the terrain follows.\n\n"
+        .doc = "Make a World Remix, which puts real places together on one map before they become terrain and settlements. The result "
+               "is a terrain (a mesh whose World Remix node makes the heightfield), so every Terrain command and node works on it. "
+               "remixSource, remixAddRegion and remixPin edit its spec and the terrain updates.\n\n"
                "Give sources (each {id, dem, osm, landcover, bbox, at, angle}) or a whole spec (lila://schema/remix-spec). Scales are "
-               "factors or \"1:N\": horizontal 1:3 and vertical 1:1.5 by default, so distances shrink more than heights. Returns the "
+               "factors or \"1:N\". They default to horizontal 1:3 and vertical 1:1.5, so distances shrink more than heights. Returns the "
                "mesh, modifier, spec and the remix's stats (grid, warp, seams, features).",
         .flags = {{"name", "n", T::String, "World", "Name of the mesh."},
                   {"sources", "src", T::List, nullptr, "Sources: [{id, dem, osm, landcover, bbox, at: [x, z], angle}]."},
-                  {"spec", "sp", T::Any, nullptr, "A whole remix spec; sources and scales given too override it."},
+                  {"spec", "sp", T::Any, nullptr, "A whole remix spec. Sources and scales given too override it."},
                   {"horizontal", "h", T::Any, nullptr, "Distance scale: 0.333 or \"1:3\"."},
                   {"vertical", "v", T::Any, nullptr, "Height scale: 0.667 or \"1:1.5\"."},
                   {"origin", "o", T::List, nullptr, "[latitude, longitude] of the map's centre in the remixed OSM."},
-                  {"cell", "c", T::Float, nullptr, "Grid spacing, cm; default the finest source's cell times the scale.", {}, {}, 0.0}},
+                  {"cell", "c", T::Float, nullptr, "Grid spacing, cm. Default: the finest source's cell times the scale.", {}, {}, 0.0}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -320,17 +320,17 @@ void registerRemix(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "remixSource",
-        .doc = "Add or change a remix source (the same id replaces): a real place's elevation, OSM data and WorldCover land cover, "
-               "placed on the base map at at (cm, its centre) and turned by angle. fetch=True downloads what the source lacks for its "
-               "bbox through Terrain's own fetch (Copernicus elevation, Overpass OSM, WorldCover), cached under the workspace's terrain "
-               "folder; the downloads and their sizes are reported. remove= drops one. Returns the source and the remix's stats.",
+        .doc = "Add or change a remix source (the same id replaces). A source is a real place's elevation, OSM data and WorldCover land "
+               "cover. Its centre goes at at on the base map (cm), turned by angle. With fetch=True, whatever the source lacks for "
+               "its bbox is downloaded through Terrain's own fetch (Copernicus elevation, Overpass OSM, WorldCover) and cached under the "
+               "workspace's terrain folder. The downloads and their sizes are reported. remove= drops one. Returns the source and the remix's stats.",
         .positionalDoc = "remix mesh or modifier (optional)",
-        .flags = {{"id", "id", T::String, "", "Source id; the same id replaces; empty makes one."},
+        .flags = {{"id", "id", T::String, "", "Source id. The same id replaces, and empty makes one."},
                   {"dem", "d", T::String, nullptr, "Elevation file."},
                   {"osm", "os", T::String, nullptr, "OSM file (.osm, Overpass .json, .osm.pbf)."},
                   {"landcover", "lc", T::String, nullptr, "WorldCover GeoTIFF."},
                   {"bbox", "bb", T::List, nullptr, "[west, south, east, north] degrees."},
-                  {"at", "at", T::List, nullptr, "[x, z]: where its centre lands on the base map, cm."},
+                  {"at", "at", T::List, nullptr, "[x, z]: where its centre goes on the base map, cm."},
                   {"angle", "a", T::Float, nullptr, "Turn, degrees counter-clockwise seen from above."},
                   {"scale", "s", T::Float, nullptr, "Its own distance factor; 0 takes the remix's.", {}, {}, 0.0},
                   {"fetch", "f", T::Bool, false, "Download missing elevation, OSM and land cover for bbox."},
@@ -451,22 +451,23 @@ void registerRemix(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "remixAddRegion",
-        .doc = "Add or change a remix region (the same id replaces): a polygon on the base map and what happens to it. op cut lifts "
-               "it out and places it translated and turned (the hole is filled as land, both edges become seams); move carries it "
-               "rigidly while the land around stretches and compresses; keep holds it rigid while pins warp the land around; "
-               "duplicate copies it; delete removes it (filled as land); sea sinks it to the sea floor, fading over the seam band inside the outline, to shape a coast where a source's box ends on land. The polygon comes from polygon=, a closed curve, or latLon= in a source's "
+        .doc = "Add or change a remix region (the same id replaces). A region is a polygon on the base map and what happens to it. Op "
+               "cut lifts it out and places it translated and turned (the hole is filled as land, both edges become seams). With "
+               "move it moves rigidly while the land around stretches and compresses. With keep it is rigid while pins warp the "
+               "land around. Op duplicate copies it, and delete removes it and fills it as land. Op sea sinks it to the sea "
+               "floor, fading over the seam band inside the outline, to shape a coast where a source's box ends on land. The polygon comes from polygon=, a closed curve, or latLon= in a source's "
                "own latitude and longitude. remove= drops a region. Returns the region, where it ends up and the remix's stats.",
         .positionalDoc = "remix mesh or modifier (optional)",
         .flags = {{"op", "op", T::String, "cut", "What happens to it.", regionOpNames()},
                   {"polygon", "p", T::List, nullptr, "[[x, z], ...] on the base map, cm."},
                   nodeFlag({"curve", "cv", T::String, nullptr, "A closed curve outlining it."}, "curve"),
                   {"latLon", "ll", T::List, nullptr, "[[latitude, longitude], ...] in a source."},
-                  {"source", "src", T::String, nullptr, "The source latLon is in; default the first."},
+                  {"source", "src", T::String, nullptr, "The source latLon is in. Default: the first."},
                   {"translate", "t", T::List, nullptr, "[x, z] move, cm."},
                   {"angle", "a", T::Float, nullptr, "Turn, degrees counter-clockwise seen from above."},
-                  {"pivot", "pv", T::List, nullptr, "[x, z] turn centre; default the polygon's centroid."},
-                  {"seam", "sm", T::Float, nullptr, "Seam band width, cm; default the remix's, widened so the step left after levelling stays under seams.maxSlope.", {}, {}, 0.0},
-                  {"id", "id", T::String, "", "Region id; the same id replaces; empty makes one."},
+                  {"pivot", "pv", T::List, nullptr, "[x, z] turn centre. Default: the polygon's centroid."},
+                  {"seam", "sm", T::Float, nullptr, "Seam band width, cm. Default: the remix's, widened so the step left after levelling is under seams.maxSlope.", {}, {}, 0.0},
+                  {"id", "id", T::String, "", "Region id. The same id replaces, and empty makes one."},
                   {"remove", "rm", T::String, nullptr, "Remove the region with this id instead."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -529,14 +530,15 @@ void registerRemix(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "remixPin",
-        .doc = "Pin a point of the base map: to= moves it (the land around follows smoothly, compressing empty land between regions), "
-               "no to holds it still. The warp never folds: it is integrated in small checked steps, and remixCheck reports any fold "
-               "left when pins ask for the impossible. The same id replaces; remove= drops one and clear=True drops all. Returns the "
+        .doc = "Pin a point of the base map. to= moves it, and the land around moves smoothly with it, compressing empty land between "
+               "regions. Without to the point doesn't move. The warp is integrated in small checked steps so it doesn't fold, and "
+               "remixCheck reports any fold left when pins ask for the impossible. The same id replaces, remove= drops one and "
+               "clear=True drops all. Returns the "
                "pin and the remix's stats.",
         .positionalDoc = "remix mesh or modifier (optional)",
         .flags = {{"at", "at", T::List, nullptr, "[x, z] on the base map, cm."},
-                  {"to", "to", T::List, nullptr, "[x, z] where it goes; default at (an anchor)."},
-                  {"id", "id", T::String, "", "Pin id; the same id replaces; empty makes one."},
+                  {"to", "to", T::List, nullptr, "[x, z] where it goes. Default: at (an anchor)."},
+                  {"id", "id", T::String, "", "Pin id. The same id replaces, and empty makes one."},
                   {"remove", "rm", T::String, nullptr, "Remove the pin with this id instead."},
                   {"clear", "cl", T::Bool, false, "Remove every pin."}},
         .run = [](const Args& a) -> json {
@@ -617,8 +619,9 @@ void registerRemix(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "remixView",
-        .doc = "The remix's viewport view: overlay (regions, pins, seams, cut road ends and rivers over the terrain) and before (the "
-               "terrain shows the base map, sources placed and nothing moved, for comparing). Returns both.",
+        .doc = "Set what the viewport shows for the remix. With overlay, regions and pins are drawn over the terrain along with seams "
+               "and cut road ends and rivers. With before, it shows the base map for comparing, with sources placed but not moved. "
+               "Returns both.",
         .positionalDoc = "remix mesh or modifier (optional)",
         .flags = {{"overlay", "ov", T::Bool, nullptr, "Show the overlay."}, {"before", "b", T::Bool, nullptr, "Show the base map instead of the remix."}},
         .run = [](const Args& a) -> json {
@@ -642,14 +645,15 @@ void registerRemix(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "remixApply",
-        .doc = "Write the remix out and put its features on the terrain: the remixed OSM (every node, way and relation moved, cut and "
-               "repaired, Overpass JSON that Terrain, Settlement and Buildings read), the heights as a GeoTIFF and a .lilahf with "
-               "land cover masks, and the spec, under the workspace's openworld/remix/<name>. features=True imports the OSM onto the "
+        .doc = "Write the remix out and put its features on the terrain. Files go under the workspace's openworld/remix/<name>. The "
+               "remixed OSM has every node, way and relation moved, cut and repaired. It is Overpass JSON that Terrain, Settlement "
+               "and Buildings read. The heights are a GeoTIFF and a .lilahf with land cover masks, and the spec is written too. "
+               "features=True imports the OSM onto the "
                "remix terrain with terrainImportOsm (replacing the last import). Returns the files, the remix's stats, the import's "
                "counts and remixCheck's summary.",
         .positionalDoc = "remix mesh or modifier (optional)",
         .flags = {{"features", "f", T::Bool, true, "Import the remixed OSM onto the terrain as curves."},
-                  {"folder", "fo", T::String, nullptr, "Where the files go; default the workspace's openworld/remix/<name>."},
+                  {"folder", "fo", T::String, nullptr, "Where the files go. Default: the workspace's openworld/remix/<name>."},
                   {"perFeature", "pf", T::Bool, false, "One curve per feature instead of one per kind."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();

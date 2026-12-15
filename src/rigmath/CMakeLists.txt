@@ -10,5 +10,7 @@ lila_module(lila_rigmath Scene
     MathRamp.cpp
     MathRotation.cpp
     MathScalar.cpp
-    MathVector.cpp)
+    MathVector.cpp
+    PythonExpression.cpp
+    PythonExpression.h)
 target_link_libraries(lila_rigmath PUBLIC lila_scene lila_gn)

@@ -50,6 +50,9 @@ constexpr double kItemHeight = 32.0;
 // Text inset from an item's left and right edges.
 constexpr double kPadX = 13.0;
 constexpr double kSeparatorHeight = 9.0;
+constexpr double kFitMargin = 4.0;
+// Fewer rows than this per column reads as scattered buttons, so the menu moves up instead.
+constexpr int kMinWrapRows = 4;
 constexpr double kBoxWidth = 18.0;
 const char* kSlotNames[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
 
@@ -288,9 +291,28 @@ MarkingMenu::MarkingMenu(const json& def, Trigger trigger, Qt::MouseButton butto
     QPoint cursor = at;
     QScreen* screen = QGuiApplication::screenAt(cursor);
     setGeometry(screen ? screen->geometry() : QRect(cursor - QPoint(600, 600), QSize(1200, 1200)));
+    mFit = QRectF(screen ? screen->availableGeometry().translated(-geometry().topLeft()) : rect());
+    const std::string fit = PrefStore::get().value<std::string>("general", kMarkingMenuFitPref, "columnsCursor");
+    mWrapColumns = fit.starts_with("columns") || PrefStore::get().value<bool>("general", kMarkingMenuMoveWrapsPref, false);
 
     mCursor = mapFromGlobal(cursor);
     mLevels.push_back(buildLevel(def, mCursor));
+    // Lifted only as far as the list needs to fit, the compass kept on screen.
+    Level& level = mLevels.back();
+    const double maxLift = mCursor.y() - (mFit.top() + kMenuRadius + kItemHeight);
+    double lift = 0;
+    while (!fits(level) && lift < maxLift)
+    {
+        lift = std::min(lift + 4.0, maxLift);
+        level.center = mCursor - QPointF(0, lift);
+        layout(level);
+    }
+    // Only the cursor modes take it along, so a flick from where the button went down picks the same slot.
+    if (lift > 0 && (fit == "move" || fit == "columnsCursor"))
+    {
+        mCursor = level.center;
+        QCursor::setPos(mapToGlobal(mCursor.toPoint()));
+    }
     // Before the menu shows, so the widget under the cursor is still the viewport's.
     for (QWidget* w = QApplication::widgetAt(cursor); w; w = w->parentWidget())
         if (auto* view = qobject_cast<ViewportWidget*>(w))
@@ -515,14 +537,32 @@ void MarkingMenu::layout(Level& level) const
     {
         left = level.cascade->x();
         // Kept on screen: a long list near the bottom moves up.
-        top = std::max(0.0, std::min(level.cascade->y(), height() - kItemHeight * double(level.overflow.size()) - 4));
+        top = std::max(mFit.top(), std::min(level.cascade->y(), mFit.bottom() - kItemHeight * double(level.overflow.size()) - kFitMargin));
     }
+    // A list that would run past the bottom of the screen continues in another column beside it.
+    const double wrapAt = mFit.bottom() - kFitMargin;
+    const bool wrap = mWrapColumns && !level.cascade && wrapAt - top >= kMinWrapRows * kItemHeight;
+    const double start = left;
     for (const Column& c : columns)
     {
         double y = top;
         for (size_t i = c.begin; i < c.end; ++i)
         {
             Item& it = level.overflow[i];
+            const double h = it.separator ? kSeparatorHeight : kItemHeight;
+            if (wrap && y > top && y + h > wrapAt)
+            {
+                // Neither column ends or starts on a divider.
+                if (i > c.begin && level.overflow[i - 1].separator)
+                    level.overflow[i - 1].rect = QRectF(left, y, 0, 0);
+                left += c.width + kColumnGap;
+                y = top;
+                if (it.separator)
+                {
+                    it.rect = QRectF(left, y, 0, 0);
+                    continue;
+                }
+            }
             if (it.separator)
             {
                 it.rect = QRectF(left, y - 1, c.width, kSeparatorHeight);
@@ -536,6 +576,38 @@ void MarkingMenu::layout(Level& level) const
         }
         left += c.width + kColumnGap;
     }
+    // Wrapped columns widen the list: centre it again, kept on screen.
+    if (const double width = left - kColumnGap - start; wrap && width > total + 0.5)
+    {
+        double x = std::clamp(start - (width - total) / 2, mFit.left() + kFitMargin, std::max(mFit.left() + kFitMargin, mFit.right() - kFitMargin - width));
+        for (size_t i = 0; i < rows; ++i)
+        {
+            level.overflow[i].rect.translate(x - start, 0);
+            level.overflow[i].box.translate(x - start, 0);
+        }
+    }
+}
+
+bool MarkingMenu::fits(const Level& level) const
+{
+    const QRectF room = mFit.adjusted(kFitMargin, kFitMargin, -kFitMargin, -kFitMargin);
+    // Wider than the screen means too many wrapped columns; lifting the menu leaves room for fewer.
+    double left = room.right(), right = room.left();
+    for (const Item& it : level.overflow)
+    {
+        if (it.rect.isEmpty())
+            continue;
+        if (it.rect.bottom() > room.bottom())
+            return false;
+        left = std::min(left, it.rect.left());
+        right = std::max(right, it.rect.right());
+    }
+    if (right - left > room.width())
+        return false;
+    for (const auto& it : level.compass)
+        if (it && it->rect.bottom() > room.bottom())
+            return false;
+    return true;
 }
 
 MarkingMenu::Item* MarkingMenu::highlighted()
@@ -810,7 +882,7 @@ void MarkingMenu::paintEvent(QPaintEvent*)
         p.drawEllipse(l.center, 5, 5);
 
         auto drawItem = [&](const Item& it, bool hi) {
-            if (it.column)
+            if (it.column || (it.separator && it.rect.isEmpty()))
                 return;
             if (it.separator)
             {

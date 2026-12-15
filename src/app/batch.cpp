@@ -1,5 +1,6 @@
 #include "app/Host.h"
 #include "core/CrashHandler.h"
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Version.h"
@@ -64,6 +65,8 @@ int main(int argc, char** argv)
     loadUiCommands();
     host::openStartupWorkspace(opts);
     const bool pythonOk = host::startPython(opts);
+    // No window to wait for: calls held for startup (executeDeferred, when_ready) run from here.
+    events::send({.type = events::Event::StartupComplete});
     const int rc = host::runBatch(opts, pythonOk);
     host::shutdown();
     return rc;

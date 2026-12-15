@@ -636,7 +636,7 @@ json orientSkeleton(Graph& g, const Template& t, NodeId anyJoint, const std::vec
     if (preserve.empty())
         preserve = bound ? "worldPose" : "rest";
     if (preserve == "rest" && bound)
-        throw CommandError("orientRigSkeleton: preserve=rest is for skeletons with no skin or animation; use worldPose or channels");
+        throw CommandError("orientRigSkeleton: preserve=rest is for skeletons with no skin or animation. Use worldPose or channels");
     std::map<std::string, NodeId> mapped = mapJoints(g, t, joints);
     if (mapped.empty())
         throw CommandError("orientRigSkeleton: no joint of " + g.node(top)->path() + " matches template " + t.id);
@@ -910,9 +910,9 @@ bool registerTypes(ext::Context& ctx)
                   .ownAttrs = {
                       {.name = "templateId", .type = PlugType::String, .defaultValue = std::string(), .flags = stored, .doc = "The template it was placed from."},
                       {.name = "templateData", .type = PlugType::String, .defaultValue = std::string(), .flags = stored | AttrHidden,
-                       .doc = "The template itself, JSON, so the scene carries it."},
+                       .doc = "The template itself, as JSON saved in the scene."},
                       {.name = "centerInMesh", .type = PlugType::Bool, .defaultValue = false, .flags = stored | AttrHidden,
-                       .doc = "Unused on the root; present so the bound meshes can live in centerMeshes."},
+                       .doc = "Unused on the root. It is there so centerMeshes can hold the bound meshes."},
                       {.name = "centerMeshes", .type = PlugType::Data, .defaultValue = meshList(), .flags = stored | AttrHidden,
                        .doc = "Meshes the instance is bound to."},
                   },
@@ -1066,7 +1066,7 @@ bool registerCommands(ext::Context& ctx)
                     }});
 
     defs.push_back({.name = "unbindRigTemplate",
-                    .doc = "Unbind a template instance from its meshes; the markers stay where they are.",
+                    .doc = "Unbind a template instance from its meshes. The markers stay where they are.",
                     .positionalDoc = "instance",
                     .run = [](const Args& a) -> json {
                         Graph& g = graph();
@@ -1158,10 +1158,10 @@ bool registerCommands(ext::Context& ctx)
                     }});
 
     defs.push_back({.name = "buildRigSkeleton",
-                    .doc = "Build joints from a template instance's markers (or a template's defaults): template names, "
-                           "hierarchy and orientations from the template's rules, plus (rig) the template's IK limits, IK chains, "
-                           "reverse feet, lookers, twist drivers, deform flags and any rubber hose limbs (hose), so the skeleton is "
-                           "a working rig in one step. bindSkin "
+                    .doc = "Build joints from a template instance's markers (or a template's defaults). Names, hierarchy "
+                           "and orientations come from the template's rules. With rig you also get the template's IK limits, IK "
+                           "chains, reverse feet, lookers, twist drivers, deform flags and any rubber hose limbs (hose). This "
+                           "makes the skeleton a working rig in one step. bindSkin "
                            "binds the instance's meshes (or the given ones). Returns the root joint, the joints, any "
                            "skinClusters and the rig elements.",
                     .positionalDoc = "instance or template id",
@@ -1170,7 +1170,7 @@ bool registerCommands(ext::Context& ctx)
                               {"includeIk", "ik", T::Bool, true, "Build the template's ik helper joints too."},
                               {"prefix", "p", T::String, "", "Prefix for the joint names."},
                               {"spaces", "sp", T::Bool, true, "Give the joints the template's default spaces (hands in world, chest, head ...)."},
-                              {"rig", "rg", T::Bool, true, "Build the template's rig elements too: IK limits, IK chains, reverse feet, lookers, twist drivers, hose limbs and deform flags."},
+                              {"rig", "rg", T::Bool, true, "Build the template's rig elements too. These are IK limits and chains, reverse feet, lookers, twist drivers, hose limbs and deform flags."},
                               {"hose", "hs", T::String, "template",
                                "Limbs built as rubber hoses (with rig): template (each limb's own setting), all, none (all jointed), or IK chain names separated by commas (arm_l, leg_r)."}},
                     .run = [](const Args& a) -> json {
@@ -1188,7 +1188,7 @@ bool registerCommands(ext::Context& ctx)
                                 for (const json& c : src.tmpl.rig.value("ikChains", json::array()))
                                     known = known || c.value("name", std::string()) == n;
                                 if (!known)
-                                    throw CommandError("buildRigSkeleton: hose: the template has no IK chain '" + n + "'");
+                                    throw CommandError("buildRigSkeleton: for hose, the template has no IK chain '" + n + "'");
                             }
                         return buildSkeleton(g, src, a.get<std::string>("prefix"), a.get<bool>("includeIk", true), a.get<bool>("bindSkin"), meshes,
                                              a.get<bool>("spaces", true), a.get<bool>("rig", true), hose);
@@ -1201,12 +1201,12 @@ bool registerCommands(ext::Context& ctx)
                            "template, the best matching one is used. Returns the joints changed.",
                     .positionalDoc = "a joint of the skeleton",
                     .flags = {{"template", "t", T::String, nullptr, "Template id."},
-                              {"limbs", "l", T::List, nullptr, "Limb names (spine, arm_l, leg_r, index_l ...); every limb when omitted."},
+                              {"limbs", "l", T::List, nullptr, "Limb names (spine, arm_l, leg_r, index_l ...). Every limb when omitted."},
                               {"preserve", "pr", T::String, nullptr,
-                               "rest: the joints take the template's axes with rotate zeroed (skeletons with no skin "
-                               "or animation). worldPose: every pose keeps its world placement and rotate takes up the "
-                               "change, so the bind pose has the template's axes. channels: keys keep their values. "
-                               "Default: rest for a plain skeleton, worldPose otherwise.",
+                               "With rest the joints take the template's axes with rotate zeroed (skeletons with no "
+                               "skin or animation). With worldPose every pose keeps its world placement and rotate takes "
+                               "up the change, so the bind pose has the template's axes. With channels, keys keep their "
+                               "values. Defaults to rest for a plain skeleton, worldPose otherwise.",
                                {"rest", "worldPose", "channels"}}},
                     .run = [](const Args& a) -> json {
                         Graph& g = graph();
@@ -1227,16 +1227,16 @@ bool registerCommands(ext::Context& ctx)
                         {
                             e = bestTemplate(g, skeletonOf(g, topJoint(g, j.id()))).first;
                             if (!e)
-                                throw CommandError("orientRigSkeleton: no loaded template matches " + j.path() + "'s joint names; give template");
+                                throw CommandError("orientRigSkeleton: no loaded template matches " + j.path() + "'s joint names. Give template");
                         }
                         std::vector<std::string> limbs = a.has("limbs") ? stringList(a.flags["limbs"]) : std::vector<std::string>{};
                         return orientSkeleton(g, e->tmpl, j.id(), limbs, a.get<std::string>("preserve", ""));
                     }});
 
     defs.push_back({.name = "rigFromTemplate",
-                    .doc = "Give an existing skeleton its template's rig elements, matching joints by name and alias: IK limits, "
-                           "IK chains with poles, reverse feet on the skinned sole, lookers, twist drivers and deform flags, grouped "
-                           "under <root>_rig. A skeleton that already has IK chains is left alone. Without template, the best matching "
+                    .doc = "Give an existing skeleton its template's rig elements, matching joints by name and alias. You get IK "
+                           "limits, IK chains with poles and reverse feet on the skinned sole. Lookers, twist drivers and deform "
+                           "flags are added too. They are grouped under <root>_rig. A skeleton that already has IK chains is left alone. Without template, the best matching "
                            "one is used. Returns the elements made.",
                     .positionalDoc = "a joint of the skeleton",
                     .flags = {{"template", "t", T::String, nullptr, "Template id."}},
@@ -1253,7 +1253,7 @@ bool registerCommands(ext::Context& ctx)
                         const Entry* e = a.has("template") ? findTemplate(a.get<std::string>("template")) : bestTemplate(g, joints).first;
                         if (!e)
                             throw CommandError(a.has("template") ? "rigFromTemplate: no template '" + a.get<std::string>("template") + "'"
-                                                                 : "rigFromTemplate: no loaded template matches " + j.path() + "'s joint names; give template");
+                                                                 : "rigFromTemplate: no loaded template matches " + j.path() + "'s joint names. Give template");
                         // A skeleton that already has IK chains is rigged; this only fills in a bare one.
                         for (NodeId id : joints)
                             if (lila::scene::rigel::chainContaining(g, id))
@@ -1265,13 +1265,13 @@ bool registerCommands(ext::Context& ctx)
                     }});
 
     defs.push_back({.name = "templateFromSkeleton",
-                    .doc = "Make a rig template from a skeleton: a marker per joint with its position, recorded "
-                           "orientation, semantic label, side and mirror partner, orientation rules that reproduce it, "
-                           "limb groups, a picker layout, bind/T/A poses and naming aliases. Helper joints (twist, "
+                    .doc = "Make a rig template from a skeleton. It has a marker per joint with its position, "
+                           "recorded orientation, semantic label, side and mirror partner. It also has orientation rules "
+                           "that reproduce the skeleton, limb groups, a picker layout, bind/T/A poses and naming aliases. Helper joints (twist, "
                            "corrective) and ik joints follow the main ones. Adds it to the library and, with file, "
                            "saves it. Returns its summary.",
                     .positionalDoc = "a joint of the skeleton",
-                    .flags = {{"id", "", T::String, nullptr, "Template id; the top joint's name by default."},
+                    .flags = {{"id", "", T::String, nullptr, "Template id. Defaults to the top joint's name."},
                               {"name", "n", T::String, "", "Display name."},
                               {"description", "d", T::String, "", "Description."},
                               {"file", "f", T::String, nullptr, "Save it here as .lilarig."},
@@ -1353,10 +1353,10 @@ bool registerCommands(ext::Context& ctx)
 
     defs.push_back({.name = "installRigTemplatePoses",
                     .doc = "Copy a template's poses into a pose library tier (scene, workspace or user) for its "
-                           "character, so they can be edited there; the template tier always has them. Returns the pose names.",
+                           "character, so they can be edited there. The template tier always has them. Returns the pose names.",
                     .positionalDoc = "template id",
                     .flags = {{"tier", "", T::String, "scene", "scene, workspace or user.", {"scene", "workspace", "user"}},
-                              {"character", "c", T::String, "", "Library group; the template id by default."}},
+                              {"character", "c", T::String, "", "Library group. Defaults to the template id."}},
                     .run = [](const Args& a) -> json {
                         if (a.positional.size() != 1)
                             throw CommandError("installRigTemplatePoses: give one template id");

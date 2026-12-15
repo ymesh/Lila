@@ -74,6 +74,7 @@ private:
     QWidget* mForm = nullptr;
     QComboBox* mType = nullptr;
     QCheckBox* mArray = nullptr;
+    QCheckBox* mOutput = nullptr;
     QLineEdit* mDefault = nullptr;
     QLineEdit* mMin = nullptr;
     QLineEdit* mMax = nullptr;

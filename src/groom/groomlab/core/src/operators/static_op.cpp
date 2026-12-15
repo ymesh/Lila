@@ -32,13 +32,13 @@ public:
         return {
             ParamSpec{"strength", 0.5,
                       "How charged the hair is (mappable): strands spread apart, the outer layer puffs out and the "
-                      "tips lift away; 0 leaves the strands as they came", "fraction"}
+                      "tips lift away. 0 leaves the strands as they came", "fraction"}
                 .atLeast(0)
                 .soft(0, 1),
             ParamSpec{"randomness", 0.5, "How much the charge varies between strands, 0-1: some strands fly farther",
                       "fraction"}
                 .range(0, 1),
-            {"profile", Ramp{{0.0f, 0.0f}, {1.0f, 1.0f}}, "Charge along the length, root to tip (dry ends carry most)"},
+            {"profile", Ramp{{0.0f, 0.0f}, {1.0f, 1.0f}}, "Charge along the length, root to tip (dry ends have most)"},
         };
     }
 

@@ -27,6 +27,8 @@ struct Guide
     /** sRGB, 0..1. */
     glm::vec3 color{1.0f, 0.55f, 0.1f};
     bool closed = false;
+    /** Drawn as a band this wide, world units; 0 is a line. */
+    double width = 0.0;
 };
 
 /** A retopo mesh's guides, in world space. */

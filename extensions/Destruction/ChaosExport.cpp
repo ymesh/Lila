@@ -119,13 +119,13 @@ void registerChaosExport(ext::Context& ctx)
     using AT = ArgType;
     ctx.registerCommand({
         .name = "exportChaos",
-        .doc = "Write a destruction as a Chaos Geometry Collection for Unreal: its pieces (with their inside faces marked), and "
+        .doc = "Write a destruction as a Chaos Geometry Collection for Unreal. It has the pieces (with their inside faces marked) and "
                "every frame of their motion for a Chaos cache, so Unreal plays it back and a game can hand the pieces over to live "
-               "Chaos. The alternative to rigid vertex animation when the pieces must become physical again. Writes "
-               "<folder>/<name>.lilagc.json and .lilagc.bin in Unreal's space; with send, LilaLink makes the Geometry Collection "
+               "Chaos. Use it instead of rigid vertex animation when the pieces must become physical again. Writes "
+               "<folder>/<name>.lilagc.json and .lilagc.bin in Unreal's space. With send, LilaLink makes the Geometry Collection "
                "and the cache at contentPath. Returns {json, bin, pieces, frames, breaks, assets}.",
         .positionalDoc = "destruction mesh or its modifier (default the selection)",
-        .flags = {{"folder", "fo", AT::String, "destruction", "Output folder; relative paths are under the workspace."},
+        .flags = {{"folder", "fo", AT::String, "destruction", "Output folder. Relative paths are under the workspace."},
                   {"name", "n", AT::String, nullptr, "File name. Default: the mesh's."},
                   {"start", "st", AT::Int, nullptr, "First frame. Default: the start of the playback range."},
                   {"end", "e", AT::Int, nullptr, "Last frame. Default: the end of the playback range."},
@@ -344,6 +344,7 @@ void registerChaosExport(ext::Context& ctx)
                                {"cache", animated},
                                {"place", a.get<bool>("place", false)},
                                {"materials", link::materialParams(g, {meshId})}};
+                link::noteMaterialParents(params["materials"]);
                 link::RpcResult r = client->call("importGeometryCollection", params, link::importCallOptions());
                 if (!r.ok)
                     throw CommandError("exportChaos: " + r.error);

@@ -38,7 +38,7 @@ void restoreMode(const std::string& id)
     if (id.empty() || id == modes::current())
         return;
     if (!modes::activate(id))
-        log::warn("Scene was saved in mode '{}', which isn't loaded; staying in '{}'", id, modes::current());
+        log::warn("Scene was saved in mode '{}', which isn't loaded. Staying in '{}'", id, modes::current());
 }
 
 void restoreLayout(const std::string& name)

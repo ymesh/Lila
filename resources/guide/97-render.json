@@ -1,0 +1,23 @@
+{
+  "goals": [
+    {"id": "render.light", "area": "render", "title": "Light a scene", "summary": "Light the scene with a ready-made rig, your own lights and a sky.", "keywords": ["lighting", "lights", "sky", "hdri", "three point", "atmosphere"], "layout": "Render", "panel": "renderToolkit", "docs": "lights",
+     "steps": [
+       {"action": "render.lightRig.threePoint", "why": "Start from a ready-made rig."},
+       {"action": "lights.create.area", "why": "Add lights of your own."},
+       {"action": "render.skyAtmosphere", "why": "Add a sky that matches Unreal's.", "docs": "sky-atmosphere"}
+     ]},
+    {"id": "render.stills", "area": "render", "title": "Renders and turntables", "summary": "Render stills, turntables and image sequences from the viewport.", "keywords": ["render", "portfolio", "artstation", "turntable", "beauty shot", "screenshot", "video"], "layout": "Render", "panel": "renderToolkit", "docs": "rendering",
+     "steps": [
+       {"action": "create.cameraFromView", "why": "Keep the current view as a camera."},
+       {"action": "render.postProcess", "why": "Set the look with post effects and grading."},
+       {"action": "render.frame", "why": "Render a still."},
+       {"action": "turntable.putOn", "why": "Put the model on a turntable.", "docs": "turntable"},
+       {"action": "render.turntable", "why": "Render the turntable."}
+     ]},
+    {"id": "render.ink", "area": "render", "title": "Outlines and ink", "summary": "Draw ink lines for a toon or comic look and bake them for the game.", "keywords": ["ink", "outline", "toon", "comic", "lines", "npr", "cel"], "layout": "Render", "docs": "ink",
+     "steps": [
+       {"action": "render.inkSet", "why": "Add a line set to the selected meshes."},
+       {"action": "render.inkBake", "why": "Bake the strokes for the game."}
+     ]}
+  ]
+}

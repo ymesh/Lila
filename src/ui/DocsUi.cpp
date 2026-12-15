@@ -702,7 +702,7 @@ public:
         mRoot = currentRoot();
         if (!mRoot)
         {
-            mBrowser->setHtml("<p>No docs here yet. <b>Help &gt; Update Docs</b> downloads them; it needs an internet connection "
+            mBrowser->setHtml("<p>No docs here yet. <b>Help &gt; Update Docs</b> downloads them, and needs an internet connection "
                               "once.</p>");
             mHasCurrent = false;
             updateButtons();
@@ -1524,7 +1524,7 @@ void registerDocsUi()
     });
     ops::registerCommand({
         .name = "docsUpdate",
-        .doc = "Download the latest docs for this version in the background; the result shows in the status line.",
+        .doc = "Download the latest docs for this version in the background. The result shows in the status line.",
         .undoable = false,
         .run = [](const Args&) -> json {
             requestUpdate(true);

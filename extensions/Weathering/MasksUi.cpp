@@ -18,8 +18,8 @@ void registerMaskUi(ext::Context& ctx)
     actions::add(ctx, {.id = "weathering.grungeMask",
                        .label = "Grunge Masks",
                        .category = "Weathering",
-                       .doc = "Live edge wear, cavity dirt, occlusion, dust, streaks and ground fade on the selected meshes, found from "
-                              "their shape and their neighbours; no UVs or bake.",
+                       .doc = "Live masks on the selected meshes: edge wear, cavity dirt, occlusion, dust, streaks and ground fade. They come from "
+                              "the meshes' shape and neighbours, so UVs and baking aren't needed.",
                        .python = "grungeMask('Wall', style='toon')",
                        .command = "grungeMask",
                        .call = nlohmann::json::object(),

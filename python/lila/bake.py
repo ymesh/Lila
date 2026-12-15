@@ -30,7 +30,7 @@ def projects():
 
 
 def project(name=None, target=None, folder=None):
-    """The named project, else the scene's only one; created (with target's maps and naming) when the scene has none."""
+    """The named project, else the scene's only one. Created (with target's maps and naming) when the scene has none."""
     if name is not None:
         try:
             return ops.bakeStatus(project=name)["name"]
@@ -41,7 +41,7 @@ def project(name=None, target=None, folder=None):
         if "name" in s:
             return s["name"]
         if s.get("projects"):
-            raise ValueError("several bake projects; name one")
+            raise ValueError("several bake projects, name one")
     flags = {"name": name or ""}
     if target:
         flags["target"] = target
@@ -58,7 +58,7 @@ def status(project=None):
 def bake(project=None, groups=None, maps=None, dry_run=False, backend="cpu", wait=True):
     """Bakes and returns the result: {outputs, stats, warnings, manifest, seconds, timings, backendMode}.
 
-    wait=False returns at once ({async: True}) and bakes off the main thread; last() holds the result once it lands.
+    wait=False returns at once ({async: True}) and bakes off the main thread. last() has the result when the bake is done.
     """
     flags = {"dryRun": dry_run, "backend": backend}
     if not wait:
@@ -73,7 +73,7 @@ def bake(project=None, groups=None, maps=None, dry_run=False, backend="cpu", wai
 
 
 def bake_for_target(target, project=None, optional=False, dry_run=False, backend="cpu", wait=True):
-    """Applies a target profile (unreal, substancePainter, ...), auto-groups when needed, bakes; returns the result (wait as bake)."""
+    """Applies a target profile (unreal, substancePainter, ...), auto-groups when needed and bakes. Returns the result (wait as bake)."""
     flags = {"target": target, "optional": optional, "dryRun": dry_run, "backend": backend}
     if not wait:
         flags["async"] = True
@@ -93,7 +93,7 @@ def last(project=None):
 
 
 def outputs(result=None, project=None):
-    """The output files of a result (default: the project's last bake): dicts with file, map, udim, width, height, meta, ..."""
+    """The output files of a result (default the project's last bake), as dicts with file, map, udim, width, height, meta, ..."""
     r = result if result is not None else last(project)
     return list(r.get("outputs", [])) if r else []
 
@@ -145,7 +145,7 @@ def targets():
 
 
 def apply_target(target, project=None, optional=False, override_groups=False):
-    """Applies a target or saved preset's maps, output and group defaults without baking; returns {target, backend, skipped}.
+    """Applies a target or saved preset's maps, output and group defaults without baking. Returns {target, backend, skipped}.
 
     Group settings changed by hand keep their values unless override_groups=True.
     """
@@ -156,7 +156,7 @@ def apply_target(target, project=None, optional=False, override_groups=False):
 
 
 def save_target(name, label=None, scope="user", project=None, overwrite=False, group=None, backend=None):
-    """Saves the project's bake settings (no meshes) as a preset target; scope "user" or "workspace". Returns {name, file}."""
+    """Saves the project's bake settings (no meshes) as a preset target. scope is "user" or "workspace". Returns {name, file}."""
     flags = {"scope": scope, "overwrite": overwrite}
     for key, value in (("label", label), ("project", project), ("group", group), ("backend", backend)):
         if value is not None:
@@ -165,7 +165,7 @@ def save_target(name, label=None, scope="user", project=None, overwrite=False, g
 
 
 def delete_target(name, scope=None):
-    """Deletes a saved preset's file; built-in targets can't be deleted. Returns the file."""
+    """Deletes a saved preset's file. Built-in targets can't be deleted. Returns the file."""
     return ops.deleteBakeTarget(name, scope=scope) if scope else ops.deleteBakeTarget(name)
 
 

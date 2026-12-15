@@ -51,24 +51,24 @@ void addMatrix(Library& lib)
 
     over(lib.fn("makeTransform", "matrix", "A transform matrix: scale, then rotation, then translation to location."), "location rotation scale=1,1,1",
          "result", [](D3 t, Rot r, D3 s) { return M4(glm::translate(M4(1.0), t) * M4(r.mat()) * glm::scale(M4(1.0), s)); });
-    over(lib.fn("breakTransform", "matrix", "A transform matrix's location, rotation (in rotateOrder) and scale; shear is dropped."), "inTransform",
+    over(lib.fn("breakTransform", "matrix", "A transform matrix's location, rotation (in rotateOrder) and scale. Shear is dropped."), "inTransform",
          "location rotation scale", [](M4 m) {
              const T t = toT(m);
              return std::tuple{t.translation.toGlm(), Rot::of(t.rotation), t.scale3d.toGlm()};
          });
     over(lib.fn("composeTransforms", "matrix", "Transform A, then B, as Unreal composes FTransforms (shear from non-uniform scale is dropped)."), "a b",
          "result", [](M4 a, M4 b) { return fromT(toT(a) * toT(b)); });
-    over(lib.fn("invertTransform", "matrix", "The exact inverse; identity for a singular matrix."), "t", "result", [](M4 m) { return inverseOr(m); });
+    over(lib.fn("invertTransform", "matrix", "The exact inverse, or identity for a singular matrix."), "t", "result", [](M4 m) { return inverseOr(m); });
     over(lib.fn("makeRelativeTransform", "matrix", "A expressed in relativeTo's space: result composed with relativeTo gives A."), "a relativeTo", "result",
          [](M4 a, M4 r) { return M4(inverseOr(r) * a); });
     over(lib.fn("tlerp", "interpolation", "Transform A to B by alpha: location and scale lerp, rotation slerps."), "a b alpha=0.5", "result",
          [](M4 a, M4 b, double t) { return fromT(T::blend(toT(a), toT(b), t)); });
-    over(lib.fn("tinterpTo", "interpolation", "One step of easing a transform toward target; a speed of 0 or less snaps."),
+    over(lib.fn("tinterpTo", "interpolation", "One step of easing a transform toward target. A speed of 0 or less snaps."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result",
          [](M4 c, M4 t, double dt, double s) { return fromT(math::tinterpTo(toT(c), toT(t), dt, s)); });
-    over(lib.fn("transformLocation", "matrix", "A point carried by the transform."), "t location", "result",
+    over(lib.fn("transformLocation", "matrix", "A point moved by the transform."), "t location", "result",
          [](M4 m, D3 p) { return D3(m * glm::dvec4(p, 1.0)); });
-    over(lib.fn("transformDirection", "matrix", "A direction carried by the transform's rotation and scale, ignoring its translation."), "t direction",
+    over(lib.fn("transformDirection", "matrix", "A direction turned and scaled by the transform, ignoring its translation."), "t direction",
          "result", [](M4 m, D3 d) { return D3(m * glm::dvec4(d, 0.0)); });
     over(lib.fn("inverseTransformLocation", "matrix", "A point brought into the transform's local space."), "t location", "result",
          [](M4 m, D3 p) { return D3(inverseOr(m) * glm::dvec4(p, 1.0)); });

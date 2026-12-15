@@ -359,7 +359,7 @@ void registerCommands()
             {"before", "b", T::Int, nullptr, "Ghosts before the current time.", {}, {}, 0.0, 50.0},
             {"after", "a", T::Int, nullptr, "Ghosts after the current time.", {}, {}, 0.0, 50.0},
             {"step", "st", T::Int, nullptr, "Frames apart (frames mode) or every nth key (keys mode).", {}, {}, 1.0, 1000.0},
-            {"opacity", "o", T::Float, nullptr, "Opacity of the nearest ghost; farther ones fade.", {}, {}, 0.0, 1.0},
+            {"opacity", "o", T::Float, nullptr, "Opacity of the nearest ghost. Farther ones fade.", {}, {}, 0.0, 1.0},
             {"show", "sh", T::String, nullptr, "What to draw.", {"mesh", "skeleton", "both"}},
             {"beforeColor", "bc", T::String, nullptr, "sRGB #rrggbb tint of ghosts before now."},
             {"afterColor", "ac", T::String, nullptr, "sRGB #rrggbb tint of ghosts after now."},

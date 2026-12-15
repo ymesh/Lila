@@ -22,6 +22,8 @@ struct Sample
     std::string archive; // the id whose download it shares and installs beside (its own id unless sample.json names another)
     std::string name;
     std::string description;
+    /** The welcome screen's group: scenes, captures or assets. */
+    std::string category;
     std::string url;          // the archive, a .zip; empty for a bundled sample or one made of files
     /** Plain files to fetch instead of an archive (a glTF and its textures, a .blend): url and path under source/. */
     struct File
@@ -62,7 +64,7 @@ LILA_SCENE_API fs::path scenePath(const Sample& s);
 LILA_SCENE_API bool installed(const Sample& s);
 /** Registers an importer's version, so samples it converted with an older version are set up again. */
 LILA_SCENE_API void setConverterVersion(const std::string& converter, const std::string& version);
-/** Records that the scene was just set up with the current converter. */
+/** Records that the scene was just set up with the current converter and setup.py; a later change to either sets it up again. */
 LILA_SCENE_API void stamp(const Sample& s);
 
 /** "1.2 GB" */

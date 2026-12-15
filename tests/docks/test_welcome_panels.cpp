@@ -9,6 +9,7 @@
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
 #include "ui/DisplayLayersPanel.h"
+#include "ui/SetsUi.h"
 #include "ui/MaterialEditor.h"
 #include "ui/SceneDialogs.h"
 
@@ -25,6 +26,8 @@
 #include <QScrollBar>
 #include <QToolButton>
 #include <QTreeWidget>
+
+#include <map>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -53,28 +56,46 @@ void pressOutside(QWidget* dialog)
 }
 } // namespace
 
-TEST_CASE("welcome dialog shows whole example cards in one column and ignores clicks outside")
+TEST_CASE("welcome dialog groups example cards under headers that remember being collapsed, and ignores clicks outside")
 {
+    PrefStore::get().set("general", "/welcomeCollapsedGroups", json::array({"scenes"}));
     QPointer<ui::StartupDialog> welcome = new ui::StartupDialog({}, true, nullptr);
-    auto* examples = welcome->findChild<QListWidget*>("welcomeExamples");
-    REQUIRE(examples);
-    examples->clear();
-    for (int i = 0; i < 12; ++i)
-        new QListWidgetItem(QString("Example %1").arg(i), examples);
     welcome->present();
     pump();
-    CHECK_FALSE(examples->horizontalScrollBar()->isVisible());
-    CHECK(examples->verticalScrollBar()->isVisible());
-    const QRect first = examples->visualItemRect(examples->item(0));
-    CHECK(examples->visualItemRect(examples->item(1)).left() == first.left());
-    CHECK(examples->visualItemRect(examples->item(1)).top() > first.top());
-    const QRect view = examples->viewport()->rect();
-    for (int i = 0; i < examples->count(); ++i)
+    const QList<QListWidget*> groups = welcome->findChildren<QListWidget*>("welcomeExamples");
+    REQUIRE(groups.size() >= 2);
+    std::map<QString, QToolButton*> headers;
+    for (QToolButton* b : welcome->findChildren<QToolButton*>())
+        if (b->property("role").toString() == "sectionHeader")
+            headers[b->text()] = b;
+    REQUIRE(headers.contains("Scenes"));
+    REQUIRE(headers.contains("Features"));
+    CHECK_FALSE(headers["Scenes"]->isChecked());
+    CHECK(headers["Features"]->isChecked());
+    for (QListWidget* examples : groups)
     {
-        const QRect card = examples->visualItemRect(examples->item(i));
-        CAPTURE(i);
-        CHECK((!card.intersects(view) || view.contains(card)));
+        // Each group is one column of whole cards, as tall as its cards: the column scrolls, never a group.
+        CHECK_FALSE(examples->horizontalScrollBar()->isVisible());
+        CHECK_FALSE(examples->verticalScrollBar()->isVisible());
+        if (!examples->isVisible() || examples->count() < 2)
+            continue;
+        const QRect first = examples->visualItemRect(examples->item(0));
+        CHECK(examples->visualItemRect(examples->item(1)).left() == first.left());
+        CHECK(examples->visualItemRect(examples->item(1)).top() > first.top());
+        for (int i = 0; i < examples->count(); ++i)
+            CHECK(examples->viewport()->rect().contains(examples->visualItemRect(examples->item(i))));
     }
+    // Collapsing a group hides its cards and is kept for the next showing.
+    headers["Features"]->click();
+    pump();
+    const json collapsed = PrefStore::get().value("general", "/welcomeCollapsedGroups", json::array());
+    CHECK(std::ranges::find(collapsed, json("features")) != collapsed.end());
+    CHECK(std::ranges::find(collapsed, json("scenes")) != collapsed.end());
+    headers["Scenes"]->click();
+    pump();
+    const json after = PrefStore::get().value("general", "/welcomeCollapsedGroups", json::array());
+    CHECK(std::ranges::find(after, json("scenes")) == after.end());
+    PrefStore::get().set("general", "/welcomeCollapsedGroups", json::array());
 
     pressOutside(welcome);
     REQUIRE(welcome);
@@ -182,7 +203,7 @@ TEST_CASE("material editor filters by name and shows icon-only buttons in order"
     for (QPushButton* b : editor.findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
         if (b->text().isEmpty() && !b->icon().isNull())
             tips << b->toolTip().section(' ', 0, 0).remove(':');
-    CHECK(tips == QStringList{"Assign", "New", "Delete", "Show", "Select"});
+    CHECK(tips == QStringList{"Assign", "New", "Create", "Delete", "Show", "Select"});
 }
 
 TEST_CASE("material editor lists the read-only Default and filters unused and selection")
@@ -308,4 +329,46 @@ TEST_CASE("display layers panel marks empty layers")
     const int last = tree->columnCount() - 1;
     CHECK_FALSE(tree->topLevelItem(0)->icon(last).isNull());
     CHECK(tree->topLevelItem(0)->text(1).isEmpty());
+}
+
+TEST_CASE("display layers: the panel narrows past its toolbar, whose labels drop to their icons")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    ui::DisplayLayersPanel panel;
+    panel.resize(900, 300);
+    panel.show();
+    pump();
+    QToolButton* add = nullptr;
+    for (QToolButton* b : panel.findChildren<QToolButton*>())
+        if (b->text() == "Add")
+            add = b;
+    REQUIRE(add);
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    const int labelled = panel.sizeHint().width();
+    CHECK(panel.minimumSizeHint().width() < labelled - 100);
+    panel.resize(panel.minimumSizeHint().width(), 300);
+    pump();
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonIconOnly);
+}
+
+TEST_CASE("quick select sets: the panel narrows past its toolbar, whose labels drop to their icons")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    ui::QuickSelectSetsPanel panel;
+    panel.resize(900, 300);
+    panel.show();
+    pump();
+    QToolButton* add = nullptr;
+    for (QToolButton* b : panel.findChildren<QToolButton*>())
+        if (b->text() == "Add")
+            add = b;
+    REQUIRE(add);
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    const int labelled = panel.sizeHint().width();
+    CHECK(panel.minimumSizeHint().width() < labelled - 100);
+    panel.resize(panel.minimumSizeHint().width(), 300);
+    pump();
+    CHECK(add->toolButtonStyle() == Qt::ToolButtonIconOnly);
 }

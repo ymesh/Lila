@@ -1,0 +1,39 @@
+{
+  "goals": [
+    {"id": "rig.character", "area": "rig", "title": "Rig a character", "summary": "Build a skeleton from a template and bind the mesh to it.", "keywords": ["rig", "rigging", "skeleton", "skin", "bind", "humanoid", "character"], "layout": "Rig", "panel": "skinToolkit", "docs": "rigging",
+     "steps": [
+       {"action": "rigTemplates.place", "why": "Place a template's markers on the character."},
+       {"action": "rigTemplates.mirror", "why": "Mirror the markers so you only place one side."},
+       {"action": "rigTemplates.build", "why": "Build the skeleton from the markers."},
+       {"action": "rig.bindSkin", "why": "Bind the mesh with automatic weights."},
+       {"action": "rig.paintWeights", "why": "Fix the weights where it bends badly.", "docs": "weight-painting"}
+     ]},
+    {"id": "rig.joints", "area": "rig", "title": "Joints by hand", "summary": "Place joints one by one for props, machines and anything a template doesn't cover.", "keywords": ["joints", "bones", "skeleton", "prop rig", "mechanical"], "layout": "Rig", "panel": "skinToolkit", "docs": "rigging?id=joints-by-hand",
+     "steps": [
+       {"action": "rig.jointTool", "why": "Click to place joints in a chain."},
+       {"action": "rig.orientJoint", "why": "Line the joint axes up with the bones."},
+       {"action": "rig.mirrorJoints", "why": "Mirror a side to the other."},
+       {"action": "rig.bindSkin", "why": "Bind the mesh to the joints."}
+     ]},
+    {"id": "rig.weights", "area": "rig", "title": "Fix skin weights", "summary": "Paint and smooth weights until the joints bend cleanly.", "keywords": ["weights", "skinning", "weight paint", "deformation", "bend"], "layout": "Rig", "panel": "skinToolkit", "docs": "weight-painting",
+     "steps": [
+       {"action": "rig.paintWeights", "why": "Paint weights joint by joint."},
+       {"action": "rig.relaxWeights", "why": "Smooth harsh transitions."},
+       {"action": "rig.mirrorSkinWeights", "why": "Copy one side's weights to the other."},
+       {"action": "rig.pruneWeights", "why": "Remove tiny weights the engine would drop anyway."}
+     ]},
+    {"id": "rig.soft", "area": "rig", "title": "Faces and soft areas", "summary": "Shape faces and soft parts with curves, bending bones and morph targets.", "keywords": ["face", "facial", "blendshape", "morph", "muscle", "soft", "lips", "brow"], "layout": "Rig", "docs": "soft-net",
+     "steps": [
+       {"action": "rig.softNet", "why": "Draw curves on the skin and drag their points to reshape it."},
+       {"action": "rig.bendBones", "why": "Bind bones that bend along their length.", "docs": "bend-bones"},
+       {"action": "deform.addMorphTarget", "why": "Sculpt shapes the animator blends between."}
+     ]},
+    {"id": "rig.controls", "area": "rig", "title": "Constraints and IK", "summary": "Make joints follow, aim at or reach for other objects.", "keywords": ["constraint", "ik", "aim", "parent", "follow", "space switch"], "layout": "Rig", "docs": "rigging",
+     "steps": [
+       {"action": "rig.ikHandle", "why": "Add IK to a chain so the end reaches a target."},
+       {"action": "rig.parentConstraint", "why": "Make an object follow another."},
+       {"action": "rig.aimConstraint", "why": "Make an object point at another."},
+       {"action": "rig.addSpace", "why": "Let a control switch what it follows."}
+     ]}
+  ]
+}

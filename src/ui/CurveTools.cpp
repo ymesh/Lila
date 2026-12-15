@@ -620,7 +620,7 @@ public:
     {
         mSurface.load();
         mSurface.apply(mPlacer);
-        log::info("Pencil Curve: draw a stroke; it is fitted with a Bezier, corners kept");
+        log::info("Pencil Curve: draw a stroke. It is fitted with a Bezier that keeps corners");
     }
 
     bool mousePress(QMouseEvent* e, const ViewInfo& view) override
@@ -768,7 +768,7 @@ void registerCurveTools()
                                                 [](const std::vector<D3>& p, bool c) { return curve::interpolate(p, degreePref(), c); });
     });
     tool("curve.pencil", "Pencil Curve", "scribble", "Draws a stroke and fits a Bezier to it, corners kept.", [] { return std::make_unique<PencilTool>(); });
-    tool("curve.catmullRom", "Catmull-Rom Curve", "route", "Draws a smooth curve through the points you place (centripetal Catmull-Rom, no loops or cusps).", [] {
+    tool("curve.catmullRom", "Catmull-Rom Curve", "route", "Draws a smooth curve through the points you place (centripetal Catmull-Rom, which avoids loops and cusps).", [] {
         return std::make_unique<ClickCurveTool>("Catmull-Rom Curve", "click points the curve passes through",
                                                 [](const std::vector<D3>& p, bool c) { return curve::catmullRom(p, c); });
     });
@@ -784,7 +784,7 @@ void registerCurveTools()
                   .label = "Keep Drawn Curves on Surface",
                   .category = "Curves",
                   .run = [] { curveTools::prefs().set("general", "/curveTools/conform", !curveTools::SurfaceDraw::conformPref()); },
-                  .doc = "Curves drawn on a surface stay live on it, so moving their points later slides them along it (K in the tool).",
+                  .doc = "Curves drawn on a surface are attached to it, so moving their points later slides them along it (K in the tool).",
                   .python = "lila.prefs.set(\"general\", \"/curveTools/conform\", True)",
                   .checked = [] { return curveTools::SurfaceDraw::conformPref(); }});
     tool("curve.kappa", "Kappa Curve", "ease-in-out", "Draws a curve whose tightest bends land exactly on the points you place (kappa curve).", [] {

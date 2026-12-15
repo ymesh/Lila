@@ -225,7 +225,7 @@ void registerRenderSettingsCommands()
     ops::registerCommand({
         .name = "cameraSettings",
         .doc = "Query or set a camera's gate display, film fit and near clip. The camera is a view name ('persp', 'top', 'front', "
-               "...; default 'persp') or a camera node, which keeps them as its own attributes. filmFit is 'fill', 'horizontal', 'vertical' or 'overscan'. Returns the settings.",
+               ".... Default 'persp') or a camera node, which keeps them as its own attributes. filmFit is 'fill', 'horizontal', 'vertical' or 'overscan'. Returns the settings.",
         .positionalDoc = "camera",
         .flags = {
             {"filmFit", "ff", T::String, nullptr, "How the resolution gate fits the film back."},

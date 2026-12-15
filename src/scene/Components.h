@@ -2,10 +2,12 @@
 
 #include "core/Export.h"
 
+#include "geo/Slide.h"
 #include "scene/Plug.h"
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +33,11 @@ namespace components
 {
 using Ids = std::vector<uint32_t>;
 
+/** Pref (general): deleting edges also removes the vertices left joining only two edges. Off by default, like Maya. */
+inline constexpr const char* kDeleteEdgeVerticesPref = "/modeling/deleteEdgeVertices";
+/** Pref (general): deleting edges that keeps such vertices says so in the status line. */
+inline constexpr const char* kDeleteEdgeHintPref = "/modeling/deleteEdgeHint";
+
 LILA_SCENE_API ComponentMode mode();
 /** Not undoable, like Maya's selectMode. */
 LILA_SCENE_API void setMode(ComponentMode m);
@@ -47,6 +54,8 @@ LILA_SCENE_API const Ids& selected(NodeId node, ComponentMode kind);
 LILA_SCENE_API std::vector<std::pair<NodeId, uint32_t>> ordered(ComponentMode kind);
 /** Changes whenever a component selection or the mode does, so drawings of it can be cached. */
 LILA_SCENE_API uint64_t serial();
+/** Whether the object selection has changed since the last component change. */
+LILA_SCENE_API bool objectsSelectedSince();
 
 enum class Op
 {
@@ -201,4 +210,20 @@ using PointTargetSetup = std::function<PointTarget(const geo::Mesh&, const glm::
  * selected meshes. Returns how many meshes it changed.
  */
 LILA_SCENE_API int deformSelectedComponents(const char* label, const PointTargetSetup& setup, bool allowWhole = false);
+
+/** What slideSelectedComponents does: amount -1 to 1 along the rails, direction (world) picks the positive side. */
+struct SlideOptions
+{
+    double amount = 0.0;
+    std::optional<glm::dvec3> direction;
+    bool even = false;
+};
+/**
+ * The rails a slide follows on one base mesh: edge slide for edges (a face selection slides its border), vertex slide for
+ * points, which needs a direction. Empty when there is nothing to slide.
+ */
+LILA_SCENE_API geo::SlideRails slideRails(const geo::Mesh& mesh, const glm::dmat4& world, ComponentMode kind, const components::Ids& ids,
+                                          const std::optional<glm::dvec3>& direction);
+/** Slides the selected components along slideRails, keeping the surface's shape, with symmetry, as one undo step. Returns the meshes changed. */
+LILA_SCENE_API int slideSelectedComponents(const char* label, const SlideOptions& o);
 } // namespace lila::scene

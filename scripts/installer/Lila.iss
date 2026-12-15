@@ -76,6 +76,7 @@ Type: filesandordirs; Name: "{app}\python-runtime"
 Type: filesandordirs; Name: "{app}\python-site"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\resources"
+Type: filesandordirs; Name: "{app}\ue"
 #endif
 
 [Icons]
@@ -92,6 +93,7 @@ Filename: "{app}\lila.exe"; Parameters: "--from-setup"; Flags: nowait; Check: Re
 Filename: "{app}\lila.exe"; Parameters: "--batch -c ""unregisterFileTypes()"""; Flags: runhidden waituntilterminated; RunOnceId: "LilaFileTypes"
 
 [UninstallDelete]
+Type: filesandordirs; Name: "{app}\ue"
 Type: filesandordirs; Name: "{app}\python-runtime"
 Type: filesandordirs; Name: "{app}\python-site"
 Type: filesandordirs; Name: "{app}\python"

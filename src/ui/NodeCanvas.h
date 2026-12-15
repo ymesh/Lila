@@ -718,6 +718,18 @@ public:
     QPointF cursorScenePos() const;
 
     std::vector<std::string> selectedNames() const;
+
+    enum class ImageArea : uint8_t
+    {
+        Graph,
+        Selection,
+        View
+    };
+    /** The scene rect an image of the area covers, with a margin; empty when there is nothing to show. */
+    LILA_UI_API QRectF imageRect(ImageArea area) const;
+    /** The graph inside `rect` as an image `scale` times its size at 100% zoom, without selection or overlays. */
+    LILA_UI_API QImage renderImage(const QRectF& rect, double scale, bool transparent);
+
     /** Indices of the selected frames and notes, in order; a click on a title selects one. */
     std::vector<int> selectedFrames() const;
     /** Frames to select when the canvas next builds, by index: copies just pasted or duplicated. */

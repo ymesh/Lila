@@ -386,9 +386,9 @@ void flowSinksAt(FlowSet& set, const ScalpMesh& scalp, const BrushToolSettings& 
 // ---- Painting a param's map -------------------------------------------------------------------
 
 const char* const kRemovedParamBrushes =
-    "the Width and Density brushes are gone: paint the param's map with the Paint brush instead (Paint tab > + New Map "
-    "> for a setting > Width or Density makes, links and picks it; Ctrl paints toward 0, which removes hair on a density "
-    "map)";
+    "the Width and Density brushes are gone. Paint the param's map with the Paint brush instead (Paint tab > + New Map "
+    "> for a setting > Width or Density makes, links and picks it). Ctrl paints toward 0, which removes hair on a density "
+    "map";
 
 float grayCtrlTarget(float value) { return value > 0.0f ? 0.0f : 1.0f; }
 
@@ -402,7 +402,7 @@ const std::vector<PaintableSetting>& paintableSettings() {
         {"noise", "Noise amplitude", "Noise", "amplitude", "How much noise: white the node's amplitude, black smooth"},
         {"flyaways", "Flyaways", "Flyaway", "fraction", "Where strays leave the flow: white the node's share of strays, black none"},
         {"guideWeight", "Guide weight", "Interpolate", "guideWeight",
-         "How strongly the guides rooted there pull the hair around them: white fully, black they give way to their neighbours"},
+         "How strongly the guides rooted there pull the hair around them. White pulls fully, black leaves it to their neighbours"},
     };
     return settings;
 }

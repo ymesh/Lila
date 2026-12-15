@@ -175,7 +175,7 @@ json previewContent(const json& args)
     {
         const std::vector<std::string> sets = tex::setNames(g);
         if (sets.size() != 1)
-            throw std::runtime_error(sets.empty() ? "the scene has no texture sets" : "several texture sets; pass set");
+            throw std::runtime_error(sets.empty() ? "the scene has no texture sets" : "several texture sets. Pass set");
         name = sets.front();
     }
     scene::Node* set = tex::findSet(g, name);
@@ -255,8 +255,8 @@ void registerTexturePipelineUi()
                   .label = "Export Image...",
                   .category = "Texture",
                   .run = [] { exportImage(); },
-                  .doc = "Write the output the 2D View shows (any node's socket or a channel) of the current texture set as an image; "
-                         "without one, pick a channel.",
+                  .doc = "Write the output the 2D View shows (any node's socket or a channel) of the current texture set as an image. "
+                         "Without one, pick a channel.",
                   .python = "lila.ops.texExportImage(\"RockTex\", \"Noise.out\", \"noise.png\")"});
     actions::add({.id = "texture.exportPsd",
                   .label = "Export Layers as PSD",
@@ -295,9 +295,9 @@ void registerTexturePipelineMcpTools()
                        "editing layers or painting to check the result.",
         .inputSchema = {{"type", "object"},
                         {"properties",
-                         {{"set", {{"type", "string"}, {"description", "Texture set; default the scene's only one."}}},
+                         {{"set", {{"type", "string"}, {"description", "Texture set. Defaults to the scene's only one."}}},
                           {"channels", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Only these channels."}}},
-                          {"tile", {{"type", "integer"}, {"description", "Channel tile size in px (default 192; the shaded view is twice that)."}}},
+                          {"tile", {{"type", "integer"}, {"description", "Channel tile size in px (default 192, and the shaded view is twice that)."}}},
                           {"udim", {{"type", "integer"}}},
                           {"shaded", {{"type", "boolean"}, {"description", "Include the shaded mesh (default true)."}}},
                           {"view", {{"type", "string"}, {"description", "Shaded view: three-quarter (default), front, right, top..."}}},

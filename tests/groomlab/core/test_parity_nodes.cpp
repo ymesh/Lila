@@ -618,7 +618,7 @@ TEST(ScatterLayout, ADenseGridEvaluatesSaysItIsHeavyAndAnAbsurdOneStopsWithAnErr
     preview.previewDensity = 0.01f;
     EXPECT_GT(rig.g.evaluateStrands(grid, preview)->strandCount(), 10000u);
     ASSERT_EQ(rig.g.lastNotes().count(grid), 1u);
-    EXPECT_NE(rig.g.lastNotes().at(grid).find("3.0M strands: heavy"), std::string::npos) << rig.g.lastNotes().at(grid);
+    EXPECT_NE(rig.g.lastNotes().at(grid).find("3.0M strands is heavy"), std::string::npos) << rig.g.lastNotes().at(grid);
     rig.g.node(grid).params().set("gridRows", std::int64_t{20000});
     rig.g.node(grid).params().set("gridColumns", std::int64_t{20000});
     EXPECT_THROW(rig.eval(grid), GraphError);

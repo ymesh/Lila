@@ -24,6 +24,10 @@ LILA_SCENE_API glm::dvec3 matrixToEuler(const glm::dmat3& rotation, RotateOrder 
 /** Euler angles of rotation in order, wrapped and flipped to lie closest to ref, so sampled rotations stay continuous. */
 LILA_SCENE_API glm::dvec3 eulerNear(const glm::dmat3& rotation, RotateOrder order, const glm::dvec3& ref);
 
+/** A matrix's scale and rotation, shear dropped. A flattened one gives scale 0 along what is missing. False, with both left
+    alone, when it isn't finite, as under a parent scaled to zero. */
+LILA_SCENE_API bool scaleAndRotation(const glm::dmat4& m, glm::dvec3& scale, glm::dquat& rotation);
+
 /** How new rotate keys are stored: three Euler curves, or one rotation curve with slerp or smooth interpolation. */
 enum class RotationInterpolation : int64_t
 {
@@ -70,6 +74,13 @@ public:
         kSpaceFrames,
         kLinkId,
         kOffsetParentMatrix,
+        kSelectLock,
+        kTemplate,
+        kBoundingBox,
+        kCastsShadows,
+        kReceiveShadows,
+        kRenderable,
+        kAlwaysInTimelapse,
         kCount
     };
 
@@ -95,7 +106,8 @@ public:
     /** The terms either side of R, so localMatrix(n, R) == before * R * after. */
     static void splitLocal(const Node& n, glm::dmat4& before, glm::dmat4& after);
 
-    /** Sets translate/rotate/scale (undoably) so the local matrix becomes m, keeping pivots. Shear is dropped. */
+    /** Sets translate/rotate/scale (undoably) so the local matrix becomes m, keeping pivots. Shear is dropped. One that isn't finite
+        changes nothing. */
     static void setLocalMatrix(Graph& g, NodeId id, const glm::dmat4& m);
 
     static NodeType makeType();

@@ -21,16 +21,30 @@ namespace lila::ui::textures
  * A path with a <UDIM> or <UVTILE> token loads the tile set on disk. With udimTiles (material maps), so does a tile's own
  * name (name.1001.png) when sibling tiles exist; image planes leave it off, since frame numbers look the same.
  */
-LILA_UI_API render::TexturePtr get(const std::string& path, bool srgb, bool udimTiles = false);
+/**
+ * What a texture is for. Material maps (all but Image) stream: compressed once into a mip chain cached on disk (colour
+ * BC7, normal maps BC5, gray data BC4, other data BC7, float files RGBA16F) and read back at the levels the viewport
+ * needs. /texture/streaming off keeps them in memory; /texture/compress off streams them uncompressed.
+ */
+enum class Usage
+{
+    Image, // image planes, overlays, matcaps: full texels in memory
+    Color,
+    Normal, // tangent-space, so two channels hold it
+    Data,
+};
+
+LILA_UI_API render::TexturePtr get(const std::string& path, bool srgb, bool udimTiles = false, Usage usage = Usage::Image);
 
 /**
  * A colour texture in an OCIO colour space (ocioSpace, of config; "" for the built-in config), converted to Lila's
  * scene-linear Rec.709 on load and kept linear. Falls back to get(path, srgb) with an error() when the conversion fails.
  */
-LILA_UI_API render::TexturePtr getOcio(const std::string& path, const std::string& config, const std::string& ocioSpace, bool srgb);
+LILA_UI_API render::TexturePtr getOcio(const std::string& path, const std::string& config, const std::string& ocioSpace, bool srgb,
+                                      Usage usage = Usage::Color);
 
 /**
- * One linear image with occlusion in R, roughness in G and metallic in B: the packed map when given, its channels
+ * One linear image with occlusion in R, roughness in G and metallic in B, streamed as Data: the packed map when given, its channels
  * picked by `channels` (the source channel of occlusion, roughness and metallic), else the red channels of the
  * separate maps, white where one is missing. Bits 0 to 3 of srgbMask mark orm, occlusion, roughness and metallic as
  * sRGB-encoded, decoded to linear as they are packed.
@@ -41,7 +55,7 @@ LILA_UI_API render::TexturePtr packed(const std::string& orm, const std::string&
 /**
  * The normal a material rebuilds from its height map (bake/HeightNormal.h combineNormals): the height's own normals
  * with the normal map laid on them as detail, at the normal map's size; the height's alone when normal is empty. slope
- * is the height's depth over the world size of the UV square, per axis. Encoded as the normal map is (greenUp).
+ * is the height's depth over the world size of the UV square, per axis. Encoded as the normal map is (greenUp), streamed as Normal.
  */
 LILA_UI_API render::TexturePtr heightNormal(const std::string& normal, const std::string& height, double slopeU, double slopeV, bool greenUp);
 

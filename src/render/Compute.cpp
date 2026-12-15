@@ -1,10 +1,17 @@
 #include "render/Compute.h"
 
+#include "core/Log.h"
 #include "core/Paths.h"
+#include "render/DriverGuard.h"
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <initializer_list>
+#include <mutex>
+#include <thread>
 
 namespace lila::render::compute
 {
@@ -40,11 +47,101 @@ Buffer hostBuffer(VulkanContext& vk, const void* data, size_t size, VkBufferUsag
     return b;
 }
 
+namespace
+{
+struct Destroyer
+{
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::vector<std::function<void()>> queue;
+    bool running = false;
+};
+// Leaked on purpose: its thread may outlive static destruction.
+Destroyer& destroyer()
+{
+    static Destroyer* d = new Destroyer;
+    return *d;
+}
+
+void destroyLater(std::function<void()> fn)
+{
+    Destroyer& d = destroyer();
+    std::scoped_lock lock(d.mutex);
+    d.queue.push_back(std::move(fn));
+    if (std::exchange(d.running, true))
+        return;
+    std::thread([&d] {
+        std::unique_lock hold(d.mutex);
+        while (!d.queue.empty())
+        {
+            std::vector<std::function<void()>> now = std::move(d.queue);
+            d.queue.clear();
+            hold.unlock();
+            for (auto& f : now)
+                f();
+            hold.lock();
+        }
+        d.running = false;
+        d.cv.notify_all();
+    }).detach();
+}
+} // namespace
+
 void destroy(VulkanContext& vk, Buffer& b)
 {
-    if (b.buffer)
+    constexpr VkDeviceSize kBig = VkDeviceSize(32) << 20;
+    if (b.buffer && b.size >= kBig)
+    {
+        destroyLater([allocator = vk.allocator, buffer = b.buffer, alloc = b.alloc] { vmaDestroyBuffer(allocator, buffer, alloc); });
+    }
+    else if (b.buffer)
         vmaDestroyBuffer(vk.allocator, b.buffer, b.alloc);
     b = {};
+}
+
+void afterGpu(VulkanContext& vk, std::function<void()> fn)
+{
+    VkFence fence = VK_NULL_HANDLE;
+    const VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    // An empty submission's fence signals once everything before it on the queue is done.
+    if (vkCreateFence(vk.device, &fci, nullptr, &fence) != VK_SUCCESS || vkQueueSubmit2(vk.queue, 0, nullptr, fence) != VK_SUCCESS)
+    {
+        vkQueueWaitIdle(vk.queue);
+        if (fence)
+            vkDestroyFence(vk.device, fence, nullptr);
+        fence = VK_NULL_HANDLE;
+    }
+    destroyLater([device = vk.device, fence, fn = std::move(fn)] {
+        if (fence)
+        {
+            vkWaitForFences(device, 1, &fence, VK_TRUE, 30'000'000'000ull);
+            vkDestroyFence(device, fence, nullptr);
+        }
+        fn();
+    });
+}
+
+void retire(VulkanContext& vk, std::initializer_list<Buffer*> buffers)
+{
+    std::vector<std::pair<VkBuffer, VmaAllocation>> gone;
+    for (Buffer* b : buffers)
+    {
+        if (b->buffer)
+            gone.emplace_back(b->buffer, b->alloc);
+        *b = {};
+    }
+    if (!gone.empty())
+        afterGpu(vk, [allocator = vk.allocator, gone = std::move(gone)] {
+            for (const auto& [buffer, alloc] : gone)
+                vmaDestroyBuffer(allocator, buffer, alloc);
+        });
+}
+
+void finishDestroys()
+{
+    Destroyer& d = destroyer();
+    std::unique_lock lock(d.mutex);
+    d.cv.wait(lock, [&] { return !d.running; });
 }
 
 void invalidate(VulkanContext& vk, const Buffer& b)
@@ -129,6 +226,18 @@ VkPipeline computePipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderM
     return p;
 }
 
+VkPipeline guardedPipeline(VulkanContext& vk, VkPipelineLayout layout, VkShaderModule module, uint64_t codeHash, const char* entry)
+{
+    const std::string guard = driverGuard::computeName(entry, codeHash);
+    if (driverGuard::blocked(guard))
+    {
+        log::warn("render: {} stays off on this GPU driver because the driver crashed building it", entry);
+        return VK_NULL_HANDLE;
+    }
+    driverGuard::Scope scope(guard);
+    return computePipeline(vk, layout, module, entry);
+}
+
 VkPipelineLayout pipelineLayout(VulkanContext& vk, uint32_t pushBytes, VkShaderStageFlags stages, std::span<const VkDescriptorSetLayout> sets)
 {
     VkPushConstantRange range{stages, 0, pushBytes};
@@ -165,6 +274,9 @@ VkPipeline PipelineCache::get(VulkanContext& vk, VkPipelineLayout layout, uint64
     }
     ++mMisses;
     LILA_ZONE_N("compute pipeline create");
+    if (driverGuard::blocked(driverGuard::computeName(entry, hash)))
+        throw std::runtime_error(std::string("GPU: the graphics driver crashed building ") + entry +
+                                 " last time, so it stays off until the driver changes. Shaders off in the status bar tries it again.");
     if (!mod)
     {
         VkShaderModule made = shaderModule(vk, code);
@@ -176,7 +288,7 @@ VkPipeline PipelineCache::get(VulkanContext& vk, VkPipelineLayout layout, uint64
             vkDestroyShaderModule(vk.device, made, nullptr);
         mod = it->second;
     }
-    VkPipeline p = computePipeline(vk, layout, mod, entry);
+    VkPipeline p = guardedPipeline(vk, layout, mod, hash, entry);
     if (!p)
         throw std::runtime_error(std::string("GPU: compute pipeline creation failed (") + entry + ")");
     std::scoped_lock lock(mMutex);
@@ -249,8 +361,16 @@ size_t sliceFit(size_t n, double perItemMs, double usedMs, double sliceMs, size_
 
 double adaptRate(double rate, double predictedMs, double measuredMs)
 {
-    const double f = std::clamp(predictedMs / std::max(measuredMs, 1e-6), 0.25, 4.0);
-    return rate * (0.5 + 0.5 * f);
+    const double f = predictedMs / std::max(measuredMs, 1e-6);
+    // A slice that overran is believed at once: the next one could reach the driver's timeout. Faster ones only nudge it.
+    if (f < 0.5)
+        return rate * std::max(f, 0.01);
+    return rate * (0.5 + 0.5 * std::min(f, 4.0));
+}
+
+double startingRateScale(const VulkanContext& vk)
+{
+    return vk.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1.0 : 0.02;
 }
 
 void Submitter::init(VulkanContext& vk)
@@ -342,6 +462,15 @@ void Submitter::waitLaunched(VulkanContext& vk) const
 {
     if (fence && mInFlight)
         vkWaitForFences(vk.device, 1, &fence, VK_TRUE, 30'000'000'000ull);
+}
+
+double Submitter::stampedMs(VulkanContext& vk) const
+{
+    uint64_t stamps[2]{};
+    if (!queries || !mInFlight ||
+        vkGetQueryPoolResults(vk.device, queries, 0, 2, sizeof(stamps), stamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS || stamps[1] < stamps[0])
+        return 0.0;
+    return double(stamps[1] - stamps[0]) * double(vk.properties.limits.timestampPeriod) * 1e-6;
 }
 
 void Submitter::finished(VulkanContext& vk, VkResult waited, double wallMs)

@@ -1,0 +1,16 @@
+{
+  "areas": [
+    {"id": "model", "title": "Modeling", "icon": "cube", "layouts": ["Model", "Print"], "order": 10, "keywords": ["mesh", "modeling", "modelling", "hard surface", "asset"]},
+    {"id": "sculpt", "title": "Sculpting", "icon": "brush", "layouts": ["Sculpt"], "order": 20, "keywords": ["sculpting", "zbrush", "organic"]},
+    {"id": "uv", "title": "UVs", "icon": "grid-dots", "layouts": ["UV"], "order": 30, "keywords": ["uvs", "unwrap", "mapping"]},
+    {"id": "texture", "title": "Texturing", "icon": "palette", "layouts": ["Texture", "Bake"], "order": 40, "keywords": ["textures", "materials", "pbr", "painting"]},
+    {"id": "clothing", "title": "Clothing", "icon": "shirt", "layouts": [], "order": 50, "keywords": ["cloth", "clothes", "fashion", "outfit"]},
+    {"id": "hair", "title": "Hair", "icon": "feather", "layouts": ["Groom"], "order": 60, "keywords": ["fur", "groom", "hairstyle"]},
+    {"id": "rig", "title": "Rigging", "icon": "bone", "layouts": ["Rig"], "order": 70, "keywords": ["rig", "skeleton", "character setup"]},
+    {"id": "animate", "title": "Animation", "icon": "movie", "layouts": ["Animate"], "order": 80, "keywords": ["animate", "motion", "keyframes"]},
+    {"id": "level", "title": "Levels", "icon": "mountain", "layouts": ["Level"], "order": 90, "keywords": ["environment", "world", "level design", "map", "worldbuilding", "landscape", "scene"]},
+    {"id": "effects", "title": "Effects", "icon": "flame", "layouts": ["Effects"], "order": 100, "keywords": ["vfx", "fx", "simulation"]},
+    {"id": "render", "title": "Lighting and rendering", "icon": "camera", "layouts": ["Render"], "order": 110, "keywords": ["portfolio", "lighting", "render"]},
+    {"id": "unreal", "title": "Unreal", "icon": "send", "layouts": [], "order": 120, "keywords": ["ue5", "engine", "export", "game"]}
+  ]
+}

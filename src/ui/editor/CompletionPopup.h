@@ -36,6 +36,10 @@ public:
 
     void showBelow(const QRect& cursorRectGlobal);
     void refreshDocumentation();
+    /** Measures the visible keyword arguments, so their names, types and summaries line up in columns. */
+    void refreshColumns();
+    int argumentNameWidth() const { return mArgNameW; }
+    int argumentTypeWidth() const { return mArgTypeW; }
 
 Q_SIGNALS:
     void activated();
@@ -46,5 +50,7 @@ private:
     QTextBrowser* mDoc;
     QList<CompletionEntry> mEntries;
     QString mTyped;
+    int mArgNameW = 0;
+    int mArgTypeW = 0;
 };
 } // namespace lila::ui

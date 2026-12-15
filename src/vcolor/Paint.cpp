@@ -552,6 +552,62 @@ float applyLevels(float v, const Levels& l)
     return l.outBlack + t * (l.outWhite - l.outBlack);
 }
 
+float toneCurve(const std::vector<glm::vec2>& p, float x)
+{
+    if (p.empty())
+        return x;
+    if (p.size() == 1 || x <= p.front().x)
+        return p.front().y;
+    if (x >= p.back().x)
+        return p.back().y;
+    const size_t n = p.size();
+    std::vector<float> d(n - 1), m(n);
+    for (size_t i = 0; i + 1 < n; ++i)
+        d[i] = (p[i + 1].y - p[i].y) / std::max(p[i + 1].x - p[i].x, 1e-6f);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (size_t i = 1; i + 1 < n; ++i)
+        m[i] = d[i - 1] * d[i] <= 0.0f ? 0.0f : (d[i - 1] + d[i]) * 0.5f;
+    for (size_t i = 0; i + 1 < n; ++i)
+        if (std::abs(d[i]) < 1e-9f)
+            m[i] = m[i + 1] = 0.0f;
+        else
+        {
+            const float a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+            if (s > 9.0f)
+            {
+                const float t = 3.0f / std::sqrt(s);
+                m[i] = t * a * d[i];
+                m[i + 1] = t * b * d[i];
+            }
+        }
+    size_t k = 0;
+    while (k + 2 < n && x > p[k + 1].x)
+        ++k;
+    const float h = std::max(p[k + 1].x - p[k].x, 1e-6f), t = (x - p[k].x) / h;
+    const float t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * p[k].y + (t3 - 2 * t2 + t) * h * m[k] + (-2 * t3 + 3 * t2) * p[k + 1].y + (t3 - t2) * h * m[k + 1];
+}
+
+float applyChannelGrade(const ChannelGrade& g, float v)
+{
+    return toneCurve(g.curve, applyLevels(v, g.levels));
+}
+
+glm::vec4 applyGrade(const Grade& g, const glm::vec4& c)
+{
+    glm::vec4 out = c;
+    for (int k = 0; k < 3; ++k)
+        out[k] = applyChannelGrade(g[size_t(k) + 1], applyChannelGrade(g[0], c[k]));
+    out.a = applyChannelGrade(g[4], c.a);
+    return out;
+}
+
+ColorDelta grade(geo::Mesh& mesh, std::string_view set, std::span<const Index> points, const Grade& g)
+{
+    return editPoints(mesh, set, points, [&](Index, const glm::vec4& c) { return applyGrade(g, c); });
+}
+
 ColorDelta levels(geo::Mesh& mesh, std::string_view set, std::span<const Index> points, const Levels& l, uint8_t channels)
 {
     return editPoints(mesh, set, points, [&](Index, const glm::vec4& c) {

@@ -39,6 +39,8 @@ struct CoverRule
     double minFit = 0.05;
     /** Each piece turns so its +Z faces downhill (roots, ferns hanging off a ledge) instead of a random turn. */
     bool faceDownhill = false;
+    /** Grows inside settlements too (the cityFootprint and landcover_urban masks); off keeps trees out of lots, streets and buildings. */
+    bool inTowns = false;
 };
 
 /** Slope band presets by name: scree (below cliffs), ledgePlants (flat spots on and near cliffs), hangingRoots (cliff tops). */

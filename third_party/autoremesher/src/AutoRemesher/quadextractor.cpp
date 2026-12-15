@@ -790,8 +790,13 @@ void QuadExtractor::extractConnections(std::vector<Vector3>* crossPoints,
         int integer;
     };
 
+    // A cover laid far too big crosses thousands of isolines per triangle, so this reports (and can be stopped) as it goes.
+    const auto report = [&](size_t triangleIndex) {
+        if (m_progressHandler)
+            m_progressHandler(0.07f * float(triangleIndex) / float(std::max<size_t>(1, m_triangles->size())), "Extracting connections");
+    };
     for (size_t triangleIndex = 0; triangleIndex < m_triangles->size(); ++triangleIndex) {
-        //AutoRemesher::log() << "Extract connections for triangle:" << triangleIndex << "..." << std::endl;
+        report(triangleIndex);
 
         const auto& cornerUvs = (*m_triangleUvs)[triangleIndex];
         const auto& cornerIndices = (*m_triangles)[triangleIndex];
@@ -877,6 +882,7 @@ void QuadExtractor::extractConnections(std::vector<Vector3>* crossPoints,
         for (size_t i = 0; i < 2; ++i) {
             size_t j = (i + 1) % 2;
             for (const auto& targetIt : lines[i]) {
+                report(triangleIndex);
                 for (const auto& target : targetIt.second) {
                     std::vector<std::vector<CrossPoint>> segments = { target };
                     for (const auto& splitIt : lines[j]) {

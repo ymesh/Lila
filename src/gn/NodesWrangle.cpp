@@ -146,12 +146,12 @@ private:
 };
 
 const char* kLanguageDoc =
-    "Statements end in ';'. Types: float, int, vector, vector4 (declare with 'float x = 1;' or assign). Operators + - * / % "
-    "^ (power), comparisons, && || !, ?:, x.y components, += -= *= /= ++ --; if/else, for, while, break, continue. @name reads "
-    "or writes an attribute: @P position, @N normal (read-only), @Cd colour, @id, @ptnum (element index), @numelem; f@ i@ v@ "
+    "Statements end in ';'. The types are float, int, vector, vector4 (declare with 'float x = 1;' or assign). Operators + - * / % "
+    "^ (power), comparisons, && || !, ?:, x.y components, += -= *= /= ++ --. Control flow is if/else, for, while, break, continue. @name reads "
+    "or writes an attribute, such as @P position, @N normal (read-only), @Cd colour, @id, @ptnum (element index), @numelem. f@ i@ v@ "
     "p@ give a type, float otherwise. a, b, c (floats) and d (vector) or ch(\"a\") read the inputs. Functions: sin cos tan asin "
     "acos atan atan2 sqrt pow exp log abs floor ceil frac sign radians degrees min max clamp lerp fit smooth length normalize "
-    "dot cross distance rand noise set int float; PI. Division by zero gives 0.";
+    "dot cross distance rand noise set int float. PI is a constant. Division by zero gives 0.";
 
 std::array<FieldPtr, 4> inputFields(const ExecContext& c) { return {c.field("a"), c.field("b"), c.field("c"), c.field("d")}; }
 
@@ -241,7 +241,7 @@ void expressionNode()
         .doc = std::string("A field computed by code: the value of its last expression, such as 'a * sin(@P.x) + b'. It can read "
                            "attributes but not write them. ") +
                kLanguageDoc,
-        .props = {prop("dataType", {"float", "int", "vector", "color", "bool"}, "float"), textProp("code", "code", "a", "The code; its last expression is the value.")},
+        .props = {prop("dataType", {"float", "int", "vector", "color", "bool"}, "float"), textProp("code", "code", "a", "The code. Its last expression is the value.")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {
                 SocketType t = dataTypeOf(findDecl("Expression")->propValue(n, "dataType"));

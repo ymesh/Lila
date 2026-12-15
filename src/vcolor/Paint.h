@@ -219,6 +219,28 @@ struct Levels
 LILA_SCENE_API float applyLevels(float v, const Levels& l);
 LILA_SCENE_API ColorDelta levels(geo::Mesh& mesh, std::string_view set, std::span<const Index> points, const Levels& l, uint8_t channels);
 
+/** One channel's adjustment: levels, then a tone curve. */
+struct ChannelGrade
+{
+    Levels levels;
+    /** Points over the 0..1 square, sorted by x; empty for no curve. */
+    std::vector<glm::vec2> curve;
+    bool identity() const
+    {
+        return levels.inBlack == 0.0f && levels.inWhite == 1.0f && levels.gamma == 1.0f && levels.outBlack == 0.0f && levels.outWhite == 1.0f &&
+               curve.empty();
+    }
+};
+
+/** Levels and curves per channel: 0 is RGB together (applied first), then R, G, B and A. */
+using Grade = std::array<ChannelGrade, 5>;
+
+/** A tone curve through the points (Fritsch-Carlson monotone), flat past the ends; empty points give x. */
+LILA_SCENE_API float toneCurve(const std::vector<glm::vec2>& points, float x);
+LILA_SCENE_API float applyChannelGrade(const ChannelGrade& g, float v);
+LILA_SCENE_API glm::vec4 applyGrade(const Grade& g, const glm::vec4& c);
+LILA_SCENE_API ColorDelta grade(geo::Mesh& mesh, std::string_view set, std::span<const Index> points, const Grade& g);
+
 /** Laplacian smoothing of point colors over edges. */
 LILA_SCENE_API ColorDelta blur(geo::Mesh& mesh, std::string_view set, std::span<const Index> points, int iterations, float strength, uint8_t channels);
 

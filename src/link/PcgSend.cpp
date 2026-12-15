@@ -87,7 +87,7 @@ json sendPcgData(RpcClient& client, const json& helloFeatures, const std::string
                  const std::vector<PcgSet>& sets)
 {
     if (!helloFeatures.is_array() || std::find(helloFeatures.begin(), helloFeatures.end(), json("pcgData")) == helloFeatures.end())
-        throw std::runtime_error("enable the LilaLinkPCG plugin in the Unreal project (copy Lila's ue/LilaLinkPCG next to LilaLink); it brings PCG");
+        throw std::runtime_error("enable the LilaLinkPCG plugin in the Unreal project (copy Lila's ue/LilaLinkPCG next to LilaLink). It enables PCG");
     const RpcResult r = client.call("setPcgData", pcgDataParams(asset, label, sets), 60000);
     if (!r.ok)
         throw std::runtime_error("setPcgData: " + r.error);

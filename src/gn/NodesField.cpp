@@ -695,7 +695,7 @@ void indexSwitch()
         .type = "IndexSwitch",
         .label = "Index Switch",
         .category = "Utilities",
-        .doc = "Picks one of several inputs by index. For data types the index can be a field, choosing per element; out of range gives zero.",
+        .doc = "Picks one of several inputs by index. For data types the index can be a field, choosing per element. Out of range gives zero.",
         .props = {prop("dataType", switchTypes(), "geometry"), prop("count", {}, "2", "Number of items, 1 to 64.")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {
@@ -920,7 +920,7 @@ void rotationNodes()
         .type = "TransformDirection",
         .label = "Transform Direction",
         .category = "Utilities",
-        .doc = "Turns and scales a direction by a rotation and scale; translation doesn't apply to directions.",
+        .doc = "Turns and scales a direction by a rotation and scale. Translation doesn't apply to directions.",
         .sockets = {.inputs = {fin("direction", T::Vector, vec(0, 0, 1)), fin("rotation", T::Rotation, vec(0, 0, 0)), fin("scale", T::Vector, vec(1, 1, 1))},
                     .outputs = {fout("direction", T::Vector)}},
         .exec =
@@ -1043,7 +1043,7 @@ void warningNode()
         .label = "Warning",
         .category = "Utilities",
         .doc = "Reports the message when show is true and the node is evaluated (its output used downstream). An error stops the group "
-               "with the message; a warning or info is logged.",
+               "with the message. A warning or info is logged.",
         .props = {prop("warningType", {"error", "warning", "info"}, "error")},
         .sockets = {.inputs = {in("show", T::Bool, true), in("message", T::String, "")}, .outputs = {fout("show", T::Bool)}},
         .exec =
@@ -1100,7 +1100,7 @@ void registerFieldNodes()
     fieldnodes::removeNamedAttribute();
     fieldnodes::hashValue();
     fieldnodes::intOpNode("IntegerMath", "Integer Math", "Integer math on values or fields. Division by zero gives zero.", fieldnodes::intOps, "add");
-    fieldnodes::intOpNode("BitMath", "Bit Math", "Bitwise operations on 32-bit integers. Shift moves left for positive b and right for negative; rotate wraps bits around.",
+    fieldnodes::intOpNode("BitMath", "Bit Math", "Bitwise operations on 32-bit integers. Shift moves left for positive b and right for negative. Rotate wraps bits around.",
               fieldnodes::bitOps, "and");
     fieldnodes::indexSwitch();
     fieldnodes::menuSwitch();

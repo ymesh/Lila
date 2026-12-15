@@ -25,8 +25,9 @@ namespace lila::ui
  *   click                add a cut point: snaps to vertices and edges near the cursor, else a point inside the face
  *   drag                 the new point follows the cursor (still snapping) until the button comes up
  *   Shift                edge points snap to steps of the snap step (10% by default, so midpoints too)
- *   Ctrl+click an edge   insert an edge loop across its ring there
- *   Ctrl+Alt+click an edge     delete it, joining its two faces (highlighted while hovering)
+ *   Ctrl+click an edge   insert an edge loop across its ring there; Ctrl+Alt snaps it to the snap step
+ *   Ctrl+Shift+click an edge   delete it, joining its two faces (highlighted while hovering)
+ *   Ctrl+Shift+Alt+click an edge   delete its whole edge loop
  *   click the first point   close the cut and finish it
  *   Enter or RMB         finish the cut; the tool stays for the next one
  *   Backspace or Z       remove the last point (Ctrl+Z too: whatever undo is bound to); scene undo waits until the tool is left
@@ -36,13 +37,24 @@ namespace lila::ui
  *   Esc                  drop the points, or leave the tool when there are none
  *
  * Every cut is one polyKnife call, so it undoes and echoes like any other command, and follows the mesh's symmetry.
+ *
+ * With a loop mode it is the Insert Loop tool instead: press on any edge and drag along it to place an edge loop across its
+ * ring, placed on release (Shift snaps). Relative keeps the same fraction of every ring edge; Equal Distance keeps the same
+ * distance from the side nearer the cursor.
  */
 class LILA_UI_API KnifeTool : public ViewportTool
 {
 public:
-    KnifeTool();
+    enum class LoopMode : uint8_t
+    {
+        Off,
+        Relative,
+        EqualDistance,
+    };
+
+    explicit KnifeTool(LoopMode loop = LoopMode::Off);
     ~KnifeTool() override;
-    const char* name() const override { return "Knife"; }
+    const char* name() const override { return mLoop == LoopMode::Off ? "Knife" : "Insert Loop"; }
 
     void activate() override;
     void deactivate() override;
@@ -82,9 +94,15 @@ private:
     geo::KnifeOptions options(const Target& t, const ViewInfo& view) const;
     void finish(bool closed);
     void insertLoop(const Spot& spot);
+    /** Loop mode: the loop a spot on an edge places. */
+    geo::KnifePlan loopPlan(const Target& t, const Spot& spot) const;
+    /** Equal Distance: the spot's distance (cm) from the nearer end of its edge, and whether that is the second. */
+    static double loopDistance(const Target& t, const Spot& spot, bool& fromEnd);
+    void placeLoop(scene::NodeId node, const Spot& spot);
+    void drawLoop(OverlayPainter& p, const ViewInfo& view);
     /** loop: the whole edge loop through the edge. */
     void deleteEdge(const Spot& spot, bool loop);
-    /** Ctrl+Alt with no cut under way: a click deletes the hovered edge. */
+    /** Ctrl+Shift with no cut under way: a click deletes the hovered edge (with Alt, its loop). */
     bool deleting() const;
     void cancel();
     void stepBack();
@@ -103,10 +121,16 @@ private:
     ViewInfo mView;
     bool mAngle = false;
     bool mThrough = false;
+    LoopMode mLoop = LoopMode::Off;
+    /** Loop mode: the edge pressed and where along it the loop goes while the button is down. */
+    std::optional<std::pair<scene::NodeId, Spot>> mLoopDrag;
 
     std::unique_ptr<QObject> mFilter;
 };
 
-/** Registers "mesh.knife". */
+/** The Knife's snap step as a fraction of an edge; kept in the general prefs. */
+double snapStepFraction();
+
+/** Registers "mesh.knife" and "mesh.insertLoop". */
 LILA_UI_API void registerKnifeActions();
 } // namespace lila::ui

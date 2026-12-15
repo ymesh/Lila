@@ -5,6 +5,7 @@
 #include "core/Profile.h"
 #include "geo/Mesh.h"
 #include "scene/AutoBevel.h"
+#include "scene/Debevel.h"
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
 #include "scene/Transform.h"
@@ -135,7 +136,7 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
     auto call = [name](const char* cmd) { return [name, cmd] { runUi(cmd, {{"args", {name()}}}); }; };
 
     auto* row1 = new QHBoxLayout;
-    auto* edit = pushButton("Edit Edges", "Show the input mesh with these edges selected; change them with normal selection. Red edges hold a clamped offset back.", call("bevelEditEdges"));
+    auto* edit = pushButton("Edit Edges", "Show the input mesh with these edges selected. Change them with normal selection. Red edges hold a clamped offset back.", call("bevelEditEdges"));
     auto* apply = pushButton("Apply", "Store the selected edges and finish editing.", call("bevelApplyEdges"));
     auto* cancel = pushButton("Cancel", "Finish editing without changing the edges.", call("bevelCancelEdges"));
     row1->addWidget(edit);
@@ -191,6 +192,77 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
     return w;
 }
 
+/** Status line and Edit Strips buttons for a debevel modifier, kept current by a graph listener. */
+QWidget* debevelPanel(NodeId mod)
+{
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(8, 2, 4, 2);
+    v->setSpacing(3);
+    auto* status = new QLabel;
+    status->setStyleSheet("color: #9a9a9a;");
+    v->addWidget(status);
+
+    auto name = [mod] {
+        scene::Node* n = Graph::current().node(mod);
+        return n ? n->path() : std::string();
+    };
+    auto call = [name](const char* cmd) { return [name, cmd] { runUi(cmd, {{"args", {name()}}}); }; };
+
+    auto* row1 = new QHBoxLayout;
+    auto* edit = pushButton("Edit Strips", "Show the input mesh with the faces it removes selected. Change them with normal selection.", call("debevelEditStrips"));
+    auto* apply = pushButton("Apply", "Store the selected faces and finish editing.", call("debevelApplyStrips"));
+    auto* cancel = pushButton("Cancel", "Finish editing without changing the faces.", call("debevelCancelStrips"));
+    row1->addWidget(edit);
+    row1->addWidget(apply);
+    row1->addWidget(cancel);
+    v->addLayout(row1);
+    auto* row2 = new QHBoxLayout;
+    auto* skipped = pushButton("Select Skipped", "Add the faces of skipped strips to the selection.", call("debevelSelectSkipped"));
+    auto* clear = pushButton("Clear Overrides", "Drop the hand-picked faces.", call("debevelClearOverrides"));
+    row2->addWidget(skipped);
+    row2->addWidget(clear);
+    v->addLayout(row2);
+
+    QPointer<QWidget> guard(w);
+    auto refresh = [guard, status, edit, apply, cancel, skipped, clear, mod] {
+        if (!guard)
+            return;
+        Graph& g = Graph::current();
+        scene::Node* n = g.node(mod);
+        if (!n)
+            return;
+        auto st = scene::debevel::state(g, mod);
+        const bool editing = scene::debevel::editing(*n);
+        QString text = QString("%1 strips").arg(st ? st->result.strips : 0);
+        if (st && st->result.skipped > 0)
+            text += QString(", %1 skipped").arg(st->result.skipped);
+        if (st && st->lost > 0)
+            text += QString(", %1 hand-picked faces lost").arg(st->lost);
+        if (editing)
+            text += ", editing";
+        status->setText(text);
+        edit->setEnabled(!editing);
+        apply->setEnabled(editing);
+        cancel->setEnabled(editing);
+        skipped->setEnabled(editing && st && st->result.skipped > 0);
+        clear->setEnabled(!editing);
+    };
+    refresh();
+    auto queued = std::make_shared<bool>(false);
+    int listener = Graph::current().addListener([w, refresh, queued](scene::Change, NodeId) {
+        if (*queued)
+            return;
+        *queued = true;
+        QTimer::singleShot(0, w, [refresh, queued] {
+            *queued = false;
+            refresh();
+        });
+    });
+    QObject::connect(w, &QObject::destroyed, [listener] { Graph::current().removeListener(listener); });
+    return w;
+}
+
 QWidget* meshPanel(NodeId mesh)
 {
     Graph& g = Graph::current();
@@ -231,6 +303,13 @@ void registerAutoBevelActions()
     add("bevel.cancelEdges", "Cancel Bevel Edges", "bevelCancelEdges", "Stop editing auto bevel edges without changes.");
     add("bevel.measureThin", "Measure Bevel Thin", "bevelMeasureThin", "Set the auto bevel's thin from the selected edge.");
     add("bevel.clearOverrides", "Clear Bevel Overrides", "bevelClearOverrides", "Drop the auto bevel's hand-picked edges.");
+    add("mesh.debevel", "Debevel", "debevel",
+        "Collapse a mesh's baked bevels to sharp edges with a Debevel modifier, and bevel them again live with an Auto Bevel above it.");
+    add("debevel.editStrips", "Edit Debevel Strips", "debevelEditStrips", "Edit the faces the selected debevel removes with normal selection.");
+    add("debevel.applyStrips", "Apply Debevel Strips", "debevelApplyStrips", "Store the selected faces in the debevel being edited.");
+    add("debevel.cancelStrips", "Cancel Debevel Strips", "debevelCancelStrips", "Stop editing debevel strips without changes.");
+    add("debevel.selectSkipped", "Select Skipped Strips", "debevelSelectSkipped", "Add the faces of the strips the debevel skipped to the selection.");
+    add("debevel.clearOverrides", "Clear Debevel Overrides", "debevelClearOverrides", "Drop the debevel's hand-picked faces.");
     actions::add({.id = "bevel.showEdges",
                   .label = "Show Bevel Edges",
                   .category = "Modifiers",
@@ -269,6 +348,7 @@ void registerAutoBevelUi()
     registerAutoBevelActions();
     viewportHooks::addDrawer(drawBevelEdges);
     attributeEditor::addSection("autoBevelModifier", "Bevel Edges", [](NodeId id) { return modifierPanel(id, false); });
+    attributeEditor::addSection("debevelModifier", "Strips", [](NodeId id) { return debevelPanel(id); });
     attributeEditor::addSection("mesh", "Auto Bevel", [](NodeId id) { return meshPanel(id); });
 }
 } // namespace lila::ui

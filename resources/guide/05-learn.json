@@ -1,0 +1,18 @@
+{
+  "areas": [
+    {"id": "learn", "title": "Learning Lila", "icon": "school", "layouts": [], "order": 5, "keywords": ["learn", "lesson", "tutorial", "beginner", "getting started", "new", "course", "teach"]}
+  ],
+  "goals": [
+    {"id": "learn.lesson", "area": "learn", "title": "Learn Lila step by step", "summary": "Follow a lesson in your own scene. Each step is checked as you go.", "keywords": ["lesson", "tutorial", "first model", "teddy bear", "beginner", "guided"], "docs": "apprentice",
+     "steps": [
+       {"action": "help.apprentice", "why": "Pick a lesson and start it, or resume one you left."},
+       {"action": "help.apprentice.step", "why": "The current step, its checks, Show Me and Do It for Me."}
+     ]},
+    {"id": "learn.record", "area": "learn", "title": "Make a lesson", "summary": "Record yourself making something, then turn the take into a lesson others can follow.", "keywords": ["record", "author", "teach", "create lesson", "tutorial"], "docs": "apprentice?id=record-a-lesson",
+     "steps": [
+       {"action": "help.apprentice.record", "why": "Start recording, then work as you normally would."},
+       {"action": "help.apprentice.marker", "why": "Drop a marker after each step. Each marker becomes a step."},
+       {"action": "help.apprentice.editor", "why": "Write the step text, accept checks, and save the lesson."}
+     ]}
+  ]
+}

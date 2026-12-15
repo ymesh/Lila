@@ -186,7 +186,7 @@ bool available() { return true; }
 std::unique_ptr<Writer> Writer::open(const fs::path&, const Options&, std::string* err)
 {
     if (err)
-        *err = "video encoding is not available on this platform yet; render an image sequence";
+        *err = "video encoding is not available on this platform yet, so render an image sequence";
     return nullptr;
 }
 

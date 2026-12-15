@@ -8,6 +8,7 @@
 #include "scene/Relocate.h"
 #include "scene/Anim.h"
 #include "rigmath/ExpressionVm.h"
+#include "rigmath/PythonExpression.h"
 
 #include <cctype>
 #include <cmath>
@@ -335,32 +336,6 @@ bool arityOk(const std::string& fn, const FnInfo& f, int n)
     return n >= f.args && n <= std::max(f.args, f.maxArgs);
 }
 
-/** Whether text uses name as a bare identifier: outside strings, not after a dot. */
-bool usesName(const std::string& s, std::string_view name)
-{
-    auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == ':'; };
-    char quote = 0;
-    for (size_t i = 0; i < s.size(); ++i)
-    {
-        const char c = s[i];
-        if (quote)
-        {
-            if (c == quote)
-                quote = 0;
-            continue;
-        }
-        if (c == '"' || c == '\'')
-        {
-            quote = c;
-            continue;
-        }
-        if (s.compare(i, name.size(), name) == 0 && (i == 0 || (!word(s[i - 1]) && s[i - 1] != '.')) &&
-            (i + name.size() >= s.size() || !word(s[i + name.size()])))
-            return true;
-    }
-    return false;
-}
-
 /** The overload of a rig math function whose inputs take kind (Float, or Bool for logic). */
 const rigmath::Overload* overload(const std::string& fn, rigmath::Kind kind)
 {
@@ -561,17 +536,6 @@ std::vector<std::pair<size_t, size_t>> plugSpans(Graph& g, const std::string& s)
     return out;
 }
 
-PythonEvaluator& evaluator()
-{
-    static PythonEvaluator fn;
-    return fn;
-}
-std::mutex& evaluatorLock()
-{
-    static std::mutex m;
-    return m;
-}
-
 class SceneTimeNode final : public Node
 {
 public:
@@ -579,42 +543,6 @@ public:
     {
         setOutput(0, ctx.time);
         setOutput(1, anim::frameOf(ctx.time));
-    }
-};
-
-class PythonNode final : public Node
-{
-public:
-    enum Attr
-    {
-        kCode,
-        kInputs,
-        kOutput,
-        kError,
-        kTime,
-        kFrame,
-    };
-    void compute(const EvalContext&) override
-    {
-        LILA_ZONE();
-        std::vector<double> values;
-        for (const auto& [index, v] : elements(kInputs))
-        {
-            if (size_t(index) >= values.size())
-                values.resize(size_t(index) + 1, 0.0);
-            values[size_t(index)] = std::get<double>(v);
-        }
-        PythonEvaluator fn;
-        {
-            std::lock_guard lock(evaluatorLock());
-            fn = evaluator();
-        }
-        std::string error;
-        std::optional<double> r = fn ? fn(as<std::string>(kCode), values, as<double>(kTime), as<double>(kFrame), &error) : std::nullopt;
-        if (!fn)
-            error = "Python isn't running";
-        setOutput(kOutput, r.value_or(0.0));
-        setOutput(kError, r ? std::string() : error);
     }
 };
 
@@ -871,33 +799,11 @@ ProgramText program(Graph& g, const PlugRef& target)
     return out;
 }
 
-void setPythonEvaluator(PythonEvaluator fn)
-{
-    std::lock_guard lock(evaluatorLock());
-    evaluator() = std::move(fn);
-}
-
 void registerTypes()
 {
-    if (types::find("pythonExpression"))
+    if (types::find("sceneTime"))
         return;
-    NodeType t;
-    t.name = "pythonExpression";
-    t.icon = "brand-python";
-    t.doc = "An expression that runs as Python each time its inputs change: slower than rig math nodes and Lila only.";
-    t.ownAttrs = {
-        {.name = "code", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrCode,
-         .doc = "Python returning a number; v0, v1 ... are the inputs, math's functions are in scope."},
-        {.name = "inputs", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable | AttrArray, .doc = "The plugs the code reads."},
-        {.name = "output", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrOutput, .doc = "The result."},
-        {.name = "error", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrOutput, .doc = "Why the last run failed."},
-        {.name = "time", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput, .doc = "Seconds, as time in the code."},
-        {.name = "frame", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput, .doc = "The frame, as frame in the code."},
-    };
-    t.create = [] { return std::make_unique<PythonNode>(); };
-    types::registerType(std::move(t));
-    relocate::registerNeutral("pythonExpression");
-
+    pyexpr::registerTypes();
     NodeType st;
     st.name = "sceneTime";
     st.icon = "clock";
@@ -914,6 +820,7 @@ void registerTypes()
 
 void registerCommands()
 {
+    pyexpr::registerCommands();
     using T = ArgType;
     ops::registerCommand({
         .name = "expression",
@@ -921,11 +828,11 @@ void registerCommands()
                "Numbers, other plugs by name, time (seconds) and frame, + - * / % **, comparisons, and/or/not, `a if c else b` and abs, "
                "min, max, clamp, lerp, sin, cos, tan, asin, acos, atan, atan2, sqrt, exp, pow, log, sign, fmod, hypot, degrees, radians, "
                "wrap, mapRange, floor, ceil, round, trunc, noise(x, seed), random(seed) or random(seed, min, max), linstep(min, max, x) "
-               "and smoothstep(min, max, x) compile to rig math nodes: as fast as nodes, shown in the node editor, and sent to Unreal "
-               "Control Rig by unrealExpressionRig. Anything else runs as Python with time and frame in scope (slower, Lila only). "
-               "Returns {native, nodes, reason}; query adds the Unreal program.",
+               "and smoothstep(min, max, x) compile to rig math nodes. They are as fast as nodes, show in the node editor and go to Unreal "
+               "Control Rig with unrealExpressionRig. Anything else runs as Python with time and frame in scope (slower, Lila only). "
+               "Returns {native, nodes, reason}. query adds the Unreal program.",
         .positionalDoc = "plug",
-        .flags = {{"string", "s", T::String, nullptr, "The expression; a leading = is optional."},
+        .flags = {{"string", "s", T::String, nullptr, "The expression. A leading = is optional."},
                   {"python", "py", T::Bool, false, "Run it as Python even when it compiles to nodes."},
                   {"query", "q", T::Bool, false, "Return {text, native, nodes, program, programInputs} for the plug's expression, or None."},
                   {"delete", "d", T::Bool, false, "Remove the plug's expression and its nodes."}},
@@ -1029,22 +936,20 @@ void registerCommands()
                     for (auto [start, length] : plugSpans(g, text))
                     {
                         code += text.substr(at, start - at) + "v" + std::to_string(index);
-                        g.connect(g.plug(text.substr(start, length)), {n->id(), PythonNode::kInputs, -1, index});
+                        g.connect(g.plug(text.substr(start, length)), {n->id(), pyexpr::kInputs, -1, index});
                         at = start + length;
                         ++index;
                     }
                     code += text.substr(at);
-                    g.setValue({n->id(), PythonNode::kCode}, code);
-                    g.connect({n->id(), PythonNode::kOutput}, target, true);
+                    g.setValue({n->id(), pyexpr::kCode}, code);
+                    g.connect({n->id(), pyexpr::kOutput}, target, true);
                     tag(g, n->id(), {{"target", key}, {"text", text}, {"native", false}});
                     nodes.push_back(n->path());
-                    if (usesName(code, "time") || usesName(code, "frame"))
+                    // Setting code that reads time or frame connected a clock: it belongs to the expression too.
+                    if (std::optional<PlugRef> clock = g.source({n->id(), pyexpr::kTime}))
                     {
-                        Node* clock = g.createNode(*types::find("sceneTime"), label + "_time");
-                        g.connect({clock->id(), 0}, {n->id(), PythonNode::kTime});
-                        g.connect({clock->id(), 1}, {n->id(), PythonNode::kFrame});
-                        tag(g, clock->id(), {{"target", key}});
-                        nodes.push_back(clock->path());
+                        tag(g, clock->node, {{"target", key}});
+                        nodes.push_back(g.node(clock->node)->path());
                     }
                 }
             }

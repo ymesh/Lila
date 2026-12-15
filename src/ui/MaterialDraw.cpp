@@ -68,6 +68,9 @@ render::MaterialStyle style(const scene::Node& n)
     s.rimColor = colorAttr(n, kRimColor);
     s.rimWidth = floatAttr(n, kRimWidth);
     s.rimStrength = floatAttr(n, kRimStrength);
+    s.toonHairBand = floatAttr(n, kToonHairBand);
+    s.toonBandWidth = floatAttr(n, kToonBandWidth);
+    s.toonBandShift = floatAttr(n, kToonBandShift);
     s.foliageBottomColor = colorAttr(n, kFoliageBottomColor);
     s.foliageTopColor = colorAttr(n, kFoliageTopColor);
     s.foliageGradient = floatAttr(n, kFoliageGradient);
@@ -173,8 +176,8 @@ render::Material convert(const scene::Node& n)
     const cm::Settings colour = cm::settings(scene::Graph::current(), PrefStore::get().value<std::string>("general", cm::kConfigPref, ""));
     auto colourMap = [&](int map, int space) {
         const std::string ocio = colour.ocio ? n.as<std::string>(space) : std::string();
-        return ocio.empty() ? textures::get(file(n, map), scene::materials::srgb(n, map), true)
-                            : textures::getOcio(file(n, map), colour.config, ocio, scene::materials::srgb(n, map));
+        return ocio.empty() ? textures::get(file(n, map), scene::materials::srgb(n, map), true, textures::Usage::Color)
+                            : textures::getOcio(file(n, map), colour.config, ocio, scene::materials::srgb(n, map), textures::Usage::Color);
     };
     if ((m.baseColorMap = colourMap(kBaseColorMap, kBaseColorOcioSpace)))
         m.flags |= render::MatBaseColorMap;
@@ -187,7 +190,7 @@ render::Material convert(const scene::Node& n)
                                              depth / std::max(double(floatAttr(n, kHeightUvHeight)), 1e-3), greenUp);
     }
     else
-        m.normalMap = textures::get(file(n, kNormalMap), scene::materials::srgb(n, kNormalMap), true);
+        m.normalMap = textures::get(file(n, kNormalMap), scene::materials::srgb(n, kNormalMap), true, textures::Usage::Normal);
     if (m.normalMap)
     {
         m.flags |= render::MatNormalMap;
@@ -225,13 +228,22 @@ render::Material convert(const scene::Node& n)
     }
     if (n.as<bool>(kTwoSided))
         m.flags |= render::MatTwoSided;
+    if (n.as<bool>(kCullBackFaces))
+        m.flags |= render::MatCullBack;
     if (n.as<int64_t>(kUvSet) >= 1)
         m.flags |= render::MatUv1;
     if (!n.as<bool>(kInstanceColor))
         m.flags |= render::MatNoInstanceColor;
     if (n.as<bool>(kInstanceColor2))
         m.flags |= render::MatInstanceColor2;
+    if (n.as<bool>(kTintBaseColorMap))
+        m.flags |= render::MatTintBaseMap;
     m.style = style(n);
+    // Any stable non-zero key tells materials apart for ink's material edges.
+    m.inkKey = uint32_t(std::hash<uint64_t>()(uint64_t(n.id())) * 0x9E3779B1u) | 1u;
+    m.inkOff = !n.as<bool>(kInkLines);
+    m.inkWidth = floatAttr(n, kInkWidth);
+    m.inkColor = glm::vec4(colorAttr(n, kInkColor), floatAttr(n, kInkColorMix));
     return m;
 }
 
@@ -361,6 +373,14 @@ bool needsTangents(const geo::Mesh& mesh)
         if (slotEntry(scene::materials::slotName(mesh, int32_t(i))).normalMap)
             return true;
     return false;
+}
+
+void warmMaterialTextures(scene::Graph& g)
+{
+    LILA_ZONE();
+    for (scene::NodeId id : g.nodes())
+        if (const scene::Node* n = g.node(id); n && n->type().isA("material"))
+            convert(*n);
 }
 
 std::vector<render::Material> drawMaterials(const geo::Mesh& mesh)

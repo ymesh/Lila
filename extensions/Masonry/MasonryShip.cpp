@@ -123,6 +123,7 @@ json shipPlan(const Built& b, const glm::dmat4& world, const std::string& wallKe
                      {"label", std::format("{}_{}_{}_Stone_{}", name, c.x, c.y, mesh)},
                      {"asset", mesh},
                      {"mode", o.mode},
+                     {"small", true},
                      {"placements", json::array()}};
             }
             g["placements"].push_back(placementAt(world * stoneMatrix(s), std::to_string(k), customData(b, k)));

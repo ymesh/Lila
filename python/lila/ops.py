@@ -61,8 +61,9 @@ def refresh():
         from . import _stubgen
 
         _stubgen.write_extensions()
-    except Exception:
-        pass
+    except Exception as e:
+        # Stubs only help editors, so a failure must not stop startup, but it has to show.
+        _lila.write(_lila.LOG_WARNING, f"python stubs not written: {type(e).__name__}: {e}\n")
 
 
 def __getattr__(name):

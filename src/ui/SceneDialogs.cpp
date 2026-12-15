@@ -2,15 +2,25 @@
 
 #include "core/CrashHandler.h"
 #include "core/CrashReport.h"
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/PrefStore.h"
+#include "core/Progress.h"
 #include "core/Workspace.h"
 #include "io/Examples.h"
 #include "io/SceneFile.h"
 #include "io/SceneHistory.h"
+#include "learn/Library.h"
+#include "learn/Progress.h"
+#include "ui/Actions.h"
+#include "ui/Apprentice.h"
+#include "ui/BorderSweep.h"
 #include "ui/SampleScenes.h"
+#include "ui/SceneThumbs.h"
+#include "ui/Telemetry.h"
 #include "ui/AchievementRules.h"
+#include "ui/Controls.h"
 #include "ui/Credits.h"
 #include "ui/CreditsDialog.h"
 #include "ui/DocsUi.h"
@@ -50,10 +60,13 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QTextBrowser>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -65,6 +78,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 
 namespace lila::ui
 {
@@ -83,8 +97,33 @@ constexpr int kBadgeRole = Qt::UserRole + 6;
 constexpr int kFolderRole = Qt::UserRole + 7;
 constexpr int kFormatRole = Qt::UserRole + 8;
 constexpr int kAgeRole = Qt::UserRole + 9;
+constexpr int kThumbRole = Qt::UserRole + 10;
 /** Every card on the welcome page: examples, samples and news. */
-constexpr qreal kCardRadius = 6;
+constexpr qreal kCardRadius = 8;
+
+/** Lila's blue, from its icon: the welcome page's one hue, in every theme including Monotone. */
+const QColor kBrand(0x20, 0x7e, 0xf4);
+
+bool lightTheme()
+{
+    return themeColor("window").lightnessF() > 0.5;
+}
+
+/** The brand blue for text and marks, lightened on dark backgrounds so it reads. */
+QColor brandInk()
+{
+    return lightTheme() ? kBrand : QColor(0x6c, 0xa8, 0xff);
+}
+
+/** The faint edge that catches the light on a card. */
+QColor cardEdge()
+{
+    return lightTheme() ? QColor(0, 0, 0, 20) : QColor(255, 255, 255, 16);
+}
+
+/** How far a hovered card's image zooms in, and how long it takes. */
+constexpr qreal kHoverZoom = 0.05;
+constexpr int kHoverMs = 160;
 
 /** pix cropped to fill size with rounded corners; a flat tile when pix is null. */
 QPixmap roundedThumb(const QPixmap& pix, QSize size, qreal radius, qreal dpr)
@@ -110,6 +149,87 @@ QPixmap roundedThumb(const QPixmap& pix, QSize size, qreal radius, qreal dpr)
     return out;
 }
 
+/** pix filling target with rounded corners, zoomed in about its centre by zoom. */
+void drawZoomed(QPainter& p, const QRectF& target, const QPixmap& pix, qreal radius, qreal zoom)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    QPainterPath clip;
+    clip.addRoundedRect(target, radius, radius);
+    p.setClipPath(clip);
+    if (pix.isNull())
+        p.fillRect(target, themeColor("altBase"));
+    else
+    {
+        const qreal f = std::max(target.width() / pix.width(), target.height() / pix.height()) * zoom;
+        const QSizeF crop(target.width() / f, target.height() / f);
+        p.drawPixmap(target, pix, QRectF(QPointF((pix.width() - crop.width()) / 2, (pix.height() - crop.height()) / 2), crop));
+    }
+    p.restore();
+}
+
+/** A value that eases to 1 while a widget is hovered and back to 0 after, repainting another widget as it moves. */
+class HoverEase : public QObject
+{
+public:
+    HoverEase(QWidget* watched, QWidget* repaint) : QObject(watched), mRepaint(repaint)
+    {
+        watched->setAttribute(Qt::WA_Hover);
+        watched->installEventFilter(this);
+        mAnim.setDuration(kHoverMs);
+        mAnim.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&mAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
+            mT = v.toReal();
+            mRepaint->update();
+        });
+    }
+
+    qreal value() const { return mT; }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::Enter || e->type() == QEvent::Leave)
+        {
+            mAnim.stop();
+            mAnim.setStartValue(mT);
+            mAnim.setEndValue(e->type() == QEvent::Enter ? 1.0 : 0.0);
+            mAnim.start();
+        }
+        return false;
+    }
+
+private:
+    QWidget* mRepaint;
+    QVariantAnimation mAnim;
+    qreal mT = 0;
+};
+
+/** An image that zooms in a little while the card holding it is hovered. */
+class ZoomImage : public QWidget
+{
+public:
+    ZoomImage(const QPixmap& pix, QSize size, qreal radius, QWidget* card)
+        : QWidget(card), mPix(pix), mRadius(radius), mHover(new HoverEase(card, this))
+    {
+        setFixedSize(size);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        drawZoomed(p, QRectF(rect()), mPix, mRadius, 1 + kHoverZoom * mHover->value());
+    }
+
+private:
+    QPixmap mPix;
+    qreal mRadius;
+    HoverEase* mHover;
+};
+
 /** An example or sample as a card: thumbnail, title and the start of its description, with a badge on samples to download. */
 class ExampleCard : public QStyledItemDelegate
 {
@@ -117,7 +237,16 @@ public:
     static constexpr QSize kSize{240, 210};
     static constexpr int kThumbHeight = 135;
 
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit ExampleCard(QAbstractItemView* view) : QStyledItemDelegate(view), mView(view)
+    {
+        view->viewport()->installEventFilter(this);
+        mAnim.setDuration(kHoverMs);
+        mAnim.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&mAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
+            mT = v.toReal();
+            mView->viewport()->update();
+        });
+    }
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override { return kSize; }
 
@@ -129,7 +258,7 @@ public:
         const bool selected = opt.state & QStyle::State_Selected, hover = opt.state & QStyle::State_MouseOver;
         QPainterPath shape;
         shape.addRoundedRect(card, kCardRadius, kCardRadius);
-        p->fillPath(shape, themeColor("base"));
+        p->fillPath(shape, themeColor(hover && !selected ? "hover" : "base"));
 
         const QRect thumb(opt.rect.left(), opt.rect.top(), opt.rect.width(), kThumbHeight);
         p->save();
@@ -139,8 +268,11 @@ public:
             p->fillRect(thumb, themeColor("altBase"));
         else
         {
-            const QPixmap scaled = pix.scaled(thumb.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-            p->drawPixmap(thumb, scaled, QRect((scaled.width() - thumb.width()) / 2, (scaled.height() - thumb.height()) / 2, thumb.width(), thumb.height()));
+            p->setRenderHint(QPainter::SmoothPixmapTransform);
+            const qreal zoom = 1 + kHoverZoom * (QPersistentModelIndex(index) == mHover ? mT : 0.0);
+            const qreal f = std::max(qreal(thumb.width()) / pix.width(), qreal(thumb.height()) / pix.height()) * zoom;
+            const QSizeF crop(thumb.width() / f, thumb.height() / f);
+            p->drawPixmap(QRectF(thumb), pix, QRectF(QPointF((pix.width() - crop.width()) / 2, (pix.height() - crop.height()) / 2), crop));
         }
         p->restore();
 
@@ -191,18 +323,49 @@ public:
             rest = rest.mid(line.size()).trimmed();
         }
 
-        p->setPen(QPen(themeColor(selected ? "highlight" : hover ? "hover" : "border"), selected ? 2.0 : 1.0));
+        p->setPen(selected ? QPen(brandInk(), 2.0) : QPen(cardEdge(), 1.0));
         p->setBrush(Qt::NoBrush);
         p->drawPath(shape);
         p->restore();
     }
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (e->type() == QEvent::MouseMove || e->type() == QEvent::Leave)
+        {
+            const QModelIndex at = e->type() == QEvent::MouseMove ? mView->indexAt(static_cast<QMouseEvent*>(e)->position().toPoint()) : QModelIndex();
+            if (QPersistentModelIndex(at) != mHover)
+            {
+                mHover = at;
+                mAnim.stop();
+                mT = 0;
+                if (at.isValid())
+                {
+                    mAnim.setStartValue(0.0);
+                    mAnim.setEndValue(1.0);
+                    mAnim.start();
+                }
+                mView->viewport()->update();
+            }
+        }
+        (void)obj;
+        return false;
+    }
+
+private:
+    QAbstractItemView* mView;
+    QPersistentModelIndex mHover;
+    QVariantAnimation mAnim;
+    qreal mT = 0;
 };
 
-/** A recent scene in two lines: name and format on top, folder and age under it. */
+/** A recent scene: its thumbnail, then the name and format over the folder and age. */
 class RecentRow : public QStyledItemDelegate
 {
 public:
-    static constexpr int kHeight = 46;
+    static constexpr int kHeight = 56;
+    static constexpr QSize kThumb{64, 36};
 
     using QStyledItemDelegate::QStyledItemDelegate;
 
@@ -213,29 +376,37 @@ public:
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
         const QRect r = opt.rect.adjusted(0, 1, 0, -1);
-        const QRect text = r.adjusted(10, 5, -10, -5);
         if (index.data(kPathRole).toString().isEmpty())
         {
             p->setPen(themeColor("dimText"));
-            p->drawText(text, Qt::AlignLeft | Qt::AlignVCenter, index.data(Qt::DisplayRole).toString());
+            p->drawText(r.adjusted(10, 0, -10, 0), Qt::AlignLeft | Qt::AlignVCenter, index.data(Qt::DisplayRole).toString());
             p->restore();
             return;
         }
         const bool selected = opt.state & QStyle::State_Selected, hover = opt.state & QStyle::State_MouseOver;
         if (selected || hover)
         {
-            QColor fill = themeColor(selected ? "highlight" : "hover");
-            if (!selected)
-                fill.setAlphaF(0.3f);
             p->setPen(Qt::NoPen);
-            p->setBrush(fill);
-            p->drawRoundedRect(QRectF(r), 4, 4);
+            p->setBrush(themeColor(selected ? "hover" : "base"));
+            p->drawRoundedRect(QRectF(r), kCardRadius, kCardRadius);
         }
-        const QColor main = themeColor(selected ? "highlightText" : "text");
-        QColor dim = themeColor(selected ? "highlightText" : "dimText");
-        if (selected)
-            dim.setAlphaF(0.75f);
 
+        const QRect thumb(r.left() + 6, r.center().y() - kThumb.height() / 2 + 1, kThumb.width(), kThumb.height());
+        const QPixmap pix = index.data(kThumbRole).value<QPixmap>();
+        if (pix.isNull())
+        {
+            p->setPen(Qt::NoPen);
+            p->setBrush(themeColor("altBase"));
+            p->drawRoundedRect(QRectF(thumb), 4, 4);
+            const int s = 16;
+            icon("cube").paint(p, QRect(thumb.center().x() - s / 2 + 1, thumb.center().y() - s / 2 + 1, s, s), Qt::AlignCenter, QIcon::Disabled);
+        }
+        else
+            p->drawPixmap(thumb.topLeft(), roundedThumb(pix, kThumb, 4, p->device()->devicePixelRatioF()));
+
+        const QRect text = r.adjusted(thumb.right() - r.left() + 12, 9, -10, -9);
+        const QColor main = themeColor(selected ? "brightText" : "text");
+        const QColor dim = themeColor("dimText");
         const int half = text.height() / 2;
         const QRect top(text.left(), text.top(), text.width(), half);
         const QRect bottom(text.left(), text.top() + half, text.width(), text.height() - half);
@@ -249,9 +420,10 @@ public:
             const QFontMetrics sm(smallFont);
             badgeWidth = sm.horizontalAdvance(format) + 10;
             const QRectF pill(top.right() - badgeWidth, top.center().y() - (sm.height() + 2) / 2.0, badgeWidth, sm.height() + 2);
-            p->setPen(QPen(dim, 1.0));
-            p->setBrush(Qt::NoBrush);
-            p->drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+            p->setPen(Qt::NoPen);
+            p->setBrush(themeColor("altBase"));
+            p->drawRoundedRect(pill, 3, 3);
+            p->setPen(dim);
             p->setFont(smallFont);
             p->drawText(pill, Qt::AlignCenter, format);
             badgeWidth += 8;
@@ -266,87 +438,37 @@ public:
         p->setPen(dim);
         p->drawText(bottom, Qt::AlignRight | Qt::AlignVCenter, age);
         p->drawText(bottom.adjusted(0, 0, -ageWidth, 0), Qt::AlignLeft | Qt::AlignVCenter,
-                    fm.elidedText(index.data(kFolderRole).toString(), Qt::ElideMiddle, bottom.width() - ageWidth));
+                    fm.elidedText(index.data(kFolderRole).toString(), Qt::ElideLeft, bottom.width() - ageWidth));
         p->restore();
     }
 };
 
-/** The examples grid: each wheel notch glides one row, landing on a row boundary, at most two rows ahead of the view. */
-class WholeRowList : public QListWidget
+/** One group's cards: as tall as its cards, so the welcome column scrolls the groups as one. */
+class ExampleGroupList : public QListWidget
 {
 public:
-    explicit WholeRowList(QWidget* parent) : QListWidget(parent)
-    {
-        mGlide.setDuration(160);
-        mGlide.setEasingCurve(QEasingCurve::OutCubic);
-        QObject::connect(&mGlide, &QVariantAnimation::valueChanged, this,
-                         [this](const QVariant& v) { verticalScrollBar()->setValue(v.toInt()); });
-    }
+    using QListWidget::QListWidget;
 
 protected:
-    void updateGeometries() override
-    {
-        QListWidget::updateGeometries();
-        verticalScrollBar()->setSingleStep(std::max(1, gridSize().height() / 3));
-    }
-
-    void wheelEvent(QWheelEvent* e) override
-    {
-        if (e->modifiers() != Qt::NoModifier || e->angleDelta().y() == 0)
-            return QListWidget::wheelEvent(e);
-        e->accept();
-        QScrollBar* bar = verticalScrollBar();
-        const int row = std::max(1, gridSize().height());
-        if (mGlide.state() != QAbstractAnimation::Running)
-            mTarget = bar->value();
-        // Touchpads and free-spinning wheels send fractions of a notch; a row moves only per whole notch.
-        if ((mNotches < 0) != (e->angleDelta().y() < 0))
-            mNotches = 0;
-        mNotches += e->angleDelta().y();
-        const int steps = mNotches / 120;
-        if (steps == 0)
-            return;
-        mNotches -= steps * 120;
-        const int shown = int(std::lround(double(bar->value()) / row));
-        const int next = std::clamp(int(std::lround(double(mTarget) / row)) - steps, shown - 2, shown + 2);
-        const int target = std::clamp(next * row, bar->minimum(), bar->maximum());
-        if (target == mTarget)
-            return;
-        mTarget = target;
-        mGlide.stop();
-        mGlide.setStartValue(bar->value());
-        mGlide.setEndValue(target);
-        mGlide.start();
-    }
-
-private:
-    QVariantAnimation mGlide;
-    int mTarget = 0;
-    int mNotches = 0;
+    void wheelEvent(QWheelEvent* e) override { e->ignore(); }
 };
 
-/** Holds the examples list at a whole number of rows, so a card is never cut off at the bottom edge. */
-class WholeRows : public QWidget
-{
-public:
-    WholeRows(QListWidget* list, QWidget* parent) : QWidget(parent), mList(list) { mList->setParent(this); }
-
-protected:
-    void resizeEvent(QResizeEvent*) override
-    {
-        const int row = std::max(1, mList->gridSize().height());
-        const int frame = 2 * mList->frameWidth();
-        const int rows = std::max(1, (height() - frame) / row);
-        mList->setGeometry(0, 0, width(), std::min(height(), rows * row + frame));
-    }
-
-private:
-    QListWidget* mList;
-};
+/** The welcome column's groups, in the order they show: the id samples name as their category, and the header. */
+constexpr std::pair<const char*, const char*> kExampleGroups[] = {{"assets", "Assets"}, {"scenes", "Scenes"}, {"captures", "Captures"}, {"features", "Features"}};
+constexpr const char* kCollapsedGroupsPref = "/welcomeCollapsedGroups";
 
 QString qpath(const fs::path& p)
 {
     return QString::fromStdWString(p.wstring());
+}
+
+/** The last two folders of a path, enough to tell scenes apart; the full path is in the row's tooltip. */
+QString shortFolder(const fs::path& dir)
+{
+    const fs::path parent = dir.parent_path();
+    if (dir.filename().empty() || parent.filename().empty())
+        return qpath(dir);
+    return qpath(parent.filename()) + "/" + qpath(dir.filename());
 }
 
 QString when(int64_t unixSeconds)
@@ -381,6 +503,8 @@ QString historyKindLabel(history::Kind k)
         return "Autosave";
     case history::Kind::Emergency:
         return "Emergency save";
+    case history::Kind::Unsaved:
+        return "Unsaved";
     case history::Kind::Backup:
         return "Backup";
     case history::Kind::Increment:
@@ -572,141 +696,128 @@ void RecoveryDialog::finish(Choice c)
 namespace
 {
 constexpr int kRecentWidth = 320;
+/** The locale's long date without the weekday, which the cards have no room for. */
+QString cardDate(const QDate& d)
+{
+    static const QRegularExpression weekday(R"(dddd[,.]?\s*)");
+    return QLocale().toString(d, QLocale().dateFormat(QLocale::LongFormat).remove(weekday));
+}
+
 /** News, the showcase and the changelog share this column width. */
 constexpr int kMiddleWidth = 520;
 constexpr QSize kShowcaseSize{kMiddleWidth, 190};
+/** News items shown at once; the arrows step a page at a time. */
+constexpr size_t kNewsPage = 2;
 
-/** The Essentials link: a solid accent button, the one coloured control on the welcome page. */
-class EssentialsButton : public QPushButton
+/** The Essentials link: a card at the top of the middle column, beside the support card. */
+QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr);
+
+class EssentialsCard : public QFrame
 {
 public:
-    explicit EssentialsButton(QWidget* parent) : QPushButton(parent)
+    EssentialsCard(std::function<void()> open, QWidget* parent) : QFrame(parent), mOpen(std::move(open))
     {
-        setObjectName("startupEssentials");
+        setObjectName("essentialsCard");
         setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::NoFocus);
-        QColor lead = themeColor("highlightText");
-        lead.setAlphaF(0.75f);
-        setStyleSheet(QString("QLabel { background: transparent; color: %1; }"
-                              "QLabel#essentialsLead { font-size: 9pt; color: %2; }"
-                              "QLabel#essentialsAction { font-size: 12pt; font-weight: 600; }")
-                          .arg(themeColor("highlightText").name(), lead.name(QColor::HexArgb)));
-        auto* text = new QVBoxLayout(this);
-        text->setContentsMargins(20, 9, 20, 10);
-        text->setSpacing(0);
-        for (auto [label, name] : {std::pair{"New to Lila?", "essentialsLead"}, std::pair{"Read the Essentials  →", "essentialsAction"}})
-        {
-            auto* l = new QLabel(QString::fromUtf8(label), this);
-            l->setObjectName(name);
-            l->setAttribute(Qt::WA_TransparentForMouseEvents);
-            text->addWidget(l);
-        }
-        setMinimumSize(text->sizeHint().expandedTo(QSize(240, 0)));
+        setToolTip("Open the Essentials: the first things to learn in Lila");
+        auto* row = new QHBoxLayout(this);
+        row->setContentsMargins(14, 12, 14, 12);
+        row->setSpacing(12);
+        auto* book = new QLabel(this);
+        book->setPixmap(tintedIcon("book", brandInk(), 22, devicePixelRatioF()));
+        row->addWidget(book);
+        auto* text = new QVBoxLayout;
+        text->setSpacing(1);
+        auto* lead = new QLabel("New to Lila?", this);
+        lead->setObjectName("newsMeta");
+        auto* action = new QLabel("Read the Essentials", this);
+        action->setObjectName("newsTitle");
+        text->addWidget(lead);
+        text->addWidget(action);
+        row->addLayout(text, 1);
+        auto* arrow = new QLabel(this);
+        arrow->setPixmap(tintedIcon("arrow-right", brandInk(), 16, devicePixelRatioF()));
+        row->addWidget(arrow);
     }
 
 protected:
-    void enterEvent(QEnterEvent* e) override
+    void mousePressEvent(QMouseEvent* e) override
     {
-        QPushButton::enterEvent(e);
-        update();
-    }
-
-    void leaveEvent(QEvent* e) override
-    {
-        QPushButton::leaveEvent(e);
-        update();
-    }
-
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QColor fill = themeColor("highlight");
-        if (isDown())
-            fill = fill.darker(115);
-        else if (underMouse())
-            fill = fill.lighter(115);
-        QPainterPath shape;
-        shape.addRoundedRect(QRectF(rect()), 6, 6);
-        p.fillPath(shape, fill);
-    }
-};
-
-QFrame* makeSupportCard(QWidget* parent);
-
-/** A light that runs once round the target's rounded border after delayMs, then removes itself. */
-class BorderSweep : public QWidget
-{
-public:
-    BorderSweep(QWidget* target, int delayMs, int durationMs, qreal radius) : QWidget(target), mRadius(radius)
-    {
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        setAttribute(Qt::WA_NoSystemBackground);
-        setGeometry(target->rect());
-        mAnim.setStartValue(0.0);
-        mAnim.setEndValue(1.0);
-        mAnim.setDuration(durationMs);
-        mAnim.setEasingCurve(QEasingCurve::InOutSine);
-        connect(&mAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
-            mT = v.toReal();
-            update();
-        });
-        connect(&mAnim, &QVariantAnimation::finished, this, &QObject::deleteLater);
-        QTimer::singleShot(delayMs, this, [this] { mAnim.start(); });
-        raise();
-        show();
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        if (mT <= 0)
-            return;
-        constexpr qreal kTail = 0.4;
-        constexpr int kSteps = 48;
-        QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), mRadius, mRadius);
-        // The head runs past the end so the tail follows it all the way round and out.
-        const qreal head = mT * (1 + kTail);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QColor c = themeColor("brightText");
-        for (int i = 0; i < kSteps; ++i)
-        {
-            const qreal a = std::min(head - kTail * i / kSteps, 1.0), b = std::max(head - kTail * (i + 1) / kSteps, 0.0);
-            if (a <= b)
-                continue;
-            const qreal fall = std::pow(1.0 - qreal(i) / kSteps, 1.6);
-            const QLineF seg(path.pointAtPercent(b), path.pointAtPercent(a));
-            c.setAlphaF(float(0.25 * fall));
-            p.setPen(QPen(c, 4, Qt::SolidLine, Qt::FlatCap));
-            p.drawLine(seg);
-            c.setAlphaF(float(0.9 * fall));
-            p.setPen(QPen(c, 1.5, Qt::SolidLine, Qt::FlatCap));
-            p.drawLine(seg);
-        }
+        if (e->button() == Qt::LeftButton && mOpen)
+            mOpen();
     }
 
 private:
-    QVariantAnimation mAnim;
-    qreal mRadius;
-    qreal mT = 0;
+    std::function<void()> mOpen;
 };
 
 /**
- * The welcome page's title row: the app icon and name on the left, the support card, Essentials button and close button
- * on the right.
+ * The welcome page's Learn strip: up to three lessons, one in progress first, each with Start or Resume. Null when no
+ * lesson is installed.
  */
-QWidget* makeWelcomeHeader(QWidget* parent, QPushButton*& essentials, QToolButton*& close)
+QWidget* makeLearnStrip(QWidget* parent, int width, std::function<void(const std::string&, bool)> start)
+{
+    std::vector<const learn::Lesson*> lessons = learn::library::all();
+    if (lessons.empty())
+        return nullptr;
+    std::ranges::stable_sort(lessons, [](const learn::Lesson* a, const learn::Lesson* b) {
+        auto rank = [](const learn::Lesson* l) {
+            if (learn::progress::started(l->id) && !learn::progress::finished(l->id))
+                return 0;
+            return l->id == apprentice::kFirstLesson ? 1 : 2;
+        };
+        return rank(a) < rank(b);
+    });
+    auto* strip = new QWidget(parent);
+    auto* v = new QVBoxLayout(strip);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(4);
+    for (size_t i = 0; i < lessons.size() && i < 3; ++i)
+    {
+        const learn::Lesson& l = *lessons[i];
+        const bool started = learn::progress::started(l.id), finished = learn::progress::finished(l.id);
+        auto* row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto* text = new QVBoxLayout;
+        text->setSpacing(0);
+        auto* title = new QLabel(QString::fromStdString(l.title), strip);
+        title->setObjectName("newsTitle");
+        text->addWidget(title);
+        QString meta = l.minutes > 0 ? QString("About %1 min").arg(l.minutes) : QString();
+        if (started && !finished)
+            meta = QString("%1 of %2 steps done").arg(learn::progress::stepsDone(l)).arg(l.stepCount());
+        else if (finished)
+            meta = "Finished";
+        auto* metaLabel = new QLabel(meta, strip);
+        metaLabel->setObjectName("newsMeta");
+        text->addWidget(metaLabel);
+        row->addLayout(text, 1);
+        const bool resume = started && !finished;
+        auto* go = new QPushButton(resume ? "Resume" : "Start", strip);
+        go->setCursor(Qt::PointingHandCursor);
+        const std::string id = l.id;
+        QObject::connect(go, &QPushButton::clicked, strip, [start, id, resume] { start(id, resume); });
+        row->addWidget(go);
+        v->addLayout(row);
+    }
+    strip->setFixedWidth(width);
+    return strip;
+}
+
+/**
+ * The welcome page's title row: the app icon, name, stage and roadmap link on the left; New Scene, Open and close on the
+ * right, so starting work is the first thing on the page.
+ */
+QWidget* makeWelcomeHeader(QWidget* parent, QPushButton* newScene, QPushButton* browse, QPushButton* lesson, QToolButton*& close)
 {
     auto* header = new QWidget(parent);
     auto* row = new QHBoxLayout(header);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(12);
     auto* icon = new QLabel(header);
-    icon->setPixmap(qApp->windowIcon().pixmap(QSize(40, 40), header->devicePixelRatioF()));
+    icon->setPixmap(qApp->windowIcon().pixmap(QSize(32, 32), header->devicePixelRatioF()));
     row->addWidget(icon);
-    auto* title = new QLabel("Welcome to Lila", header);
+    auto* title = new QLabel("Lila", header);
     title->setObjectName("startupWelcome");
     row->addWidget(title);
     auto* stage = new QLabel("Alpha", header);
@@ -718,20 +829,43 @@ QWidget* makeWelcomeHeader(QWidget* parent, QPushButton*& essentials, QToolButto
     ready->setToolTip("Opens the roadmap: what is ready for feedback, what is in development and what is planned.");
     QObject::connect(ready, &QPushButton::clicked, ready, [] { featureStatus::openRoadmap(); });
     row->addWidget(ready, 0, Qt::AlignVCenter);
-    row->addStretch(1);
-    essentials = new EssentialsButton(header);
-    if (QFrame* support = makeSupportCard(header))
+    if (apprentice::firstLessonInstalled())
     {
-        support->setFixedHeight(essentials->minimumHeight());
-        row->addWidget(support);
+        auto* start = new QPushButton(QString::fromUtf8("Getting started  →"), header);
+        start->setObjectName("welcomeRoadmap");
+        start->setCursor(Qt::PointingHandCursor);
+        start->setToolTip("How do you want to start: a lesson, a sample scene or an empty scene, and whose keys to use.");
+        QObject::connect(start, &QPushButton::clicked, start, [start] {
+            if (QWidget* page = start->window())
+                page->close();
+            actions::run("help.apprentice.startPage");
+        });
+        row->addWidget(start, 0, Qt::AlignVCenter);
     }
-    row->addWidget(essentials);
+    row->addStretch(1);
+    newScene->setObjectName("welcomePrimary");
+    for (QPushButton* b : {newScene, browse})
+    {
+        b->setMinimumSize(120, 34);
+        b->setCursor(Qt::PointingHandCursor);
+    }
+    browse->setObjectName("welcomeOpen");
+    if (lesson)
+    {
+        lesson->setObjectName("welcomeOpen");
+        lesson->setMinimumSize(120, 34);
+        lesson->setCursor(Qt::PointingHandCursor);
+        row->addWidget(lesson);
+    }
+    row->addWidget(browse);
+    row->addWidget(newScene);
+    row->addSpacing(4);
     close = new QToolButton(header);
     close->setObjectName("welcomeClose");
     close->setIcon(ui::icon("x"));
     close->setAutoRaise(true);
     close->setToolTip("Close (Esc)");
-    row->addWidget(close, 0, Qt::AlignTop);
+    row->addWidget(close, 0, Qt::AlignVCenter);
     return header;
 }
 
@@ -757,10 +891,7 @@ public:
         auto* row = new QHBoxLayout(this);
         row->setContentsMargins(1, 1, 16, 1);
         row->setSpacing(16);
-        auto* banner = new QLabel(this);
-        banner->setFixedSize(kBanner);
-        banner->setPixmap(roundedThumb(QPixmap(news::imageFile(item)), kBanner, kCardRadius - 1, devicePixelRatioF()));
-        row->addWidget(banner, 0, Qt::AlignTop);
+        row->addWidget(new ZoomImage(QPixmap(news::imageFile(item)), kBanner, kCardRadius - 1, this), 0, Qt::AlignTop);
         mText = new QVBoxLayout;
         mText->setContentsMargins(0, 12, 0, 12);
         mText->setSpacing(3);
@@ -771,7 +902,7 @@ public:
         if (auto it = kTags.find(item.type); it != kTags.end())
             meta << it->second;
         if (!item.date.empty())
-            meta << QLocale().toString(QDate::fromString(QString::fromStdString(item.date), Qt::ISODate), QLocale::LongFormat);
+            meta << cardDate(QDate::fromString(QString::fromStdString(item.date), Qt::ISODate));
         if (!item.author.empty())
             meta << QString::fromStdString(item.author);
         auto* top = new QHBoxLayout;
@@ -855,6 +986,7 @@ public:
             setToolTip(QString::fromStdString(item.body));
         if (!mUrl.isEmpty())
             setCursor(Qt::PointingHandCursor);
+        mHover = new HoverEase(this, this);
     }
 
 protected:
@@ -868,7 +1000,7 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.drawPixmap(0, 0, roundedThumb(mArt, size(), kCardRadius, devicePixelRatioF()));
+        drawZoomed(p, QRectF(rect()), mArt, kCardRadius, 1 + kHoverZoom * mHover->value());
 
         // A dark fade under the caption so white text reads over any art.
         QPainterPath shape;
@@ -904,25 +1036,30 @@ protected:
         p.drawText(text.adjusted(0, 0, 0, -sm.height() - 1), Qt::AlignLeft | Qt::AlignBottom,
                    p.fontMetrics().elidedText(mTitle, Qt::ElideRight, text.width()));
 
-        p.setPen(QPen(themeColor(underMouse() ? "hover" : "border"), 1.0));
+        p.setPen(QPen(cardEdge(), 1.0));
         p.setBrush(Qt::NoBrush);
         p.drawPath(shape);
     }
 
 private:
+    HoverEase* mHover = nullptr;
     QPixmap mArt;
     QString mTitle;
     QString mBy;
     QString mUrl;
 };
 
-/** The newest changelog section: version, date and its first few changes; a click opens the full changelog. */
+/**
+ * The newest changelog sections under one heading: each release's version and date over its first changes, kShown
+ * changes in all so a hotfix with one line still fills the card. A click opens the full changelog.
+ */
 class ChangelogCard : public QFrame
 {
 public:
-    static constexpr int kShown = 4;
+    static constexpr int kShown = 5;
 
-    ChangelogCard(const news::Release& release, std::function<void()> open, QWidget* parent) : QFrame(parent), mOpen(std::move(open))
+    ChangelogCard(const std::vector<news::Release>& releases, std::function<void()> open, QWidget* parent)
+        : QFrame(parent), mOpen(std::move(open))
     {
         setObjectName("newsCard");
         setCursor(Qt::PointingHandCursor);
@@ -930,31 +1067,43 @@ public:
         auto* column = new QVBoxLayout(this);
         column->setContentsMargins(16, 12, 16, 12);
         column->setSpacing(4);
-
-        auto* top = new QHBoxLayout;
         auto* title = new QLabel("What's New", this);
         title->setObjectName("newsTitle");
-        top->addWidget(title);
-        top->addStretch(1);
-        QStringList meta{QString::fromStdString(release.version)};
-        if (const QDate d = QDate::fromString(QString::fromStdString(release.date), Qt::ISODate); d.isValid())
-            meta << QLocale().toString(d, QLocale::LongFormat);
-        auto* metaLabel = new QLabel(meta.join("  ·  "), this);
-        metaLabel->setObjectName("newsMeta");
-        top->addWidget(metaLabel);
-        column->addLayout(top);
-        column->addSpacing(2);
+        column->addWidget(title);
 
-        const int shown = std::min(int(release.changes.size()), kShown);
-        for (int i = 0; i < shown; ++i)
+        // Changes are one line each, so the card's height is known before it is laid out.
+        const int lineWidth = kMiddleWidth - 32;
+        int left = kShown, more = 0;
+        for (const news::Release& release : releases)
         {
-            auto* line = new QLabel(QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)]), this);
-            line->setObjectName("newsBody");
-            line->setWordWrap(true);
-            column->addWidget(line);
+            const int shown = std::min(int(release.changes.size()), left);
+            if (shown == 0)
+            {
+                more += int(release.changes.size());
+                continue;
+            }
+            column->addSpacing(4);
+            QStringList meta{QString::fromStdString(release.version)};
+            if (const QDate d = QDate::fromString(QString::fromStdString(release.date), Qt::ISODate); d.isValid())
+                meta << cardDate(d);
+            auto* metaLabel = new QLabel(meta.join("  ·  "), this);
+            metaLabel->setObjectName("newsMeta");
+            column->addWidget(metaLabel);
+            for (int i = 0; i < shown; ++i)
+            {
+                const QString text = QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)]);
+                auto* line = new QLabel(this);
+                line->setObjectName("newsBody");
+                const QString elided = line->fontMetrics().elidedText(text, Qt::ElideRight, lineWidth);
+                line->setText(elided);
+                if (elided != text)
+                    line->setToolTip(QString::fromStdString(release.changes[size_t(i)]));
+                column->addWidget(line);
+            }
+            left -= shown;
+            more += int(release.changes.size()) - shown;
         }
         column->addSpacing(4);
-        const int more = int(release.changes.size()) - shown;
         auto* footer = new QLabel(more > 0 ? QString::fromUtf8("%1 more  ·  Full changelog  →").arg(more) : QString::fromUtf8("Full changelog  →"), this);
         footer->setObjectName("changelogLink");
         column->addWidget(footer);
@@ -971,8 +1120,8 @@ private:
     std::function<void()> mOpen;
 };
 
-/** The newest release in the docs' changelog page, or an empty one when the docs have no changelog yet. */
-news::Release latestChangelogRelease()
+/** The newest releases in the docs' changelog page, or none when the docs have no changelog yet. */
+std::vector<news::Release> latestChangelogReleases()
 {
     const std::optional<docs::Root> root = docs::currentRoot();
     if (!root)
@@ -980,7 +1129,43 @@ news::Release latestChangelogRelease()
     QFile f(QString::fromStdWString((root->dir / "docs" / "changelog.md").wstring()));
     if (!f.open(QIODevice::ReadOnly))
         return {};
-    return news::latestRelease(f.readAll().toStdString());
+    return news::latestReleases(f.readAll().toStdString(), 3);
+}
+
+/** The docs' changelog page in a window over the welcome page, which stays open under it. */
+void showChangelog(QWidget* over)
+{
+    const std::optional<docs::Root> root = docs::currentRoot();
+    if (!root)
+        return docs::open("changelog");
+    QFile f(QString::fromStdWString((root->dir / "docs" / "changelog.md").wstring()));
+    if (!f.open(QIODevice::ReadOnly))
+        return docs::open("changelog");
+
+    auto* dialog = new QDialog(over);
+    dialog->setWindowTitle("Changelog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    // Modal, so Esc closes this window rather than the welcome page under it.
+    dialog->setWindowModality(Qt::WindowModal);
+    auto* layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* text = new QTextBrowser(dialog);
+    text->setFrameShape(QFrame::NoFrame);
+    text->setOpenLinks(false);
+    text->document()->setDocumentMargin(24);
+    text->setMarkdown(QString::fromUtf8(f.readAll()));
+    // Pages of the docs open in the browser, so the welcome page and this window stay as they are.
+    QObject::connect(text, &QTextBrowser::anchorClicked, dialog, [](const QUrl& url) {
+        if (url.scheme().startsWith("http"))
+            QDesktopServices::openUrl(url);
+        else
+            docs::openInBrowser(QString(url.path()).remove(QRegularExpression(R"(\.md$)")).toStdString() +
+                                (url.hasFragment() ? "?id=" + url.fragment().toStdString() : std::string()));
+    });
+    layout->addWidget(text);
+    dialog->resize(640, std::min(760, over->height() - 80));
+    dialog->move(over->geometry().center() - QPoint(dialog->width() / 2, dialog->height() / 2));
+    dialog->show();
 }
 
 /** A tabler icon drawn in a theme colour other than the icon tint, at size logical pixels. */
@@ -999,24 +1184,29 @@ QPixmap tintedIcon(const QString& name, const QColor& color, int size, qreal dpr
     return pm;
 }
 
-/** The donation card in the welcome header, beside Essentials. Null in the Steam build: Valve allows no off-Steam donation links there. */
+/**
+ * The donation card at the top of the middle column, beside Essentials. Null in the Steam build: Valve allows no off-Steam
+ * donation links there.
+ */
 QFrame* makeSupportCard(QWidget* parent)
 {
-    if (telemetry::installChannel(paths::executableDir()) == "steam")
-        return nullptr;
+    // if (telemetry::installChannel(paths::executableDir()) == "steam")
+    //     return nullptr;
     auto* card = new QFrame(parent);
     card->setObjectName("supportCard");
-    auto* layout = new QHBoxLayout(card);
-    layout->setContentsMargins(14, 0, 14, 0);
-    layout->setSpacing(8);
+    auto* column = new QVBoxLayout(card);
+    column->setContentsMargins(14, 12, 14, 14);
+    column->setSpacing(10);
 
+    auto* lead = new QHBoxLayout;
+    lead->setSpacing(8);
     auto* heart = new QLabel(card);
-    heart->setPixmap(tintedIcon("heart", themeColor("accent"), 16, card->devicePixelRatioF()));
-    layout->addWidget(heart, 0, Qt::AlignVCenter);
+    heart->setPixmap(tintedIcon("heart", QColor(0xf0, 0x5a, 0x7e), 16, card->devicePixelRatioF()));
+    lead->addWidget(heart, 0, Qt::AlignVCenter);
     auto* pitch = new QLabel(QString("Lila is free. <span style=\"color: %1; font-weight: 600;\">Chip in?</span>").arg(themeColor("brightText").name()), card);
-    pitch->setObjectName("supportLead");
-    layout->addWidget(pitch, 0, Qt::AlignVCenter);
-    layout->addSpacing(8);
+    pitch->setObjectName("newsMeta");
+    lead->addWidget(pitch, 1, Qt::AlignVCenter);
+    column->addLayout(lead);
 
     struct Link
     {
@@ -1025,18 +1215,17 @@ QFrame* makeSupportCard(QWidget* parent)
         const char* url;
         const char* tip;
     };
-    std::vector<Link> links = {
+    const Link links[] = {
         {"coffee", "Ko-fi", "https://ko-fi.com/jaredtaylor", "One-off or monthly donation on Ko-fi"},
         {"brand-github", "Sponsors", "https://github.com/sponsors/Vaei/", "One-off or monthly sponsorship on GitHub Sponsors"},
         {"brand-steam", "Steam", "https://store.steampowered.com/app/5520720/", "Buy Lila on Steam: adds achievements that teach you what's new"},
     };
-
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(6);
-    buttons->setAlignment(Qt::AlignVCenter);
     for (const Link& l : links)
     {
         auto* b = new QPushButton(icon(l.icon), l.label, card);
+        b->setObjectName("supportLink");
         b->setFixedHeight(30);
         b->setToolTip(QString("%1\n%2").arg(l.tip, l.url));
         b->setCursor(Qt::PointingHandCursor);
@@ -1044,7 +1233,7 @@ QFrame* makeSupportCard(QWidget* parent)
         QObject::connect(b, &QPushButton::clicked, b, [url] { QDesktopServices::openUrl(url); });
         buttons->addWidget(b, 1);
     }
-    layout->addLayout(buttons);
+    column->addLayout(buttons);
     return card;
 }
 
@@ -1078,8 +1267,11 @@ QLabel* makeMadePossibleBy(QWidget* dialog)
 
 QLabel* makeHeading(QWidget* parent, const QString& text)
 {
-    auto* heading = new QLabel(text, parent);
+    auto* heading = new QLabel(text.toUpper(), parent);
     heading->setObjectName("startupHeading");
+    QFont f = heading->font();
+    f.setLetterSpacing(QFont::AbsoluteSpacing, 0.8);
+    heading->setFont(f);
     return heading;
 }
 
@@ -1091,27 +1283,66 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
     // A tool window rather than a popup: popups close whenever the app loses focus.
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
     setAttribute(Qt::WA_DeleteOnClose);
-    setStyleSheet(QString("QDialog#startupDialog { background: %1; border: 1px solid %2; }"
-                          "QLabel#startupTitle { color: %3; font-size: 13pt; }"
-                          "QLabel#startupWelcome { color: %4; font-size: 18pt; font-weight: 600; }"
-                          "QLabel#startupHeading { color: %5; font-size: 10pt; font-weight: 600; }"
-                          "QFrame#newsCard { background: %6; border: 1px solid %2; border-radius: 6px; }"
-                          "QFrame#newsCard:hover { border-color: %7; }"
-                          "QLabel#newsMeta, QLabel#newsBody { color: %5; }"
-                          "QLabel#newsTitle { color: %4; font-size: 11pt; font-weight: 600; }"
-                          "QLabel#newsFresh { color: %8; font-weight: 600; }"
-                          "QLabel#changelogLink { color: %4; font-weight: 600; }"
-                          "QLabel#welcomeStage { color: %5; border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-weight: 600; }"
-                          "QPushButton#welcomeRoadmap { color: %4; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }"
-                          "QPushButton#welcomeRoadmap:hover { text-decoration: underline; }"
-                          "QFrame#supportCard { background: %6; border: 1px solid %2; border-radius: 6px; }"
-                          "QLabel#supportLead { color: %5; font-size: 10pt; }"
-                          "QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }")
-                      .arg(themeColor("window").name(), themeColor("border").name(), themeColor("text").name(), themeColor("brightText").name(),
-                           themeColor("dimText").name(), themeColor("base").name(), themeColor("hover").name(), themeColor("accent").name()));
+    // The sheet is built from the current theme's colours, so the grey remapping must not theme it again.
+    setProperty("lilaRawColors", true);
+    auto rgba = [](QColor c, qreal alpha) {
+        c.setAlphaF(float(alpha));
+        return QString("rgba(%1, %2, %3, %4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
+    };
+    const bool light = lightTheme();
+    QString sheet = R"(
+        QDialog#startupDialog { background: $canvas; }
+        QLabel#startupTitle { color: $text; font-size: 13pt; }
+        QLabel#startupWelcome { color: $bright; font-size: 18pt; font-weight: 700; }
+        QLabel#startupHeading { color: $dim; font-size: 8pt; font-weight: 700; }
+        QFrame#newsCard, QFrame#supportCard { background: $card; border: 1px solid $edge; border-radius: 8px; }
+        QFrame#newsCard:hover { background: $raised; }
+        QFrame#essentialsCard { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 $brandSoft, stop: 1 $card);
+                                border: 1px solid $brandLine; border-radius: 8px; }
+        QFrame#essentialsCard:hover { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 $brandLine, stop: 1 $raised); }
+        QLabel#newsMeta, QLabel#newsBody { color: $dim; background: transparent; border: none; }
+        QLabel#newsTitle { color: $bright; font-size: 11pt; font-weight: 600; background: transparent; border: none; }
+        QLabel#newsFresh { color: $ink; font-weight: 700; }
+        QLabel#changelogLink { color: $bright; font-weight: 600; }
+        QLabel#welcomeStage { color: $ink; background: $brandSoft; border-radius: 4px; padding: 2px 7px; font-weight: 700; }
+        QPushButton#welcomeRoadmap { color: $dim; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }
+        QPushButton#welcomeRoadmap:hover { color: $bright; }
+        QPushButton#welcomePrimary { background: $brand; color: #ffffff; font-weight: 600; border: none; border-radius: 6px; }
+        QPushButton#welcomePrimary:hover { background: $brandHover; }
+        QPushButton#welcomePrimary:pressed { background: $brandDown; }
+        QPushButton#welcomeOpen { background: $card; border: 1px solid $edge; border-radius: 6px; }
+        QPushButton#welcomeOpen:hover { background: $raised; }
+        QPushButton#supportLink { background: $raised; padding: 4px 6px; border: none; border-radius: 6px; }
+        QPushButton#supportLink:hover { background: $brandSoft; color: $bright; }
+        QTreeWidget#startupRecent, QListWidget#welcomeExamples { activate-on-singleclick: 1; }
+        QScrollArea#welcomeExamplesArea, QWidget#welcomeExampleGroups { background: transparent; }
+    )";
+    // Longest names first, so $brand never replaces the start of $brandSoft.
+    const std::pair<const char*, QString> vars[] = {
+        {"$brandHover", kBrand.lighter(112).name()},
+        {"$brandDown", kBrand.darker(112).name()},
+        {"$brandSoft", rgba(kBrand, light ? 0.12 : 0.22)},
+        {"$brandLine", rgba(kBrand, light ? 0.35 : 0.5)},
+        {"$canvas", themeColor("chrome").name()},
+        {"$raised", themeColor("hover").name()},
+        {"$bright", themeColor("brightText").name()},
+        {"$brand", kBrand.name()},
+        {"$card", themeColor("base").name()},
+        {"$edge", rgba(cardEdge(), cardEdge().alphaF())},
+        {"$text", themeColor("text").name()},
+        {"$dim", themeColor("dimText").name()},
+        {"$ink", brandInk().name()},
+    };
+    for (const auto& [name, value] : vars)
+        sheet.replace(name, value);
+    setStyleSheet(sheet);
+    const QColor primaryText(Qt::white);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(welcome ? 20 : 16, welcome ? 16 : 14, welcome ? 20 : 16, 12);
+    // The page keeps the size it is given; fitNews drops a news card rather than letting the cards grow the window.
+    if (welcome)
+        layout->setSizeConstraint(QLayout::SetNoConstraint);
 
     mList = makeRecentList(this);
     json recent = PrefStore::get().value("general", "/recentFiles", json::array());
@@ -1127,7 +1358,9 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         const int64_t modified = history::unixTime(p);
         auto* item = new QTreeWidgetItem(mList);
         item->setText(0, qpath(p.stem()));
-        item->setData(0, kFolderRole, qpath(p.parent_path()));
+        item->setData(0, kFolderRole, shortFolder(p.parent_path()));
+        if (const QString thumb = sceneThumbs::existing(p); !thumb.isEmpty())
+            item->setData(0, kThumbRole, QPixmap(thumb));
         // Only other formats get a badge; a .lila is the usual case.
         if (const QString format = qpath(p.extension()).mid(1).toUpper(); format != "LILA")
             item->setData(0, kFormatRole, format);
@@ -1148,39 +1381,49 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
     const char* showPref = welcome ? kShowWelcomePref : kShowRecentPref;
     auto* show = new QCheckBox(welcome ? "Show welcome at startup" : "Show on startup", this);
     show->setChecked(PrefStore::get().value<bool>("general", showPref, true));
-    connect(show, &QCheckBox::toggled, this, [showPref](bool on) { PrefStore::get().set("general", showPref, on); });
+    connect(show, &QCheckBox::toggled, this, [showPref, welcome](bool on) {
+        PrefStore::get().set("general", showPref, on);
+        if (welcome && !on)
+            telemetry::welcomeTurnedOff();
+    });
 
     if (welcome)
     {
-        QPushButton* essentials = nullptr;
         QToolButton* close = nullptr;
-        layout->addWidget(makeWelcomeHeader(this, essentials, close));
+        // The day-one lesson beside New Scene until it has been started once or passed over twice.
+        QPushButton* lesson = nullptr;
+        if (apprentice::welcomeOffersFirstLesson())
+        {
+            lesson = new QPushButton(icon("school"), "Make a Teddy Bear", this);
+            lesson->setToolTip("A guided lesson: model, unwrap and paint a toy teddy bear in your own scene, with each step checked as you go.");
+            apprentice::offered("welcome");
+            auto taken = std::make_shared<bool>(false);
+            connect(lesson, &QPushButton::clicked, this, [this, taken] {
+                if (mHooks.mayReplaceScene && !mHooks.mayReplaceScene())
+                    return;
+                *taken = apprentice::startLesson(apprentice::kFirstLesson, true, false);
+                reject();
+            });
+            connect(this, &QDialog::finished, this, [taken] {
+                if (!*taken)
+                    apprentice::welcomeOfferSkipped();
+            });
+        }
+        layout->addWidget(makeWelcomeHeader(this, newScene, browse, lesson, close));
+        newScene->setIcon(QIcon(tintedIcon("file-plus", primaryText, 16, devicePixelRatioF())));
         connect(close, &QToolButton::clicked, this, &QDialog::reject);
-        connect(essentials, &QPushButton::clicked, this, [this] {
-            reject();
-            docs::open("essentials");
-        });
-        layout->addSpacing(18);
+        layout->addSpacing(24);
 
         auto* body = new QHBoxLayout;
         body->setSpacing(24);
         layout->addLayout(body, 1);
 
-        // Starting or reopening a scene, the things done most, down the left.
+        // Reopening a scene, the thing done most, down the left.
         auto* left = new QWidget(this);
         left->setFixedWidth(kRecentWidth);
         auto* leftLayout = new QVBoxLayout(left);
         leftLayout->setContentsMargins(0, 0, 0, 0);
         leftLayout->setSpacing(8);
-        auto* actions = new QHBoxLayout;
-        actions->setSpacing(8);
-        for (QPushButton* b : {newScene, browse})
-        {
-            b->setMinimumHeight(34);
-            actions->addWidget(b, 1);
-        }
-        leftLayout->addLayout(actions);
-        leftLayout->addSpacing(14);
         leftLayout->addWidget(makeHeading(left, "Recent"));
         leftLayout->addWidget(mList, 1);
         body->addWidget(left);
@@ -1189,45 +1432,53 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         auto* middle = new QVBoxLayout;
         middle->setSpacing(12);
         body->addLayout(middle);
+        mMiddle = middle;
+        middle->addWidget(makeHeading(this, "News"));
+        // The two links we most want clicked, side by side above the news.
+        auto* asks = new QWidget(this);
+        asks->setFixedWidth(kMiddleWidth);
+        auto* asksRow = new QHBoxLayout(asks);
+        asksRow->setContentsMargins(0, 0, 0, 0);
+        asksRow->setSpacing(12);
+        asksRow->addWidget(new EssentialsCard([this] {
+            reject();
+            docs::open("essentials");
+        }, asks), 1);
+        if (QFrame* support = makeSupportCard(asks))
+            asksRow->addWidget(support, 1);
+        middle->addWidget(asks);
         mNews = new QWidget(this);
         mNews->setFixedWidth(kMiddleWidth);
         mNewsBand = new QVBoxLayout(mNews);
         mNewsBand->setContentsMargins(0, 0, 0, 0);
         mNewsBand->setSpacing(12);
         middle->addWidget(mNews);
-        if (const news::Release release = latestChangelogRelease(); !release.version.empty())
-            middle->addWidget(new ChangelogCard(release, [this] {
-                reject();
-                docs::open("changelog");
-            }, this));
+        if (const std::vector<news::Release> releases = latestChangelogReleases(); !releases.empty())
+            middle->addWidget(new ChangelogCard(releases, [this] { showChangelog(this); }, this));
         middle->addStretch(1);
 
         auto* right = new QVBoxLayout;
         right->setSpacing(8);
         body->addLayout(right);
+        if (QWidget* learn = lesson ? nullptr : makeLearnStrip(this, examplesWidth(1), [this](const std::string& id, bool resume) {
+                if (mHooks.mayReplaceScene && !mHooks.mayReplaceScene())
+                    return;
+                apprentice::startLesson(id, resume, false);
+                reject();
+            }))
+        {
+            right->addWidget(makeHeading(this, "Learn"));
+            right->addWidget(learn);
+            right->addSpacing(8);
+        }
         right->addWidget(makeHeading(this, "Examples"));
 
-        mExamples = new WholeRowList(this);
-        mExamples->setObjectName("welcomeExamples");
-        mExamples->setViewMode(QListView::IconMode);
-        mExamples->setResizeMode(QListView::Adjust);
-        mExamples->setMovement(QListView::Static);
-        mExamples->setWrapping(true);
-        mExamples->setUniformItemSizes(true);
-        mExamples->setSpacing(6);
-        mExamples->setGridSize(ExampleCard::kSize + QSize(12, 12));
-        mExamples->setFrameShape(QFrame::NoFrame);
-        mExamples->viewport()->setAutoFillBackground(false);
-        mExamples->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        mExamples->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        mExamples->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        mExamples->setMouseTracking(true);
-        mExamples->setItemDelegate(new ExampleCard(mExamples));
+        std::map<std::string, std::vector<QListWidgetItem*>> grouped;
         mSampleList = io::samples::list();
         for (size_t i = 0; i < mSampleList.size(); ++i)
         {
             const io::samples::Sample& x = mSampleList[i];
-            auto* item = new QListWidgetItem(mExamples);
+            auto* item = new QListWidgetItem;
             item->setText(QString::fromStdString(x.name));
             item->setData(kDescriptionRole, QString::fromStdString(x.description));
             item->setToolTip("<p>" + QString::fromStdString(x.description).toHtmlEscaped() + "</p><p>" +
@@ -1238,10 +1489,11 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
                 item->setData(kBadgeRole, "Download  " + QString::fromStdString(io::samples::formatSize(x.size)));
             if (!x.thumbnail.empty())
                 item->setData(Qt::DecorationRole, QPixmap(qpath(x.thumbnail)));
+            grouped[x.category].push_back(item);
         }
         for (const io::examples::Example& x : io::examples::list())
         {
-            auto* item = new QListWidgetItem(mExamples);
+            auto* item = new QListWidgetItem;
             item->setText(QString::fromStdString(x.name));
             item->setData(kDescriptionRole, QString::fromStdString(x.description));
             item->setToolTip("<p>" + QString::fromStdString(x.description).toHtmlEscaped() + "</p>");
@@ -1249,8 +1501,78 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
             if (!x.thumbnail.empty())
                 item->setData(Qt::DecorationRole, QPixmap(qpath(x.thumbnail)));
             mExampleList.push_back(x);
+            grouped["features"].push_back(item);
         }
-        auto* examplesArea = new WholeRows(mExamples, this);
+
+        // A collapsible group per kind of example; which are collapsed is kept between sessions.
+        auto* examplesArea = new QScrollArea(this);
+        examplesArea->setObjectName("welcomeExamplesArea");
+        examplesArea->setFrameShape(QFrame::NoFrame);
+        examplesArea->setWidgetResizable(true);
+        examplesArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        examplesArea->viewport()->setAutoFillBackground(false);
+        examplesArea->verticalScrollBar()->setSingleStep(ExampleCard::kSize.height() / 3);
+        auto* groups = new QWidget(examplesArea);
+        groups->setObjectName("welcomeExampleGroups");
+        auto* groupsLayout = new QVBoxLayout(groups);
+        groupsLayout->setContentsMargins(0, 0, 0, 0);
+        groupsLayout->setSpacing(2);
+        const json collapsed = PrefStore::get().value("general", kCollapsedGroupsPref, json::array());
+        for (const auto& [id, title] : kExampleGroups)
+        {
+            const std::vector<QListWidgetItem*>& items = grouped[id];
+            if (items.empty())
+                continue;
+            auto* header = new QToolButton(groups);
+            header->setText(title);
+            header->setToolTip(QString("%1 %2").arg(items.size()).arg(items.size() == 1 ? "example" : "examples"));
+            header->setCheckable(true);
+            header->setChecked(!(collapsed.is_array() && std::ranges::find(collapsed, json(id)) != collapsed.end()));
+            header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            header->setIcon(icon(header->isChecked() ? "chevron-down" : "chevron-right"));
+            header->setIconSize(QSize(14, 14));
+            header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            controls::setRole(header, "sectionHeader");
+            groupsLayout->addWidget(header);
+
+            auto* list = new ExampleGroupList(groups);
+            list->setObjectName("welcomeExamples");
+            list->setViewMode(QListView::IconMode);
+            list->setResizeMode(QListView::Adjust);
+            list->setMovement(QListView::Static);
+            list->setWrapping(true);
+            list->setUniformItemSizes(true);
+            list->setSpacing(6);
+            list->setGridSize(ExampleCard::kSize + QSize(12, 12));
+            list->setFrameShape(QFrame::NoFrame);
+            list->viewport()->setAutoFillBackground(false);
+            list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            list->setMouseTracking(true);
+            list->setItemDelegate(new ExampleCard(list));
+            for (QListWidgetItem* item : items)
+                list->addItem(item);
+            // One card across: as tall as its cards.
+            list->setFixedHeight(list->count() * list->gridSize().height());
+            list->setVisible(header->isChecked());
+            groupsLayout->addWidget(list);
+            mExampleLists.push_back(list);
+            connect(header, &QToolButton::toggled, list, [header, list, id](bool open) {
+                list->setVisible(open);
+                header->setIcon(icon(open ? "chevron-down" : "chevron-right"));
+                const json before = PrefStore::get().value("general", kCollapsedGroupsPref, json::array());
+                json now = json::array();
+                if (before.is_array())
+                    for (const json& v : before)
+                        if (v != json(id))
+                            now.push_back(v);
+                if (!open)
+                    now.push_back(id);
+                PrefStore::get().set("general", kCollapsedGroupsPref, now);
+            });
+        }
+        groupsLayout->addStretch(1);
+        examplesArea->setWidget(groups);
         examplesArea->setFixedWidth(examplesWidth(1));
         right->addWidget(examplesArea, 1);
 
@@ -1260,8 +1582,9 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
             if (self)
                 self->showNews(items);
         });
-        layout->addSpacing(10);
+        layout->addSpacing(12);
         auto* bottom = new QHBoxLayout;
+        bottom->setSpacing(16);
         bottom->addWidget(show);
         bottom->addStretch(1);
         if (QLabel* thanks = makeMadePossibleBy(this))
@@ -1287,14 +1610,19 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
 
     // Queued: opening a scene tears this dialog down, and Qt's mouse handler still uses the list after emitting.
     connect(mList, &QTreeWidget::itemActivated, this, [this] { openSelected(mList); }, Qt::QueuedConnection);
-    if (mExamples)
+    for (QListWidget* examples : mExampleLists)
     {
-        connect(mExamples, &QListWidget::itemActivated, this, [this] { openExampleSelected(); }, Qt::QueuedConnection);
-        mExamples->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(mExamples, &QListWidget::customContextMenuRequested, this, [this](const QPoint& at) { showExampleMenu(at); });
+        connect(examples, &QListWidget::itemActivated, this, [this] { openExampleSelected(); }, Qt::QueuedConnection);
+        examples->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(examples, &QListWidget::customContextMenuRequested, this, [this, examples](const QPoint& at) { showExampleMenu(examples, at); });
         // One selection across the two lists, so Enter opens what is highlighted.
-        connect(mExamples, &QListWidget::itemPressed, mList, [this] { mList->setCurrentItem(nullptr); });
-        connect(mList, &QTreeWidget::itemPressed, mExamples, [this] { mExamples->setCurrentItem(nullptr); });
+        connect(examples, &QListWidget::itemPressed, mList, [this, examples] {
+            mList->setCurrentItem(nullptr);
+            for (QListWidget* other : mExampleLists)
+                if (other != examples)
+                    other->setCurrentItem(nullptr);
+        });
+        connect(mList, &QTreeWidget::itemPressed, examples, [examples] { examples->setCurrentItem(nullptr); });
     }
     connect(newScene, &QPushButton::clicked, this, [this] {
         auto create = mHooks.newScene;
@@ -1328,7 +1656,7 @@ void StartupDialog::showNews(const std::vector<news::Item>& items)
             mNewsItems.push_back(item);
         else if (news::running(item, today))
             showcase.push_back(item);
-    mNewsShown = news::firstUnseen(mNewsItems, mSeenBefore);
+    mNewsShown = news::firstUnseen(mNewsItems, mSeenBefore) / kNewsPage * kNewsPage;
 
     // The showcase entry stays put for the whole showing; the next one comes up next time.
     auto shown = std::ranges::find(showcase, mShowcaseId, &news::Item::id);
@@ -1366,27 +1694,60 @@ QWidget* StartupDialog::makeShowcasePlaceholder()
 void StartupDialog::showNewsItem()
 {
     delete mNewsCard;
-    mNewsCard = nullptr;
+    delete mNewsCard2;
     if (mNewsItems.empty())
         return;
+    const int pages = int((mNewsItems.size() + kNewsPage - 1) / kNewsPage);
     // Queued: the step comes from a button on the card being replaced.
-    auto step = [this](int by) {
-        QTimer::singleShot(0, this, [this, by] {
-            mNewsShown = size_t(std::clamp(int(mNewsShown) + by, 0, int(mNewsItems.size()) - 1));
+    auto step = [this, pages](int by) {
+        QTimer::singleShot(0, this, [this, by, pages] {
+            mNewsShown = size_t(std::clamp(int(mNewsShown / kNewsPage) + by, 0, pages - 1)) * kNewsPage;
             showNewsItem();
         });
     };
-    const news::Item& item = mNewsItems[mNewsShown];
-    const bool fresh = std::ranges::find(mSeenBefore, item.id) == mSeenBefore.end();
-    mNewsCard = new NewsCard(item, fresh, int(mNewsShown), int(mNewsItems.size()), step, mNews);
-    mNewsBand->insertWidget(0, mNewsCard, 1);
-    news::markSeen(item.id);
+    auto card = [&](size_t index, int page, int count) {
+        const news::Item& item = mNewsItems[index];
+        const bool fresh = std::ranges::find(mSeenBefore, item.id) == mSeenBefore.end();
+        news::markSeen(item.id);
+        return new NewsCard(item, fresh, page, count, step, mNews);
+    };
+    mNewsCard = card(mNewsShown, int(mNewsShown / kNewsPage), pages);
+    mNewsBand->insertWidget(0, mNewsCard);
+    if (mNewsShown + 1 < mNewsItems.size())
+    {
+        mNewsCard2 = card(mNewsShown + 1, 0, 1);
+        mNewsBand->insertWidget(1, mNewsCard2);
+    }
+    fitNews();
+}
+
+void StartupDialog::fitNews()
+{
+    if (!mNewsCard2 || !mMiddle)
+        return;
+    const int card = mNewsCard2->height() + mMiddle->spacing();
+    const int content = mMiddle->sizeHint().height() + (mNewsCard2->isHidden() ? card : 0);
+    mNewsCard2->setHidden(content > mMiddle->geometry().height());
+}
+
+void StartupDialog::resizeEvent(QResizeEvent* e)
+{
+    QDialog::resizeEvent(e);
+    fitNews();
 }
 
 int StartupDialog::examplesWidth(int across) const
 {
-    return across * mExamples->gridSize().width() + 2 * mExamples->frameWidth() + 2 * mExamples->spacing() + 2 +
-           mExamples->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, mExamples);
+    constexpr int spacing = 6;
+    return across * (ExampleCard::kSize.width() + 12) + 2 * spacing + 2 + style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
+}
+
+QListWidgetItem* StartupDialog::currentExample() const
+{
+    for (QListWidget* list : mExampleLists)
+        if (QListWidgetItem* item = list->currentItem(); item && item->isSelected())
+            return item;
+    return nullptr;
 }
 
 void StartupDialog::present()
@@ -1400,15 +1761,12 @@ void StartupDialog::present()
     show();
     if (mWelcome)
     {
-        // Draws the eye along the header on opening: round the support card, then round Essentials.
-        int delay = 350;
+        roundWindow(this, themeColor("hover"));
+        // Draws the eye on opening: round Essentials, then round the support card beside it.
+        if (auto* essentials = findChild<QFrame*>("essentialsCard"))
+            new BorderSweep(essentials, {.delayMs = 350, .durationMs = 1100, .radius = kCardRadius});
         if (auto* support = findChild<QFrame*>("supportCard"))
-        {
-            new BorderSweep(support, delay, 1100, 6);
-            delay += 850;
-        }
-        if (auto* essentials = findChild<QPushButton*>("startupEssentials"))
-            new BorderSweep(essentials, delay, 1100, 6);
+            new BorderSweep(support, {.delayMs = 1200, .durationMs = 1100, .radius = kCardRadius});
     }
     raise();
     activateWindow();
@@ -1444,10 +1802,10 @@ bool StartupDialog::eventFilter(QObject* obj, QEvent* e)
             return true;
         }
         // Space opens the highlighted scene or example like Enter, instead of toggling the list selection.
-        if (ke->key() == Qt::Key_Space && ke->modifiers() == Qt::NoModifier && (obj == mList || (mExamples && obj == mExamples)))
+        const bool example = std::ranges::find(mExampleLists, obj) != mExampleLists.end();
+        if (ke->key() == Qt::Key_Space && ke->modifiers() == Qt::NoModifier && (obj == mList || example))
         {
-            const bool example = obj == mExamples;
-            if (example ? mExamples->currentItem() != nullptr : mList->currentItem() != nullptr)
+            if (example ? currentExample() != nullptr : mList->currentItem() != nullptr)
                 QTimer::singleShot(0, this, [this, example] { example ? openExampleSelected() : openSelected(mList); });
             return true;
         }
@@ -1472,7 +1830,7 @@ bool StartupDialog::eventFilter(QObject* obj, QEvent* e)
 
 void StartupDialog::openExampleSelected()
 {
-    QListWidgetItem* item = mExamples->currentItem();
+    QListWidgetItem* item = currentExample();
     if (!item)
         return;
     if (item->data(kSampleRole).toBool())
@@ -1489,7 +1847,7 @@ void StartupDialog::openExampleSelected()
 
 void StartupDialog::openSampleSelected()
 {
-    QListWidgetItem* item = mExamples->currentItem();
+    QListWidgetItem* item = currentExample();
     if (!item)
         return;
     const io::samples::Sample s = mSampleList[size_t(item->data(kKindRole).toInt())];
@@ -1502,8 +1860,9 @@ void StartupDialog::openSampleSelected()
         if (open)
             open(s);
     });
-    if (self && mExamples)
-        mExamples->clearSelection();
+    if (self)
+        for (QListWidget* list : mExampleLists)
+            list->clearSelection();
 }
 
 void StartupDialog::showRecentMenu(const QPoint& at)
@@ -1518,9 +1877,9 @@ void StartupDialog::showRecentMenu(const QPoint& at)
     menu.exec(mList->viewport()->mapToGlobal(at));
 }
 
-void StartupDialog::showExampleMenu(const QPoint& at)
+void StartupDialog::showExampleMenu(QListWidget* list, const QPoint& at)
 {
-    QListWidgetItem* item = mExamples->itemAt(at);
+    QListWidgetItem* item = list->itemAt(at);
     if (!item || !item->data(kSampleRole).toBool())
         return;
     const size_t index = size_t(item->data(kKindRole).toInt());
@@ -1539,7 +1898,7 @@ void StartupDialog::showExampleMenu(const QPoint& at)
     QMenu menu(this);
     menu.addAction(icon("folder-search"), "Open Containing Folder", [dir] { fileOps::reveal(qpath(dir)); });
     menu.addAction(icon("trash"), what, [this, index] { trashSample(index); });
-    menu.exec(mExamples->viewport()->mapToGlobal(at));
+    menu.exec(list->viewport()->mapToGlobal(at));
 }
 
 void StartupDialog::trashSample(size_t index)
@@ -1551,15 +1910,16 @@ void StartupDialog::trashSample(size_t index)
         QMessageBox::warning(this, "Move to Trash", "Couldn't move " + dir + " to the trash. A scene from it may still be open.");
         return;
     }
-    for (int row = 0; row < mExamples->count(); ++row)
-    {
-        QListWidgetItem* item = mExamples->item(row);
-        if (!item->data(kSampleRole).toBool())
-            continue;
-        const io::samples::Sample& x = mSampleList[size_t(item->data(kKindRole).toInt())];
-        if (x.archive == s.archive)
-            item->setData(kBadgeRole, "Download  " + QString::fromStdString(io::samples::formatSize(x.size)));
-    }
+    for (QListWidget* list : mExampleLists)
+        for (int row = 0; row < list->count(); ++row)
+        {
+            QListWidgetItem* item = list->item(row);
+            if (!item->data(kSampleRole).toBool())
+                continue;
+            const io::samples::Sample& x = mSampleList[size_t(item->data(kKindRole).toInt())];
+            if (x.archive == s.archive)
+                item->setData(kBadgeRole, "Download  " + QString::fromStdString(io::samples::formatSize(x.size)));
+        }
 }
 
 void StartupDialog::removeRecent(QTreeWidgetItem* item)
@@ -1588,65 +1948,194 @@ void StartupDialog::openSelected(QTreeWidget* list)
         open(p);
 }
 
+namespace
+{
+/** Held while the dialog replaces the scene itself, so it ignores the state changes that causes. */
+struct BusyScope
+{
+    explicit BusyScope(bool& b) : busy(b) { busy = true; }
+    ~BusyScope() { busy = false; }
+    bool& busy;
+};
+
+constexpr const char* kCurrentKey = "current";
+
+QString versionKey(const fs::path& file)
+{
+    return QString::fromStdWString(file.generic_wstring());
+}
+} // namespace
+
 VersionsDialog::VersionsDialog(const fs::path& scene, Hooks hooks, QWidget* parent)
     : QDialog(parent), mScene(scene), mHooks(std::move(hooks))
 {
-    setWindowTitle("Versions of " + QString::fromStdString(history::stemFor(scene)) +
-                   (scene.empty() ? QString() : qpath(scene.extension())));
+    const QString name = QString::fromStdString(history::stemFor(scene)) + (scene.empty() ? QString() : qpath(scene.extension()));
+    setWindowTitle("Versions of " + name);
     setAttribute(Qt::WA_DeleteOnClose);
     auto* layout = new QVBoxLayout(this);
-    mList = makeList(this, {"Kind", "Date", "Size", "Details"});
+    mList = makeList(this, {"Kind", "Date", "Size", "State", "Details"});
     mList->setSortingEnabled(false);
     layout->addWidget(mList, 1);
 
     auto* row = new QHBoxLayout();
-    auto* note = new QLabel("Open loads a version as a new untitled scene. Restore replaces the current scene; "
-                            "nothing is written until you save.",
+    auto* note = new QLabel("Open shows a version and leaves this list up. Restore puts the selected version in place of " + name +
+                                ", but nothing is written until you save.",
                             this);
     note->setWordWrap(true);
     row->addWidget(note, 1);
+    mBack = new QPushButton("Go Back", this);
+    mBack->setToolTip("Go Back\nReturn to what was open before this list, with its unsaved changes");
     mOpen = new QPushButton("Open", this);
     mRestore = new QPushButton("Restore", this);
     auto* close = new QPushButton("Close", this);
-    row->addWidget(mOpen);
-    row->addWidget(mRestore);
-    row->addWidget(close);
+    for (QPushButton* b : {mBack, mOpen, mRestore, close})
+    {
+        // Enter in the list opens the row; a default button would run it a second time.
+        b->setAutoDefault(false);
+        row->addWidget(b);
+    }
     layout->addLayout(row);
 
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
-    connect(mOpen, &QPushButton::clicked, this, [this] { act(false); });
-    connect(mRestore, &QPushButton::clicked, this, [this] { act(true); });
-    connect(mList, &QTreeWidget::itemActivated, this, [this] { act(false); }, Qt::QueuedConnection);
-    auto refresh = [this] {
-        QTreeWidgetItem* item = mList->currentItem();
-        bool ok = item && item->data(0, kKindRole).isValid();
-        mOpen->setEnabled(ok);
-        mRestore->setEnabled(ok);
+    connect(mBack, &QPushButton::clicked, this, [this] { act(mHome, false); });
+    connect(mOpen, &QPushButton::clicked, this, [this] { act(selectedKey(), false); });
+    connect(mRestore, &QPushButton::clicked, this, [this] { act(selectedKey(), true); });
+    connect(mList, &QTreeWidget::itemActivated, this, [this] { act(selectedKey(), false); }, Qt::QueuedConnection);
+    connect(mList, &QTreeWidget::currentItemChanged, this, [this] { refreshButtons(); });
+
+    mOpenKey = needsKeeping() ? QString(kCurrentKey) : versionKey(io::currentPath().empty() ? io::versionSource().file : mScene);
+    mHome = mOpenKey;
+
+    // Queued, because a load changes the path and the version in separate steps.
+    auto later = [self = QPointer<VersionsDialog>(this)](void (VersionsDialog::*fn)()) {
+        if (self)
+            QMetaObject::invokeMethod(self.data(), [self, fn] { (self.data()->*fn)(); }, Qt::QueuedConnection);
     };
-    connect(mList, &QTreeWidget::currentItemChanged, this, refresh);
+    mSubscriptions = {events::subscribe(events::Event::SceneStateChanged, [later](const events::EventData&) { later(&VersionsDialog::closeIfOtherScene); }),
+                      events::subscribe(events::Event::SceneSaved, [later](const events::EventData&) { later(&VersionsDialog::sceneSaved); })};
+
     populate();
-    refresh();
+    fetchRevisions();
     resize(820, 420);
+}
+
+VersionsDialog::~VersionsDialog()
+{
+    for (uint64_t id : mSubscriptions)
+        events::unsubscribe(id);
+}
+
+bool VersionsDialog::needsKeeping() const
+{
+    // Home put back by Go Back already has its file.
+    if (mHomeUnsavedInPlace && mOpenKey == mHome)
+        return io::editedSinceOpened();
+    return io::edited() || (io::currentPath().empty() && io::versionSource().file.empty());
+}
+
+QString VersionsDialog::selectedKey() const
+{
+    QTreeWidgetItem* item = mList->currentItem();
+    return item ? item->data(0, kPathRole).toString() : QString();
+}
+
+void VersionsDialog::closeIfOtherScene()
+{
+    const io::VersionSource& version = io::versionSource();
+    const bool ours = version.file.empty() ? io::currentPath() == mScene : version.scene == mScene;
+    if (!mBusy && !ours)
+        close();
+}
+
+void VersionsDialog::sceneSaved()
+{
+    if (mBusy || mScene.empty() || io::currentPath() != mScene)
+        return;
+    mOpenKey = mHome = versionKey(mScene);
+    populate();
+}
+
+void VersionsDialog::refreshButtons()
+{
+    const QString key = selectedKey();
+    const bool loadable = !mBusy && !key.isEmpty() && key != kCurrentKey;
+    mOpen->setEnabled(loadable);
+    mRestore->setEnabled(loadable);
+    mBack->setEnabled(!mBusy && mOpenKey != mHome);
 }
 
 void VersionsDialog::populate()
 {
-    for (const history::Version& v : history::list(mScene))
-    {
+    const QString selected = selectedKey();
+    const QSignalBlocker block(mList);
+    mList->clear();
+    auto add = [&](const QString& key, const QString& kind, int64_t time, const QString& size, const QString& details) {
         auto* item = new QTreeWidgetItem(mList);
-        item->setText(0, historyKindLabel(v.kind));
-        item->setText(1, when(v.time));
-        item->setText(2, QLocale().formattedDataSize(qint64(v.size)));
-        item->setText(3, qpath(v.path.filename()));
-        item->setToolTip(3, qpath(v.path));
-        item->setData(0, kPathRole, qpath(v.path));
-        item->setData(0, kKindRole, int(v.kind));
+        item->setText(0, kind);
+        item->setText(1, when(time));
+        item->setText(2, size);
+        item->setText(4, details);
+        item->setData(0, kPathRole, key);
+        return item;
+    };
+    auto sized = [](uintmax_t n) { return QLocale().formattedDataSize(qint64(n)); };
+    if (mOpenKey == kCurrentKey)
+        add(kCurrentKey, "Current", 0, {}, "Unsaved changes");
+    std::error_code ec;
+    if (!mScene.empty() && fs::is_regular_file(mScene, ec))
+        add(versionKey(mScene), "Saved", history::unixTime(mScene), sized(fs::file_size(mScene, ec)), qpath(mScene.filename()))
+            ->setToolTip(4, qpath(mScene));
+    for (const history::Version& v : history::list(mScene))
+        add(versionKey(v.path), historyKindLabel(v.kind), v.time, sized(v.size), qpath(v.path.filename()))->setToolTip(4, qpath(v.path));
+    for (const json& r : mRevisions)
+    {
+        std::string rev = r.value("revision", "");
+        std::string change = r.value("change", "");
+        std::string desc = r.value("description", "");
+        if (size_t nl = desc.find('\n'); nl != std::string::npos)
+            desc.resize(nl);
+        auto* item = add("revision:" + QString::fromStdString(rev), historyKindLabel(history::Kind::Revision), r.value("time", int64_t(0)), {},
+                         QString::fromStdString((change.empty() ? "#" + rev : change) + "  " + r.value("user", "") + ": " + desc));
+        item->setData(0, kRevisionRole, QString::fromStdString(rev));
     }
-    if (mList->topLevelItemCount())
+    if (QTreeWidgetItem* item = rowFor(selected.isEmpty() ? mOpenKey : selected))
+        mList->setCurrentItem(item);
+    else if (mList->topLevelItemCount())
         mList->setCurrentItem(mList->topLevelItem(0));
-    for (int col = 0; col < 3; ++col)
+    markRows();
+    for (int col = 0; col < 4; ++col)
         mList->resizeColumnToContents(col);
+}
 
+QTreeWidgetItem* VersionsDialog::rowFor(const QString& key) const
+{
+    for (int i = 0; i < mList->topLevelItemCount(); ++i)
+        if (mList->topLevelItem(i)->data(0, kPathRole).toString() == key)
+            return mList->topLevelItem(i);
+    return nullptr;
+}
+
+void VersionsDialog::markRows()
+{
+    for (int i = 0; i < mList->topLevelItemCount(); ++i)
+    {
+        QTreeWidgetItem* item = mList->topLevelItem(i);
+        const QString key = item->data(0, kPathRole).toString();
+        const bool open = key == mOpenKey, viewed = mViewed.contains(key);
+        item->setText(3, open ? "Open now" : viewed ? "Viewed" : "");
+        for (int col = 0; col < mList->columnCount(); ++col)
+        {
+            QFont f = mList->font();
+            f.setBold(open);
+            item->setFont(col, f);
+            item->setData(col, Qt::ForegroundRole, viewed && !open ? QVariant(themeColor("dimText")) : QVariant());
+        }
+    }
+    refreshButtons();
+}
+
+void VersionsDialog::fetchRevisions()
+{
     if (mScene.empty())
         return;
     QPointer<VersionsDialog> self = this;
@@ -1664,97 +2153,150 @@ void VersionsDialog::populate()
         [self](const vcs::AsyncResult& r) {
             if (!self)
                 return;
-            if (r.ok)
-                self->addRevisions(r.value);
-            else
+            if (!r.ok)
+            {
                 log::warn("versions: {}", r.error);
+                return;
+            }
+            self->mRevisions = r.value;
+            self->populate();
         });
 }
 
-void VersionsDialog::addRevisions(const json& revisions)
+void VersionsDialog::act(const QString& key, bool restore)
 {
-    for (const json& r : revisions)
-    {
-        auto* item = new QTreeWidgetItem(mList);
-        std::string rev = r.value("revision", "");
-        std::string change = r.value("change", "");
-        std::string desc = r.value("description", "");
-        if (size_t nl = desc.find('\n'); nl != std::string::npos)
-            desc.resize(nl);
-        item->setText(0, historyKindLabel(history::Kind::Revision));
-        item->setText(1, when(r.value("time", int64_t(0))));
-        item->setText(3, QString::fromStdString((change.empty() ? "#" + rev : change) + "  " + r.value("user", "") + ": " + desc));
-        item->setData(0, kKindRole, int(history::Kind::Revision));
-        item->setData(0, kRevisionRole, QString::fromStdString(rev));
-    }
-    if (!mList->currentItem() && mList->topLevelItemCount())
-        mList->setCurrentItem(mList->topLevelItem(0));
-}
-
-void VersionsDialog::act(bool restore)
-{
-    QTreeWidgetItem* item = mList->currentItem();
-    if (!item || !item->data(0, kKindRole).isValid())
+    QTreeWidgetItem* item = rowFor(key);
+    if (mBusy || !item || key == kCurrentKey)
         return;
-    auto kind = history::Kind(item->data(0, kKindRole).toInt());
-    QString label = historyKindLabel(kind).toLower() + " " + item->text(1).simplified();
-    if (restore)
+    const QString label = item->text(0).toLower() + " " + item->text(1).simplified();
+    // Restoring what is open keeps the edits made to it since.
+    if (restore && key == mOpenKey)
     {
-        QString text = "Replace the current scene with the " + label + "?\n\nThe scene file is only changed when you save; "
-                       "reopen it to go back.";
-        if (io::modified())
-            text += "\n\nUnsaved changes to the current scene will be lost.";
-        if (QMessageBox::question(this, "Restore Version", text) != QMessageBox::Yes)
-            return;
-    }
-    else if (mHooks.confirmDiscard && !mHooks.confirmDiscard())
+        if (!io::versionSource().file.empty())
+        {
+            const BusyScope busy(mBusy);
+            io::setCurrentPath(mScene);
+            io::markModified();
+        }
+        restored(label);
         return;
+    }
 
-    if (kind != history::Kind::Revision)
+    const QString rev = item->data(0, kRevisionRole).toString();
+    if (rev.isEmpty())
     {
-        load(fs::path(item->data(0, kPathRole).toString().toStdWString()), restore, label);
+        load(fs::path(key.toStdWString()), key, restore, label);
         return;
     }
     // Source control revisions are fetched to a cache next to the autosaves first.
-    std::string rev = item->data(0, kRevisionRole).toString().toStdString();
     fs::path scene = mScene;
-    std::string safeRev = rev.substr(0, 12);
-    fs::path dest = history::baseDir("versions") / (scene.stem().string() + "." + safeRev + scene.extension().string());
+    fs::path dest = history::baseDir("versions") / (scene.stem().string() + "." + rev.left(12).toStdString() + scene.extension().string());
+    mBusy = true;
+    refreshButtons();
     QPointer<VersionsDialog> self = this;
     vcs::SourceControl::get().async(
-        [scene, rev, dest]() -> json {
+        [scene, rev = rev.toStdString(), dest]() -> json {
             auto provider = vcs::SourceControl::get().providerFor(scene.parent_path());
             if (!provider)
                 throw vcs::VcsError("the scene is no longer under source control");
             provider->fetchRevision(scene, rev, dest);
             return dest.string();
         },
-        [self, restore, label, dest](const vcs::AsyncResult& r) {
+        [self, key, restore, label, dest](const vcs::AsyncResult& r) {
             if (!self)
+                return;
+            self->mBusy = false;
+            self->refreshButtons();
+            // Another scene can open while the revision downloads.
+            self->closeIfOtherScene();
+            if (!self->isVisible())
                 return;
             if (!r.ok)
             {
                 QMessageBox::warning(self, "Versions", QString::fromStdString(r.error));
                 return;
             }
-            self->load(dest, restore, label);
+            self->load(dest, key, restore, label);
         });
 }
 
-void VersionsDialog::load(const fs::path& file, bool restore, const QString& label)
+void VersionsDialog::keepWork()
 {
-    try
+    if (!needsKeeping())
+        return;
+    const bool inPlace = io::versionSource().file.empty();
+    const QString key = versionKey(io::keepUnsaved(mScene));
+    if (mOpenKey != mHome)
+        return;
+    mHome = key;
+    mHomeUnsavedInPlace = inPlace;
+}
+
+void VersionsDialog::load(const fs::path& file, const QString& key, bool restore, const QString& label)
+{
+    QString error;
     {
-        std::string title = history::stemFor(mScene) + (mScene.empty() ? "" : mScene.extension().string()) + " (" +
-                            label.toStdString() + ")";
-        io::loadVersion(file, mScene, restore, title);
-        if (mHooks.opened)
-            mHooks.opened();
-        accept();
+        const BusyScope busy(mBusy);
+        refreshButtons();
+        try
+        {
+            keepWork();
+            const bool saved = !mScene.empty() && key == versionKey(mScene);
+            const bool home = mHomeUnsavedInPlace && key == mHome;
+            const bool inPlace = restore || saved || home;
+            const json views = io::uiSection("viewports");
+            const std::string title = history::stemFor(mScene) + (mScene.empty() ? "" : mScene.extension().string()) + " (" + label.toStdString() + ")";
+            const QString before = std::exchange(mOpenKey, QString());
+            try
+            {
+                io::loadVersion(file, mScene, inPlace, title);
+            }
+            catch (const progress::Cancelled&)
+            {
+                mOpenKey = before;
+                throw;
+            }
+            mOpenKey = key;
+            mViewed.insert(key);
+            // The same view in every version, so they can be compared.
+            io::loadUiSection("viewports", views);
+            if (mHooks.opened)
+                mHooks.opened();
+            io::acceptUi("viewports");
+            // A version only looked at is already on disk, so there is nothing to ask about or autosave.
+            if (saved || !inPlace)
+                io::markClean();
+            else if (home && !restore)
+                io::markOpenedUnsaved();
+            if (!inPlace)
+                io::setVersionSource({mScene, file});
+            if (restore)
+            {
+                restored(label);
+                return;
+            }
+        }
+        catch (const progress::Cancelled&)
+        {
+            log::info("opening the {} was cancelled", label.toStdString());
+        }
+        catch (const std::exception& e)
+        {
+            error = QString::fromStdString(e.what());
+        }
     }
-    catch (const std::exception& e)
-    {
-        QMessageBox::warning(this, "Versions", QString::fromStdString(e.what()));
-    }
+    populate();
+    raise();
+    activateWindow();
+    mList->setFocus();
+    if (!error.isEmpty())
+        QMessageBox::warning(this, "Versions", error);
+}
+
+void VersionsDialog::restored(const QString& label)
+{
+    if (mHooks.restored)
+        mHooks.restored(label);
+    accept();
 }
 } // namespace lila::ui

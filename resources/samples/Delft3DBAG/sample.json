@@ -1,6 +1,7 @@
 {
     "name": "Delft 3DBAG",
     "description": "Delft's historic centre from the Dutch national 3DBAG: 12,207 buildings over 5.8 km² (2.4 × 2.4 km), read from its 3D Tiles and placed at their real coordinates.",
+    "category": "captures",
     "files": [
         {
             "url": "https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json",

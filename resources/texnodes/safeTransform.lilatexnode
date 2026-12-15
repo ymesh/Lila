@@ -65,7 +65,7 @@
         "threeQuarter",
         "random"
       ],
-      "doc": "Turns by quarter turns; random picks one from the seed."
+      "doc": "Turns by quarter turns. Random picks one from the seed."
     },
     {
       "id": "mirror",

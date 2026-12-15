@@ -243,7 +243,7 @@ void registerCommands()
 {
     ops::registerCommand({
         .name = "texQuickMaskOverlay",
-        .doc = "Show or hide the Quick Mask overlay, the tint over what the quick mask leaves out (show=), and report it: {shown, set "
+        .doc = "Show or hide the Quick Mask overlay, the tint over what the quick mask leaves out (show=). Returns {shown, set "
                "(the set the quick mask limits, empty when it holds nothing), tint {width, height, version, tinted (the share of its texels tinted)} or None, draws (tinted mesh "
                "draws in the last viewport frame)}. Colour and opacity are the general prefs /texture/quickMaskColor and /texture/quickMaskOpacity.",
         .flags = {{"show", "s", ArgType::Bool, nullptr, "Show the overlay, or hide it."}},

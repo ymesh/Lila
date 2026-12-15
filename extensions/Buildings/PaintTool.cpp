@@ -288,7 +288,7 @@ void registerPaintTool(ext::Context& ctx)
                        .label = "Paint Bays",
                        .category = "Buildings",
                        .run = [] { viewportTools::activate(kToolId); },
-                       .doc = "Repaint a building's bays (window, door, shopfront, wall, arcade, garage) and add or remove balconies, awnings, AC units, grilles and shutters.",
+                       .doc = "Repaint a building's bays as a window, door, shopfront, wall, arcade or garage. You can also add or remove balconies, awnings, AC units, grilles and shutters.",
                        .python = "buildingEdit('building:1a2b', bays={'t0/f0/l0/b2': 'door'})",
                        .checked = [] { return viewportTools::activeId() == kToolId; },
                        .icon = "brush",

@@ -47,8 +47,8 @@ int32 VersionOf(const UMaterialFunction* Function)
  */
 void BuildFunction(UMaterialFunction* Function)
 {
-	LilaLink::FFunctionGraph G(Function, TEXT("Lila Instance Color: the colour Lila sends per instance (custom data 0-3: linear RGB, amount; "
-											  "the second tone in 4-7) over your base colour."));
+	LilaLink::FFunctionGraph G(Function, TEXT("Lila Instance Color: the colour Lila sends per instance over your base colour. Custom data 0-3 is "
+											  "linear RGB and amount, and 4-7 is the second tone."));
 	UMaterialExpression* Base = G.VectorInput(TEXT("BaseColor"), FLinearColor(0.5f, 0.5f, 0.5f), TEXT("Surface"), TEXT("Your base colour."));
 	UMaterialExpression* Multiply = G.ScalarInput(TEXT("InstanceColorMultiply"), 0.0f, TEXT("Instance Color"),
 		TEXT("0 replaces the base colour with the instance colour, 1 multiplies it in (for textured bases)."));

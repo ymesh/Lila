@@ -495,7 +495,7 @@ std::unique_ptr<Engine> Engine::create(const SomaSkeleton& skeleton, const Engin
         return fail(error);
     if (!fs::exists(st.model))
         return fail("The motion model is missing: " + paths::toUtf8(st.model) +
-                    ". It ships with Lila; reinstall, or set LILA_MOTION_MODEL to mmm_v6_soma_fp16.onnx.");
+                    ". It ships with Lila. Reinstall, or set LILA_MOTION_MODEL to mmm_v6_soma_fp16.onnx.");
 
     auto engine = std::unique_ptr<Engine>(new Engine);
     Impl& m = *engine->mImpl;

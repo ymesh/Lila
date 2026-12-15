@@ -65,7 +65,7 @@ public:
         if (scales_) {
             specs = {
                 {"prototype", std::string("groomlab:scale"),
-                 "The plate (a mesh's name in the scene); several separated by spaces are variants, one per scale "
+                 "The plate (a mesh's name in the scene). Several separated by spaces are variants, one per scale "
                  "(variantBy). Built in: groomlab:scale, groomlab:scaleRound, groomlab:scaleShield"},
                 ParamSpec{"variantBy", std::string("random"),
                           "With several prototypes: random (by each scale's ID and the seed) or map (the variant param, "
@@ -83,8 +83,8 @@ public:
                           "angle"}
                     .soft(-90, 90),
                 ParamSpec{"tile", 1.0,
-                          "How far each tip rises over the next scale's base, in plate heights (1: by its own height, as "
-                          "roof tiles; 0: flat; lift turns it further). Overlap comes from the density and the strands' "
+                          "How far each tip rises over the next scale's base, in plate heights (1 is by its own height, "
+                          "as roof tiles, and 0 is flat). Lift turns it further. Overlap comes from the density and the strands' "
                           "length"}
                     .atLeast(0)
                     .soft(0, 2),
@@ -107,11 +107,11 @@ public:
                 ParamSpec{"offset", 0.0, "Their height above the skin, scene units", "length"}.soft(0, 0.5),
                 ParamSpec{"showStrands", false, "The strands draw and render too (off: they only lay the scales out)"},
                 ParamSpec{"material", std::string(),
-                          "The shading group or shader they render with (empty: the prototype mesh's own; the built-in "
-                          "plates a surface reading the scaleColor user data)"},
+                          "The shading group or shader they render with. Empty uses the prototype mesh's own, and for the "
+                          "built-in plates a surface reading the scaleColor user data"},
                 ParamSpec{"preview", std::string("auto"),
                           "In the viewport: auto (their meshes, flat quads past the viewport's budget), meshes or quads "
-                          "(fast while grooming); renders always take the meshes",
+                          "(fast while grooming). Renders always take the meshes",
                           "", {"auto", "meshes", "quads"}}
                     .adv(),
                 ParamSpec{"scaleRandom", 0.1, "Each scale's size up to this share more or less, at random", "fraction"}
@@ -125,7 +125,7 @@ public:
         } else {
             specs = {
                 {"prototype", std::string("instance"),
-                 "The mesh to instance (its name in the scene); several separated by spaces are variants, one per "
+                 "The mesh to instance (its name in the scene). Several separated by spaces are variants, one per "
                  "instance (variantBy)"},
                 ParamSpec{"variantBy", std::string("random"),
                           "With several prototypes: random (by each instance's ID and the seed) or map (the variant "
@@ -140,35 +140,36 @@ public:
                 ParamSpec{"tMin", 0.6, "Nearest the root they sit, 0 root to 1 tip"}.range(0, 1),
                 ParamSpec{"tMax", 1.0, "Nearest the tip they sit"}.range(0, 1),
                 ParamSpec{"sizeMode", std::string("fixed"),
-                          "fixed (scale: a size in scene units) or fitStrand (each spans its strand: fitScale of the "
-                          "strand's rest length along its +Y, aspect of that across; stable while strands stretch)",
+                          "fixed (scale is a size in scene units) or fitStrand (each spans its strand). With fitStrand it is "
+                          "fitScale of the strand's rest length along its +Y and aspect of that across, stable while "
+                          "strands stretch",
                           "", {"fixed", "fitStrand"}},
                 ParamSpec{"scale", 0.02, "Size, scene units (mappable)", "length"}.soft(0, 0.2).when("sizeMode", {"fixed"}),
                 ParamSpec{"fitScale", 1.0, "Length along +Y, a fraction of the strand's rest length (1: the whole strand) "
                                            "(mappable)"}
                     .soft(0, 2)
                     .when("sizeMode", {"fitStrand"}),
-                ParamSpec{"aspect", 0.1, "Width across (X and Z) over the length along +Y (mappable); with "
+                ParamSpec{"aspect", 0.1, "Width across (X and Z) over the length along +Y (mappable). With "
                                          "fitWidth, over the strand's width"}
                     .atLeast(0)
                     .soft(0, 1)
                     .when("sizeMode", {"fitStrand"}),
-                ParamSpec{"fitWidth", false, "Across: the strand's width where it sits (times aspect) instead of its "
-                                             "length: beads and cuffs round a Braid node's ties, as thick as the braid"}
+                ParamSpec{"fitWidth", false, "Across, use the strand's width at its place (times aspect) instead of its "
+                                             "length. Use it for beads and cuffs round a Braid node's ties, as thick as the braid"}
                     .when("sizeMode", {"fitStrand"}),
                 ParamSpec{"scaleByWidth", true,
                           "Scale each one by the strand's width where it sits over its root width (the Width node's "
                           "profile): smaller toward thin tips"}
                     .in("Placement"),
                 ParamSpec{"deform", std::string("none"),
-                          "none: each one rigid, placed by its frame; alongStrand: bent along its strand (Yeti's "
-                          "instance deform), the prototype's long axis (deformAxis) laid onto the strand from where it "
-                          "sits, facing the vane (a feather's) or the skin: leaves on vines, feather meshes following a "
-                          "shaft, ribbons",
+                          "With none, each one is rigid and its frame places it. With alongStrand, it bends along its strand "
+                          "(Yeti's instance deform). The prototype's long axis (deformAxis) is laid onto the strand from its "
+                          "place, facing the vane (a feather's) or the skin. Use it for leaves on vines, feather meshes "
+                          "following a shaft, or ribbons",
                           "", {"none", "alongStrand"}}
                     .in("Placement"),
                 notAnimatable({"deformAxis", std::string("y"), "deform alongStrand: the prototype's axis laid along the "
-                                                               "strand (its length); the next two (cyclically) face up "
+                                                               "strand (its length). The next two (cyclically) face up "
                                                                "and across",
                                "", {"x", "y", "z"}})
                     .in("Placement")

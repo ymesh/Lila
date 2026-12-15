@@ -1,11 +1,13 @@
 #include "ui/Actions.h"
 
+#include "core/Aliases.h"
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "io/SceneFile.h"
+#include "io/UndoRecord.h"
 #include "python/Python.h"
 #include "scene/ComponentPick.h"
 #include "scene/Duplicate.h"
@@ -15,6 +17,7 @@
 #include "scene/Relocate.h"
 #include "ui/Deletion.h"
 #include "ui/FeatureStatus.h"
+#include "ui/BringBack.h"
 #include "ui/Controls.h"
 #include "ui/Hotkeys.h"
 #include "ui/LocateFlash.h"
@@ -24,6 +27,7 @@
 #include "ui/SceneLights.h"
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportTool.h"
+#include "ui/ViewportToast.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -39,6 +43,8 @@
 #include <cctype>
 #include <map>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 
 namespace lila::ui::actions
 {
@@ -179,7 +185,11 @@ std::string statusLine(const std::string& id)
 
 const Action* find(const std::string& id)
 {
-    return registry().find(id);
+    if (const Action* a = registry().find(id))
+        return a;
+    if (std::optional<std::string> now = aliases::resolve("action", id))
+        return registry().find(*now);
+    return nullptr;
 }
 
 void setEnabledWhen(const std::string& id, std::function<bool()> enabled)
@@ -541,11 +551,78 @@ void openRandomColorsOptions()
     dialog->activateWindow();
     flashLocate(dialog);
 }
+
+/**
+ * A command that makes and selects nodes of a kind the viewport's Show toggles hide (geometry with Show Geometry off)
+ * says so in a toast, with the key that turns it back on: the new object is in the outliner but nowhere in the view.
+ */
+void warnWhenCreatedHidden()
+{
+    namespace sm = scene::selectionMask;
+    static bool installed = false;
+    if (std::exchange(installed, true))
+        return;
+    static std::vector<scene::NodeId> created;
+    static bool loaded = false;
+    static int listener = -1;
+    static scene::Graph* listening = nullptr;
+    ops::addExecuteListener([](const ExecuteEvent& e) {
+        if (!e.done)
+        {
+            if (listening && listener >= 0 && listening == &scene::Graph::current())
+                listening->removeListener(listener);
+            created.clear();
+            loaded = false;
+            listening = &scene::Graph::current();
+            listener = listening->addListener(
+                [](scene::Change c, scene::NodeId id) {
+                    if (c != scene::Change::Created)
+                        return;
+                    // Scene loads, imports and undo replays create inside a batch: what they bring back hidden was hidden on purpose.
+                    if (scene::Graph::current().batching())
+                        loaded = true;
+                    else
+                        created.push_back(id);
+                },
+                true);
+            return;
+        }
+        // A command that swaps the scene (opening a file) leaves the graph it started on behind, and maybe deleted.
+        const bool sameGraph = listening == &scene::Graph::current();
+        if (sameGraph && listener >= 0)
+            listening->removeListener(listener);
+        listener = -1;
+        listening = nullptr;
+        if (!e.ok || !sameGraph || loaded || created.empty())
+            return;
+        // Only what the command left selected, as a new primitive is.
+        scene::Graph& g = scene::Graph::current();
+        const std::unordered_set<scene::NodeId> selected(g.selection().begin(), g.selection().end());
+        std::vector<sm::Kind> hidden;
+        for (scene::NodeId id : created)
+            if (const scene::Node* n = g.node(id); n && (selected.contains(id) || selected.contains(g.parent(id))))
+                if (sm::Kind k = sm::kindOf(*n); k != sm::Kind::Other && !sm::shown(k) && std::find(hidden.begin(), hidden.end(), k) == hidden.end())
+                    hidden.push_back(k);
+        created.clear();
+        for (sm::Kind k : hidden)
+        {
+            const std::string action = std::string("viewport.show.") + sm::name(k);
+            const Action* a = find(action);
+            const QString label = a ? QString::fromStdString(a->label) : QString();
+            const QString key = Hotkeys::get().keyFor(action);
+            const QString how = key.isEmpty() ? QString("Turn on %1 to see it.").arg(label) : QString("Press %1 to show it.").arg(key);
+            const QString text = QString("%1 is off, so what you just made is hidden. %2").arg(label, how);
+            log::info("{}", text.toStdString());
+            viewportToast::showActive(text, 6000, viewportToast::Kind::Warning, QString("hiddenKind.") + sm::name(k));
+        }
+    });
+}
 } // namespace
 
 void registerBuiltins()
 {
     viewportKeys::registerBuiltins();
+    warnWhenCreatedHidden();
     auto cmd = [](std::string id, std::string label, std::string category, const char* command, json call, std::string doc) {
         std::string py = ops::toPython(command, call);
         add({.id = std::move(id), .label = std::move(label), .category = std::move(category), .doc = std::move(doc), .python = py,
@@ -564,6 +641,27 @@ void registerBuiltins()
     cmd("edit.flushUndo", "Flush Undo", "Edit", "flushUndo", json::object(), "Clears the undo history so undo cannot go back past this point.");
     cmd("edit.flushRedo", "Flush Redo", "Edit", "flushUndo", {{"which", "future"}}, "Clears the redo steps, keeping the undo history.");
     cmd("edit.flushAll", "Flush All Undo", "Edit", "flushUndo", {{"which", "all"}}, "Clears both the undo and the redo history.");
+    add({.id = "edit.recordHistory", .label = "Record History", .category = "Edit",
+         .run = [] { ops::execute("undoHistoryRecord", {{"on", !io::undoRecord::recording()}}, CallSource::UI); },
+         .doc = "Records every undo step of this scene into its history file, saved with the scene. The steps come back when it opens "
+                "again, and Render Timelapse replays the work.",
+         .python = "undoHistoryRecord(on=True)",
+         .checked = [] { return io::undoRecord::recording(); },
+         .icon = "history",
+         .keywords = {"timelapse", "undo history", "save undo"}});
+    add({.id = "edit.bringBack", .label = "Bring Back from History...", .category = "Edit",
+         .run = [] { bringBack::open(); },
+         .enabled = [] { return io::undoRecord::recording(); },
+         .doc = "Copies an object out of the scene's recorded history into the scene as it is now, such as a light rig you undid past.",
+         .python = "undoHistoryBringBack(\"|lightRig\")",
+         .icon = "history",
+         .keywords = {"recover", "restore", "lost", "undelete"}});
+    add({.id = "edit.deleteHistory", .label = "Delete Recorded History", .category = "Edit",
+         .run = [] { ops::execute("undoHistoryDelete", json::object(), CallSource::UI); },
+         .enabled = [] { return io::undoRecord::recording(); },
+         .doc = "Stops recording this scene's undo history and deletes its history file.",
+         .python = "undoHistoryDelete()",
+         .icon = "trash"});
     // Delete removes components in component mode, objects otherwise.
     add({"edit.delete", "Delete", "Edit", [] {
              auto scene = [] {
@@ -610,7 +708,7 @@ void registerBuiltins()
     cmd("edit.makeUnique", "Make Unique", "Edit", "makeUnique", json::object(),
         "Gives the selected instances and references data of their own, so edits to them stop reaching the others.");
     cmd("edit.convertToInstance", "Convert to Instances", "Edit", "convertToInstance", json::object(),
-        "Replaces the selected meshes with instances of the last one selected; with only one selected, every identical mesh in the scene.");
+        "Replaces the selected meshes with instances of the last one selected. With only one selected, it replaces every identical mesh in the scene.");
     cmd("select.instances", "Select Instances", "Select", "selectInstances", json::object(),
         "Selects every mesh sharing data with the selected ones: their source, instances and references.");
     cmd("select.instanceSource", "Select Instance Source", "Select", "selectInstanceSource", json::object(),
@@ -624,12 +722,32 @@ void registerBuiltins()
         "Hides the selected objects that are shown and shows the ones that are hidden.");
     cmd("display.smoothOff", "Smooth Preview Off", "Display", "smoothPreview", {{"level", 0}}, "Draws the selected meshes as their plain cage.");
     cmd("display.smoothCage", "Smooth Preview (1 level)", "Display", "smoothPreview", {{"level", 1}},
-        "Previews the selected meshes subdivided once. Display only; the mesh is unchanged.");
+        "Previews the selected meshes subdivided once. The mesh itself doesn't change.");
     cmd("display.smoothOn", "Smooth Preview", "Display", "smoothPreview", {{"level", 2}},
-        "Previews the selected meshes subdivided and smooth. Display only; the mesh is unchanged.");
+        "Previews the selected meshes subdivided and smooth. The mesh itself doesn't change.");
     cmd("display.show", "Show Selection", "Display", "show", json::object(), "Unhides the selected objects.");
     cmd("display.showAll", "Show All", "Display", "show", {{"all", true}}, "Unhides every hidden object.");
     cmd("display.showLastHidden", "Show Last Hidden", "Display", "showLastHidden", json::object(), "Unhides what the last hide hid.");
+    cmd("display.lock", "Toggle Lock", "Display", "objectDisplay", {{"toggle", "lock"}},
+        "Locks the selected objects and their children so the viewport doesn't pick them, or unlocks them. The outliner still selects them.");
+    cmd("display.lockObject", "Lock Without Children", "Display", "objectDisplay", {{"lock", "object"}},
+        "Locks only the selected objects so the viewport doesn't pick them.");
+    cmd("display.unlockAll", "Unlock All", "Display", "unlockAll", json::object(), "Makes every locked object pickable in the viewport again.");
+    cmd("display.template", "Toggle Template", "Display", "objectDisplay", {{"toggle", "template"}},
+        "Draws the selected objects as a grey wireframe the viewport doesn't pick, or as usual again.");
+    cmd("display.boundingBox", "Toggle Bounding Box", "Display", "objectDisplay", {{"toggle", "boundingBox"}},
+        "Draws the selected meshes as their bounding boxes, or in full again.");
+    cmd("display.castShadows", "Toggle Cast Shadows", "Display", "objectDisplay", {{"toggle", "castsShadows"}},
+        "Stops the selected objects casting shadows in Lila, or turns them back on.");
+    cmd("display.receiveShadows", "Toggle Receive Shadows", "Display", "objectDisplay", {{"toggle", "receiveShadows"}},
+        "Stops shadows falling on the selected objects in Lila, or turns them back on.");
+    cmd("display.renderable", "Toggle Renderable", "Display", "objectDisplay", {{"toggle", "renderable"}},
+        "Leaves the selected meshes out of renders, or puts them back. The viewport still shows them.");
+    cmd("display.alwaysInTimelapse", "Toggle Always in Timelapse", "Display", "objectDisplay", {{"toggle", "alwaysInTimelapse"}},
+        "Shows the selected objects and their children in every frame of a timelapse as they are now, such as a backdrop or a floor.");
+    for (const char* id : {"display.lock", "display.lockObject", "display.template", "display.boundingBox", "display.castShadows",
+                           "display.receiveShadows", "display.renderable", "display.alwaysInTimelapse"})
+        setEnabledWhen(id, hasSelection);
     for (const char* id : {"display.hide", "display.show", "display.smoothOff", "display.smoothCage", "display.smoothOn"})
         setEnabledWhen(id, hasSelection);
     cmd("modify.freezeTransforms", "Freeze Transformations", "Modify", "freezeTransforms", json::object(),
@@ -664,7 +782,7 @@ void registerBuiltins()
         "Puts the component manipulator back on the selection's centre and the tool's own axes.");
     cmd("modify.relocateScene", "Relocate Scene to Selection", "Modify", "relocateScene", json::object(),
         "Moves the whole scene so the selection's bottom centre becomes the world origin, rigs, deformers and animation included. "
-        "Every transform and deformed point is checked after the move; if anything is off, nothing changes. One undo step.");
+        "Every transform and deformed point is checked after the move. If anything is off, nothing changes. One undo step.");
     cmd("modify.setDisplayOrigin", "Set Display Origin", "Modify", "setDisplayOrigin", {{"from", "bottom"}},
         "Draws the grid and world axes about the selection's bottom centre, and snaps to that grid, without moving anything.");
     cmd("modify.clearDisplayOrigin", "Clear Display Origin", "Modify", "setDisplayOrigin", {{"clear", true}},
@@ -720,7 +838,7 @@ void registerBuiltins()
                           "volumetric"}});
     }
     cmd("create.camera", "Camera", "Create", "createNode", {{"args", {"camera"}}},
-        "Creates a camera at the origin looking down -Z; look through it from the view's camera menu or by MMB-dragging it from the outliner onto a view.");
+        "Creates a camera at the origin looking down -Z. Look through it from the view's camera menu or by MMB-dragging it from the outliner onto a view.");
     cmd("create.emptyGroup", "Empty Group", "Create", "group", {{"empty", true}}, "Creates an empty transform to group objects under.");
     for (auto [mode, doc] : {std::pair{"object", "Selects and transforms whole objects."},
                              {"vertex", "Picks and edits the selected meshes' vertices."},
@@ -741,9 +859,7 @@ void registerBuiltins()
 
     cmd("mesh.extrude", "Extrude", "Mesh", "polyExtrude", json::object(), "Pulls the selected faces or edges out, adding side faces.");
     cmd("mesh.inset", "Inset", "Mesh", "polyInset", json::object(), "Shrinks a new face inside each selected face, ringed by quads.");
-    cmd("mesh.bevel", "Bevel", "Mesh", "polyBevel", json::object(), "Cuts the selected edges into chamfers or rounded strips, once. The Bevel modifier stays live.");
-    cmd("mesh.insertLoop", "Insert Edge Loop", "Mesh", "polyInsertLoop", json::object(),
-        "Adds edge loops across the ring of the selected edge. With several, Fraction slides the group and Spacing sets the gap.");
+    cmd("mesh.bevel", "Bevel", "Mesh", "polyBevel", json::object(), "Cuts the selected edges into chamfers or rounded strips, once. Use the Bevel modifier to keep it editable.");
     cmd("mesh.splitRings", "Split Rings", "Mesh", "polySplitRings", json::object(),
         "Subdivides one way: loops across the rings of the selected edges, or across selected faces, curved to the surface.");
     cmd("mesh.offsetLoop", "Offset Edge Loop", "Mesh", "polyOffsetLoop", json::object(),
@@ -764,7 +880,7 @@ void registerBuiltins()
     cmd("mesh.quadrangulate", "Quadrangulate", "Mesh", "polyQuadrangulate", json::object(), "Joins pairs of triangles into quads where they make good ones.");
     cmd("mesh.reduce", "Reduce", "Mesh", "polyReduce", json::object(), "Lowers the polygon count, keeping the shape, UVs and borders.");
     cmd("mesh.subdivide", "Subdivide", "Mesh", "polySubdivide", json::object(), "Splits the selected faces into smaller ones.");
-    cmd("mesh.mirror", "Mirror", "Mesh", "polyMirror", json::object(), "Adds a mirrored, welded copy of the mesh, once. The Mirror modifier stays live.");
+    cmd("mesh.mirror", "Mirror", "Mesh", "polyMirror", json::object(), "Adds a mirrored, welded copy of the mesh, once. Use the Mirror modifier to keep it live.");
     cmd("mesh.separate", "Separate", "Mesh", "polySeparate", json::object(), "Splits a mesh into one object per disconnected piece.");
     add({.id = "mesh.tile", .label = "Split into Tiles", .category = "Mesh",
          .doc = "Splits a huge mesh into tiles, each with its origin at its centre, so the viewport draws it without jitter.",
@@ -772,16 +888,28 @@ void registerBuiltins()
          .keywords = {"tile", "chunk", "grid", "split", "large world", "precision", "jitter", "planet", "terrain"}});
     cmd("mesh.combine", "Combine", "Mesh", "polyCombine", json::object(), "Merges the selected meshes into one object.");
     cmd("mesh.smartJoin", "Smart Join", "Mesh", "smartJoin", json::object(),
-        "Joins the two selected meshes (a limb into a body) with a quad bridge, carving a matching hole; the option box previews live and rates the result.");
+        "Joins the two selected meshes (a limb into a body) with a quad bridge and carves a matching hole. The option box previews live and rates the result.");
     cmd("mesh.bakeModifierStack", "Bake Modifier Stack", "Mesh", "bakeModifierStack", json::object(),
         "Bakes the generator and modifier stack into the selected meshes, leaving plain geometry.");
     cmd("mesh.transferAttributes", "Transfer Attributes", "Mesh", "transferAttributes", json::object(),
         "Copies UVs, normals or other attributes from the first selected mesh onto the others.");
     cmd("mesh.softFoliageNormals", "Soft Foliage Normals", "Mesh", "softFoliageNormals", json::object(),
         "Points the normals of leaf cards out from a dome around the mesh (mixed 80% by default), so foliage shades as soft clumps.");
+    add({.id = "mesh.proxyNormals", .label = "Proxy Normals", .category = "Mesh",
+         .doc = "Shades the selected meshes as one soft volume, with normals from their blurred hull, a sphere, a capsule or another mesh. Live.",
+         .python = ops::toPython("proxyNormals", json::object()), .command = "proxyNormals", .call = json::object(),
+         .keywords = {"anime", "toon", "stylized", "hair normals", "face normals", "transfer normals", "normal transfer", "data transfer", "smooth normals", "custom normals", "guilty gear"}});
+    add({.id = "mesh.outlineMesh", .label = "Inverted Hull Outline", .category = "Mesh",
+         .doc = "Adds a live outline mesh under each selected mesh: pushed out along smooth normals, faces inside out, with an unlit material.",
+         .python = ops::toPython("outlineMesh", json::object()), .command = "outlineMesh", .call = json::object(),
+         .keywords = {"outline", "toon", "anime", "ink", "line", "contour", "inverted hull", "backface outline", "solidify outline", "cel"}});
+    add({.id = "mesh.outlineNormals", .label = "Outline Normals", .category = "Mesh",
+         .doc = "Stores smooth normals that never split in the colour set outlineNormal, for engine-side outlines that stay closed.",
+         .python = ops::toPython("outlineNormals", json::object()), .command = "outlineNormals", .call = json::object(),
+         .keywords = {"outline", "smooth normals", "vertex color normals", "toon", "inverted hull"}});
     cmd("mesh.quadRemesh", "Quad Remesh", "Mesh", "quadRemesh", json::object(), "Rebuilds the mesh as evenly sized, flowing quads.");
     cmd("mesh.repair", "Repair Mesh", "Mesh", "meshRepair", json::object(),
-        "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces; the option box picks the checks.");
+        "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces. The option box picks the checks.");
     cmd("mesh.selectIssues", "Select Mesh Issues", "Mesh", "meshRepair", {{"mode", "select"}},
         "Selects what Repair Mesh would fix, without changing anything, and logs the counts per check.");
     cmd("mesh.voxelRemesh", "Voxel Remesh", "Mesh", "voxelRemesh", json::object(),
@@ -827,7 +955,7 @@ void registerBuiltins()
              .command = "boundingMesh", .call = call, .keywords = std::move(keywords)});
     };
     collisionCmd("mesh.boundingMesh", "Bounding Mesh", json::object(),
-                 "Wraps the selection in a fitted box, sphere, capsule, cylinder or hull, named and parented as its Unreal collision.",
+                 "Wraps the selection in a fitted box, sphere, capsule, cylinder or hull. Names and parents it as Unreal collision.",
                  {"collision", "unreal collision", "ubx", "usp", "ucp", "ucx", "bounding box", "simple collision"});
     collisionCmd("mesh.collisionHull", "Collision Hull", {{"shape", "hull"}},
                  "Wraps the selected objects, or the selected vertices, edges or faces, in a convex hull named UCX_ and parented as "
@@ -843,6 +971,22 @@ void registerBuiltins()
          .doc = "Sends meshes with a volume material (the selection, else all) as Sparse Volume Textures on Heterogeneous Volumes.",
          .python = ops::toPython("unrealSendVolumes", json::object()), .command = "unrealSendVolumes", .call = json::object(),
          .keywords = {"vdb", "openvdb", "sparse volume texture", "svt", "heterogeneous volume", "fog", "smoke", "cloud"}});
+    add({.id = "splat.level", .label = "Level Capture", .category = "Gaussian Splat",
+         .doc = "Makes the selected splat's floors level and its walls square to the axes, with the lowest floor at 0.",
+         .python = ops::toPython("splatLevel", json::object()), .command = "splatLevel", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "level", "straighten", "upright", "align"}});
+    add({.id = "splat.collision", .label = "Make Collision", .category = "Gaussian Splat",
+         .doc = "Boxes for the selected splat's walls, floors, ceilings and furniture, in an editable UCX_ mesh under it.",
+         .python = ops::toPython("splatCollision", json::object()), .command = "splatCollision", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "collision", "ucx", "colliders", "physics", "walls"}});
+    add({.id = "splat.clipBox", .label = "Add Clip Box", .category = "Gaussian Splat",
+         .doc = "A box that keeps only the part of the selected splat inside it. Shrink it around what you want.",
+         .python = ops::toPython("splatClipBox", json::object()), .command = "splatClipBox", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "crop", "clip", "cut", "trim"}});
+    add({.id = "unreal.sendSplat", .label = "Send Splat to Unreal", .category = "Unreal",
+         .doc = "Sends the selected splat to the open level, tiled with LODs, with its collision. Send to Unreal on the top bar does the same.",
+         .python = ops::toPython("unrealSendSplat", json::object()), .command = "unrealSendSplat", .call = json::object(),
+         .keywords = {"gaussian splat", "3dgs", "splatting", "supersplat", "postshot", "polycam", "scaniverse", "luma", "kiri", "reality capture", "scan", "send", "unreal", "static mesh"}});
     cmd("unreal.sendBake", "Send Bake to Unreal", "Unreal", "unrealSendTextures", json::object(),
         "Sends the bake project's textures to the connected Unreal editor, updating them in place, and wires them into the "
         "materials (instances of the unreal pref materialParent when it is set).");
@@ -861,6 +1005,13 @@ void registerBuiltins()
     cmd("mesh.crease", "Crease Edges", "Mesh", "polyCrease", json::object(),
         "Creases the selected edges so the subdivision preview and Subdivide keep them sharp.");
     cmd("mesh.uncrease", "Uncrease Edges", "Mesh", "polyCrease", {{"value", 0.0}}, "Removes the crease from the selected edges.");
+    cmd("mesh.inkMarkEdges", "Mark Ink Edges", "Mesh", "inkMarkEdges", json::object(),
+        "Marks the selected edges for Ink: Line Sets with strokes draw them, and Bake Ink Strokes bakes them.");
+    cmd("mesh.inkUnmarkEdges", "Unmark Ink Edges", "Mesh", "inkMarkEdges", {{"clear", true}}, "Unmarks the selected Ink edges.");
+    add({.id = "render.inkBake", .label = "Bake Ink Strokes", .category = "Render",
+         .doc = "Bakes the strokes Ink draws from the active view into curves, split where surfaces hide them, and optionally an SVG.",
+         .python = ops::toPython("inkBake", json::object()), .command = "inkBake", .call = json::object(),
+         .keywords = {"ink", "line art", "lineart bake", "freestyle", "svg", "outline to curves", "silhouette curves", "technical drawing", "contour"}});
     cmd("mesh.bevelWeight", "Bevel Weight", "Mesh", "polyBevelWeight", json::object(),
         "Sets the bevel weight of the selected edges; Auto Bevel in weight mode bevels them.");
     cmd("mesh.duplicateFaces", "Duplicate Faces", "Mesh", "polyDuplicateFaces", json::object(),
@@ -908,7 +1059,7 @@ void registerBuiltins()
              {"create.torus", "Torus", "polyTorus", "Creates a ring-shaped tube."},
              {"create.disc", "Disc", "polyDisc", "Creates a flat round disc."},
              {"create.pipe", "Pipe", "polyPipe", "Creates a hollow tube with wall thickness."},
-             {"create.quadSphere", "Quad Sphere", "polyQuadSphere", "Creates an all-quad sphere from a subdivided cube, with no poles."},
+             {"create.quadSphere", "Quad Sphere", "polyQuadSphere", "Creates an all-quad sphere without poles from a subdivided cube."},
              {"create.icoSphere", "Ico Sphere", "polyIcoSphere", "Creates an evenly triangulated sphere from a subdivided icosahedron."},
          })
         cmd(id, label, "Create", command, json::object(), std::string(doc) + " Its size and subdivisions stay editable in the channel box INPUTS.");
@@ -933,13 +1084,6 @@ void registerBuiltins()
                       PrefStore::get().set("general", "/viewport/wireOnShaded", !on);
                   },
                   .doc = "Draws mesh edges over the shaded surfaces."});
-    actions::add({.id = "viewport.toggleAO", .label = "Ambient Occlusion", .category = "Display", .run = [] {
-                      bool on = PrefStore::get().value<bool>("general", "/viewport/ao/enabled", true);
-                      PrefStore::get().set("general", "/viewport/ao/enabled", !on);
-                  },
-                  .doc = "Darkens creases and contact areas, so forms read better.",
-                  .python = "lila.prefs.set(\"general\", \"/viewport/ao/enabled\", not lila.prefs.get(\"general\", \"/viewport/ao/enabled\", True))"});
-
     namespace vd = viewportDisplay;
     auto togglePref = [](const char* id, const char* label, const char* key, bool fallback, const char* doc) {
         std::string k = key;
@@ -951,6 +1095,7 @@ void registerBuiltins()
                       .checked = [k, fallback] { return PrefStore::get().value<bool>("general", k, fallback); }});
     };
     togglePref("viewport.toggleAA", "Antialiasing", vd::kAaEnabled, true, "Multisample antialiasing in every viewport.");
+    togglePref("viewport.toggleAO", "Ambient Occlusion", "/viewport/ao/enabled", true, "Darkens creases and contact areas, so forms read better.");
     togglePref("viewport.toggleRtShadows", "Ray-Traced Shadows", vd::kRtShadows, true,
                "Shadows traced against the scene for up to four lights: exact contacts, soft by each light's size (GPUs with ray tracing).");
     togglePref("viewport.toggleSafeFrames", "Safe Frames", vd::kSafeFrames, false,
@@ -959,7 +1104,7 @@ void registerBuiltins()
     togglePref("viewport.togglePostEffects", "Post Effects", vd::kPostEffects, true,
                "The scene's post process grading, bloom and lens effects in every viewport.");
     togglePref("viewport.toggleDepthOfField", "Live Depth of Field", vd::kViewportDof, true,
-               "The camera's depth of field drawn every frame, so it shows while the view moves; a still view and renders refine it.");
+               "Draws the camera's depth of field every frame, so it shows while the view moves. A still view and renders refine it.");
     togglePref("viewport.toggleMotionBlur", "Live Motion Blur", vd::kViewportMotionBlur, false,
                "The camera's movement blurred over its shutter angle in the view and playblasts. Renders blur moving objects too.");
     togglePref("viewport.toggleTAA", "Temporal Antialiasing", vd::kTaa, true,
@@ -969,8 +1114,27 @@ void registerBuiltins()
     togglePref("viewport.toggleBackfaceCulling", "Backface Culling", vd::kBackfaceCulling, false, "Hides the back faces of shaded meshes.");
     togglePref("viewport.toggleKuwahara", "Painterly Filter", vd::kKuwahara, false,
                "Smooths the shaded view into flat, brushy patches that follow its edges (anisotropic Kuwahara). Viewport preview only.");
-    togglePref("viewport.toggleOutline", "Outlines", vd::kOutline, false,
-               "Draws dark lines where depth or surface direction jumps, like inked edges. Viewport preview only.");
+    actions::add({.id = "render.inkSet", .label = "Add Line Set", .category = "Render",
+                  .run =
+                      [] {
+                          try
+                          {
+                              const std::string name = ops::execute("inkSet", json::object(), CallSource::UI).get<std::string>();
+                              ops::execute("select", {{"args", {name}}}, CallSource::UI);
+                              PrefStore::get().set("general", vd::kOutline, true);
+                          }
+                          catch (const CommandError& e)
+                          {
+                              log::error("{}", e.what());
+                          }
+                      },
+                  .doc = "Adds a Line Set (lines Ink draws: outlines, contours, creases, strokes) and selects it, with Ink on in the viewport.",
+                  .python = "lila.ops.inkSet()",
+                  .keywords = {"ink", "outline", "line art", "lineart", "freestyle", "toon", "cel", "contour", "comic", "sketch", "technical drawing",
+                               "line set", "edges", "npr", "pencil"}});
+    togglePref("viewport.toggleOutline", "Ink", vd::kOutline, false,
+               "Draws the scene's Line Sets: outlines, contours and creases. With no Line Set, draws plain dark outlines. Renders "
+               "draw Line Sets whatever this says.");
     togglePref("viewport.toggleShadows", "Shadows", vd::kShadows, true, "The soft ground shadow under meshes.");
     togglePref("viewport.toggleKeys", "Keys", kShowKeysPref, true,
                "Key hints on screen: the active tool's keys in its readout and corner list, and the layout's keys in the corner.");
@@ -989,10 +1153,10 @@ void registerBuiltins()
                "Materials shade with a 50% grey base color, keeping their normal, packed and other maps, opacity and shading model.");
     togglePref("viewport.toggleEnvBackground", "Environment Background", "/viewport/env/background", true, "Shows the HDRI behind the scene.");
     togglePref("viewport.toggleToolbar", "Show Viewport Header", vd::kToolbar, true,
-               "The row at the top of each viewport panel: component mode, shading, symmetry, soft select, snapping, overlays and camera.");
+               "The row at the top of each viewport panel. It has component mode, shading, symmetry, soft select, snapping, overlays and camera.");
     togglePref("viewport.toggleHighlightSelection", "Highlight Selection", vd::kHighlightSelection, true,
-               "Selected objects draw highlighted. Turn off to watch a selected mesh change without the highlight in the way; "
-               "component modes still show their components.");
+               "Selected objects draw highlighted. Turn off to watch a selected mesh change without the highlight in the way. "
+               "The component modes still show their components.");
     togglePref("viewport.togglePreselectObjects", "Highlight Objects Under Cursor", "/viewport/preselect/objects", false,
                "In object mode, the object under the cursor highlights before it is clicked.");
     togglePref("select.toggleSymmetric", "Symmetric Selection", "/select/symmetric", true,
@@ -1035,10 +1199,10 @@ void registerBuiltins()
     for (auto [mode, label, doc] :
          {std::tuple{"off", "No Reflections", "Glossy surfaces reflect the environment only."},
           {"screenSpace", "Screen Space Reflections",
-           "Glossy surfaces reflect what the view shows, traced through its depth; off-screen things reflect the environment."},
+           "Glossy surfaces reflect what the view shows, traced through its depth. Off-screen things reflect the environment."},
           {"rayTraced", "Ray-Traced Reflections",
-           "Glossy surfaces reflect the scene traced against its geometry, off-screen things included. Screen space on GPUs without "
-           "ray tracing; the view says when it falls back."}})
+           "Glossy surfaces reflect the scene traced against its geometry, off-screen things included. Uses screen space on GPUs without "
+           "ray tracing, and the view says when it falls back."}})
     {
         std::string m = mode;
         actions::add({.id = "viewport.reflections." + m, .label = label, .category = "Display",
@@ -1107,6 +1271,7 @@ void registerBuiltins()
         namespace sm = scene::selectionMask;
         for (auto [kind, label, doc] : {std::tuple{sm::Kind::Curve, "Select Curves", "Curves can be picked in object mode."},
                                         {sm::Kind::Mesh, "Select Polygon Objects", "Meshes can be picked in object mode."},
+                                        {sm::Kind::Collision, "Select Collision", "Collision meshes (UCX_, UBX_, USP_, UCP_) can be picked in object mode."},
                                         {sm::Kind::Joint, "Select Joints", "Joints can be picked in object mode."},
                                         {sm::Kind::Light, "Select Lights", "Lights can be picked in object mode."},
                                         {sm::Kind::Locator, "Select Locators", "Locators can be picked in object mode."},
@@ -1124,6 +1289,7 @@ void registerBuiltins()
         namespace sm = scene::selectionMask;
         for (auto [kind, label, doc] : {std::tuple{sm::Kind::Curve, "Show Curves", "Curves draw in the viewport."},
                                         {sm::Kind::Mesh, "Show Geometry", "Meshes draw in the viewport."},
+                                        {sm::Kind::Collision, "Show Collision", "Collision meshes (UCX_, UBX_, USP_, UCP_) draw in the viewport."},
                                         {sm::Kind::Joint, "Show Joints", "Joints draw in the viewport."},
                                         {sm::Kind::Light, "Show Lights", "Light icons draw in the viewport."},
                                         {sm::Kind::Locator, "Show Locators", "Locators draw in the viewport."}})
@@ -1133,7 +1299,8 @@ void registerBuiltins()
             actions::add({.id = std::string("viewport.show.") + sm::name(k), .label = label, .category = "Display",
                           .run = [k] { sm::setShown(k, !sm::shown(k)); },
                           .doc = std::string(doc) + " Off hides them and leaves them unpickable, without changing their visibility.",
-                          .python = "lila.prefs.set(\"general\", \"" + key + "\", not lila.prefs.get(\"general\", \"" + key + "\", True))"});
+                          .python = "lila.prefs.set(\"general\", \"" + key + "\", not lila.prefs.get(\"general\", \"" + key + "\", True))",
+                          .checked = [k] { return sm::shown(k); }});
         }
     }
     actions::add({.id = "viewport.resetExposure", .label = "Reset Exposure and Gamma", .category = "Display", .run = [] {

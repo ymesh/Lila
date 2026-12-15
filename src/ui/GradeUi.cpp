@@ -223,7 +223,7 @@ QWidget* gradePanel(scene::NodeId id)
     v->addWidget(controls::section("Tonal Balance", [&] {
         auto* box = new QWidget;
         box->setLayout(tonal);
-        box->setToolTip("Colour gains on the shadows, mid-tones and highlights; the fields under Shadows and Highlights set where each range ends.");
+        box->setToolTip("Colour gains on the shadows, mid-tones and highlights. The fields under Shadows and Highlights set where each range ends.");
         return box;
     }(), w, "/ae/grade/tonal"));
 
@@ -307,7 +307,7 @@ void registerGradeUi()
                "tonal balance, curves) take the look's values, the rest of the grade goes back to neutral. With save, store the post "
                "process's grade as a look under that name instead. With no name, list the looks. Returns the look names.",
         .positionalDoc = "look: the look's name",
-        .flags = {{"node", "n", T::String, nullptr, "The post process; the active one (created if needed) when left out."},
+        .flags = {{"node", "n", T::String, nullptr, "The post process. Defaults to the active one (created if needed)."},
                   {"save", "s", T::Bool, false, "Store the post process's grade as this look, in the user's looks."}},
         .run = [](const Args& a) -> json {
             json names = json::array();
@@ -361,9 +361,9 @@ void registerGradeUi()
 
     ops::registerCommand({
         .name = "exportGradeLut",
-        .doc = "Bake the active post process's grade into a LUT file for Resolve, Nuke or Unreal. .cube (Resolve, Nuke): display code "
-               "values in and out, for after the view; with includeView, scene-linear light in through a log2 shaper, the tonemapper "
-               "or OCIO view and the grade out. .png: a 256 by 16 strip in Unreal's colour grading LUT layout (display in and out). "
+        .doc = "Bake the active post process's grade into a LUT file for Resolve, Nuke or Unreal. A .cube (Resolve, Nuke) takes display "
+               "code values in and out, for after the view. With includeView it takes scene-linear light in through a log2 shaper, with "
+               "the tonemapper or OCIO view and the grade out. A .png is a 256 by 16 strip in Unreal's colour grading LUT layout (display in and out). "
                "Lens effects, bloom, grain and vignette are not in a LUT. Returns the path.",
         .positionalDoc = "path: where to write, .cube or .png",
         .flags = {{"size", "sz", T::Int, 33, "Points per axis of a .cube (17 to 129).", {}, {}, 17.0, 129.0},

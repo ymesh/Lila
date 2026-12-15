@@ -200,8 +200,8 @@ void registerChannelModifier()
     NodeType t;
     t.name = "channelModifier";
     t.icon = "route";
-    t.doc = "A channel carved along curves, kept live: a U channel, V groove, half round or stepped profile swept along the path "
-            "curves and cut into this mesh, open surfaces such as terrain included. Moving the curve or editing the profile recuts it.";
+    t.doc = "A live channel carved along curves. It sweeps a U channel, V groove, half round or stepped profile along the path "
+            "curves and cuts it into this mesh, open surfaces such as terrain included. Moving the curve or editing the profile recuts it.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         bAttr("enabled", true, "Turn the modifier off without removing it."),
@@ -216,11 +216,11 @@ void registerChannelModifier()
         iAttr("steps", 3, "Stepped: terraces from the rim to the floor.", 1, 64.0),
         fAttr("floorWidth", 0.3, "Stepped: floor width, as a fraction of the width.", 0.0, 1.0),
         iAttr("segments", 8, "Points on each rounded part of the profile.", 1, 64.0),
-        fAttr("lift", 0.0, "How far the cutter rises above the path, cm; 0 is the larger of the depth and half the width.", 0.0),
-        fAttr("bendRadius", 0.0, "Rounds the path's sharp corners, cm; 0 mitres them.", 0.0),
+        fAttr("lift", 0.0, "How far the cutter rises above the path, cm. 0 is the larger of the depth and half the width.", 0.0),
+        fAttr("bendRadius", 0.0, "Rounds the path's sharp corners, cm. 0 mitres them.", 0.0),
         bAttr("followSurface", true, "Drop the path onto this mesh along up, so a curve drawn in plan follows the ground."),
         vAttr("up", D3(0, 1, 0), "Up at the path: the channel goes down from it, and only faces turned this way are cut."),
-        sAttr("material", "Material slot for the channel's walls and floor; empty takes the mesh's first."),
+        sAttr("material", "Material slot for the channel's walls and floor. Leave empty for the mesh's first."),
         fAttr("hardAngle", 30.0, "New edges sharper than this many degrees are marked hard.", 0.0, 180.0),
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
     };
@@ -295,14 +295,14 @@ void registerRouteType()
         vAttr("startDir", D3(0.0), "The run leaves the start along this axis (zero: any)."),
         vAttr("endDir", D3(0.0), "The run arrives at the end moving along this axis (zero: any)."),
         fAttr("clearance", 10.0, "Least distance from the centreline to any obstacle, cm: the pipe radius plus a gap.", 0.0),
-        fAttr("cellSize", 0.0, "Grid step, cm; 0 picks one from the clearance and the distance.", 0.0),
+        fAttr("cellSize", 0.0, "Grid step, cm. 0 picks one from the clearance and the distance.", 0.0),
         vAttr("axisCost", D3(1.0), "Cost per cm along x, y and z: raise one to keep runs off that axis."),
         fAttr("bendCost", 100.0, "Cost of each bend, in cm of run.", 0.0),
-        fAttr("margin", 0.0, "How far the search reaches past the box around the ends, cm; 0 is a quarter of the distance.", 0.0),
+        fAttr("margin", 0.0, "How far the search reaches past the box around the ends, cm. 0 is a quarter of the distance.", 0.0),
         meshArray("obstacles", "Meshes the run keeps clear of."),
         matrixArray("obstacleMatrices", "The obstacles' world matrices."),
         dataOut("outCurve", "The run: a poly curve through its corners."),
-        out("found", PlugType::Bool, false, "A route was found; otherwise the curve is a straight line."),
+        out("found", PlugType::Bool, false, "A route was found. Otherwise the curve is a straight line."),
         out("bends", PlugType::Int, int64_t(0), "Corners along the run."),
         out("length", PlugType::Float, 0.0, "Run length, cm."),
         stringOut("warning", "Why no route was found."),
@@ -377,24 +377,24 @@ void registerSupportsType()
     NodeType t;
     t.name = "curvePipeSupports";
     t.icon = "route";
-    t.doc = "Supports along a pipe run: hangers to a ceiling, brackets to a wall, stands to a floor, clamps or your own mesh, "
-            "spaced along the run and each reaching to the nearest surface found by casting rays.";
+    t.doc = "Supports spaced along a pipe run. Each is a hanger to a ceiling, bracket to a wall, stand to a floor, clamp or your "
+            "own mesh. It casts rays to find the nearest surface and reaches to it.";
     t.ownAttrs = {
         dataIn("path", "The run's path curves, world space (the pipe's own path).", false),
         meshArray("surfaces", "Meshes supports reach to: walls, floors, ceilings."),
         matrixArray("surfaceMatrices", "The surfaces' world matrices."),
         meshIn("supportMesh", "A mesh to place as each support (style mesh): +y toward the surface, +z along the pipe."),
-        eAttr("style", kSupportStyles, 0, "auto picks a hanger, bracket or stand by the direction it reaches; or one style for all."),
+        eAttr("style", kSupportStyles, 0, "auto picks a hanger, bracket or stand by the direction it reaches. Or set one style for all."),
         eAttr("target", kSupportTargets, 0, "Which surface to reach for: the nearest, or only floors, ceilings or walls."),
         fAttr("spacing", 200.0, "Distance between supports along the run, cm.", 1.0),
-        fAttr("startOffset", -1.0, "First support's distance from the start, cm; negative is half the spacing."),
-        fAttr("endClearance", 0.0, "Keep supports this far from the ends and off bends, cm; 0 is twice the pipe radius.", 0.0),
+        fAttr("startOffset", -1.0, "First support's distance from the start, cm. Negative is half the spacing."),
+        fAttr("endClearance", 0.0, "Keep supports this far from the ends and off bends, cm. 0 is twice the pipe radius.", 0.0),
         fAttr("pipeRadius", 5.0, "Radius of the pipe held, cm.", 0.0),
-        fAttr("bendRadius", 0.0, "Bend radius the pipe rounds corners with, cm; 0 is twice the radius.", 0.0),
-        fAttr("maxReach", 500.0, "Farthest a support reaches, cm; stations farther from any surface get none.", 0.0),
-        fAttr("ringThickness", 0.0, "Clamp ring thickness, cm; 0 sizes it from the pipe.", 0.0),
-        fAttr("ringWidth", 0.0, "Clamp ring width along the pipe, cm; 0 sizes it from the pipe.", 0.0),
-        fAttr("rodSize", 0.0, "Rod, arm or post thickness, cm; 0 sizes it from the pipe.", 0.0),
+        fAttr("bendRadius", 0.0, "Bend radius the pipe rounds corners with, cm. 0 is twice the radius.", 0.0),
+        fAttr("maxReach", 500.0, "Farthest a support reaches, cm. Stations farther from any surface get none.", 0.0),
+        fAttr("ringThickness", 0.0, "Clamp ring thickness, cm. 0 sizes it from the pipe.", 0.0),
+        fAttr("ringWidth", 0.0, "Clamp ring width along the pipe, cm. 0 sizes it from the pipe.", 0.0),
+        fAttr("rodSize", 0.0, "Rod, arm or post thickness, cm. 0 sizes it from the pipe.", 0.0),
         iAttr("sides", 12, "Sides around the rings.", 3, 64.0),
         vAttr("up", D3(0, 1, 0), "World up: floors are below, ceilings above."),
         fAttr("meshScale", 1.0, "Scale of the support mesh.", 0.0),
@@ -447,12 +447,12 @@ void registerPipeToolCommands()
         for (FlagDef fd : std::vector<FlagDef>{
                  nodeFlag({"surface", "", T::String, nullptr, "Mesh to carve (default: the selected mesh)."}, "mesh"),
                  {"points", "p", T::List, nullptr, "[[x, y, z], ...] world points of a new path curve, instead of path curves."},
-                 {"constructionHistory", "ch", T::Bool, true, "Keep the channel live; off applies it."}})
+                 {"constructionHistory", "ch", T::Bool, true, "Keep the channel live. When off, it is applied."}})
             flags.push_back(std::move(fd));
         ops::registerCommand({
             .name = "carveChannel",
-            .doc = "Carve a channel into a mesh along path curves: a U channel, V groove, half round or stepped profile swept along "
-                   "the path and cut out of the mesh, terrain and other open surfaces included, at any scale. Live: a "
+            .doc = "Carve a channel into a mesh along path curves. It sweeps a U channel, V groove, half round or stepped profile along "
+                   "the path and cuts it out of the mesh, terrain and other open surfaces included, at any scale. A "
                    "channelModifier on the mesh's stack recuts as the curve or settings change. The walls take the strip UVs "
                    "(uvLayout along by default, tiling every 1 / texelDensity cm). Returns [mesh, channelModifier, path curve].",
             .positionalDoc = "path curves (default: the selected curves)",
@@ -512,12 +512,12 @@ void registerPipeToolCommands()
                  nodeFlag({"obstacles", "", T::List, nullptr, "Meshes to keep clear of (default: the selected meshes)."}, "mesh"),
                  {"pipe", "", T::Bool, false, "Also build a live pipe along the run."},
                  {"pipeOptions", "", T::Any, nullptr, "{flag: value} for the pipe command (radius, preset, uvLayout ...)."},
-                 {"name", "n", T::String, nullptr, "Route curve name; made unique."}})
+                 {"name", "n", T::String, nullptr, "Route curve name, made unique."}})
             flags.push_back(std::move(fd));
         ops::registerCommand({
             .name = "pipeRoute",
-            .doc = "Route a pipe from start to end around obstacle meshes: orthogonal runs on a grid with clearance, preferred axes "
-                   "(axisCost) and few bends (bendCost). Live: moving the obstacles or the ends reroutes, and a pipe on the route "
+            .doc = "Route a pipe from start to end around obstacle meshes. It makes orthogonal runs on a grid with clearance, preferred "
+                   "axes (axisCost) and few bends (bendCost). Moving the obstacles or the ends reroutes, and a pipe on the route "
                    "follows. Returns [route curve, curvePipeRoute, pipe mesh or None].",
             .flags = flags,
             .run = [](const Args& a) -> json {
@@ -557,12 +557,12 @@ void registerPipeToolCommands()
         for (FlagDef fd : std::vector<FlagDef>{
                  nodeFlag({"surfaces", "", T::List, nullptr, "Meshes supports reach to (default: the selected meshes that aren't the pipe)."}, "mesh"),
                  nodeFlag({"supportMeshNode", "", T::String, nullptr, "Mesh to place as each support (sets style = mesh)."}, "mesh"),
-                 {"name", "n", T::String, nullptr, "Supports mesh name; made unique."}})
+                 {"name", "n", T::String, nullptr, "Supports mesh name, made unique."}})
             flags.push_back(std::move(fd));
         ops::registerCommand({
             .name = "pipeSupports",
-            .doc = "Place supports along pipes: hangers, wall brackets, floor stands, clamps or your own mesh, every spacing cm, "
-                   "each reaching to the nearest wall, floor or ceiling by ray cast. Given a pipe mesh, the supports follow its "
+            .doc = "Place supports along pipes every spacing cm (hangers, wall brackets, floor stands, clamps or your own mesh). "
+                   "Each reaches to the nearest wall, floor or ceiling by ray cast. Given a pipe mesh, the supports follow its "
                    "path, radius and bends live. Returns [supports mesh, curvePipeSupports] per pipe or path curve.",
             .positionalDoc = "pipe meshes or path curves (default: the selection)",
             .flags = flags,

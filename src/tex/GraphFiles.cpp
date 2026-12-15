@@ -121,7 +121,7 @@ void registerFileCommands()
                     nodes.push_back(def);
                 }
                 if (nodes.empty())
-                    throw CommandError("texExportGraph: " + n->name() + " has no node groups to put in a library; export it as .lilamat");
+                    throw CommandError("texExportGraph: " + n->name() + " has no node groups to put in a library. Export it as .lilamat");
                 writeJson(path, {{"format", "lilatexnode"}, {"version", 1}, {"nodes", nodes}}, "texExportGraph");
             }
             else
@@ -133,7 +133,7 @@ void registerFileCommands()
 
     ops::registerCommand({
         .name = "texImportGraph",
-        .doc = "Read a texture graph file. A .lilamat becomes a new texture set (named after the file's set, made unique); a "
+        .doc = "Read a texture graph file. A .lilamat becomes a new texture set (named after the file's set, made unique). A "
                ".lilatexnode(s) library is copied into the user's node folder and its nodes join the library. Returns the new "
                "set names.",
         .positionalDoc = "path",

@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <optional>
 #include <vector>
 
 /** What lila.exe and lilabatch.exe share: startup and shutdown of everything below the UI. */
@@ -17,17 +18,24 @@ struct Options
     std::vector<std::string> scriptArgs;
     std::string command;
     std::string path;
+    /** --workspace <dir>: the workspace to open, whatever folder the scene is in. */
+    std::string workspace;
     bool batch = false;
     /** --from-setup: started by the installer once its files are in place, while it still holds its mutex. */
     bool fromSetup = false;
     /** --batch-run: everything after it, for batch::runCli. */
     std::vector<std::string> batchRun;
     bool batchRunCli = false;
+    /** --translate-maya: the folder of Maya tools, and where their Lila versions go. */
+    std::string translateFrom, translateTo;
     /** --batch-run-worker <job> <index>: one file of a batch run. */
     std::string workerJob;
     size_t workerIndex = 0;
     /** --change-stream [port]: serve the change stream on 127.0.0.1 during a batch run; -1 when not given. */
     int changeStreamPort = -1;
+    /** --verify-lessons [packages...]: replay and check every built-in and extension lesson, plus those given. */
+    bool verifyLessons = false;
+    std::vector<std::string> verifyLessonPaths;
     /** --version: print it and exit. */
     bool printVersion = false;
     /** -h/--help: print the usage and exit. */
@@ -39,6 +47,10 @@ struct Options
     std::string exportArgs;
     /** -q/--quiet: only warnings and errors on the console. */
     bool quiet = false;
+    /** --extensions <names|none>: load only these at startup, in place of the ones set to load. */
+    std::optional<std::vector<std::string>> extensions;
+    /** --mcp [port]: serve MCP headless until stopped; 0 takes any free port. -1 when not given. */
+    int mcpPort = -1;
     /** A malformed command line: what is wrong with it. */
     std::string error;
 };

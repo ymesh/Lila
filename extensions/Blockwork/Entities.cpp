@@ -360,8 +360,8 @@ void registerEntities(ext::Context& ctx)
         t.base = locator;
         t.dag = true;
         t.icon = "map-pin";
-        t.doc = "A Blockwork point entity: a player start, light, sound, target or any class from the entity definition files, drawn as "
-                "its class's box and sent to Unreal as that class's actor.";
+        t.doc = "A Blockwork point entity, such as a player start or light, of any class from the entity definition files. It shows as "
+                "its class's box and goes to Unreal as that class's actor.";
         t.ownAttrs = {{.name = kClassAttr, .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
                        .doc = "The entity class from the definition files: what it becomes in the engine."}};
         t.create = locator->create;
@@ -420,15 +420,15 @@ void registerEntities(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkEntity",
-        .doc = "Place an entity. A point class becomes an entity node at position; a volume class a block filling origin and size. "
+        .doc = "Place an entity. A point class becomes an entity node at position, and a volume class becomes a block filling origin and size. "
                "Its properties become attributes. Returns the node.",
         .flags = {{"class", "c", T::String, nullptr, "The entity class (blockworkEntityClasses lists them)."},
                   {"position", "p", T::Vec3, json::array({0, 0, 0}), "Point classes: where it stands, world cm."},
                   {"turn", "t", T::Float, 0.0, "Point classes: turn around up, degrees."},
                   {"origin", "o", T::Vec3, json::array({0, 0, 0}), "Volume classes: the box's low corner, world cm."},
                   {"size", "sz", T::Vec3, json::array({256, 256, 256}), "Volume classes: the box's size, cm."},
-                  {"name", "n", T::String, nullptr, "Node name; default the class's."},
-                  {"parent", "", T::String, kDefaultGroup, "Group it goes under, made when missing; empty for the world."}},
+                  {"name", "n", T::String, nullptr, "Node name. The default is the class's name."},
+                  {"parent", "", T::String, kDefaultGroup, "Group it goes under, made when missing. Leave empty for the world."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             const EntityClass* c = findEntityClass(a.get<std::string>("class", ""));
@@ -467,7 +467,7 @@ void registerEntities(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkVolume",
-        .doc = "Turn blocks into volume entities of a class (a trigger, a blocking volume), keeping their shape; clear=True turns "
+        .doc = "Turn blocks into volume entities of a class (a trigger, a blocking volume), keeping their shape. clear=True turns "
                "them back into plain blocks. Returns the blocks.",
         .positionalDoc = "blocks (default the selection)",
         .flags = {{"class", "c", T::String, nullptr, "A volume class."}, {"clear", "", T::Bool, false, "Make them plain blocks again."}},
@@ -510,9 +510,9 @@ void registerEntities(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkSendEntities",
-        .doc = "Send entities to the open Unreal level: each becomes its class's actor (volumes sized to their block's bounds), its "
+        .doc = "Send entities to the open Unreal level. Each becomes its class's actor (volumes sized to their block's bounds) with its "
                "properties set on it. Sending again moves and updates the same actors. Returns what Unreal placed, updated and any "
-               "problems; dryRun returns what would be sent.",
+               "problems. dryRun returns what would be sent.",
         .positionalDoc = "entities (default the selection, or every entity)",
         .flags = {{"dryRun", "", T::Bool, false, "Return the data instead of sending it."}},
         .undoable = false,
@@ -528,7 +528,7 @@ void registerEntities(ext::Context& ctx)
                     if (Node* k = g.node(id); k && isEntity(*k))
                         ids.push_back(id);
             if (ids.empty())
-                throw CommandError("blockworkSendEntities: no entities; place some with the Entity tool or blockworkEntity");
+                throw CommandError("blockworkSendEntities: no entities. Place some with the Entity tool or blockworkEntity");
             json data = json::array();
             std::vector<std::string> skipped;
             for (NodeId id : ids)

@@ -129,7 +129,7 @@ void size(FetchItem& it, const fs::path& cache)
         const std::vector<std::string> tiles = terrain::copernicusTileNames(b);
         if (tiles.size() > 64)
         {
-            it.problem = std::format("{} Copernicus tiles (each 1 degree); take a smaller bbox", tiles.size());
+            it.problem = std::format("{} Copernicus tiles (each 1 degree). Take a smaller bbox", tiles.size());
             return;
         }
         int missing = 0;
@@ -607,7 +607,7 @@ json runFetch(const FetchPlan& p, const FetchOptions& o, const FetchNet& net)
                             in.close();
                             std::error_code ec;
                             fs::remove(part, ec);
-                            throw std::runtime_error("the Overpass API sent something other than JSON (busy or the area is too large); try again later");
+                            throw std::runtime_error("the Overpass API sent something other than JSON (busy or the area is too large). Try again later");
                         }
                     });
                 else if (!had)
@@ -645,7 +645,7 @@ json runFetch(const FetchPlan& p, const FetchOptions& o, const FetchNet& net)
                 if (had)
                     notes.push_back("from the download cache");
                 if (it.kind == "osm" && it.file.extension() == ".pbf")
-                    notes.push_back("Overpass answers in JSON; written under the .pbf name, and Lila reads it by its content");
+                    notes.push_back("Overpass answers in JSON. The file has the .pbf name, and Lila reads it by its content");
                 credits[it.file.parent_path()][it.kind == "osm" ? "OpenStreetMap" : "ESA WorldCover"] =
                     it.kind == "osm" ? terrain::osmAttribution() : terrain::worldCoverAttribution();
             }

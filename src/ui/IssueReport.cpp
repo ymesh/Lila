@@ -5,7 +5,10 @@
 #include "core/PrefStore.h"
 #include "core/Version.h"
 #include "render/Renderer.h"
+#include "ui/Controls.h"
 #include "ui/FileDialog.h"
+#include "ui/GpuDriverCheck.h"
+#include "ui/Icons.h"
 #include "ui/PerfTrace.h"
 #include "ui/SupportBundle.h"
 #include "ui/ViewportToast.h"
@@ -40,6 +43,7 @@
 #include <QSysInfo>
 #include <QTextBrowser>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -67,6 +71,8 @@ constexpr int kStartupDelayMs = 20 * 1000;
 /** The Worker's per-attachment limits; together they stay under Cloudflare's 100 MB request cap. */
 constexpr qint64 kMaxFileBytes = 25ll * 1024 * 1024;
 constexpr qint64 kMaxBundleBytes = 25ll * 1024 * 1024;
+/** A trace goes in its own request after the report (the Worker's MAX_TRACE), under Cloudflare's 100 MB body cap. */
+constexpr qint64 kMaxTraceBytes = 95ll * 1024 * 1024;
 /** For files too big to attach. */
 constexpr const char* kSupportEmail = "lila3d.app@gmail.com";
 
@@ -102,11 +108,14 @@ json loadStore()
     return j;
 }
 
+void updateReplyButton(const json& store);
+
 void saveStore(const json& j)
 {
     std::error_code ec;
     fs::create_directories(storeFile().parent_path(), ec);
     std::ofstream(storeFile()) << j.dump(2);
+    updateReplyButton(j);
 }
 
 std::vector<std::string> labelsOf(const json& r)
@@ -301,6 +310,57 @@ std::string statusText(const std::string& state, const std::vector<std::string>&
 
 namespace
 {
+constexpr const char* kReplyButton = "reportReplies";
+
+/** Shows the status bar button while any report has a reply the user hasn't opened in My Reports. */
+void updateReplyButton(const json& store)
+{
+    std::vector<int> unread;
+    bool asked = false;
+    for (const json& r : store["reports"])
+        if (replyCount(r) > r.value("seenReplies", 0))
+        {
+            unread.push_back(r.value("number", 0));
+            asked |= statusText(r.value("state", "open"), labelsOf(r)) == "Needs Info";
+        }
+    QString text, tip;
+    if (unread.size() == 1)
+    {
+        text = QString(asked ? "Question on #%1" : "Reply on #%1").arg(unread.front());
+        tip = QString(asked ? "Lila asked something about your report #%1." : "Lila replied to your report #%1.").arg(unread.front());
+    }
+    else if (!unread.empty())
+    {
+        text = QString("Replies on %1 reports").arg(unread.size());
+        tip = asked ? "Lila replied to your reports and asked something about at least one." : "Lila replied to your reports.";
+    }
+    tip += " Click to read in My Reports.";
+    for (QWidget* top : QApplication::topLevelWidgets())
+        if (auto* button = top->findChild<QToolButton*>(kReplyButton))
+        {
+            button->setText(text);
+            button->setToolTip(tip);
+            button->setVisible(!unread.empty());
+        }
+}
+
+void installReplyButton(QMainWindow* window)
+{
+    auto* button = new QToolButton(window);
+    button->setObjectName(kReplyButton);
+    button->setIcon(icon("mail"));
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setAutoRaise(true);
+    button->setStyleSheet("QToolButton { color: #ffffff; font-weight: bold; }");
+    button->hide();
+    QObject::connect(button, &QToolButton::clicked, window, [window] { showMyReports(window); });
+    window->statusBar()->insertPermanentWidget(0, button);
+    updateReplyButton(loadStore());
+}
+} // namespace
+
+namespace
+{
 /** The report being written, kept across restarts (Restart as Administrator for a trace) until it is sent or cleared. */
 fs::path draftFile()
 {
@@ -426,6 +486,9 @@ void sentMessage(QWidget* parent, const json& sent)
     QString text = QString("Sent as #%1. Replies show in Help > My Reports.").arg(sent.value("number", 0));
     if (sent.value("dropped", false))
         text += "\n\nThe attachments weren't kept: today's upload limit was reached.";
+    else if (sent.contains("traceError"))
+        text += QString("\n\nThe performance trace didn't upload: %1\nEmail it to %2 with the report number.")
+                    .arg(QString::fromStdString(sent["traceError"].get<std::string>()), kSupportEmail);
     box.setText(text);
     QPushButton* open = box.addButton("Open on GitHub", QMessageBox::ActionRole);
     box.addButton(QMessageBox::Close);
@@ -450,6 +513,7 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         auto* layout = new QVBoxLayout(this);
+        layout->addWidget(mDriverNote = buildDriverNote());
         mForm = new QFormLayout;
         mKind = new QComboBox(this);
         for (const Kind& k : kinds())
@@ -613,6 +677,26 @@ public:
     {
         const QString kind = mKind->currentData().toString();
         setWindowTitle(kind == "Request" ? "Request a Feature" : kind == "Question" ? "Ask a Question" : "Report a Bug");
+        if (mDriverNote)
+            mDriverNote->setVisible(mDriverOutdated && kind != "Request" && kind != "Question");
+    }
+
+    /** An old GPU driver causes many drawing bugs, so a report about one starts by saying so. */
+    QWidget* buildDriverNote()
+    {
+        QWidget* note = controls::warningBanner(this);
+        const std::optional<gpuDriver::Outdated> o = gpuDriver::outdated();
+        mDriverOutdated = o.has_value();
+        if (!o)
+            return note;
+        controls::setWarning(note, QString("Your %1 driver (%2) is %3 updates behind. If this is a drawing or rendering problem, update it first. "
+                                           "It often fixes these.")
+                                       .arg(QString::fromStdString(o->gpu), QString::fromStdString(o->installed))
+                                       .arg(o->behind));
+        auto* download = new QPushButton(icon("download"), "Download Driver", note);
+        connect(download, &QPushButton::clicked, this, [o = *o] { gpuDriver::openDownload(o); });
+        static_cast<QBoxLayout*>(note->layout())->addWidget(download, 0, Qt::AlignVCenter);
+        return note;
     }
 
     /** Switches to a Crash report about `dir`. */
@@ -653,6 +737,9 @@ private:
 
     const Kind& kind() const { return kindById(mKind->currentData().toString()); }
 
+    QWidget* mDriverNote = nullptr;
+    bool mDriverOutdated = false;
+
     QString answer(const char* key) const
     {
         QWidget* w = mAnswers.at(key);
@@ -689,7 +776,7 @@ private:
         connect(existing, &QPushButton::clicked, this, [this] {
             const QString f = fileDialog::getOpenFileName(this, "Choose Performance Trace", QString::fromStdWString(perfTrace::folder().wstring()),
                                                           "Performance traces (*.zip)");
-            if (!f.isEmpty() && checkSize(f))
+            if (!f.isEmpty() && checkTraceSize(f))
                 setTrace(f);
         });
         connect(mUntrace, &QPushButton::clicked, this, [this] { setTrace({}); });
@@ -701,6 +788,14 @@ private:
         if (QFileInfo(f).size() <= kMaxFileBytes)
             return true;
         showError("That file is over 25 MB. Attach a smaller one, or email it to " + QString(kSupportEmail) + ".");
+        return false;
+    }
+
+    bool checkTraceSize(const QString& f)
+    {
+        if (QFileInfo(f).size() <= kMaxTraceBytes)
+            return true;
+        showError("That trace is over 95 MB. Record fewer seconds, or email it to " + QString(kSupportEmail) + ".");
         return false;
     }
 
@@ -733,7 +828,7 @@ private:
         if (st.value("state", "") != "done" || path.isEmpty() || path == mSeenTrace)
             return;
         mSeenTrace = path;
-        if (checkSize(path))
+        if (checkTraceSize(path))
             setTrace(path);
         raise();
     }
@@ -911,13 +1006,16 @@ private:
                 sections.push_back({{"key", a.key}, {"heading", a.label}, {"text", text.toStdString()}});
         }
         render::Renderer::GpuInfo gpu = render::Renderer::get().gpuInfo();
-        const json meta = {{"title", mTitle->text().trimmed().toStdString()},
+        const bool withTrace = !mTrace.isEmpty() && std::any_of(k.asks.begin(), k.asks.end(), [](const Ask& a) { return std::string_view(a.key) == "trace"; });
+        json meta = {{"title", mTitle->text().trimmed().toStdString()},
                            {"kind", k.id},
                            {"sections", sections},
                            {"github", mGithub->text().trimmed().toStdString()},
                            {"version", version::full()},
                            {"os", QSysInfo::prettyProductName().toStdString()},
                            {"gpu", gpu.name}};
+        if (withTrace)
+            meta["traceBytes"] = QFileInfo(mTrace).size();
         auto* multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
         addPart(multi, "report", {}, "application/json", QByteArray::fromStdString(meta.dump()));
         if (mBundle->isChecked())
@@ -943,8 +1041,6 @@ private:
         }
         if (mShot->isChecked())
             addPart(multi, "screenshot", "screenshot.png", "image/png", screenshotPng(mWindow));
-        if (!mTrace.isEmpty() && std::any_of(k.asks.begin(), k.asks.end(), [](const Ask& a) { return std::string_view(a.key) == "trace"; }))
-            addPart(multi, "trace", "trace.zip", "application/zip", readBytes(fs::path(mTrace.toStdWString())));
         if (!mFile.isEmpty())
             addPart(multi, "file", QFileInfo(mFile).fileName(), "application/octet-stream", readBytes(fs::path(mFile.toStdWString())));
 
@@ -969,11 +1065,52 @@ private:
             mSent = true;
             std::error_code ec;
             fs::remove(draftFile(), ec);
-            QPointer<QMainWindow> window(mWindow);
-            close();
-            if (window)
-                sentMessage(window, j);
+            if (j.value("traceUpload", false))
+                sendTrace(j);
+            else
+                finishSent(j);
         });
+    }
+
+    /** The report is filed; its trace follows as the raw body, streamed from disk. */
+    void sendTrace(json sent)
+    {
+        mSending = true;
+        mSend->setEnabled(false);
+        mSend->setText("Sending trace...");
+        auto* file = new QFile(mTrace);
+        if (!file->open(QIODevice::ReadOnly))
+        {
+            delete file;
+            sent["traceError"] = "Can't read " + mTrace.toStdString();
+            finishSent(sent);
+            return;
+        }
+        QNetworkRequest req{QUrl(worker() + "/issues/trace")};
+        req.setTransferTimeout(600000);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/zip");
+        req.setHeader(QNetworkRequest::ContentLengthHeader, file->size());
+        req.setRawHeader("X-Report-Number", QByteArray::number(sent.value("number", 0)));
+        req.setRawHeader("Authorization", "Bearer " + QByteArray::fromStdString(sent.value("token", "")));
+        QNetworkReply* reply = network()->post(req, file);
+        file->setParent(reply);
+        connect(this, &QObject::destroyed, reply, &QNetworkReply::abort);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, sent]() mutable {
+            reply->deleteLater();
+            if (reply->error() != QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+                sent["traceError"] = errorText(reply);
+            finishSent(sent);
+        });
+    }
+
+    void finishSent(const json& sent)
+    {
+        mSending = false;
+        mSend->setText("Send");
+        QPointer<QMainWindow> window(mWindow);
+        close();
+        if (window)
+            sentMessage(window, sent);
     }
 
     QMainWindow* mWindow;
@@ -1319,8 +1456,10 @@ void startup(QMainWindow* window)
 {
     QPointer<QMainWindow> win(window);
     QTimer::singleShot(0, window, [win] {
-        if (win)
-            reopenDraft(win);
+        if (!win)
+            return;
+        installReplyButton(win);
+        reopenDraft(win);
     });
     QTimer::singleShot(kStartupDelayMs, qApp, [win] {
         json store = loadStore();

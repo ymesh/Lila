@@ -148,6 +148,98 @@ static std::string commandNameOnly(std::string_view line)
     return std::string(line.substr(0, std::min(line.size(), line.find_first_of("( ", name))));
 }
 
+namespace
+{
+/** Text inside raw bytes, `Width` bytes to a character: 1 for UTF-8, 2 for UTF-16LE. */
+template <size_t Width>
+struct TextView
+{
+    std::string& bytes;
+    size_t base; // UTF-16 text in a dump may start on an odd byte
+
+    size_t size() const { return (bytes.size() - base) / Width; }
+    /** The character at i, lower case; 0 past the end. Anything outside ASCII is 1, which matches no separator. */
+    char at(size_t i) const
+    {
+        if (i >= size())
+            return 0;
+        const size_t p = base + i * Width;
+        if constexpr (Width == 2)
+            if (bytes[p + 1] != 0)
+                return 1;
+        const auto c = static_cast<unsigned char>(bytes[p]);
+        return c < 0x80 ? char(std::tolower(c)) : char(1);
+    }
+    bool startsAt(size_t i, std::string_view lowerText) const
+    {
+        for (size_t k = 0; k < lowerText.size(); ++k)
+            if (at(i + k) != lowerText[k])
+                return false;
+        return true;
+    }
+    void mask(size_t from, size_t to)
+    {
+        for (size_t i = from; i < to; ++i)
+            for (size_t b = 0; b < Width; ++b)
+                bytes[base + i * Width + b] = b == 0 ? 'x' : 0;
+    }
+};
+
+bool separator(char c)
+{
+    return c == '\\' || c == '/';
+}
+
+bool endsSegment(char c)
+{
+    return separator(c) || (c >= 0 && c < 32 && c != 1) || std::string_view("\"'<>|*?:;,").find(c) != std::string_view::npos;
+}
+
+template <size_t Width>
+void maskNames(TextView<Width> text, const std::vector<std::string>& names)
+{
+    constexpr size_t kLongestName = 256;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const char c = text.at(i);
+        if (!separator(c) && c != '=')
+            continue;
+        size_t start = i + 1;
+        if (separator(c))
+        {
+            for (std::string_view parent : {std::string_view("users"), std::string_view("home")})
+                if (text.startsAt(start, parent) && separator(text.at(start + parent.size())))
+                {
+                    size_t from = start + parent.size();
+                    // Escaped text has the separator twice.
+                    while (separator(text.at(from)))
+                        ++from;
+                    size_t to = from;
+                    while (to - from < kLongestName && !endsSegment(text.at(to)))
+                        ++to;
+                    if (to - from < kLongestName)
+                        text.mask(from, to);
+                }
+        }
+        for (const std::string& name : names)
+            if (text.startsAt(start, name) && endsSegment(text.at(start + name.size())))
+                text.mask(start, start + name.size());
+    }
+}
+} // namespace
+
+void maskUserNames(std::string& bytes, const std::vector<std::string>& names)
+{
+    std::vector<std::string> plain;
+    for (const std::string& n : names)
+        if (!n.empty() && std::all_of(n.begin(), n.end(), [](unsigned char c) { return c >= 32 && c < 0x80; }))
+            plain.push_back(lower(n));
+    maskNames(TextView<1>{bytes, 0}, plain);
+    for (size_t base : {size_t(0), size_t(1)})
+        if (bytes.size() > base)
+            maskNames(TextView<2>{bytes, base}, plain);
+}
+
 std::string sanitize(std::string_view reportText, const std::vector<std::string>& secrets)
 {
     Report r = parseReport(reportText);
@@ -276,9 +368,12 @@ bool send(const fs::path& reportDir, std::string* eventId, std::string* error)
 
     const std::string boundary = "----lilacrash" + std::to_string(GetTickCount64());
     std::string body;
+    const std::vector<std::string> names = {envValue("USERNAME"), envValue("COMPUTERNAME")};
+    std::string dumpBytes = readFile(dump);
+    maskUserNames(dumpBytes, names);
     addPart(body, boundary, "sentry", event.dump());
-    addPart(body, boundary, "upload_file_minidump", readFile(dump), "minidump.dmp");
-    addPart(body, boundary, "report.txt", sanitize(reportText, {envValue("USERNAME"), envValue("COMPUTERNAME")}), "report.txt");
+    addPart(body, boundary, "upload_file_minidump", dumpBytes, "minidump.dmp");
+    addPart(body, boundary, "report.txt", sanitize(reportText, names), "report.txt");
     body += "--" + boundary + "--\r\n";
 
     std::string response;
@@ -316,6 +411,9 @@ bool sendCrashedSession(const fs::path& telemetryDir, unsigned long pid, std::st
     json pending = readJsonFile(file);
     if (!pending.is_object() || !pending["url"].is_string() || !pending["event"].is_object())
         return false;
+    // Marked first: a Lila restarted during the send reads it too.
+    pending[kCrashSeen] = true;
+    writeJsonFile(file, pending);
     json batch = {{"batch", json::array({pending["event"]})}};
     if (!postJson(pending["url"].get<std::string>(), batch.dump(), error))
         return false;

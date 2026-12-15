@@ -290,7 +290,7 @@ Job makeJob(Prepared& p, int size)
             continue;
         image::Image img = render::paint::readChannel(p.set, buffer, channel);
         if (img.width > 0)
-            job.options.externals[b.name] = std::move(img);
+            job.options.externals[b.name] = std::make_shared<const image::Image>(std::move(img));
     }
     job.type = p.type;
     return job;

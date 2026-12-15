@@ -242,7 +242,7 @@ TEST_CASE("agents: a sculpted overhang becomes a volume piece unless keepOverhan
     auto sculptShelf = [](const std::string& name, bool keep) {
         run("terrainCreate", {{"size", {40000.0, 40000.0}}, {"resolution", 129}, {"flat", true}, {"name", name}});
         json r = run("terrainSculptRegion", {{"args", {name}}, {"center", {0.0, 0.0}}, {"size", 10000.0}});
-        run("sculptCancel");
+        run("sculptExit");
         scene::Graph& g = scene::Graph::current();
         scene::Node* proxy = g.find(r["mesh"].get<std::string>());
         REQUIRE(proxy);
@@ -375,7 +375,7 @@ json commandOverMcp(const std::string& name, const json& args)
 {
     const json r = mcpCall("tools/call", {{"name", "run_command"}, {"arguments", {{"name", name}, {"args", args}}}});
     REQUIRE_FALSE(r.value("isError", false));
-    return json::parse(r["content"][0]["text"].get<std::string>());
+    return r["structuredContent"]["result"];
 }
 
 const char* kValleySpec = R"({

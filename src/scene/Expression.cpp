@@ -666,7 +666,7 @@ void registerTypes()
          .doc = "Values the script reads as in[0], in[1] ..."},
         {.name = "fps", .type = PlugType::Float, .defaultValue = 24.0, .flags = AttrInput | AttrStorable, .doc = "Frames per second, for frame."},
         {.name = "error", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrOutput,
-         .doc = "Why the script doesn't run; empty when it does."},
+         .doc = "Why the script doesn't run. Empty when it does."},
     };
     for (int k = 0; k < kOutputs; ++k)
         t.ownAttrs.push_back({.name = "output" + std::to_string(k), .shortName = "out" + std::to_string(k), .type = PlugType::Float,

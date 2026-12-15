@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <unordered_map>
 
 namespace lila::layout
 {
@@ -14,7 +15,64 @@ using Points = std::vector<glm::dvec3>;
 
 double spacingOf(const PanelLayout& l, const EditContext& c) { return c.spacing > 0.0 ? c.spacing : defaultSpacing(l, c.surface); }
 
-Path pathOf(const PanelLayout& l, const EditContext& c, const Run& r) { return runPath(l, r, c.surface, spacingOf(l, c)); }
+/** The cached entry for r while it still matches the run, its junctions and the spacing; else null. */
+const PathCache::Entry* freshEntry(const PanelLayout& l, const EditContext& c, const Run& r, double spacing)
+{
+    if (!c.paths)
+        return nullptr;
+    auto it = c.paths->entries.find(r.id);
+    if (it == c.paths->entries.end())
+        return nullptr;
+    const PathCache::Entry& e = it->second;
+    const Junction* ja = l.junction(r.a);
+    const Junction* jb = l.junction(r.b);
+    const Anchor atA = ja ? ja->at : Anchor{}, atB = jb ? jb->at : Anchor{};
+    if (e.a == r.a && e.b == r.b && e.spacing == spacing && e.atA == atA && e.atB == atB && e.controls == r.controls)
+        return &e;
+    return nullptr;
+}
+
+Path pathOf(const PanelLayout& l, const EditContext& c, const Run& r)
+{
+    const double spacing = spacingOf(l, c);
+    if (!c.paths)
+        return runPath(l, r, c.surface, spacing);
+    if (const PathCache::Entry* e = freshEntry(l, c, r, spacing))
+        return e->path;
+    const Junction* ja = l.junction(r.a);
+    const Junction* jb = l.junction(r.b);
+    const Anchor atA = ja ? ja->at : Anchor{}, atB = jb ? jb->at : Anchor{};
+    Path p = runPath(l, r, c.surface, spacing);
+    glm::dvec3 lo(std::numeric_limits<double>::max()), hi(std::numeric_limits<double>::lowest());
+    for (const glm::dvec3& q : p.points)
+    {
+        lo = glm::min(lo, q);
+        hi = glm::max(hi, q);
+    }
+    c.paths->entries[r.id] = {r.a, r.b, r.controls, atA, atB, spacing, p, lo, hi};
+    return p;
+}
+
+/** The box round the points, grown by margin. */
+std::pair<glm::dvec3, glm::dvec3> boxOf(const std::vector<glm::dvec3>& pts, double margin)
+{
+    glm::dvec3 lo(std::numeric_limits<double>::max()), hi(std::numeric_limits<double>::lowest());
+    for (const glm::dvec3& q : pts)
+    {
+        lo = glm::min(lo, q);
+        hi = glm::max(hi, q);
+    }
+    return {lo - margin, hi + margin};
+}
+
+/** Whether r's path, as last traced, lies wholly outside the box: then it can't cross or touch what is inside. */
+bool outside(const PanelLayout& l, const EditContext& c, const Run& r, const std::pair<glm::dvec3, glm::dvec3>& box)
+{
+    const PathCache::Entry* e = freshEntry(l, c, r, spacingOf(l, c));
+    if (!e || e->path.points.empty())
+        return false;
+    return glm::any(glm::lessThan(e->hi, box.first)) || glm::any(glm::greaterThan(e->lo, box.second));
+}
 
 void reverseRun(Run& r)
 {
@@ -158,9 +216,10 @@ struct NearRun
 std::optional<NearRun> nearestRun(const PanelLayout& l, const EditContext& c, const glm::dvec3& p, double within, uint32_t exclude = 0)
 {
     std::optional<NearRun> best;
+    const std::pair<glm::dvec3, glm::dvec3> box{p - within, p + within};
     for (const Run& r : l.runs)
     {
-        if (r.id == exclude)
+        if (r.id == exclude || outside(l, c, r, box))
             continue;
         Path path = pathOf(l, c, r);
         const PathNearest n = nearestOnPath(path, p);
@@ -266,9 +325,10 @@ void splitCrossings(PanelLayout& l, const EditContext& c, std::vector<uint32_t>&
                 continue;
             const Path pn = pathOf(l, c, *n);
             const double ln = pn.length();
+            const auto zone = boxOf(pn.points, reach + c.tolerance);
             for (const Run& o : l.runs)
             {
-                if (o.id == n->id)
+                if (o.id == n->id || outside(l, c, o, zone))
                     continue;
                 const Path po = pathOf(l, c, o);
                 const double lo = po.length();
@@ -409,8 +469,11 @@ uint32_t trimOvershoot(PanelLayout& l, const EditContext& c, Points& piece, doub
         return 0;
     const double crossReach = std::max(c.tolerance * 0.3, spacingOf(l, c) * 0.75);
     std::optional<std::pair<double, std::pair<uint32_t, Crossing>>> first;
+    const auto zone = boxOf(p.points, crossReach + c.tolerance);
     for (const Run& o : l.runs)
     {
+        if (outside(l, c, o, zone))
+            continue;
         const Path po = pathOf(l, c, o);
         for (const Crossing& x : crossings(p, po, crossReach))
             if (x.sA > 0.0 && x.sA <= reach && x.sA < p.length() - c.tolerance && (!first || x.sA < first->first))
@@ -442,23 +505,41 @@ void reflect(Points& pts, int axis)
 void tidy(PanelLayout& l, const EditContext& c)
 {
     // Runs that close on one junction with too little to be a loop, or that join two coincident junctions directly.
-    std::erase_if(l.runs, [&](const Run& r) {
-        if (!l.junction(r.a) || !l.junction(r.b))
-            return true;
-        if (r.a == r.b)
-            return r.controls.size() < 2;
-        return r.controls.empty() && glm::length(c.surface.resolve(l.junction(r.a)->at) - c.surface.resolve(l.junction(r.b)->at)) < 1e-9;
-    });
+    {
+        std::unordered_map<uint32_t, const Junction*> byId;
+        for (const Junction& j : l.junctions)
+            byId[j.id] = &j;
+        auto find = [&](uint32_t id) -> const Junction* {
+            auto it = byId.find(id);
+            return it == byId.end() ? nullptr : it->second;
+        };
+        std::erase_if(l.runs, [&](const Run& r) {
+            const Junction* a = find(r.a);
+            const Junction* b = find(r.b);
+            if (!a || !b)
+                return true;
+            if (r.a == r.b)
+                return r.controls.size() < 2;
+            return r.controls.empty() && glm::length(c.surface.resolve(a->at) - c.surface.resolve(b->at)) < 1e-9;
+        });
+    }
+    // Each junction's run ends, counted once per pass rather than by scanning every run for every junction.
     for (bool merged = true; merged;)
     {
         merged = false;
+        std::unordered_map<uint32_t, std::vector<uint32_t>> ends;
+        for (const Run& r : l.runs)
+        {
+            ends[r.a].push_back(r.id);
+            ends[r.b].push_back(r.id);
+        }
         for (const Junction& j : l.junctions)
         {
-            if (j.corner || l.degree(j.id) != 2)
+            auto it = ends.find(j.id);
+            // Two ends from two different runs: a loop closing on the junction has both ends there.
+            if (j.corner || it == ends.end() || it->second.size() != 2 || it->second[0] == it->second[1])
                 continue;
-            const std::vector<uint32_t> at = l.runsAt(j.id);
-            if (at.size() != 2)
-                continue;
+            const std::vector<uint32_t>& at = it->second;
             Run* r1 = l.run(at[0]);
             Run* r2 = l.run(at[1]);
             if (!sameLook(*r1, *r2))

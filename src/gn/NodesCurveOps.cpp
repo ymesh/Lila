@@ -771,7 +771,7 @@ void sampleCurve()
         .label = "Sample Curve",
         .category = "Curve",
         .doc = "Reads position, tangent, normal and a value field at a point along a curve, by factor of its length or by length. "
-               "With All Curves the curves count as one, end to end.",
+               "With All Curves the curves count as one, each after the last.",
         .props = {prop("dataType", dataTypes(), "float"), prop("mode", {"factor", "length"}, "factor")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {
@@ -833,7 +833,7 @@ void readNodes()
         .type = "CurveNormal",
         .label = "Curve Normal",
         .category = "Curve",
-        .doc = "Normal of the curve at each point, tilt included. minimumTwist turns as little as it can along the curve; yUp stays "
+        .doc = "Normal of the curve at each point, tilt included. minimumTwist turns as little as it can along the curve. yUp is "
                "square to the up axis.",
         .props = {prop("mode", {"minimumTwist", "yUp"}, "minimumTwist")},
         .sockets = {.outputs = {fout("normal", T::Vector)}},
@@ -1009,8 +1009,8 @@ void curveToPoints()
         .type = "CurveToPoints",
         .label = "Curve to Points",
         .category = "Curve",
-        .doc = "Points along curves: evenly spaced by count or by length, or at every evaluated point. Point and curve attributes carry "
-               "over. Rotation turns X along the tangent and Y onto the normal, for instancing.",
+        .doc = "Points along curves: evenly spaced by count or by length, or at every evaluated point. Point and curve attributes are "
+               "copied. Rotation turns X along the tangent and Y onto the normal, for instancing.",
         .props = {prop("mode", {"count", "length", "evaluated"}, "count")},
         .sockets = {.inputs = {geoIn("curve"), bounded(in("count", T::Int, 10), 1, 1000000),
                                bounded(in("length", T::Float, 10.0, "Spacing, cm (length mode)."), 1e-6)},
@@ -1280,11 +1280,11 @@ void stringToCurves()
         .category = "Curve",
         .doc = "Text as closed Bezier outlines in the XY plane, the first baseline on y = 0. Fill Curve makes faces of it. Character is "
                "each curve's character index.",
-        .props = {textProp("font", "font", "", "A font file, or a family and style such as \"Inter Bold\"; empty for the default."),
+        .props = {textProp("font", "font", "", "A font file, or a family and style such as \"Inter Bold\". Leave empty for the default."),
                   prop("align", {"left", "center", "right", "justify"}, "left"), prop("anchor", {"baseline", "top", "middle", "bottom"}, "baseline")},
         .sockets = {.inputs = {edited(in("string", T::String, "Text"), "multiline"), bounded(in("size", T::Float, 10.0, "Em size, cm."), 0.0), in("letterSpacing", T::Float, 0.0, "cm."),
                                in("wordSpacing", T::Float, 0.0, "cm."), bounded(in("lineSpacing", T::Float, 1.0), 0.0),
-                               bounded(in("wrapWidth", T::Float, 0.0, "cm; 0 breaks only at new lines."), 0.0)},
+                               bounded(in("wrapWidth", T::Float, 0.0, "cm. 0 breaks only at new lines."), 0.0)},
                     .outputs = {geoOut("curves"), fout("character", T::Int)}},
         .exec =
             [](ExecContext& c) {
@@ -1333,7 +1333,7 @@ void offsetCurve()
         .doc = "Offsets each curve within its plane by a distance: outward for closed curves, to the left for open ones. Loops the "
                "offset makes are trimmed, so a curve can give several.",
         .props = {prop("join", {"round", "miter", "square"}, "round")},
-        .sockets = {.inputs = {geoIn("curve"), in("distance", T::Float, 10.0, "cm; negative goes the other way.")}, .outputs = {geoOut("curve")}},
+        .sockets = {.inputs = {geoIn("curve"), in("distance", T::Float, 10.0, "cm. Negative goes the other way.")}, .outputs = {geoOut("curve")}},
         .exec =
             [](ExecContext& c) {
                 LILA_ZONE();

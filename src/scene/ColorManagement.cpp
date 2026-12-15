@@ -24,11 +24,11 @@ std::vector<AttrDef> attrs()
     a[kConfigPath] = {.name = "configPath", .shortName = "cfp", .type = PlugType::String, .defaultValue = std::string(),
                       .flags = kStored | AttrFile, .doc = "OCIO only: the .ocio config file, when config is file."};
     a[kDisplay] = {.name = "display", .shortName = "dsp", .type = PlugType::String, .defaultValue = std::string(), .flags = kStored,
-                   .doc = "OCIO only: the display the picture is for; empty for the config's default."};
+                   .doc = "OCIO only: the display the picture is for. Empty for the config's default."};
     a[kView] = {.name = "view", .shortName = "vw", .type = PlugType::String, .defaultValue = std::string(), .flags = kStored,
-                .doc = "OCIO only: the view transform; empty for the display's default."};
+                .doc = "OCIO only: the view transform. Empty for the display's default."};
     a[kLook] = {.name = "look", .shortName = "lk", .type = PlugType::String, .defaultValue = std::string(), .flags = kStored,
-                .doc = "OCIO only: a look applied before the view; empty for none."};
+                .doc = "OCIO only: a look applied before the view. Empty for none."};
     a[kExrOutput] = {.name = "exrOutput", .shortName = "exo", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored,
                      .enumNames = {"sceneLinear", "display"},
                      .doc = "EXR renders: scene-linear light for compositing, or the picture as the view shows it."};
@@ -100,10 +100,10 @@ void registerCommands()
         .doc = "The scene's colour management node, created if it has none. With flags, sets them on it. Returns its name.",
         .flags = {
             {"mode", "md", T::String, nullptr, "lila or ocio."},
-            {"configPath", "cfp", T::String, nullptr, "An .ocio file; sets config to file. Empty goes back to the built-in config."},
-            {"display", "dsp", T::String, nullptr, "OCIO display; empty for the config's default."},
-            {"view", "vw", T::String, nullptr, "OCIO view; empty for the display's default."},
-            {"look", "lk", T::String, nullptr, "OCIO look; empty for none."},
+            {"configPath", "cfp", T::String, nullptr, "An .ocio file. Sets config to file. Empty goes back to the built-in config."},
+            {"display", "dsp", T::String, nullptr, "OCIO display. Empty for the config's default."},
+            {"view", "vw", T::String, nullptr, "OCIO view. Empty for the display's default."},
+            {"look", "lk", T::String, nullptr, "OCIO look. Empty for none."},
         },
         .run = [](const Args& args) -> json {
             Graph& g = Graph::current();

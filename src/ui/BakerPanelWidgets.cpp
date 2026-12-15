@@ -499,7 +499,7 @@ QWidget* BakerPanel::buildGroups()
     QToolButton* perMesh = bakerPush(w, "Per Mesh", "Per Mesh: one group per selected mesh, each baking onto itself");
     connect(perMesh, &QToolButton::clicked, this, [] { groupPerMesh(); });
     bar->addWidget(perMesh);
-    mArrange = bakerPush(w, "Arrange", "Arrange: draw the groups side by side to inspect them; the meshes don't move and bakes run where they are", true);
+    mArrange = bakerPush(w, "Arrange", "Arrange: draw the groups side by side to inspect them. The meshes don't move and bakes run where they are", true);
     mArrange->setObjectName("bakerArrange");
     connect(mArrange, &QToolButton::clicked, this, [this] {
         run("bakeArrange", {{"on", mArrange->isChecked()}});
@@ -597,7 +597,7 @@ QWidget* BakerPanel::buildGroupDetails()
     mCageOffset->setSingleStep(0.05);
     mCageOffset->setSuffix(QString(" %1").arg(QChar(0x00D7)));
     mCageOffset->setKeyboardTracking(false);
-    mCageOffset->setToolTip("Cage Offset: scales the auto cage's push; a painted bakeOffset point attribute scales it per point");
+    mCageOffset->setToolTip("Cage Offset: scales the auto cage's push. A painted bakeOffset point attribute scales it per point");
     setSpinDefault(mCageOffset, 1.0);
     connect(mCageOffset, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit("cageOffset", x); });
     form->addRow("Cage Offset", mCageOffset);
@@ -645,7 +645,7 @@ QWidget* BakerPanel::buildGroupDetails()
         mCageStatus->clear();
     });
     mLivePreview = bakerPush(mCageRow, "Live Preview",
-                             "Live Preview: rebake a low resolution preview on the lows as the cage changes; nothing is written", true);
+                             "Live Preview: rebake a low resolution preview on the lows as the cage changes, without writing files", true);
     mLivePreview->setObjectName("bakerLivePreview");
     connect(mLivePreview, &QToolButton::clicked, this, [](bool on) { bakeCage::setLivePreview(on); });
     bakeCage::onChanged(this, [this] { scheduleRefresh(); });
@@ -659,8 +659,8 @@ QWidget* BakerPanel::buildGroupDetails()
     mAoScope->addItem("Self", "self");
     mAoScope->addItem("All Groups", "all");
     setComboDefault(mAoScope, mAoScope->findData(qs(bake::GroupSettings{}.aoScope)));
-    mAoScope->setToolTip("AO Occluders: which highs occlude AO rays. Group: this group's, so overlapping groups never shadow each other. "
-                         "Self: only the hit high. All Groups: every group's");
+    mAoScope->setToolTip("AO Occluders: which highs occlude AO rays. Group is this group's, so overlapping groups never shadow each other. "
+                         "Self is only the hit high. All Groups is every group's");
     connect(mAoScope, &QComboBox::currentIndexChanged, this, [this](int) {
         if (!mUpdating && !currentGroup().empty())
             run("bakeGroup", {{"args", {currentGroup()}}, {"aoScope", ss(mAoScope->currentData().toString())}}, false);
@@ -713,7 +713,7 @@ QWidget* BakerPanel::buildGroupDetails()
     ub->setSpacing(1);
     QToolButton* unlinkAdd = bakerPush(unlinkBox, "Unlink Selected",
                                        "Unlink Selected: the selected meshes stop occluding the current Low row, or every low when a "
-                                       "group row is current. Shift+click: they also stop projecting onto it.");
+                                       "group row is current. Shift+click and they also stop projecting onto it.");
     connect(unlinkAdd, &QToolButton::clicked, this, [this] {
         QTreeWidgetItem* it = mGroups->currentItem();
         const std::string low = it && it->data(0, kKindRole).toInt() == kLowItem ? ss(it->data(0, kNodeRole).toString()) : std::string();
@@ -722,7 +722,7 @@ QWidget* BakerPanel::buildGroupDetails()
     ub->addWidget(unlinkAdd);
     QToolButton* unlinkMaterialButton = bakerPush(unlinkBox, "Unlink Material",
                                                   "Unlink Material: every high with faces of the picked material stops occluding the current "
-                                                  "Low row, or every low when a group row is current. Shift+click a material: they also stop "
+                                                  "Low row, or every low when a group row is current. Shift+click a material and they also stop "
                                                   "projecting onto it.");
     unlinkMaterialButton->setObjectName("bakerUnlinkMaterial");
     unlinkMaterialButton->setPopupMode(QToolButton::InstantPopup);
@@ -798,7 +798,7 @@ QWidget* BakerPanel::buildGroupDetails()
     mPreset->addItem("Custom", QString());
     for (const char* p : {"None", "Smooth x1", "Smooth x2", "Smooth x3", "Smooth x4", "Auto Bevel + Smooth"})
         mPreset->addItem(p, p);
-    mPreset->setToolTip("Bake-only modifiers evaluated into the bake's high snapshot; the scene never sees the dense mesh");
+    mPreset->setToolTip("Bake-only modifiers evaluated into the bake's high snapshot. The dense mesh is never in the scene");
     connect(mPreset, &QComboBox::activated, this, [this](int i) {
         const QString preset = mPreset->itemData(i).toString();
         const std::string g = currentGroup();
@@ -967,7 +967,7 @@ QWidget* BakerPanel::buildOutput()
     auto* folderRow = new QHBoxLayout;
     mFolder = new QLineEdit(w);
     mFolder->setObjectName("bakerFolder");
-    mFolder->setToolTip("Where textures are written; relative paths are under the workspace, else the scene file's folder");
+    mFolder->setToolTip("Where textures are written. Relative paths are under the workspace, else the scene file's folder");
     connect(mFolder, &QLineEdit::textEdited, this, [this] { mFolderResolved->setText(qs(bake::resolveFolder(ss(mFolder->text())).generic_string())); });
     connect(mFolder, &QLineEdit::editingFinished, this, [this, set] {
         if (scene::Node* p = findNode(mProject); p && bake::isProject(*p) && bake::projectSettings(*p).output.folder != ss(mFolder->text()))
@@ -999,7 +999,7 @@ QWidget* BakerPanel::buildOutput()
     auto* nameRow = new QHBoxLayout;
     mName = new QLineEdit(w);
     mName->setObjectName("bakerName");
-    mName->setToolTip("File name template; groups whose names resolve to the same file share one texture");
+    mName->setToolTip("File name template. Groups whose names resolve to the same file share one texture");
     connect(mName, &QLineEdit::textEdited, this, [this] { updatePreview(); });
     connect(mName, &QLineEdit::editingFinished, this, [this, set] {
         if (scene::Node* p = findNode(mProject); p && bake::isProject(*p) && bake::projectSettings(*p).output.name != ss(mName->text()))
@@ -1043,7 +1043,7 @@ QWidget* BakerPanel::buildOutput()
     auto* setRow = new QHBoxLayout;
     mTextureSet = new QComboBox(w);
     mTextureSet->setObjectName("bakerTextureSet");
-    mTextureSet->setToolTip("Which texture set the settings below are for: every set, or one material ({material}) with its own "
+    mTextureSet->setToolTip("Which texture set the settings below are for, either every set or one material ({material}). A material has its own "
                             "format, bits, resolution, supersampling and padding. Needs {material} in the name.");
     connect(mTextureSet, &QComboBox::currentIndexChanged, this, [this](int) {
         if (!mUpdating)
@@ -1211,7 +1211,7 @@ QWidget* BakerPanel::buildResults()
     mThumbs->setResizeMode(QListView::Adjust);
     mThumbs->setMovement(QListView::Static);
     mThumbs->setWordWrap(true);
-    mThumbs->setToolTip("Double-click to open a map; right-click to show it in its folder or copy its path");
+    mThumbs->setToolTip("Double-click to open a map. Right-click to show it in its folder or copy its path");
     mThumbs->setSelectionMode(QAbstractItemView::ExtendedSelection);
     mThumbs->setContextMenuPolicy(Qt::CustomContextMenu);
     // Baked files are left on disk: removing them can't be undone.

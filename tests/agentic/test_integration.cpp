@@ -72,13 +72,86 @@ TEST_CASE("setUp writes .mcp.json, the instruction blocks and the skill")
     std::string claude = slurp(root / "CLAUDE.md");
     CHECK(claude.starts_with("# Mine\n"));
     CHECK(claude.find("lila://guide/modeling") != std::string::npos);
-    CHECK(std::filesystem::exists(root / "AGENTS.md"));
+    CHECK_FALSE(std::filesystem::exists(root / "AGENTS.md"));
+    CHECK_FALSE(std::filesystem::exists(root / ".agents"));
     CHECK(slurp(root / ".claude" / "skills" / "lila-modeling" / "SKILL.md").find("name: lila-modeling") != std::string::npos);
 
     // Running it again changes nothing in the markdown.
     setUp(root, {});
     CHECK(slurp(root / "CLAUDE.md") == claude);
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("mergeCodexToml replaces only the lila table")
+{
+    std::string existing = "model = \"o4\"\n\n[mcp_servers.lila]\nurl = \"http://old\"\n\n[mcp_servers.lila.env]\nX = \"1\"\n\n"
+                           "[mcp_servers.other]\nurl = \"http://other\"\n";
+    std::string merged = mergeCodexToml(existing, 9000);
+    CHECK(merged.starts_with("model = \"o4\"\n"));
+    CHECK(merged.find("http://old") == std::string::npos);
+    CHECK(merged.find("[mcp_servers.lila.env]") == std::string::npos);
+    CHECK(merged.find("[mcp_servers.other]\nurl = \"http://other\"") != std::string::npos);
+    CHECK(merged.find("url = \"http://127.0.0.1:9000/mcp\"") != std::string::npos);
+    CHECK(merged.find("http_headers_helper = \"") != std::string::npos);
+    CHECK(mergeCodexToml(merged, 9000) == merged);
+    CHECK(mergeCodexToml("", 8740).starts_with("[mcp_servers.lila]\n"));
+}
+
+TEST_CASE("setUp for Codex and DeepSeek Harness writes their config, AGENTS.md and .agents/skills")
+{
+    namespace fs = std::filesystem;
+    auto root = fs::temp_directory_path() / "lila_agentic_other";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    SetupOptions o;
+    o.agents = {Agent::Codex, Agent::DeepSeek};
+    o.port = 8741;
+    SetupResult r = setUp(root, o);
+    CHECK(r.errors.empty());
+    CHECK_FALSE(fs::exists(root / ".mcp.json"));
+    CHECK_FALSE(fs::exists(root / "CLAUDE.md"));
+    CHECK(slurp(root / ".codex" / "config.toml").find("127.0.0.1:8741/mcp") != std::string::npos);
+    std::string patch = slurp(root / ".dsh" / "lila.patch.yml");
+    CHECK(patch.find("serverName: lila") != std::string::npos);
+    CHECK(patch.find("127.0.0.1:8741/mcp") != std::string::npos);
+    CHECK(patch.find("LILA_MCP_TOKEN") != std::string::npos);
+    CHECK(slurp(root / "AGENTS.md").find("lila://guide/modeling") != std::string::npos);
+    CHECK(fs::exists(root / ".agents" / "skills" / "lila-modeling" / "SKILL.md"));
+    fs::remove_all(root);
+}
+
+TEST_CASE("setUp points bridge agents at lila-mcp and keeps their other servers")
+{
+    namespace fs = std::filesystem;
+    auto root = fs::temp_directory_path() / "lila_agentic_bridge_agents";
+    fs::remove_all(root);
+    fs::create_directories(root / ".gemini");
+    std::ofstream(root / ".gemini" / "settings.json") << R"({"theme": "x", "mcpServers": {"keep": {"command": "k"}}})";
+    SetupOptions o;
+    o.agents = {Agent::Claude, Agent::Copilot, Agent::Cursor, Agent::Gemini, Agent::Junie, Agent::OpenCode};
+    SetupResult r = setUp(root, o);
+    CHECK(r.errors.empty());
+    const std::string bridge = bridgePath();
+    CHECK(bridge.find("lila-mcp") != std::string::npos);
+    // Copilot shares .mcp.json with Claude Code, so the entry is the bridge both can run.
+    json shared = json::parse(slurp(root / ".mcp.json"))["mcpServers"]["lila"];
+    CHECK(shared["type"] == "stdio");
+    CHECK(shared["command"] == bridge);
+    CHECK(json::parse(slurp(root / ".cursor" / "mcp.json"))["mcpServers"]["lila"]["command"] == bridge);
+    json gemini = json::parse(slurp(root / ".gemini" / "settings.json"));
+    CHECK(gemini["theme"] == "x");
+    CHECK(gemini["mcpServers"]["keep"]["command"] == "k");
+    CHECK(gemini["mcpServers"]["lila"]["command"] == bridge);
+    CHECK(json::parse(slurp(root / ".junie" / "mcp" / "mcp.json"))["mcpServers"]["lila"]["command"] == bridge);
+    json opencode = json::parse(slurp(root / ".opencode" / "opencode.json"))["mcp"]["servers"]["lila"];
+    CHECK(opencode["type"] == "local");
+    CHECK(opencode["command"][0] == bridge);
+    for (const char* f : {"CLAUDE.md", "AGENTS.md", "GEMINI.md", ".junie/guidelines.md"})
+        CHECK_MESSAGE(slurp(root / f).find("lila://guide/modeling") != std::string::npos, f);
+    for (const char* d : {".claude/skills", ".github/skills", ".cursor/skills", ".agents/skills", ".junie/skills"})
+        CHECK_MESSAGE(fs::exists(root / d / "lila-modeling" / "SKILL.md"), d);
+    CHECK_THROWS(mergeJsonServer("{\n  // mine\n  \"a\": 1\n}", {"mcpServers"}, json::object()));
+    fs::remove_all(root);
 }
 
 TEST_CASE("setupRoots writes to the game project around a workspace")

@@ -32,10 +32,15 @@
 #include "io/Samples.h"
 #include "io/Recovery.h"
 #include "io/SceneFile.h"
+#include "io/UndoRecord.h"
+#include "learn/Compat.h"
+#include "learn/LearnCommands.h"
+#include "learn/Verify.h"
 #include "link/Exporters.h"
 #include "link/UnrealLink.h"
 #include "math/MathCore.h"
 #include "maya/Maya.h"
+#include "mcp/McpServer.h"
 #include "python/Python.h"
 #include "curve/CurveNodes.h"
 #include "retopo/RetopoCommands.h"
@@ -61,10 +66,15 @@
 #include "vcs/VcsCommands.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <ranges>
 #ifdef _WIN32
 #include <io.h>
 #else
@@ -147,6 +157,51 @@ int runExport(const Options& o)
     }
     return 0;
 }
+
+std::atomic<bool> gStopServing{false};
+
+/** --mcp: serves tool calls on this thread until Ctrl+C or the console closes. */
+int serveMcp(int port)
+{
+    mcp::registerBuiltins();
+    std::mutex m;
+    std::condition_variable wake;
+    bool posted = false;
+    mainq::setWakeup([&] {
+        {
+            std::lock_guard lock(m);
+            posted = true;
+        }
+        wake.notify_one();
+    });
+    std::signal(SIGINT, [](int) { gStopServing = true; });
+#ifdef SIGBREAK
+    std::signal(SIGBREAK, [](int) { gStopServing = true; });
+#endif
+    mcp::Server& server = mcp::Server::get();
+    // Not in mcp.json: that file points agents at the Lila with a window, and headless copies come and go beside it.
+    const char* envToken = std::getenv("LILA_MCP_TOKEN");
+    if (!server.start(port, envToken && *envToken ? envToken : mcp::tokenFromPrefs(), false))
+    {
+        mainq::setWakeup({});
+        return 1;
+    }
+    // Always printed, even with --quiet: whoever started this reads the address from it.
+    std::printf("mcp: listening on %s\n", server.url().c_str());
+    std::fflush(stdout);
+    while (!gStopServing)
+    {
+        {
+            std::unique_lock lock(m);
+            wake.wait_for(lock, std::chrono::milliseconds(200), [&] { return posted || gStopServing.load(); });
+            posted = false;
+        }
+        mainq::drain();
+    }
+    server.stop();
+    mainq::setWakeup({});
+    return 0;
+}
 } // namespace
 
 Options parse(int argc, char** argv)
@@ -205,6 +260,26 @@ Options parse(int argc, char** argv)
             }
             o.exportArgs = argv[++i];
         }
+        else if (a == "--translate-maya")
+        {
+            o.batch = true;
+            if (i + 2 >= argc)
+            {
+                o.error = "--translate-maya takes the folder of Maya tools and an output folder: --translate-maya <folder> <out>";
+                break;
+            }
+            o.translateFrom = argv[++i];
+            o.translateTo = argv[++i];
+        }
+        else if (a == "--workspace")
+        {
+            if (i + 1 >= argc)
+            {
+                o.error = "--workspace takes a folder: --workspace <dir> [scene]";
+                break;
+            }
+            o.workspace = argv[++i];
+        }
         else if (a == "--from-setup")
             o.fromSetup = true;
         else if ((a == "-c" || a == "--command") && i + 1 < argc)
@@ -217,6 +292,32 @@ Options parse(int argc, char** argv)
         }
         else if (a.starts_with("--change-stream="))
             o.changeStreamPort = std::atoi(a.c_str() + 16);
+        else if (a == "--extensions")
+        {
+            if (i + 1 >= argc)
+            {
+                o.error = "--extensions takes extension names separated by commas, or none";
+                break;
+            }
+            std::vector<std::string> names;
+            for (auto part : std::views::split(std::string_view(argv[++i]), ','))
+                if (std::string name(part.begin(), part.end()); !name.empty() && name != "none")
+                    names.push_back(name);
+            o.extensions = std::move(names);
+        }
+        else if (a == "--mcp")
+        {
+            o.batch = true;
+            o.mcpPort = mcp::portFromPrefs();
+            if (i + 1 < argc && std::isdigit(static_cast<unsigned char>(argv[i + 1][0])))
+                o.mcpPort = std::atoi(argv[++i]);
+        }
+        else if (a == "--verify-lessons")
+        {
+            o.verifyLessons = true;
+            while (i + 1 < argc && argv[i + 1][0] != '-')
+                o.verifyLessonPaths.push_back(argv[++i]);
+        }
         else if (a[0] != '-')
             o.path = a;
     }
@@ -227,27 +328,36 @@ std::string usage()
 {
     return "Usage: lilabatch [options] [scene | workspace folder]\n"
            "\n"
-           "Runs Lila without a window: opens the scene or workspace given, runs what the options ask, then exits.\n"
+           "Runs Lila without a window. It opens the scene or workspace given, runs what the options ask, then exits.\n"
            "\n"
            "Options:\n"
            "  -h, --help                        Show this help and exit.\n"
            "  --version                         Print the version and exit.\n"
-           "  -b, --batch <script> [args...]    Run a Python script; the arguments after it are its sys.argv[1:].\n"
+           "  -b, --batch <script> [args...]    Run a Python script. The arguments after it are its sys.argv[1:].\n"
            "  -c, --command <python>            Run Python code, e.g. -c \"print(ls())\".\n"
            "  --export <scene> <out>            Open the scene and export all of it to out, in the format its extension\n"
            "                                    names (.fbx, .glb, .gltf, .obj, .dae, .stl, .ply, ...). Alias: --convert.\n"
            "  --export-args \"<kwargs>\"          Flags for that format's export command as Python keyword arguments,\n"
            "                                    e.g. \"profile='unity', units='m'\" for exportFbx.\n"
+           "  --translate-maya <folder> <out>   Rewrite a folder of Maya Python tools as Lila scripts.\n"
+           "  --workspace <dir>                 Open dir as the workspace, whatever folder the scene is in.\n"
            "  -q, --quiet                       Print only warnings and errors (LILA_LOG_LEVEL=warning does the same).\n"
-           "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers; --batch-run --help\n"
+           "  --batch-run <inputs...> [flags]   Run a script over many files in parallel workers. --batch-run --help\n"
            "                                    lists its flags. Takes the rest of the command line.\n"
            "  --change-stream [port]            Serve the change stream on 127.0.0.1 while the batch runs.\n"
+           "  --mcp [port]                      Serve MCP on 127.0.0.1 until stopped (Ctrl+C), for agents. Port 0 takes\n"
+           "                                    a free one; the line \"mcp: listening on <url>\" names it.\n"
+           "  --extensions <names|none>         Load only these extensions (comma-separated) at startup. none starts\n"
+           "                                    fastest; loadExtension() loads one later.\n"
+           "  --verify-lessons [packages...]    Replay every built-in and extension lesson, plus the lesson packages or\n"
+           "                                    folders given, and check each step still passes.\n"
            "\n"
            "Exit code: 0 on success, 1 when a command, script or export failed, 2 for a bad command line or no Python.\n"
            "\n"
            "Examples:\n"
            "  lilabatch --quiet --export Ship.lila Ship.glb\n"
-           "  lilabatch --export Ship.lila Ship.fbx --export-args \"profile='unity', units='m', textures=True\"\n";
+           "  lilabatch --export Ship.lila Ship.fbx --export-args \"profile='unity', units='m', textures=True\"\n"
+           "  lilabatch --mcp 0 --extensions none\n";
 }
 
 void startCore()
@@ -277,6 +387,8 @@ void startCore()
     io::registerCommands();
     io::exportOnSave::registerCommands();
     io::recovery::registerCommands();
+    io::undoRecord::registerCommands();
+    io::undoRecord::install();
     io::examples::registerCommands();
     io::sceneTemplate::registerCommands();
     io::samples::registerCommands();
@@ -314,6 +426,9 @@ void startCore()
     rigmath::registerCommands();
     ui::layouts::registerCommands();
     ui::themes::registerCommands();
+    learn::registerCommands();
+    compat::markCoreCommands();
+    learn::verify::setExtensionResolver([](const std::string& id) { return extensions::ExtensionManager::get().isLoaded(id); });
     link::registerExporter("fbx", [](const std::vector<scene::NodeId>& nodes, const fs::path& path, std::string* err) {
         return fbx::exportForUnreal(nodes, path, "ue5", err);
     });
@@ -343,12 +458,20 @@ void startCore()
 
 fs::path openStartupWorkspace(const Options& o)
 {
+    const fs::path chosen = o.workspace.empty() ? fs::path() : fs::absolute(paths::fromUtf8(o.workspace));
+    if (!chosen.empty())
+    {
+        if (fs::is_directory(chosen))
+            Workspace::get().open(chosen);
+        else
+            log::error("--workspace: not a folder: {}", o.workspace);
+    }
     if (!o.path.empty())
     {
         fs::path p = fs::absolute(o.path);
-        if (fs::is_directory(p))
+        if (chosen.empty() && fs::is_directory(p))
             Workspace::get().open(p);
-        else if (auto ws = Workspace::detect(p))
+        else if (auto ws = chosen.empty() ? Workspace::detect(p) : std::nullopt)
             Workspace::get().open(*ws);
         const bool scene = io::translators::forPath(io::translators::Op::Open, p) != nullptr;
         if (scene && !o.batch)
@@ -366,7 +489,7 @@ fs::path openStartupWorkspace(const Options& o)
         }
         return {};
     }
-    if (o.batch)
+    if (o.batch || !chosen.empty())
         return {};
     if (PrefStore::get().value<bool>("general", "/reopenLastFolder", true))
     {
@@ -381,7 +504,11 @@ bool startPython(const Options& o)
 {
     std::vector<std::string> pyArgs{o.batchScript.empty() ? "lila" : o.batchScript};
     pyArgs.insert(pyArgs.end(), o.scriptArgs.begin(), o.scriptArgs.end());
+    if (!o.batch)
+        ui::layouts::expectGui();
     bool ok = python::init(pyArgs);
+    if (o.extensions)
+        extensions::ExtensionManager::get().setStartupList(*o.extensions);
     if (ok)
         extensions::autoload();
     crash::addSecret(PrefStore::get().value<std::string>("general", "/mcp/token", ""));
@@ -425,8 +552,18 @@ int runBatch(const Options& o, bool pythonOk)
         rc = 1;
     if (!o.batchScript.empty() && !python::runFile(o.batchScript).ok)
         rc = 1;
+    if (!o.translateTo.empty())
+    {
+        const std::string args = json::array({o.translateFrom, o.translateTo}).dump();
+        if (!python::run("from maya import translate as _translate\n_code = _translate.main(" + args + ")\nif _code: raise SystemExit(_code)", "<translate-maya>").ok)
+            rc = 1;
+    }
     if (o.batchRunCli)
         rc = std::max(rc, batch::runCli(o.batchRun));
+    if (o.verifyLessons)
+        rc = std::max(rc, learn::verify::cli(o.verifyLessonPaths));
+    if (o.mcpPort >= 0)
+        rc = std::max(rc, serveMcp(o.mcpPort));
     mainq::drain();
     return rc;
 }

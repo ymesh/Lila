@@ -275,7 +275,7 @@ void drawTurntableKeys(OverlayPainter& p, QPointF bottomLeft, float alpha)
 {
     drawKeyList(p, bottomLeft, {
         {turntableKeyOr("turntable.spin", "Alt+Shift+T"), "Spin or pause"},
-        {"Alt+Shift + drag", generalPref(kPitchPref, true) ? "Turn by hand; up and down tilts" : "Turn by hand"},
+        {"Alt+Shift + drag", generalPref(kPitchPref, true) ? "Turn by hand, up and down tilts" : "Turn by hand"},
         {"Alt+Shift+Ctrl + drag", "Turn, snapping to the stops"},
         {"Alt+Shift + wheel", "Faster or slower"},
         {turntableKeyOr("turntable.stepBack", "Alt+Shift+Left") + " / " + turntableKeyOr("turntable.stepNext", "Alt+Shift+Right"), "Previous or next stop"},
@@ -373,7 +373,8 @@ bool clickTurntableControls(QPointF px, const ViewInfo& view)
 
 // Alt+Shift+drag turns the active turntable by hand; Ctrl as well snaps to its stops.
 
-bool turntableModifiers(Qt::KeyboardModifiers m) { return (m & Qt::AltModifier) && (m & Qt::ShiftModifier); }
+// Without Ctrl: Ctrl+Shift+Alt belongs to the tools (Retopo Draw deletes a loop with it).
+bool turntableModifiers(Qt::KeyboardModifiers m) { return (m & Qt::AltModifier) && (m & Qt::ShiftModifier) && !(m & Qt::ControlModifier); }
 
 bool pressTurnDrag(QMouseEvent* e, const ViewInfo& view)
 {
@@ -534,7 +535,7 @@ void registerTurntableActions()
     actions::add({.id = "turntable.takeOff",
                   .label = "Take off Turntable",
                   .category = "Modify",
-                  .doc = "Take the selected objects off their turntable; they go back to where they stand unturned.",
+                  .doc = "Take the selected objects off their turntable. They go back to where they stand unturned.",
                   .command = "takeOffTurntable",
                   .icon = "rotate-360"});
     actions::add({.id = "turntable.spin",

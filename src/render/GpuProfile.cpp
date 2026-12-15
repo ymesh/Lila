@@ -58,7 +58,7 @@ void start(VulkanContext& vk)
         return;
     if (!vk.calibratedTimestamps)
     {
-        log::info("profiler: the GPU has no calibrated timestamps; traces show CPU zones only");
+        log::info("profiler: the GPU has no calibrated timestamps, so traces show CPU zones only");
         return;
     }
     const bool khr = std::string_view(vk.calibratedTimestamps) == VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME;
@@ -67,7 +67,7 @@ void start(VulkanContext& vk)
     auto calibrated = khr ? reinterpret_cast<PFN_vkGetCalibratedTimestampsEXT>(vkGetCalibratedTimestampsKHR) : vkGetCalibratedTimestampsEXT;
     if (!calibrated || !vkResetQueryPool || !hasHostDomain(vk.physical, domains))
     {
-        log::info("profiler: no calibrated GPU clock; traces show CPU zones only");
+        log::info("profiler: no calibrated GPU clock, so traces show CPU zones only");
         return;
     }
     gContext = TracyVkContextHostCalibrated(vk.physical, vk.device, vkResetQueryPool, domains, calibrated);

@@ -437,9 +437,9 @@ void registerTypes()
         stored("targetMatrix", PlugType::Matrix, glm::dmat4(1.0), "Local matrix at the target pose.", AttrHidden),
         axis,
         stored("radius", PlugType::Float, 90.0, "Degrees away from the pose where the output reaches 0.", AttrKeyable, 0.0, 180.0),
-        stored("twistWeight", PlugType::Float, 0.0, "How much twist about the axis counts toward the distance; 0 ignores twist.", AttrKeyable, 0.0),
+        stored("twistWeight", PlugType::Float, 0.0, "How much twist about the axis counts toward the distance. 0 ignores twist.", AttrKeyable, 0.0),
         fall,
-        stored("inWeight", PlugType::Float, 1.0, "Multiplies the output; connect another driver for a combination.", AttrKeyable),
+        stored("inWeight", PlugType::Float, 1.0, "Multiplies the output. Connect another driver for a combination.", AttrKeyable),
         {.name = "output", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrOutput, .doc = "0 to 1, 1 at the target pose."},
     };
     pose.create = [] { return std::make_unique<PoseDriverNode>(); };
@@ -457,11 +457,11 @@ void registerTypes()
     post.enumNames = inf;
     ch.ownAttrs = {
         stored("input", PlugType::Float, 0.0, "The driver's value.", AttrKeyable),
-        stored("keys", PlugType::String, std::string(), "Keys as anim curve JSON, time being the driver value; none passes the input through.",
+        stored("keys", PlugType::String, std::string(), "Keys as anim curve JSON, where time is the driver value. With none, the input passes through.",
                AttrHidden),
         pre,
         post,
-        stored("curveName", PlugType::String, std::string(), "Unreal animation curve this bakes into on export; empty for none."),
+        stored("curveName", PlugType::String, std::string(), "Unreal animation curve this bakes into on export. Leave empty for none."),
         {.name = "output", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrOutput, .doc = "The driven value."},
     };
     ch.create = [] { return std::make_unique<DrivenChannelNode>(); };
@@ -499,7 +499,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "setPoseDriverTarget",
-        .doc = "Make the read joint's pose now the driver's target (output 1 here); rest=true makes it the rest instead.",
+        .doc = "Make the read joint's pose now the driver's target (output 1 here). rest=true makes it the rest instead.",
         .positionalDoc = "driver",
         .flags = {{"rest", "", T::Bool, false, "Capture the rest instead of the target."}},
         .run = [](const Args& a) -> json {
@@ -542,7 +542,7 @@ void registerCommands()
                "with no Lila counterpart). Material plugs default curveName to <Param>_mat. Returns the channels.",
         .positionalDoc = "driven plugs",
         .flags = {{"driver", "d", T::String, nullptr, "The driving plug, e.g. Elbow_corrDriver.output or ctrl.ty."},
-                  {"keys", "k", T::List, nullptr, "[[driver, driven], ...]; default [[0, 0], [1, 1]]."},
+                  {"keys", "k", T::List, nullptr, "[[driver, driven], ...]. Default [[0, 0], [1, 1]]."},
                   {"interpolation", "i", T::String, "linear", "Key interpolation: linear, spline, flat, step, auto, clamped."},
                   {"preInfinity", "", T::String, "constant", "Before the first key.", {"constant", "linear", "cycle", "cycleRelative", "oscillate"}},
                   {"postInfinity", "", T::String, "constant", "After the last key.", {"constant", "linear", "cycle", "cycleRelative", "oscillate"}},
@@ -581,7 +581,7 @@ void registerCommands()
                     if (graph.source(d))
                     {
                         if (!a.get<bool>("force"))
-                            throw CommandError("driveChannel: " + graph.plugName(d) + " is already driven; pass force=True to replace it");
+                            throw CommandError("driveChannel: " + graph.plugName(d) + " is already driven. Pass force=True to replace it");
                         graph.disconnect(d);
                     }
                 }
@@ -596,9 +596,9 @@ void registerCommands()
         .name = "setDrivenKey",
         .doc = "Add or replace a key on a driven channel: at the driver's value now (or input=), the driven value value=.",
         .positionalDoc = "channel",
-        .flags = {{"input", "", T::Float, nullptr, "Driver value of the key; default the driver's value now."},
+        .flags = {{"input", "", T::Float, nullptr, "Driver value of the key. Default is the driver's value now."},
                   {"value", "v", T::Float, nullptr, "Driven value of the key."},
-                  {"interpolation", "i", T::String, nullptr, "Key interpolation; default the neighbouring keys'."}},
+                  {"interpolation", "i", T::String, nullptr, "Key interpolation. Default is the neighbouring keys'."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -653,8 +653,8 @@ void registerCommands()
                   {"interpolation", "i", T::String, nullptr, "Set every key's interpolation."},
                   {"preInfinity", "", T::String, nullptr, "Before the first key.", {"constant", "linear", "cycle", "cycleRelative", "oscillate"}},
                   {"postInfinity", "", T::String, nullptr, "After the last key.", {"constant", "linear", "cycle", "cycleRelative", "oscillate"}},
-                  {"curveName", "", T::String, nullptr, "Unreal curve to bake into; empty for none."},
-                  {"driver", "d", T::String, nullptr, "A new driving plug; empty disconnects it."}},
+                  {"curveName", "", T::String, nullptr, "Unreal curve to bake into. Leave empty for none."},
+                  {"driver", "d", T::String, nullptr, "A new driving plug. Empty disconnects it."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -731,7 +731,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "removeDrivenChannel",
-        .doc = "Delete driven channels; each driven plug keeps the value it has now.",
+        .doc = "Delete driven channels. Each driven plug keeps the value it has now.",
         .positionalDoc = "channels",
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();

@@ -479,7 +479,7 @@ TSharedPtr<FJsonValue> SetTerrainMaterial(const TSharedPtr<FJsonObject>& Params,
 	}
 	else
 	{
-		Warnings.Add(TEXT("the landscape keeps its own material; it needs a Landscape Layer Sample per layer (MF_LilaTerrainLayer takes each)"));
+		Warnings.Add(TEXT("the landscape keeps its own material, which needs a Landscape Layer Sample per layer (MF_LilaTerrainLayer takes each)"));
 		TerrainFunction(Warnings);
 	}
 	if (bRvt)

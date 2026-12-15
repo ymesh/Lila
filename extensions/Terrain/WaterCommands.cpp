@@ -267,11 +267,11 @@ gn::NodeDecl waterDecl()
     d.type = kNodeType;
     d.label = "Terrain Water Features";
     d.category = "Terrain";
-    d.doc = "Rivers, lakes and sea level on a heightfield. Rivers are carved with a bed that falls all the way to their mouth, sized "
-            "by their drainage, with banks re-eroded into the ground, gravel bars inside bends and waterfalls with plunge pools at "
-            "cliffs; lakes stand at their spill level or a set level; basins no water holds are filled so everything drains. Writes "
-            "the masks riverBed, riverBank, gravelBar, waterfall, lakeBed, sea, water, shore and beach. terrainAddRiver, "
-            "terrainAddLake and terrainSeaLevel write its lists; put it after Erode Terrain.";
+    d.doc = "Rivers, lakes and sea level on a heightfield. Rivers are sized by their drainage and carved with a bed that falls all "
+            "the way to their mouth. Banks are re-eroded into the ground, with gravel bars inside bends and waterfalls with plunge "
+            "pools at cliffs. Lakes are at their spill level or a set level. Basins without water are filled so everything drains. "
+            "Writes the masks riverBed, riverBank, gravelBar, waterfall, lakeBed, sea, water, shore and beach. terrainAddRiver, "
+            "terrainAddLake and terrainSeaLevel write its lists. Put it after Erode Terrain.";
     d.props = {{.id = "rivers", .defaultValue = "[]", .doc = "The rivers, a JSON list in the heightfield's own space (see terrainAddRiver)."},
                {.id = "lakes", .defaultValue = "[]", .doc = "The lakes, a JSON list in the heightfield's own space (see terrainAddLake)."},
                {.id = "settings", .defaultValue = "{}", .doc = "Sea level, shore and beach settings, a JSON object (see terrainSeaLevel)."}};
@@ -328,7 +328,7 @@ gn::NodeDecl waterDecl()
 
 std::vector<FlagDef> commonFlags(std::vector<FlagDef> flags)
 {
-    flags.push_back({"id", "id", T::String, "", "Stable id; the same id again replaces it. Empty makes one."});
+    flags.push_back({"id", "id", T::String, "", "Stable id. The same id again replaces it. Empty makes one."});
     flags.push_back({"preview", "pv", T::Bool, true, "Rebuild the flat water preview mesh <terrain>_water."});
     return flags;
 }
@@ -580,18 +580,19 @@ void registerWaterCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainAddRiver",
-        .doc = "Add a river or stream to a terrain, or replace the one with the same id: along path=, along a curve (object=, "
-               "drawn or imported), or auto=True for every channel whose drainage passes threshold m2. Width and depth follow the "
-               "drainage area (or width=, depth=); the bed falls all the way from source to mouth (a drawn line is turned to run "
-               "downhill unless keepDirection=True), the channel and banks are carved and re-eroded (reErode steps) so they settle "
-               "into the ground, gravel bars build inside bends, and where the ground drops steeper than cliffAngle by waterfallHeight "
-               "or more it keeps a waterfall with a plunge pool below. meander adds bends a few widths wide on flat ground. A river "
-               "ending inland gets a pond. Lives in the terrain's Terrain Water Features node, so it re-applies as the terrain "
-               "changes. Returns its splines (per point width, depth, bedHeight, waterLevel, flowSpeed, discharge), locators "
-               "(spring, waterfall top and bottom), every river and lake, warnings, cut and fill, and the revision.",
+        .doc = "Add a river or stream to a terrain, or replace the one with the same id. It goes along path=, along a curve "
+               "(object=, drawn or imported), or with auto=True in every channel whose drainage passes threshold m2. Width and depth "
+               "follow the drainage area (or width=, depth=). The bed falls all the way from source to mouth (a drawn line is turned "
+               "to run downhill unless keepDirection=True). The channel and banks are carved and re-eroded (reErode steps) so they "
+               "settle into the ground, and gravel bars build inside bends. Where the ground drops steeper than cliffAngle by "
+               "waterfallHeight or more there is a waterfall with a plunge pool below. meander adds bends a few widths wide on flat "
+               "ground. A river ending inland gets a pond. It is stored in the terrain's Terrain Water Features node, so it "
+               "re-applies as the terrain changes. Returns its splines (per point width, depth, bedHeight, waterLevel, flowSpeed, "
+               "discharge), locators (spring, waterfall top and bottom) and every river and lake. Also returns warnings, cut and "
+               "fill, and the revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags({{"path", "pa", T::List, nullptr, "The line [[x, z] or [x, y, z], ...] in world space (x, y on a Z-up scene)."},
-                              nodeFlag({"object", "obj", T::String, nullptr, "A curve the river follows live; each of its curves is a river."}, "curve"),
+                              nodeFlag({"object", "obj", T::String, nullptr, "A curve the river follows live. Each of its curves is a river."}, "curve"),
                               {"auto", "au", T::Bool, false, "Every channel past threshold becomes a river."},
                               {"threshold", "th", T::Float, 1.0e6, "auto: drainage area, m2, past which a channel is a river.", {}, {}, 1.0},
                               {"minLength", "ml", T::Float, 0.0, "auto: leave out springs shorter than this, cm.", {}, {}, 0.0},
@@ -624,17 +625,17 @@ void registerWaterCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainAddLake",
         .doc = "Add a lake or pond to a terrain, or replace the one with the same id. at= fills the basin under that point to its "
-               "spill level (or to level=); polygon= or object= (a closed curve) digs a basin inside the outline, depth below the "
-               "level with the bed sloping at shoreSlope from the shore, the level being the lowest ground around it unless given, "
-               "and a higher level raises a dam round it (dam=False lowers the level instead and says so); auto=True makes a lake of "
-               "every basin at least minDepth deep and minArea m2. Returns its shoreline spline, level locator, every river and "
+               "spill level (or to level=). With polygon= or object= (a closed curve) it digs a basin inside the outline, depth below "
+               "the level with the bed sloping at shoreSlope from the shore. The level is the lowest ground around it unless given, "
+               "and a higher level raises a dam round it (dam=False lowers the level instead and says so). With auto=True it makes a lake "
+               "of every basin at least minDepth deep and minArea m2. Returns its shoreline spline, level locator, every river and "
                "lake (level, spillHeight, area m2, maxDepth, volume m3), warnings and the revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = commonFlags({{"at", "at", T::List, nullptr, "A point in the basin, [x, z] or [x, y, z]."},
                               {"polygon", "pg", T::List, nullptr, "The lake's outline [[x, z], ...]."},
                               nodeFlag({"object", "obj", T::String, nullptr, "A closed curve outlining the lake, followed live."}, "curve"),
                               {"auto", "au", T::Bool, false, "Every basin past minDepth and minArea becomes a lake."},
-                              {"level", "lv", T::Float, nullptr, "Water level along the up axis, cm; default the spill level."},
+                              {"level", "lv", T::Float, nullptr, "Water level along the up axis, cm. Defaults to the spill level."},
                               {"minDepth", "mnd", T::Float, 50.0, "auto: shallowest basin, cm.", {}, {}, 0.0},
                               {"minArea", "ma", T::Float, 2000.0, "auto: smallest lake, m2.", {}, {}, 0.0},
                               {"depth", "dp", T::Float, 300.0, "Outlined lake: depth dug below the level, cm.", {}, {}, 0.0},
@@ -647,9 +648,9 @@ void registerWaterCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainSeaLevel",
-        .doc = "Set a terrain's sea level (ground below it and joined to the edge is sea) and its shore settings: shoreWidth cm of "
-               "shore mask round lakes and sea, beaches where that shore is no steeper than beachSlope degrees and at most beachHeight "
-               "cm above the water. drainPits fills basins no water holds so every sample drains (on by default). off=True removes "
+        .doc = "Set a terrain's sea level (ground below it and joined to the edge is sea) and its shore settings. The shore "
+               "mask is shoreWidth cm wide round lakes and sea, with beaches where that shore is no steeper than beachSlope degrees "
+               "and at most beachHeight cm above the water. The drainPits flag fills basins no water holds so every sample drains (on by default). off=True removes "
                "the sea. Returns the sea's shoreline and level locator, every river and lake, and the revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"level", "lv", T::Float, nullptr, "Sea level along the up axis, cm."},
@@ -677,10 +678,10 @@ void registerWaterCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainWater",
-        .doc = "A terrain's authored water: the river and lake specs, and what they made in world space (cm): splines (rivers "
-               "with per point width, depth, bedHeight, waterLevel, flowSpeed, discharge and flowDirection; lake and sea "
-               "shorelines) and locators (lakeLevel, seaLevel, spring, waterfallTop, waterfallBottom), with counts, volumes and "
-               "warnings. For the water the ground itself implies, see terrainWaterInfo.",
+        .doc = "Returns a terrain's authored water, with the river and lake specs and what they made in world space (cm). Splines "
+               "are rivers (with per point width, depth, bedHeight, waterLevel, flowSpeed, discharge and flowDirection) and lake "
+               "and sea shorelines. Locators are lakeLevel, seaLevel, spring, waterfallTop and waterfallBottom. Also returns "
+               "counts, volumes and warnings. For the water the ground itself implies, see terrainWaterInfo.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {},
         .undoable = false,
@@ -707,8 +708,8 @@ void registerWaterCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainWaterPreview",
-        .doc = "Rebuild the flat preview of a terrain's water, the mesh <terrain>_water: lake and sea cells at their level and a "
-               "ribbon along each river at its water level. Water commands rebuild it themselves; this is for after other edits.",
+        .doc = "Rebuild the flat preview of a terrain's water, the mesh <terrain>_water. It has lake and sea cells at their level and "
+               "a ribbon along each river at its water level. Water commands rebuild it themselves, so use this after other edits.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {},
         .run = [](const Args& a) -> json {
@@ -723,12 +724,12 @@ void registerWaterCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainExportWater",
-        .doc = "Write a terrain's water to <name>_water.json: splines with per point width, depth, bedHeight, waterLevel, "
-               "flowSpeed, discharge and flowDirection, and locators for lake and sea levels, springs and waterfall tops and "
-               "bottoms, in world space, cm. Any water system can be driven from it. terrainExport writes it too.",
+        .doc = "Write a terrain's water to <name>_water.json in world space, cm. It has splines (with per point width, depth, "
+               "bedHeight, waterLevel, flowSpeed, discharge and flowDirection) and locators for lake and sea levels, springs and "
+               "waterfall tops and bottoms. You can drive any water system from it. terrainExport writes it too.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"folder", "f", T::String, "", "Output folder; defaults to the bake folder's export/."},
-                  {"name", "n", T::String, "", "File name stem; defaults to the terrain's name."}},
+        .flags = {{"folder", "f", T::String, "", "Output folder. Defaults to the bake folder's export/."},
+                  {"name", "n", T::String, "", "File name stem. Defaults to the terrain's name."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const std::vector<std::string> names = a.objects();
@@ -751,11 +752,11 @@ void registerWaterCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainSendWaterToUnreal",
-        .doc = "Send a terrain's water to the connected Unreal editor as plain actors: a spline actor per river and shoreline "
-               "(a USplineComponent with a LilaWaterData component holding per point width, depth, water level, bed height, flow "
-               "speed and direction) and a locator actor per lake level, sea level, spring and waterfall top and bottom. Never "
-               "Water plugin bodies, so any water system can be driven from them. Keyed by the terrain's linkId: sending again "
-               "updates them in place and removes what is gone. terrainSendToUnreal sends them too.",
+        .doc = "Send a terrain's water to the connected Unreal editor as plain actors. Each river and shoreline is a spline "
+               "actor (a USplineComponent with a LilaWaterData component that has per point width, depth, water level, bed height, "
+               "flow speed and direction). Each lake level, sea level, spring and waterfall top and bottom is a locator actor. They "
+               "aren't Water plugin bodies, so you can drive any water system from them. They are keyed by the terrain's linkId, so "
+               "sending again updates them in place and removes what is gone. terrainSendToUnreal sends them too.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"timeout", "to", T::Float, 120.0, "Seconds to wait for Unreal.", {}, {}, 0.0}},
         .undoable = false,
@@ -814,7 +815,7 @@ json sendTerrainWater(const std::string& terrain, double timeoutSeconds)
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
     const json features = link::Link::get().status().value("features", json::array());
     if (!client || !features.is_array() || std::find(features.begin(), features.end(), json("terrainWater")) == features.end())
-        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water; rebuild it from Lila's ue/LilaLink");
+        throw std::runtime_error("the LilaLink plugin in Unreal predates terrain water. Update it with File > Install LilaLink in Project...");
     const json params = unrealWaterParams(w, linkKey(t), label(t));
     const int timeoutMs = int(std::clamp(timeoutSeconds, 1.0, 3600.0) * 1000.0);
     link::RpcResult r = client->call("setWater", params, timeoutMs);

@@ -120,10 +120,10 @@ gn::NodeDecl constraintsDecl()
         .type = "TerrainConstraints",
         .label = "Terrain Constraints",
         .category = "Terrain",
-        .doc = "Drawn ridges, valleys, cliffs, rivers and flat ground shape the heightfield and are held while Erode Terrain runs, "
+        .doc = "Drawn ridges, valleys, cliffs, rivers and flat ground shape the heightfield. They are held while Erode Terrain runs, "
                "so erosion carves around them instead of through them. Each follows a path or a curve through an Object Info "
-               "node in this group (moving the curve moves it). Rivers are drawn downstream: their bed only falls along the "
-               "curve. terrainConstrain writes the list; put this before Erode Terrain.",
+               "node in this group (moving the curve moves it). Rivers are drawn downstream, so their bed only falls along the "
+               "curve. terrainConstrain writes the list. Put this before Erode Terrain.",
         .props = {{.id = "constraints", .defaultValue = "[]", .doc = "The constraints, a JSON list in the heightfield's own space (see terrainConstrain)."}},
         .sockets = {.inputs = {hfSocket()}, .outputs = {hfSocket()}},
         .exec =
@@ -168,9 +168,9 @@ gn::NodeDecl landcoverDecl()
         .category = "Terrain",
         .doc = "OpenStreetMap land cover (.osm, Overpass .json or .osm.pbf) as masks landcover_forest, landcover_grassland, "
                "landcover_farmland, landcover_scrub, landcover_rock, landcover_sand, landcover_urban, landcover_wetland, "
-               "landcover_water and landcover_glacier, placed by the georeference terrainImportOsm stored. Re-read when the "
+               "landcover_water and landcover_glacier. The georeference terrainImportOsm stored places them. Re-read when the "
                "file changes.",
-        .sockets = {.inputs = {hfSocket(), sock("file", Socket::String, "", "OSM file; relative paths are under the workspace."),
+        .sockets = {.inputs = {hfSocket(), sock("file", Socket::String, "", "OSM file. Relative paths are under the workspace."),
                                sock("georef", Socket::String, "", "Where the heightfield is on the earth (JSON, from terrainGeoref).")},
                     .outputs = {hfSocket()}},
         .exec =
@@ -233,7 +233,7 @@ gn::NodeDecl readLandCoverDecl()
         .doc = "ESA WorldCover class codes from a GeoTIFF (degrees or UTM) onto the heightfield by nearest sample: a mask of the "
                "codes (code / 255, what terrainBiomes' landcover reads) and the landcover_<class> masks OSM Land Cover writes. "
                "Only the part of the file over the terrain is read. terrainImportLandCover sets it up.",
-        .sockets = {.inputs = {hfSocket(), sock("file", Socket::String, "", "Land cover GeoTIFF; relative paths are under the workspace."),
+        .sockets = {.inputs = {hfSocket(), sock("file", Socket::String, "", "Land cover GeoTIFF. Relative paths are under the workspace."),
                                sock("georef", Socket::String, "", "Where the heightfield is on the earth (JSON, from terrainGeoref)."),
                                sock("mask", Socket::String, "worldcover", "Mask for the class codes."),
                                sock("classes", Socket::Bool, true, "Also write the landcover_<class> masks.")},
@@ -271,11 +271,11 @@ gn::NodeDecl bareEarthDecl()
         .label = "Bare Earth",
         .category = "Terrain",
         .doc = "Surface models (Copernicus GLO-30, SRTM) measure the tops of trees and roofs. This takes down what stands up "
-               "from the ground around it, up to radius wide and maxHeight tall, and smooths it into the ground; taller or wider "
-               "shapes stay. Limit it to a mask such as landcover_forest. Writes mask bareEarth.",
+               "from the ground around it, up to radius wide and maxHeight tall, and smooths it into the ground. Taller or wider "
+               "shapes are left alone. Limit it to a mask such as landcover_forest. Writes mask bareEarth.",
         .sockets = {.inputs = {hfSocket(), sock("radius", Socket::Float, p.radius, "Widest object removed, cm.", 0.0),
                                sock("maxHeight", Socket::Float, p.maxHeight, "Tallest object removed, cm.", 0.0),
-                               sock("mask", Socket::String, "", "Only where this mask is; empty is everywhere.")},
+                               sock("mask", Socket::String, "", "Only where this mask is. Empty is everywhere.")},
                     .outputs = {hfSocket()}},
         .exec =
             [](ExecContext& c) {
@@ -589,7 +589,7 @@ Georef georefFor(const TerrainRef& t, const Args& a, const std::string& cmd)
     Georef g;
     if (!t.modifier || !publishedGeoref(t.modifier->id(), &g))
         throw CommandError(cmd + ": " + (t.mesh ? t.mesh->path() : std::string("the terrain")) +
-                           " isn't from real elevation data; give origin=[latitude, longitude] of its centre");
+                           " isn't from real elevation data. Give origin=[latitude, longitude] of its centre");
     if (!g.geographicOk())
         throw CommandError(cmd + ": the terrain's data is in a projection Lila doesn't convert (EPSG " + std::to_string(g.foreignEpsg) +
                            "); import the data in degrees, or give origin=");
@@ -632,7 +632,7 @@ Place lookUpPlace(const std::string& query, const fs::path& cacheDir, bool offli
     else
     {
         if (offline)
-            throw CommandError(cmd + ": offline and '" + query + "' was never looked up; give bbox=");
+            throw CommandError(cmd + ": offline and '" + query + "' was never looked up. Give bbox=");
         static std::mutex lock;
         static std::chrono::steady_clock::time_point last{};
         std::lock_guard guard(lock);
@@ -1468,7 +1468,7 @@ json runImportLandCover(const Args& a)
     if (!fetched.is_null())
         out["fetched"] = fetched;
     if (nodata > 0.5)
-        out["warning"] = "most of the terrain has no land cover data; check the file covers the terrain's place";
+        out["warning"] = "most of the terrain has no land cover data. Check that the file covers the terrain's place";
     return out;
 }
 
@@ -1604,7 +1604,7 @@ json runLiveLink(const Args& a, bool reloadOnly)
     json out = t.mesh ? terrainInfo(t.mesh->path()) : json::object();
     out["files"] = files;
     if (!reloadOnly && a.get<bool>("on", true) && !qobject_cast<QApplication*>(QCoreApplication::instance()))
-        out["warning"] = "live link watches files only in the app; here run terrainReload after saving";
+        out["warning"] = "live link watches files only in the app. Here, run terrainReload after saving";
     return out;
 }
 
@@ -1652,13 +1652,13 @@ bool registerInputs(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainImportDem",
-        .doc = "Make a terrain from real elevation: fetched by area (bbox in degrees) or place name, or a local DEM file. Sources: "
+        .doc = "Make a terrain from real elevation, fetched by area (bbox in degrees) or place name, or from a local DEM file. The sources are "
                "copernicus (GLO-30 DSM, 30 m, AWS open data), terrarium (AWS Terrain Tiles, any spacing) and opentopography "
-               "(COP30, SRTMGL1, NASADEM, AW3D30 ... with your API key). Tiles are cached in the workspace's terrain/dem_cache; "
-               "the merged area is written to terrain/dem as a GeoTIFF and the source's attribution to terrain/ATTRIBUTION.txt. "
+               "(COP30, SRTMGL1, NASADEM, AW3D30 ... with your API key). Tiles are cached in the workspace's terrain/dem_cache. "
+               "The merged area is written to terrain/dem as a GeoTIFF and the source's attribution to terrain/ATTRIBUTION.txt. "
                "Place names are looked up once on OpenStreetMap Nominatim and cached.\n\n"
-               "projection utm (default) or enu reprojects to metres; local flattens degrees. Copernicus measures tree and roof "
-               "tops: bareEarth smooths them toward the ground. amplify refines coarse data with erosion. Returns terrainInfo's "
+               "projection utm (default) or enu reprojects to metres. local flattens degrees. Copernicus measures tree and roof "
+               "tops, and bareEarth smooths them toward the ground. amplify refines coarse data with erosion. Returns terrainInfo's "
                "stats, the georeference (for terrainImportOsm and terrainGeoref), what was fetched and any notes.",
         .positionalDoc = "a local elevation file (optional)",
         .flags = {{"bbox", "bb", T::List, nullptr, "[west, south, east, north], degrees."},
@@ -1681,7 +1681,7 @@ bool registerInputs(ext::Context& ctx)
                   {"bareEarthMask", "bem", T::String, nullptr, "Only where this mask is."},
                   {"amplify", "am", T::Int, int64_t(1), "Refine with erosion: 2, 4 or 8 samples per data sample; 1 is off.", {}, {}, 1.0, 16.0},
                   {"amplifyDetail", "ad", T::Float, AmplifyParams().detail, "Strength of the added detail.", {}, {}, 0.0},
-                  {"cache", "ca", T::String, nullptr, "Tile cache folder; default the workspace's terrain/dem_cache."},
+                  {"cache", "ca", T::String, nullptr, "Tile cache folder. The default is the workspace's terrain/dem_cache."},
                   {"offline", "off", T::Bool, false, "Use cached tiles only."},
                   {"name", "n", T::String, "Terrain", "Name of the mesh."}},
         .run = runImportDem,
@@ -1693,14 +1693,14 @@ bool registerInputs(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainImportOsm",
-        .doc = "Put OpenStreetMap data on a terrain: roads, paths, rivers, streams, lakes, coastline, piers, breakwaters, quays "
-               "and dams become curves draped on the ground (one curve per kind under a group, or one per feature with "
-               "perFeature=True), each with attributes terrainFeature and osmFeatures (OSM id, name, class and width in cm per "
-               "spline). Buildings and building parts become closed footprints (holes as inner rings) on a building curve whose "
-               "osmFeatures carry what each is (program), heights, levels, roof shape, colours and material; places (shops, "
+        .doc = "Put OpenStreetMap data on a terrain. Roads, paths, rivers, streams, lakes, coastline, piers, breakwaters, quays "
+               "and dams become curves draped on the ground. There is one curve per kind under a group, or one per feature with "
+               "perFeature=True. Each has attributes terrainFeature and osmFeatures (OSM id, name, class and width in cm per "
+               "spline). Buildings and building parts become closed footprints (holes as inner rings) on a building curve. Its "
+               "osmFeatures have what each is (program), heights, levels, roof shape, colours and material. Places (shops, "
                "offices, schools, cemeteries, ports, farmland, towns, beaches, islands) become a place curve of their areas, "
-               "with point places in its osmPlaces. Every name is fictional, from the naming culture (default from where the "
-               "data lies), stable by OSM id or by real name; real names are kept only in a hidden sourceNames attribute for "
+               "with point places in its osmPlaces. Names are fictional, from the naming culture (default from where the "
+               "data lies), and stable by OSM id or by real name. Real names are kept only in a hidden sourceNames attribute for "
                "realNameCheck. Land cover becomes masks "
                "landcover_<class> through an OSM Land Cover node in the terrain's group. Reads .osm XML, Overpass .json and "
                ".osm.pbf, or fetch=True asks the Overpass API for the terrain's area. Writes the ODbL attribution to the "
@@ -1713,8 +1713,8 @@ bool registerInputs(ext::Context& ctx)
                   {"origin", "o", T::List, nullptr, "[latitude, longitude] of the terrain's centre, for terrains not from real data."},
                   {"fetch", "f", T::Bool, false, "Download the terrain's area from the Overpass API."},
                   {"kinds", "k", T::List, nullptr, "Feature kinds to bring in (road, path, river, stream, lake, coastline, pier, breakwater, "
-                                                   "quay, dam, building, place); default all."},
-                  {"culture", "cu", T::String, "", "Naming culture for the fictional names (namingCultures); empty chooses one from where the data lies.",
+                                                   "quay, dam, building, place). Default all."},
+                  {"culture", "cu", T::String, "", "Naming culture for the fictional names (namingCultures). Empty chooses one from where the data lies.",
                    [] {
                        std::vector<std::string> c = {""};
                        for (const std::string& n : names::cultures())
@@ -1726,7 +1726,7 @@ bool registerInputs(ext::Context& ctx)
                   {"landcover", "lc", T::Bool, true, "Land cover into masks."},
                   {"lift", "lf", T::Float, 0.0, "Raise the curves above the ground, cm."},
                   {"step", "st", T::Float, 0.0, "Point spacing along the draped curves, cm; 0 is two terrain cells.", {}, {}, 0.0},
-                  {"name", "n", T::String, nullptr, "Name of the group; default <terrain>_OSM."}},
+                  {"name", "n", T::String, nullptr, "Name of the group. Default <terrain>_OSM."}},
         .run = runImportOsm,
         .examples = {"terrainImportOsm('osm/zermatt.osm', terrain='Terrain')", "terrainImportOsm(terrain='Terrain', fetch=True, kinds=['road', 'river'])",
                      "terrainImportOsm('city.osm.pbf', terrain='Island', origin=[60.39, 5.32])"},
@@ -1734,11 +1734,11 @@ bool registerInputs(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainImportLandCover",
-        .doc = "Put ESA WorldCover land cover (10 m, 2021) on a terrain: the class codes into a mask (worldcover by default; code / "
-               "255, what terrainBiomes(landcover={'mask': 'worldcover'}) reads) and the same landcover_<class> masks "
-               "terrainImportOsm writes, through a Read Land Cover node in the terrain's group. Fetches the terrain's area from "
+        .doc = "Put ESA WorldCover land cover (10 m, 2021) on a terrain. The class codes go into a mask (worldcover by default, code / "
+               "255, which terrainBiomes(landcover={'mask': 'worldcover'}) reads). It also writes the landcover_<class> masks "
+               "terrainImportOsm writes. Both use a Read Land Cover node in the terrain's group. Fetches the terrain's area from "
                "WorldCover's cloud-optimised tiles on AWS, downloading only the parts over it, and keeps it in the workspace's "
-               "terrain/landcover; or reads a local WorldCover GeoTIFF (degrees or UTM). Writes the CC BY 4.0 attribution to "
+               "terrain/landcover. It can also read a local WorldCover GeoTIFF (degrees or UTM). Writes the CC BY 4.0 attribution to "
                "terrain/ATTRIBUTION.txt.\n\n"
                "Classes: 10 forest, 20 scrub, 30 grassland, 40 farmland, 50 urban, 60 rock (bare or sparse), 70 glacier (snow "
                "and ice), 80 water, 90 and 95 wetland (95 mangroves), 100 grassland (moss and lichen). The terrain must come from "
@@ -1757,10 +1757,10 @@ bool registerInputs(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainConstrain",
-        .doc = "Draw a constraint erosion keeps: a ridge raised by height and held, a valley lowered and held, a cliff stepping "
-               "height down from the left to the right side of the curve, a river height deep whose bed only falls along the "
-               "curve (draw it downstream), or flat ground inside a closed curve. width is the full width across, cm. Follows a "
-               "curve live or a path; the same id replaces. Added to a Terrain Constraints node before Erode Terrain. Returns "
+        .doc = "Draw a constraint that erosion keeps. A ridge is raised by height and held, and a valley is lowered and held. A cliff "
+               "steps height down from the left to the right side of the curve. A river is height deep and its bed only falls "
+               "along the curve (draw it downstream). For flat ground, draw a closed curve. width is the full width across, cm. Follows a "
+               "curve live or a path. The same id replaces. Added to a Terrain Constraints node before Erode Terrain. Returns "
                "terrainInfo's stats, the constraint list and the share of the terrain each kind covers.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"kind", "k", T::String, "ridge", "What it holds.", {"ridge", "valley", "cliff", "river", "flat"}},
@@ -1769,7 +1769,7 @@ bool registerInputs(ext::Context& ctx)
                   {"height", "h", T::Float, 5000.0, "Rise, depth or drop, cm.", {}, {}, 0.0},
                   {"width", "w", T::Float, 6000.0, "Full width across, cm.", {}, {}, 1.0},
                   {"strength", "s", T::Float, 1.0, "0 to 1: how firmly erosion is held.", {}, {}, 0.0, 1.0},
-                  {"id", "id", T::String, "", "Stable id; the same id replaces."},
+                  {"id", "id", T::String, "", "Stable id. The same id replaces."},
                   {"remove", "rm", T::String, nullptr, "Remove the constraint with this id instead."},
                   {"clear", "cl", T::Bool, false, "Remove every constraint."}},
         .run = runConstrain,
@@ -1797,8 +1797,8 @@ bool registerInputs(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainGeoref",
-        .doc = "Where a terrain from real data is on the earth: its projection, the latitude and longitude of its origin, the "
-               "area it covers [west, south, east, north], and conversions: latLon= gives world points on the ground, points= "
+        .doc = "Where a terrain from real data is on the earth. Returns its projection, the latitude and longitude of its origin, the "
+               "area it covers [west, south, east, north] and any conversions. latLon= gives world points on the ground, and points= "
                "gives latitude and longitude.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"latLon", "ll", T::List, nullptr, "[[latitude, longitude], ...] to world points."},

@@ -365,20 +365,20 @@ void registerCableTool()
                   .label = "Cable Tool",
                   .category = "Curves",
                   .run = [] { viewportTools::activate("curve.cableTool"); },
-                  .doc = "Hangs cables between points you click on surfaces: catenary sag by slack or depth, bundles, drape and pipe "
-                         "geometry, kept live. B-drag or Ctrl+scroll sets the slack; Enter builds them.",
+                  .doc = "Hangs cables between points you click on surfaces. Set catenary sag by slack or depth, and add bundles, drape and pipe "
+                         "geometry. The cables stay editable. B-drag or Ctrl+scroll sets the slack, and Enter builds them.",
                   .python = "lila.ui.run_action(\"curve.cableTool\")"});
     actions::add({.id = "curve.cable",
                   .label = "Cables from Curves",
                   .category = "Curves",
-                  .doc = "Hangs live catenary cables between the points of the selected curves; selected meshes become what they drape over.",
+                  .doc = "Hangs live catenary cables between the points of the selected curves. Selected meshes become what they drape over.",
                   .python = ops::toPython("cable", json::object()),
                   .command = "cable",
                   .call = json::object()});
     actions::add({.id = "curve.stitch",
                   .label = "Stitch",
                   .category = "Curves",
-                  .doc = "Sews live thread along the selected curves: running, saddle, zigzag, cross or blanket stitches, sitting on the selected meshes.",
+                  .doc = "Sews live thread along the selected curves, on the selected meshes. Stitches are running, saddle, zigzag, cross or blanket.",
                   .python = ops::toPython("stitch", json::object()),
                   .command = "stitch",
                   .call = json::object()});

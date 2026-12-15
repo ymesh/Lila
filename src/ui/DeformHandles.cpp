@@ -504,7 +504,7 @@ void registerDeformHandleActions()
     addDeformCommand("deform.clearMembership", "Clear Membership", "setDeformerMembership", {{"mode", "clear"}}, "setDeformerMembership(mode=\"clear\")",
         "Lets the deformer move every point again.");
     addDeformCommand("deform.field", "Field", "field", nlohmann::json::object(), "field()",
-        "Creates a falloff field on the selected meshes; selected deformers read it.");
+        "Creates a falloff field on the selected meshes. Selected deformers read it.");
     addDeformCommand("deform.addFieldLayer", "Add Field Layer", "addFieldLayer", nlohmann::json::object(), "addFieldLayer(type=\"noise\")",
         "Adds a layer (shape, noise, components, painted, proximity, UV region or attribute) to the selected field.");
     addDeformCommand("deform.connectField", "Connect Field", "connectField", nlohmann::json::object(), "connectField()",
@@ -512,9 +512,9 @@ void registerDeformHandleActions()
     addDeformCommand("deform.disconnectField", "Disconnect Field", "disconnectField", nlohmann::json::object(), "disconnectField()",
         "The selected deformers stop reading their field.");
     addDeformCommand("deform.softSelectField", "Soft Select With Field", "softSelectField", nlohmann::json::object(), "softSelectField()",
-        "Soft selection weights are multiplied by the selected field; with nothing selected it stops.");
+        "Soft selection weights are multiplied by the selected field. With nothing selected it stops.");
     addDeformCommand("deform.correction", "Correction", "correction", nlohmann::json::object(), "correction()",
-        "Adds a correction deformer: sculpted fixes that ride on the deformation below.");
+        "Adds a correction deformer for sculpted fixes that move with the deformation below.");
     addDeformCommand("deform.editCorrection", "Edit Correction", "editCorrection", nlohmann::json::object(), "editCorrection()",
         "Toggles sculpting the selected correction deformer on a stand-in copy.");
     addDeformCommand("deform.timing", "Deformer Timing", "deformerTiming", nlohmann::json::object(), "deformerTiming()",

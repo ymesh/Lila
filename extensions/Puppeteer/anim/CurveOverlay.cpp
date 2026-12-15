@@ -1498,7 +1498,7 @@ void registerCurveOverlay(ext::Context& ctx)
                                }
                                actions::run("edit.delete");
                            },
-                       .doc = "Deletes the keys picked in the Curve Overlay; with none picked, or the overlay closed, deletes as usual."});
+                       .doc = "Deletes the keys picked in the Curve Overlay. With none picked, or the overlay closed, it deletes as usual."});
     actions::add(ctx, {.id = "puppeteer.curveOverlay.escape", .label = "Escape (Curve Overlay)", .category = cat,
                        .run =
                            [] {
@@ -1510,7 +1510,7 @@ void registerCurveOverlay(ext::Context& ctx)
                                else
                                    actions::run("viewport.escape");
                            },
-                       .doc = "Cancels a Curve Overlay drag or closes the overlay; otherwise Esc as usual."});
+                       .doc = "Cancels a Curve Overlay drag or closes the overlay. Otherwise Esc works as usual."});
 }
 
 namespace
@@ -1550,10 +1550,10 @@ void registerCurveOverlayCommand(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "curveOverlay",
-        .doc = "Opens or closes Puppeteer's Curve Overlay, and returns what it shows: whether it is open, its channels, the "
-               "selected keys (curve and frame), the value range it frames, the viewport it draws in (screen position and size) "
-               "and where its plot, strip and, with a time range selected, range row sit in that view.",
-        .flags = {{"open", "o", ArgType::Bool, nullptr, "Open (true) or close (false) it; leave out to only ask."}},
+        .doc = "Opens or closes Puppeteer's Curve Overlay, and returns what it shows. That is whether it is open, its "
+               "channels, the selected keys (curve and frame) and the value range it frames. It also returns the viewport it draws in "
+               "(screen position and size) and where its plot, strip and, with a time range selected, range row are in that view.",
+        .flags = {{"open", "o", ArgType::Bool, nullptr, "Open (true) or close (false) it. Leave out to only ask."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.has("open"))

@@ -78,12 +78,12 @@ LandCoverFetch fetchWorldCover(const GeoBox& b, const RangeDownloader& download)
         throw std::runtime_error("the area is not a valid box [west, south, east, north] in degrees");
     const std::vector<std::string> names = worldCoverTileNames(b);
     if (names.size() > 16)
-        throw std::runtime_error("that is " + std::to_string(names.size()) + " WorldCover tiles (3 degrees each); take a smaller area");
+        throw std::runtime_error("that is " + std::to_string(names.size()) + " WorldCover tiles (3 degrees each). Take a smaller area");
     // Global pixel indices from the north-west corner of the world, one pixel of margin around the box.
     const int64_t gx0 = int64_t(std::floor((b.west + 180.0) / kWorldCoverStep)) - 1, gx1 = int64_t(std::ceil((b.east + 180.0) / kWorldCoverStep)) + 1;
     const int64_t gy0 = int64_t(std::floor((90.0 - b.north) / kWorldCoverStep)) - 1, gy1 = int64_t(std::ceil((90.0 - b.south) / kWorldCoverStep)) + 1;
     if ((gx1 - gx0) * (gy1 - gy0) > (int64_t(1) << 28))
-        throw std::runtime_error("the area is " + std::to_string(gx1 - gx0) + " x " + std::to_string(gy1 - gy0) + " WorldCover samples; take a smaller one");
+        throw std::runtime_error("the area is " + std::to_string(gx1 - gx0) + " x " + std::to_string(gy1 - gy0) + " WorldCover samples. Take a smaller one");
 
     LandCoverFetch res;
     Dem& out = res.codes;

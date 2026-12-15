@@ -86,7 +86,8 @@ json reportJson(const Graph& g, const ImportResult& r)
             {"lightingChannels", r.lightingChannels},
             {"skipped", r.skipped},         {"warnings", r.warnings},          {"format", r.format},
             {"version", r.version},         {"upAxis", r.upAxis},              {"unitCm", r.unitCm},
-            {"fps", r.fps},                 {"references", r.references},      {"converted", r.converted}};
+            {"fps", r.fps},                 {"references", r.references},      {"converted", r.converted},
+            {"mayaNames", r.mayaNames}};
 }
 
 void logReport(const char* cmd, const fs::path& path, const ImportResult& r)
@@ -168,8 +169,8 @@ const std::vector<FlagDef>& importFlags()
         {"animation", "anim", T::Bool, true, "Import animation curves on translate, rotate and scale."},
         {"materials", "", T::Bool, true, "Create materials from shading groups and assign them per face."},
         {"references", "", T::Any, "reference",
-         "reference: referenced Maya / FBX / OBJ files become Lila references (Maya and FBX ones converted to a .lila beside "
-         "them) with the scene's reference edits as overrides; import: their nodes as ordinary scene nodes; none: skip them.",
+         "With reference, referenced Maya / FBX / OBJ files become Lila references (Maya and FBX ones converted to a .lila beside "
+         "them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them.",
          {"reference", "import", "none"}},
         {"history", "", T::Bool, true, "Keep a lone primitive creator (polyCube ...) as a live generator node."},
         {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the file."},
@@ -211,9 +212,9 @@ void registerCommands()
         flags.push_back({"select", "", T::Bool, true, "Select the imported roots."});
         ops::registerCommand({
             .name = "mayaImport",
-            .doc = "Import a Maya .ma or .mb file into the scene, without Maya: transforms, groups, meshes (uvs, colors, "
-                   "normals, hard edges, creases), primitive history, joints, skinClusters, locators, materials with "
-                   "file textures, animation curves, display layers, namespaces and references. Anything it can't convert is reported "
+            .doc = "Import a Maya .ma or .mb file into the scene, without Maya. It imports transforms, groups, and meshes (uvs, colors, "
+                   "normals, hard edges, creases) with primitive history. Joints, skinClusters, locators and materials with "
+                   "file textures come in too. So do animation curves, display layers, namespaces and references. Anything it can't convert is reported "
                    "(report=True returns the lists) and never fails the import.",
             .positionalDoc = "path",
             .flags = flags,
@@ -252,7 +253,7 @@ void registerCommands()
             .run = [](const Args& a) -> json {
                 fs::path path = utf8Path(pathArg(a, "path", "mayaOpen"));
                 if (io::modified() && !a.get<bool>("force", false))
-                    throw CommandError("mayaOpen: the scene has unsaved changes; save it or pass force=True");
+                    throw CommandError("mayaOpen: the scene has unsaved changes. Save it or pass force=True");
                 Graph& g = Graph::current();
                 const ImportOptions opts = optionsFrom(a, g, "mayaOpen");
                 progress::Scope scope(convertingTitle(path), 10.0, progress::Cancellable);
@@ -269,7 +270,7 @@ void registerCommands()
     {
         std::vector<FlagDef> flags = {
             {"source", "src", T::String, nullptr, "A .ma / .mb file, or a folder of them."},
-            {"destination", "dst", T::String, "", "The .lila / .lilaa file, or a folder for folder mode; next to the source by default."},
+            {"destination", "dst", T::String, "", "The .lila / .lilaa file, or a folder for folder mode. Default: next to the source."},
             {"format", "", T::String, "binary", "binary (.lila) or ascii (.lilaa) when the destination is a folder."},
             {"recursive", "r", T::Bool, false, "Folder mode: also convert files in subfolders (mirrored under the destination)."},
             {"overwrite", "", T::Bool, true, "Replace existing destination files."},
@@ -278,8 +279,8 @@ void registerCommands()
         flags.insert(flags.end(), importFlags().begin(), importFlags().end());
         ops::registerCommand({
             .name = "mayaConvert",
-            .doc = "Convert Maya files to Lila scenes: a file to a .lila / .lilaa, or every .ma / .mb in a folder. Each "
-                   "file is opened as its own scene and saved; the scene is left empty afterwards. Returns one entry per "
+            .doc = "Convert Maya files to Lila scenes. Takes a file to a .lila / .lilaa, or every .ma / .mb in a folder. Each "
+                   "file is opened as its own scene and saved. The scene is left empty afterwards. Returns one entry per "
                    "file with its destination (or error), skipped features and warnings.",
             .positionalDoc = "source",
             .flags = flags,
@@ -289,7 +290,7 @@ void registerCommands()
 
                 fs::path src = utf8Path(pathArg(a, "source", "mayaConvert"));
                 if (io::modified() && !a.get<bool>("force", false))
-                    throw CommandError("mayaConvert: the scene has unsaved changes; save it or pass force=True");
+                    throw CommandError("mayaConvert: the scene has unsaved changes. Save it or pass force=True");
                 const std::string format = a.get<std::string>("format", "binary");
                 if (format != "binary" && format != "ascii")
                     throw CommandError("mayaConvert: format must be binary or ascii");
@@ -392,8 +393,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "mayaInfo",
-        .doc = "Read a Maya file without importing it: format, version, units, fileInfo, references, node counts by "
-               "type and read warnings.",
+        .doc = "Read a Maya file without importing it. Returns its format, version, units and fileInfo. It also returns the "
+               "references, node counts by type and read warnings.",
         .positionalDoc = "path",
         .flags = {{"path", "", T::String, nullptr, "The .ma or .mb file (or pass it first)."}},
         .undoable = false,
@@ -436,7 +437,7 @@ void registerCommands()
                "and that is referenced under a namespace, as createReference. Returns the namespace. Clears undo.",
         .positionalDoc = "path",
         .flags = {{"path", "", T::String, nullptr, "The .ma or .mb file (or pass it first)."},
-                  {"namespace", "ns", T::String, nullptr, "Namespace; defaults to the file name."}},
+                  {"namespace", "ns", T::String, nullptr, "Namespace. Defaults to the file name."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             LILA_ZONE();

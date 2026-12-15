@@ -297,7 +297,7 @@ TSharedPtr<FJsonValue> SetTerrainRoads(const TSharedPtr<FJsonObject>& Params, FS
 	ALandscape* Landscape = FindRoadLandscape(World, Id, LandscapeLabel);
 	if (!Landscape)
 	{
-		OutError = FString::Printf(TEXT("setTerrainRoads: no landscape for this terrain%s; send the terrain first"),
+		OutError = FString::Printf(TEXT("setTerrainRoads: no landscape for this terrain%s. Send the terrain first"),
 			LandscapeLabel.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (looked for %s)"), *LandscapeLabel));
 		return nullptr;
 	}
@@ -349,7 +349,7 @@ TSharedPtr<FJsonValue> SetTerrainRoads(const TSharedPtr<FJsonObject>& Params, FS
 			Mesh = LoadObject<UStaticMesh>(nullptr, *ObjectPath);
 			if (!Mesh)
 			{
-				Warnings.Add(FString::Printf(TEXT("%s: no static mesh at %s; laid without segment meshes"), *Road.Id, *Road.MeshAsset));
+				Warnings.Add(FString::Printf(TEXT("%s: no static mesh at %s, so it was laid without segment meshes"), *Road.Id, *Road.MeshAsset));
 			}
 		}
 		TArray<ULandscapeSplineControlPoint*> Points;

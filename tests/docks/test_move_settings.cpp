@@ -51,6 +51,24 @@ TEST_CASE("the pivot key toggles on a tap and edits only while held")
     CHECK_FALSE(ui::tools::pivotEdit());
 }
 
+TEST_CASE("the rotate snap key toggles the setting on a tap and flips it only while held")
+{
+    ensureToolActions();
+    PrefStore& prefs = PrefStore::get();
+    prefs.set("general", "/manipulator/snap/rotate/enabled", false);
+    ui::actions::run("snap.rotateHoldOn");
+    ui::actions::run("snap.rotateHoldOff");
+    CHECK(prefs.value<bool>("general", "/manipulator/snap/rotate/enabled", false));
+    CHECK(ui::tools::incrementSnap(ui::Tool::Rotate).enabled);
+
+    ui::actions::run("snap.rotateHoldOn");
+    CHECK_FALSE(ui::tools::incrementSnap(ui::Tool::Rotate).enabled);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    ui::actions::run("snap.rotateHoldOff");
+    CHECK(ui::tools::incrementSnap(ui::Tool::Rotate).enabled);
+    prefs.set("general", "/manipulator/snap/rotate/enabled", false);
+}
+
 TEST_CASE("the toolkit's Move section sets the move axis and the Custom angles")
 {
     ensureToolActions();

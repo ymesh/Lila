@@ -98,28 +98,28 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "blockworkBlock",
-        .doc = "Build a block: a box, wedge, cylinder, arch, stairs or prism standing on a rectangle, as a mesh whose points are in world "
-               "space with a Texture Lock modifier. Returns the block's path.\n\n"
-               "The rectangle runs from origin along uAxis by size[0] and across by size[1]; the block rises along normal by size[2]. "
-               "A zero height makes a floor face; a footprint with one zero side makes a wall face (box only).",
+        .doc = "Build a block standing on a rectangle. It can be a box, wedge, cylinder, arch, stairs or prism (see shape). The mesh "
+               "has its points in world space and a Texture Lock modifier. Returns the block's path.\n\n"
+               "The rectangle runs from origin along uAxis by size[0] and across by size[1], and the block rises along normal by size[2]. "
+               "A zero height makes a floor face. A footprint with one zero side makes a wall face (box only).",
         .flags = {{"shape", "s", T::String, "box", "box, wedge, cylinder, arch, stairs or prism.", shapeNames()},
                   {"origin", "o", T::Vec3, json::array({0, 0, 0}), "A corner of the footprint, world cm."},
-                  {"size", "sz", T::Vec3, json::array({128, 128, 128}), "Extent along uAxis, across it, and up the normal, cm; negative goes the other way."},
+                  {"size", "sz", T::Vec3, json::array({128, 128, 128}), "Extent along uAxis, across it, and up the normal, cm. Negative goes the other way."},
                   {"normal", "n", T::Vec3, json::array({0, 1, 0}), "The direction the block rises: the surface it stands on faces this way."},
-                  {"uAxis", "u", T::Vec3, nullptr, "The footprint's first side direction; default the world axis that lies in the plane."},
+                  {"uAxis", "u", T::Vec3, nullptr, "The footprint's first side direction. The default is the world axis that lies in the plane."},
                   {"sides", "", T::Int, 12, "Cylinder and arch sides.", {}, {}, 3, 256},
-                  {"radiusToCorners", "", T::Bool, true, "Cylinder: corners on the drawn radii; off puts side centres there."},
+                  {"radiusToCorners", "", T::Bool, true, "Cylinder: put corners on the drawn radii. When off, side centres go there."},
                   {"skipCaps", "", T::Bool, false, "Cylinder: leave the ends open."},
-                  {"ngonCaps", "", T::Bool, true, "Cylinder: each end as one face; off fans triangles to a centre point."},
+                  {"ngonCaps", "", T::Bool, true, "Cylinder: make each end one face. When off, triangles fan to a centre point."},
                   {"steps", "", T::Int, 8, "Stairs: number of steps; 0 takes it from stepHeight.", {}, {}, 0, 512},
                   {"stepHeight", "", T::Float, 0.0, "Stairs: rise per step, cm, when steps is 0.", {}, {}, 0.0},
                   {"thickness", "", T::Float, 25.0, "Arch: frame width around the opening, cm.", {}, {}, 0.0},
-                  {"opening", "", T::Bool, false, "Arch: the opening instead of the frame, round at the far end of the footprint, run through the height; for carving doorways."},
+                  {"opening", "", T::Bool, false, "Arch: make the opening instead of the frame, for carving doorways. It is round at the far end of the footprint and runs through the height."},
                   {"direction", "d", T::Int, 0, "Quarter turns of the stairs' climb, the wedge's slope or the arch's opening.", {}, {}, 0, 3},
-                  {"profile", "p", T::List, nullptr, "Prism: the outline as [[u, v], ...] from origin, cm; concave works."},
+                  {"profile", "p", T::List, nullptr, "Prism: the outline as [[u, v], ...] from origin, cm. It can be concave."},
                   {"name", "", T::String, "block1", "Node name."},
-                  {"parent", "", T::String, kDefaultGroup, "Group to put it under, made when missing; empty for the world."},
-                  {"material", "m", T::String, "", "Material slot for every face; empty keeps the default."},
+                  {"parent", "", T::String, kDefaultGroup, "Group to put it under, made when missing. Leave empty for the world."},
+                  {"material", "m", T::String, "", "Material slot for every face. Leave empty for the default."},
                   {"suffix", "", T::String, "", "Appended to the name, such as _col for engines that take collision by name."},
                   {"flip", "", T::Bool, false, "Faces point inward, for a room you stand inside."},
                   {"removeOverlap", "", T::Bool, false, "Remove faces pressed against other blocks' faces, from both, so no hidden faces remain."}},
@@ -157,7 +157,7 @@ void registerCommands(ext::Context& ctx)
                     o.profile.push_back({p.at(0).get<double>(), p.at(1).get<double>()});
             geo::Mesh m = buildShape(*shape, f, o);
             if (m.empty())
-                throw CommandError("blockworkBlock: the " + a.get<std::string>("shape", "box") + " has no size; give it a footprint and a height");
+                throw CommandError("blockworkBlock: the " + a.get<std::string>("shape", "box") + " has no size. Give it a footprint and a height");
             if (a.get<bool>("flip", false))
             {
                 std::vector<Index> all;
@@ -206,12 +206,12 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "blockworkBevel",
         .doc = "Bevel blocks' exposed edges with a live Block Bevel modifier: only convex edges, and none lying on another "
-               "block's face (resting on it or butting it), so no groove opens where blocks meet. It sits under a Hotspot "
+               "block's face (resting on it or butting it), so no groove opens where blocks meet. It goes under a Hotspot "
                "modifier so the bevels are trimmed too. Run it again after moving blocks to find the touching edges afresh. "
                "Returns the modifiers.",
         .positionalDoc = "blocks (default the selection, or every block)",
         .flags = {{"width", "w", T::Float, 2.0, "cm from each edge to the bevel's edges.", {}, {}, 0.0},
-                  {"segments", "sg", T::Int, 1, "1 is a chamfer; more round it.", {}, {}, 1, 8},
+                  {"segments", "sg", T::Int, 1, "1 is a chamfer. Higher values round it.", {}, {}, 1, 8},
                   {"angle", "an", T::Float, 30.0, "Only edges whose faces meet sharper than this, degrees.", {}, {}, 0.0, 180.0},
                   {"remove", "rm", T::Bool, false, "Take the bevel off instead."}},
         .run = [](const Args& a) -> json {
@@ -292,8 +292,8 @@ void registerCommands(ext::Context& ctx)
                "or the faces flag, are left open with their rims closed. Returns the blocks.",
         .positionalDoc = "blocks (default the selection)",
         .flags = {{"thickness", "t", T::Float, 16.0, "Wall thickness, cm.", {}, {}, 0.01},
-                  {"inward", "i", T::Bool, true, "Walls inside the block, so it becomes the room's outside; off builds them outside it."},
-                  {"faces", "f", T::List, nullptr, "Faces to leave open; default the selected faces."}},
+                  {"inward", "i", T::Bool, true, "Build the walls inside the block, so it becomes the room's outside. When off, they are built outside it."},
+                  {"faces", "f", T::List, nullptr, "Faces to leave open. Defaults to the selected faces."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json out = json::array();
@@ -372,7 +372,7 @@ void registerCommands(ext::Context& ctx)
         .name = "blockworkCarve",
         .doc = "Cut the cutter's shape out of every block it overlaps, then delete the cutter. Returns the blocks that were cut.",
         .positionalDoc = "cutter (default the selection's last mesh)",
-        .flags = {{"keep", "", T::Bool, false, "Keep the cutter."}, {"blocks", "b", T::List, nullptr, "Only these blocks; default every block it overlaps."}},
+        .flags = {{"keep", "", T::Bool, false, "Keep the cutter."}, {"blocks", "b", T::List, nullptr, "Only these blocks. Defaults to every block it overlaps."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             std::vector<NodeId> sel = blockArgs(a, "blockworkCarve");
@@ -439,9 +439,9 @@ void registerCommands(ext::Context& ctx)
         .doc = "Push faces along their normals: move resizes the block, extrude grows new geometry from the faces, copy builds a new block "
                "from them. Returns the block (or the new one).",
         .positionalDoc = "block (default the selection)",
-        .flags = {{"distance", "d", T::Float, 16.0, "How far, cm; negative pulls in."},
+        .flags = {{"distance", "d", T::Float, 16.0, "How far, cm. Negative pulls in."},
                   {"mode", "m", T::String, "move", "move, extrude or copy.", {"move", "extrude", "copy"}},
-                  {"faces", "f", T::List, nullptr, "Faces to push; default the selected faces."}},
+                  {"faces", "f", T::List, nullptr, "Faces to push. Defaults to the selected faces."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             std::vector<NodeId> ids = blockArgs(a, "blockworkExtend");
@@ -513,7 +513,7 @@ void registerCommands(ext::Context& ctx)
         .name = "blockworkFlip",
         .doc = "Turn blocks inside out (or the given faces), for rooms seen from inside. Returns the blocks.",
         .positionalDoc = "blocks (default the selection)",
-        .flags = {{"faces", "f", T::List, nullptr, "Only these faces; default every face, or the selected faces when there are some."}},
+        .flags = {{"faces", "f", T::List, nullptr, "Only these faces. Defaults to the selected faces, or every face when none are selected."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json out = json::array();
@@ -539,7 +539,7 @@ void registerCommands(ext::Context& ctx)
         .flags = {{"step", "s", T::Float, nullptr, "Grid step, cm (1/8 to 4096).", {}, {}, 0.125, 4096.0},
                   {"finer", "", T::Bool, false, "Halve the step."},
                   {"coarser", "", T::Bool, false, "Double the step."},
-                  {"absolute", "a", T::Bool, nullptr, "Snap moves onto grid lines; off snaps them by whole steps from where they start."}},
+                  {"absolute", "a", T::Bool, nullptr, "Snap moves onto grid lines. When off, they snap by whole steps from where they start."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             if (a.has("step"))

@@ -582,7 +582,7 @@ void applyMangroves(Heightfield& h, double seaLevel, const MangroveSettings& s, 
         for (size_t i = 0; i < n; ++i)
             if (codeAt(i) == 90 || (wetMask && (*wetMask)[i] > 0.5f))
                 mangrove[i] = float(tidal[i] * flat(i));
-        r.notes.push_back("no mangrove class in the land cover; mangroves are its wetland inside the tidal band");
+        r.notes.push_back("no mangrove class in the land cover, so mangroves are its wetland inside the tidal band");
     }
     else if (s.fromBand)
     {
@@ -600,7 +600,7 @@ void applyMangroves(Heightfield& h, double seaLevel, const MangroveSettings& s, 
             const double near = 1.0 - smooth01(s.shelterRadius * 0.25, s.shelterRadius * 0.5, toWater[i]);
             mangrove[i] = float(tidal[i] * flat(i) * sheltered * near);
         }
-        r.notes.push_back(codes ? "no mangrove or wetland class in the land cover; mangroves are the sheltered tidal band"
+        r.notes.push_back(codes ? "no mangrove or wetland class in the land cover, so mangroves are the sheltered tidal band"
                                 : "no land cover mask (" + s.landcover + "); mangroves are the sheltered tidal band");
     }
     else
@@ -722,7 +722,7 @@ ChannelResult carveChannel(Heightfield& h, const ChannelSpec& s, double seaLevel
     // Every point within half the width must sit between samples at the bed, so the flat bottom reaches past it by a cell.
     const double flat = W * 0.5 + h.cell * std::numbers::sqrt2;
     if (h.cell > W * 0.5)
-        warnings.push_back(std::format("channel {}: the terrain's {:.0f} cm cells are coarse for a {:.0f} cm channel; it is cut {:.0f} cm wide", s.id, h.cell, W, flat * 2.0));
+        warnings.push_back(std::format("channel {}: the terrain's {:.0f} cm cells are coarse for a {:.0f} cm channel, so it is cut {:.0f} cm wide", s.id, h.cell, W, flat * 2.0));
     const double tanB = std::tan(s.bankAngle / kCoastDeg);
     const double top = h.range().y;
     const double margin = flat + std::clamp((top - bed) / tanB, h.cell, W * 10.0);

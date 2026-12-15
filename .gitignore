@@ -44,3 +44,6 @@ LastCoverageResults.log
 .impeccable/config.local.json
 .impeccable/critique/
 .github/hooks/impeccable.json
+
+# Agent eval runs (scripts/agent_eval): result rows and failed scenes.
+/eval/agent/

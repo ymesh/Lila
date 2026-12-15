@@ -239,8 +239,8 @@ void registerHairCardsType()
     NodeType t;
     t.name = "hairCards";
     t.icon = "brush";
-    t.doc = "Textured hair cards along curves, clumps of curves or guide curves: tapered strips facing the scalp or following the "
-            "curve, with twist, laid out per card in atlas cells picked at random.";
+    t.doc = "Textured hair cards along curves, clumps of curves or guide curves. The cards are tapered strips facing the scalp or following the "
+            "curve, with twist. Each card's UVs go in an atlas cell picked at random.";
     t.ownAttrs = {
         {.name = "inCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = kIn | AttrHidden, .doc = "Hair curves, world space."},
         {.name = "guideCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = kIn | AttrHidden, .doc = "Guide curves (source = guides), world space."},
@@ -252,7 +252,7 @@ void registerHairCardsType()
         bAttr("autoWidth", false, "Size each clump or guide card to the spread of its curves.", card),
         fAttr("widthScale", 1.0, "Scale of the automatic width.", card, 0.0),
         sAttrDefault("taper", "0:1 1:0.3", "Width along the card: keys \"t:scale\", t from 0 at the root to 1 at the tip.", card),
-        iAttr("segments", 8, "Quads along each card; 0 follows each curve's own points.", card),
+        iAttr("segments", 8, "Quads along each card. 0 follows each curve's own points.", card),
         iAttr("widthSegments", 1, "Quads across each card.", card, 1),
         eAttr("facing", kFacings, 0, "Cards lie flat to the scalp, follow rotation minimising curve frames, or face the up vector.", card),
         vAttr("upVector", D3(0, 1, 0), "Up for facing = upVector, and without a scalp.", card),
@@ -262,7 +262,7 @@ void registerHairCardsType()
         bAttr("doubleSided", false, "Give each card a back face.", card),
         iAttr("atlasColumns", 4, "Texture atlas cells across.", uv, 1),
         iAttr("atlasRows", 1, "Texture atlas cells down.", uv, 1),
-        iAttr("variations", 0, "Use only the first this many cells; 0 uses them all.", uv),
+        iAttr("variations", 0, "Use only the first this many cells. 0 uses them all.", uv),
         iAttr("seed", 1, "Random seed for picking cells.", uv),
         bAttr("flipU", false, "Mirror each card's u.", uv),
         bAttr("flipV", false, "Root at the bottom of its cell instead of the top.", uv),
@@ -286,12 +286,14 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "curveSculptStroke",
-        .doc = "One curve sculpting stroke on a curve holding many curves (hair): comb, smooth, length, puff, add, delete, density, cut, "
-               "pinch or slide, and on a groom's guides the lock brushes grab, twist, widen, flatten, curl, frizz, clump, split, merge and settle. dabs is a list of {center, normal, radius, strength, delta, view} in world space, as the Sculpt Curves "
-               "tool records them. Roots stay put (on the groom surface) except under slide and add. Returns {changed, added, removed, curves}.",
+        .doc = "One curve sculpting stroke on a curve that has many curves in it (hair). The brush is comb, smooth, length, puff, add, "
+               "delete, density, cut, pinch or slide. A groom's guides also have the lock brushes (grab, twist, widen, flatten, curl, "
+               "frizz, clump, split, merge and settle). Give dabs as a list of {center, normal, radius, strength, delta, view} in "
+               "world space, as the Sculpt Curves "
+               "tool records them. Roots don't move (on the groom surface) except under slide and add. Returns {changed, added, removed, curves}.",
         .positionalDoc = "curve",
         .flags = {{"brush", "b", T::String, "comb", "The brush.", brushes},
-                  {"dabs", "d", T::List, nullptr, "[{center, normal, radius, strength, delta, view}, ...] world space; radius in cm."},
+                  {"dabs", "d", T::List, nullptr, "[{center, normal, radius, strength, delta, view}, ...] in world space, with radius in cm."},
                   {"falloff", "", T::String, "smooth", "Falloff: smooth, sphere, root, sharp, linear, constant, bell, or a soft select preset name."},
                   {"strength", "s", T::Float, 0.5, "Brush strength, 0 to 1.", {}, {}, 0.0, 1.0},
                   {"invert", "i", T::Bool, false, "The opposite: shrink, flatten, spread, thin out."},
@@ -305,7 +307,7 @@ void registerCommands()
                   {"density", "", T::Float, 1.0, "Density: target curves per square cm, times the density map.", {}, {}, 0.0},
                   {"densitySet", "", T::String, nullptr, "Vertex color set of the surface used as the density map."},
                   {"seed", "", T::Int, 0, "Random seed for add, delete and density."},
-                  nodeFlag({"surface", "", T::String, nullptr, "Mesh the roots grow from; default the curve's groomSurface."}, "mesh"),
+                  nodeFlag({"surface", "", T::String, nullptr, "Mesh the roots grow from. Defaults to the curve's groomSurface."}, "mesh"),
                   {"selectedOnly", "", T::Bool, true, "With points of the curve selected, only the curves holding them change."},
                   {"settleWhileGrabbing", "", T::Bool, false, "Grab: the locks near the grabbed ones settle as it moves, making room."}},
         .run = [](const Args& a) -> json {
@@ -383,9 +385,9 @@ void registerCommands()
     ops::registerCommand({
         .name = "groomSurface",
         .doc = "Set the mesh curves grow from (their groom surface): sculpting keeps roots on it, add and density plant on it. "
-               "attach moves each curve so its root sits on the surface. An empty mesh clears it. Returns the curves moved.",
+               "attach moves each curve so its root is on the surface. An empty mesh clears it. Returns the curves moved.",
         .positionalDoc = "curves",
-        .flags = {nodeFlag({"mesh", "m", T::String, nullptr, "The surface mesh; empty clears it."}, "mesh"),
+        .flags = {nodeFlag({"mesh", "m", T::String, nullptr, "The surface mesh. Empty clears it."}, "mesh"),
                   {"attach", "", T::Bool, true, "Move roots onto the surface."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -468,14 +470,15 @@ void registerCommands()
 
     std::vector<FlagDef> flags = nodeFlags();
     for (FlagDef fd : std::vector<FlagDef>{nodeFlag({"guides", "", T::List, nullptr, "Guide curves (sets source = guides)."}, "curve"),
-                                           nodeFlag({"mesh", "m", T::String, nullptr, "The scalp mesh; default the first curve's groomSurface."}, "mesh"),
-                                           {"constructionHistory", "ch", T::Bool, true, "Keep the hairCards node so its settings stay live."},
+                                           nodeFlag({"mesh", "m", T::String, nullptr, "The scalp mesh. Defaults to the first curve's groomSurface."}, "mesh"),
+                                           {"constructionHistory", "ch", T::Bool, true, "Keep the hairCards node so its settings can still be edited."},
                                            {"name", "n", T::String, nullptr, "Mesh name; made unique."}})
         flags.push_back(std::move(fd));
     ops::registerCommand({
         .name = "hairCards",
-        .doc = "Build textured hair cards from curves with live history: one per curve, per clump, or per guide curve; width with a taper "
-               "ramp, segments, facing the scalp or following the curve, twist, and UVs in random atlas cells. A card mesh per curve node. "
+        .doc = "Build textured hair cards from curves with live history. There is one per curve, per clump or per guide curve. You can set the "
+               "width with a taper ramp, the segments and the twist. Choose between facing the scalp or following the curve. "
+               "Their UVs are in random atlas cells. Each curve node gets a card mesh. "
                "Returns [mesh, hairCards, ...].",
         .positionalDoc = "curves",
         .flags = flags,

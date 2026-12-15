@@ -91,14 +91,14 @@ void BuildVariation(UMaterialFunction* Function)
 {
 	LilaLink::FFunctionGraph G(Function, TEXT("Lila Building Variation: per-building painted colour and dirt from Lila's Buildings, over your "
 											  "base colour or the LilaBuilding trim sheet. The colour is the instance colour Lila sent (custom data "
-											  "0-3, on shared module meshes; the second tone in 4-7 with SecondTone 1), else the vertex colour (RGB colour); dirt is vertex alpha."));
+											  "0-3, on shared module meshes, and the second tone in 4-7 with SecondTone 1), else the vertex colour (RGB colour). Dirt is vertex alpha."));
 	UMaterialExpression* Base = G.VectorInput(TEXT("BaseColor"), FLinearColor(0.8f, 0.8f, 0.8f), TEXT("Surface"),
 		TEXT("The surface's own colour, grey where the palette should show (a trim sheet's albedo)."));
 	UMaterialExpression* BaseRough = G.ScalarInput(TEXT("BaseRoughness"), 0.85f, TEXT("Surface"), TEXT("The surface's own roughness."));
 	UMaterialExpression* SecondTone = G.ScalarInput(TEXT("SecondTone"), 0.0f, TEXT("Palette"),
 		TEXT("1 paints with the instance's second tone (custom data 4-7): the trim and frames of two-tone modules."));
 	UMaterialExpression* SecondToneBase = G.VectorInput(TEXT("SecondToneBase"), FLinearColor(0.85f, 0.85f, 0.82f), TEXT("Palette"),
-		TEXT("With SecondTone 1, the colour of instances that carry no second tone (window frames keeping their own colour)."));
+		TEXT("With SecondTone 1, the colour of instances without a second tone (window frames keeping their own colour)."));
 	auto* VC = G.New<UMaterialExpressionVertexColor>(-1600);
 	// Modules are shared meshes across buildings: their instance colour (custom data 0-3, or the second tone 4-7) is the
 	// building's palette.

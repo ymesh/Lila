@@ -109,8 +109,8 @@ public:
         return {
             // ---- Base: what colors the hair.
             ParamSpec{"mode", std::string("melanin"),
-                      "What colors the hair: melanin (natural hair: melanin and redness, and a dye) or color (the color "
-                      "you pick, as it shows and renders); PxrHairColor's Physical and Artistic modes",
+                      "What colors the hair: melanin (natural hair, from melanin and redness, and a dye) or color (the color "
+                      "you pick, as it shows and renders). These are PxrHairColor's Physical and Artistic modes",
                       "", {"melanin", "color"}}
                 .in("Base"),
             // kDefaultMelanin and kDefaultMelaninRedness (as doubles, so the catalog shows 0.35, not 0.3499..).
@@ -120,23 +120,23 @@ public:
                 .in("Base")
                 .when("mode", {"melanin"}),
             ParamSpec{"dye", Vec3f(1.0f, 1.0f, 1.0f),
-                      "A color dyeing the pigment (white: none): its absorption adds to the pigment's, as aiStandardHair "
+                      "A color dyeing the pigment (white is none). Its absorption adds to the pigment's, as aiStandardHair "
                       "combines its melanin and base color (a Map's rgb output can drive it)",
                       "color"}
                 .colorMap()
                 .in("Base")
                 .when("mode", {"melanin"}),
             ParamSpec{"color", Vec3f(0.8f, 0.8f, 0.8f),
-                      "The hair's color, as it shows and renders (white hair: 1, 1, 1); a Map's rgb output plugged in "
+                      "The hair's color, as it shows and renders (white hair: 1, 1, 1). A Map's rgb output plugged in "
                       "colors each strand by its root (times this color)",
                       "color"}
                 .colorMap()
                 .in("Base")
                 .when("mode", {"color"}),
             ParamSpec{"map", std::string(),
-                      "A color read at each root (empty: none): a map painted in Groom Tools > Paint, by name, a color set "
-                      "of that name on the scalp, or an image file at the scalp's UVs. Mode color: it is the color; mode "
-                      "melanin: it dyes the pigment"}
+                      "A color read at each root (empty for none). It is a map painted in Groom Tools > Paint, by name, a color "
+                      "set of that name on the scalp, or an image file at the scalp's UVs. In mode color it is the color. In "
+                      "mode melanin it dyes the pigment"}
                 .in("Base"),
             ParamSpec{"greys", 0.0, "Share of strands with almost no pigment: grey and white hairs (mappable)", "fraction"}
                 .range(0, 1)
@@ -167,14 +167,14 @@ public:
                 .range(0, 1)
                 .in("Random"),
             ParamSpec{"clumpChannel", std::string("clumpId"),
-                      "The channel naming each strand's clump, for clumpShare: a Clump's clumpChannel (clumpId by default; "
+                      "The channel naming each strand's clump, for clumpShare. It is a Clump's clumpChannel (clumpId by default, or "
                       "with chained Clumps, the one whose clumps should share a color)"}
                 .in("Random")
                 .readsChannel(true),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).in("Advanced").adv(),
             // ---- The tips.
             ParamSpec{"tipColor", Vec3f(0.55f, 0.42f, 0.28f),
-                      "The color the strands blend toward at the tip (with tipStrength above 0; a Map's rgb output can "
+                      "The color the strands blend toward at the tip, with tipStrength above 0 (a Map's rgb output can "
                       "drive it)",
                       "color"}
                 .colorMap()
@@ -300,7 +300,7 @@ private:
                 mapLayer = in->strandChannel(mapName);
                 if (!mapLayer) {
                     throw GraphError(about + "a guide layer reaches the strands through Interpolate (put HairColor after "
-                                             "it); for painted color, convert the map to vertices or a texture");
+                                             "it). For painted color, convert the map to vertices or a texture");
                 }
             } else {
                 throw GraphError(about + "no map, color set or image of that name (Groom Tools > Paint > New... makes a map)");
@@ -586,8 +586,8 @@ public:
                 .range(1, 1000)
                 .soft(1, 10),
             ParamSpec{"guards", 1.0,
-                      "Share of the strands that are guard hairs, which take the bands and keep the tip color (1: all); "
-                      "the rest are undercoat in the plain color",
+                      "Share of the strands that are guard hairs, which take the bands and keep the tip color (1: all). "
+                      "The rest are undercoat in the plain color",
                       "fraction"}
                 .range(0, 1)
                 .in("Guard hairs"),
@@ -769,9 +769,9 @@ public:
         const std::vector<std::string> shapes = {"bars", "chevrons", "spots", "fringe", "eye"};
         return {
             ParamSpec{"pattern", std::string("bars"),
-                      "A pattern on the feathers in their own flat space: a painted image of the feather, bars, chevrons, "
-                      "spots, an edge fringe or an eye spot, in the pattern color (none: only the down color and "
-                      "iridescence)",
+                      "A pattern on the feathers in their own flat space, in the pattern color. It can be a painted image of "
+                      "the feather, bars, chevrons or spots, or an edge fringe or eye spot. none leaves only the down color "
+                      "and iridescence",
                       "", patterns}
                 .in("Pattern"),
             ParamSpec{"strength", 1.0, "How strongly the pattern shows, 0-1", "fraction"}.range(0, 1).in("Pattern").when("pattern", any),
@@ -792,18 +792,18 @@ public:
                 .in("Pattern")
                 .when("pattern", {"bars", "chevrons", "spots"}),
             ParamSpec{"width", 0.4,
-                      "Bars, chevrons, spots: the share of each period the shape takes; eye: its diameter (a share of the "
-                      "feather's length); fringe: the share of each barb from its tip",
+                      "Bars, chevrons, spots: the share of each period the shape takes. eye: its diameter (a share of the "
+                      "feather's length). fringe: the share of each barb from its tip",
                       "fraction"}
                 .soft(0, 1)
                 .in("Pattern")
                 .when("pattern", shapes),
-            ParamSpec{"angle", 0.0, "Degrees: bars' tilt from straight across; chevrons' arms (try 30); an eye's tilt", "angle"}
+            ParamSpec{"angle", 0.0, "Bars' tilt from straight across, chevrons' arms (try 30) or an eye's tilt, degrees", "angle"}
                 .soft(-90, 90)
                 .in("Pattern")
                 .when("pattern", {"bars", "chevrons", "eye"}),
             ParamSpec{"sharpness", 0.7, "Edges, 0 soft to 1 hard"}.range(0, 1).in("Pattern").when("pattern", shapes),
-            ParamSpec{"offset", 0.7, "Along the feather, 0 root .. 1 tip: shifts bars and spots; the eye spot's center",
+            ParamSpec{"offset", 0.7, "Along the feather, 0 root .. 1 tip. Shifts bars and spots, and sets the eye spot's center",
                       "fraction"}
                 .soft(0, 1)
                 .in("Pattern")
@@ -813,8 +813,8 @@ public:
                 .in("Pattern")
                 .when("pattern", shapes),
             ParamSpec{"texture", std::string(),
-                      "With pattern texture: an image of the feather laid flat, the shaft up the middle, the left vane on "
-                      "the left, the root at the bottom; its alpha says where it covers"}
+                      "With pattern texture, an image of the feather laid flat, the shaft up the middle, the left vane on "
+                      "the left, the root at the bottom. Its alpha says where it covers"}
                 .in("Pattern")
                 .when("pattern", {"texture"}),
             ParamSpec{"textureRight", std::string(),
@@ -850,8 +850,8 @@ public:
                 .range(0, 1)
                 .in("Iridescence"),
             ParamSpec{"iridescenceColor", Vec3f(0.05f, 0.55f, 0.2f),
-                      "The structural color seen face-on (along the strand's normal: a feather's vane), linear RGB. "
-                      "Groom-wide: the first FeatherColor with iridescence sets it for the whole groom", "color"}
+                      "The structural color seen face-on (along the strand's normal, or a feather's vane), linear RGB. "
+                      "It is groom-wide, so the first FeatherColor with iridescence sets it for the whole groom", "color"}
                 .in("Iridescence"),
             ParamSpec{"iridescenceShift", 0.3, "How far its hue turns from face-on to edge-on, in turns (+/-). Groom-wide, "
                                                "as iridescenceColor", "turns"}
@@ -1060,7 +1060,7 @@ private:
 void registerHairColorOperator(OperatorRegistry& registry) {
     registry.registerType(op::kHairColor,
                           {"color",
-                           "The hair's look: pigment and dye, a map, greys, randomness, a tip color and the highlight (specular, roughness, tilt).",
+                           "Sets the hair's pigment and dye, or a map, and the highlight (specular, roughness, tilt). Also adds greys, randomness and a tip color.",
                            "melanin pigment dye shading specular roughness"},
                           [] { return std::make_unique<HairColorOp>(); });
 }

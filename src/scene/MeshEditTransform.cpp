@@ -4,7 +4,9 @@
 #include "core/Profile.h"
 #include "geo/Bvh.h"
 #include "geo/Mesh.h"
+#include "geo/Slide.h"
 #include "geo/Symmetry.h"
+#include "geo/Topology.h"
 #include "scene/Components.h"
 #include "scene/Fields.h"
 #include "scene/Graph.h"
@@ -248,6 +250,52 @@ Ids drivingSide(NodeId node, ComponentMode kind, const Ids& ids, MeshPtr mesh)
 
 namespace
 {
+/**
+ * Points falloff must not reach when the selection sits on top of the surface it came from, as after an extrude that has
+ * not moved yet: the unselected ends of zero-length edges from the selection, and whatever the selection reaches only
+ * through them. Empty when nothing is stacked, so ordinary selections fall off as usual.
+ */
+std::vector<char> stackedBase(const geo::Mesh& m, const std::vector<float>& w)
+{
+    constexpr double kCoincident2 = 1e-12;
+    std::vector<char> blocked(m.pointCapacity(), 0);
+    std::vector<Index> stack;
+    bool any = false;
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+    {
+        if (w[p] < 1.0f || !m.pointValid(p))
+            continue;
+        stack.push_back(p);
+        m.forEachPointEdge(p, [&](Index e) {
+            Index q = m.edgePoint(e, 0) == p ? m.edgePoint(e, 1) : m.edgePoint(e, 0);
+            glm::dvec3 d = m.position(q) - m.position(p);
+            if (w[q] < 1.0f && glm::dot(d, d) < kCoincident2)
+                blocked[q] = any = true;
+        });
+    }
+    if (!any)
+        return {};
+    std::vector<char> reached(m.pointCapacity(), 0);
+    for (Index p : stack)
+        reached[p] = 1;
+    while (!stack.empty())
+    {
+        Index p = stack.back();
+        stack.pop_back();
+        m.forEachPointEdge(p, [&](Index e) {
+            Index q = m.edgePoint(e, 0) == p ? m.edgePoint(e, 1) : m.edgePoint(e, 0);
+            if (!reached[q] && !blocked[q])
+            {
+                reached[q] = 1;
+                stack.push_back(q);
+            }
+        });
+    }
+    for (char& r : reached)
+        r = !r;
+    return reached;
+}
+
 std::vector<float> falloffWeights(const geo::Mesh& m, const glm::dmat4& world, const Ids& selected)
 {
     LILA_ZONE();
@@ -261,12 +309,14 @@ std::vector<float> falloffWeights(const geo::Mesh& m, const glm::dmat4& world, c
     double radius = PrefStore::get().value<double>("general", "/softSelect/radius", 25.0);
     if (radius <= 0.0)
         return w;
+    const std::vector<char> cut = stackedBase(m, w);
+    auto excluded = [&](Index p) { return !cut.empty() && cut[p]; };
     softSelect::Curve curve = softSelect::currentCurve();
     if (softSelect::surfaceFalloff())
     {
         std::vector<double> dist = surfaceDistances(m, world, selected, radius);
         for (Index p = 0; p < m.pointCapacity(); ++p)
-            if (w[p] < 1.0f && dist[p] < radius)
+            if (w[p] < 1.0f && dist[p] < radius && !excluded(p))
                 w[p] = float(curve.evaluate(dist[p] / radius));
         return w;
     }
@@ -278,7 +328,7 @@ std::vector<float> falloffWeights(const geo::Mesh& m, const glm::dmat4& world, c
     size_t stride = std::max<size_t>(1, seeds.size() / 4096);
     double r2 = radius * radius;
     tbb::parallel_for(Index(0), m.pointCapacity(), [&](Index p) {
-        if (!m.pointValid(p) || w[p] >= 1.0f)
+        if (!m.pointValid(p) || w[p] >= 1.0f || excluded(p))
             return;
         glm::dvec3 q = glm::dvec3(world * glm::dvec4(m.position(p), 1.0));
         double best = r2;
@@ -904,6 +954,37 @@ void offsetSelectedComponents(const char* label, const glm::dvec3& uvn)
         return [frames, linear, toLocal, uvn](Index p, const glm::dvec3& at) { return at + toLocal * (worldFrame((*frames)[p], linear) * uvn); };
     }, alongProvidedFrames(uvn));
 }
+
+geo::SlideRails slideRails(const geo::Mesh& m, const glm::dmat4& world, ComponentMode kind, const Ids& ids,
+                           const std::optional<glm::dvec3>& direction)
+{
+    const glm::dmat3 linear(world);
+    if (kind == ComponentMode::Vertex)
+        return direction ? geo::vertexSlideRails(m, ids, *direction, linear) : geo::SlideRails{};
+    const Ids edges = kind == ComponentMode::Face ? geo::regionBoundaryEdges(m, ids) : ids;
+    return geo::edgeSlideRails(m, edges, direction ? &*direction : nullptr, linear);
+}
+
+int slideSelectedComponents(const char* label, const SlideOptions& o)
+{
+    LILA_ZONE();
+
+    if (components::mode() == ComponentMode::Vertex && !o.direction)
+        throw CommandError(std::string(label) + ": vertex slide needs a direction");
+    return deformSelectedComponents(label, [&](const geo::Mesh& m, const glm::dmat4& world, ComponentMode kind, const Ids& ids) -> PointTarget {
+        const geo::SlideRails rails = slideRails(m, world, kind, ids, o.direction);
+        if (rails.points.empty())
+            return {};
+        const std::vector<glm::dvec3> to = geo::slidePositions(m, rails, o.amount, o.even, glm::dmat3(world));
+        auto moved = std::make_shared<std::unordered_map<Index, glm::dvec3>>();
+        for (size_t k = 0; k < rails.points.size(); ++k)
+            (*moved)[rails.points[k]] = to[k];
+        return [moved](uint32_t p, const glm::dvec3& at) {
+            auto it = moved->find(Index(p));
+            return it == moved->end() ? at : it->second;
+        };
+    });
+}
 } // namespace lila::scene
 
 namespace lila::scene::detail
@@ -915,14 +996,14 @@ void registerMeshEditTransformCommands()
     ops::registerCommand({
         .name = "moveComponents",
         .doc = "Move the selected components by an offset in world space, or with normal= push each point along its own vertex normal "
-               "(a face selection uses only the selected faces' normals, so the region inflates as a whole). uvn= also slides each point "
-               "along its own surface tangents: U follows the uv0 u direction where the mesh has uvs (in edge mode, the selected edges), "
-               "else the world axis least aligned with the selection's normal, and V completes the frame. Curve points use the curve's frame: "
-               "U its tangent (a handle's own direction), N across it within its plane, V out of the plane.",
+               "(a face selection uses only the selected faces' normals, so the region inflates as a whole). Give uvn= to also slide each "
+               "point along its own surface tangents. U follows the uv0 u direction where the mesh has uvs (in edge mode, the selected "
+               "edges), else the world axis least aligned with the selection's normal. V completes the frame. Curve points use the curve's "
+               "frame, where U is its tangent (a handle's own direction), N is across it within its plane and V is out of the plane.",
         .flags = {{"by", "", T::Vec3, nullptr, "Offset, cm."},
                   {"normal", "", T::Float, nullptr, "Distance along the vertex normals, cm."},
                   {"uvn", "", T::Vec3, nullptr, "Distances along each point's own U tangent, V tangent and normal, cm."},
-                  nodeFlag({"onto", "", T::List, nullptr, "Meshes whose surface each moved point then lands on, at its closest point."}, "mesh")},
+                  nodeFlag({"onto", "", T::List, nullptr, "Meshes each moved point is then snapped to, at the closest point on their surface."}, "mesh")},
         .run = [](const Args& a) -> json {
             if (int(a.has("by")) + int(a.has("normal")) + int(a.has("uvn")) != 1)
                 throw CommandError("moveComponents: give one of by=, normal= or uvn=");
@@ -951,8 +1032,29 @@ void registerMeshEditTransformCommands()
     });
 
     ops::registerCommand({
+        .name = "polySlide",
+        .doc = "Slide the selected edges along the edges beside them, or in vertex mode each selected vertex along one of its own "
+               "edges, without changing the surface's shape. A face selection slides its border. Follows the mesh's symmetry.",
+        .flags = {{"amount", "", T::Float, 0.5, "How far, -1 to 1: a fraction of each rail, the sign picking the side.", {}, {}, -1.0, 1.0},
+                  {"direction", "", T::Vec3, nullptr, "World direction the positive side leans toward. Picks each vertex's edge in vertex mode (required there)."},
+                  {"even", "", T::Bool, false, "Slide every point the same distance (amount times the shortest rail) instead of the same fraction."}},
+        .run = [](const Args& a) -> json {
+            SlideOptions o;
+            o.amount = a.get<double>("amount");
+            if (a.has("direction"))
+                o.direction = vec(a.flags["direction"]);
+            o.even = a.get<bool>("even");
+            if (slideSelectedComponents("Slide", o) == 0)
+                throw CommandError("polySlide: select edges, faces or vertices on a mesh");
+            return nullptr;
+        },
+        .adjustable = true,
+        .examples = {"polySlide(amount=0.25)", "polySlide(amount=-0.5, even=True)"},
+    });
+
+    ops::registerCommand({
         .name = "rotateComponents",
-        .doc = "Rotate the selected components about a world pivot (default: their centre; with symmetry, a pair clear of the mirror plane turns about each side's own centre). Degrees, XYZ order.",
+        .doc = "Rotate the selected components about a world pivot (default: their centre). With symmetry, a pair clear of the mirror plane turns about each side's own centre. Degrees, XYZ order.",
         .flags = {{"by", "", T::Vec3, nullptr, "Rotation, degrees."}, {"pivot", "", T::Vec3, nullptr, "World pivot."}},
         .run = [](const Args& a) -> json {
             if (!a.has("by"))
@@ -967,7 +1069,7 @@ void registerMeshEditTransformCommands()
 
     ops::registerCommand({
         .name = "scaleComponents",
-        .doc = "Scale the selected components about a world pivot (default: their centre; with symmetry, a pair clear of the mirror plane scales about each side's own centre).",
+        .doc = "Scale the selected components about a world pivot (default: their centre). With symmetry, a pair clear of the mirror plane scales about each side's own centre.",
         .flags = {{"by", "", T::Vec3, nullptr, "Factor per axis: the world axes, or the axes orient= turns them to."},
                   {"pivot", "", T::Vec3, nullptr, "World pivot."},
                   {"orient", "", T::Vec3, nullptr, "Rotation of the scale axes from the world axes, degrees, XYZ order."}},

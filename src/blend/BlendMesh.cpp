@@ -167,7 +167,7 @@ std::shared_ptr<geo::Mesh> Importer::buildMesh(const View& me, const View& objec
     if (!position || !position->covers(nV) || (nF > 0 && (!cornerVert || !cornerVert->covers(nL) || offsets.size() < nF + 1)))
     {
         if (me.ptr("mpoly") || me.ptr("mvert"))
-            r.skipped.push_back(std::format("mesh '{}': saved by a Blender older than 3.6; open and save the file in a current Blender", meshName));
+            r.skipped.push_back(std::format("mesh '{}': saved by a Blender older than 3.6. Open and save the file in a current Blender", meshName));
         else
             r.warnings.push_back(std::format("mesh '{}': its geometry could not be read", meshName));
         return nullptr;
@@ -349,7 +349,7 @@ std::shared_ptr<geo::Mesh> Importer::buildMesh(const View& me, const View& objec
     else
         for (const View& layer : me.sub("ldata").array("layers", size_t(std::max(0, me.sub("ldata").i("totlayer"))), "CustomDataLayer"))
             if (layer.i("type") == 41)
-                warnOnce("customNormals:" + meshName, std::format("mesh '{}': custom split normals from before Blender 4.4 are not read; normals are recomputed", meshName));
+                warnOnce("customNormals:" + meshName, std::format("mesh '{}': custom split normals from before Blender 4.4 are not read, so normals are recomputed", meshName));
 
     // Everything else that maps onto a Lila attribute type.
     static constexpr geo::Domain kDomains[] = {geo::Domain::Point, geo::Domain::Edge, geo::Domain::Face, geo::Domain::Corner};

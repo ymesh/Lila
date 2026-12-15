@@ -1,0 +1,7 @@
+{
+  "aliases": [
+    {"kind": "command", "old": "sculptCancel", "new": "sculptExit", "since": "0.29.0"},
+    {"kind": "action", "old": "sculpt.cancel", "new": "sculpt.exit", "since": "0.29.0"}
+  ],
+  "deprecated": []
+}

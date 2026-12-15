@@ -170,7 +170,7 @@ void layWalls(Layout& l, const Ground& g, const Profile& p, const WallSpec& spec
     Polygon poly = makePolygon(pts);
     if (poly.pts.size() < 3)
     {
-        gen.warnings.push_back("walls: the wall line has no area; no wall laid");
+        gen.warnings.push_back("walls: the wall line has no area, so no wall was laid");
         return;
     }
     l.graph.addPolyline(poly.pts, StreetClass::Boundary, era, true, spec.thickness);
@@ -193,7 +193,7 @@ void layWalls(Layout& l, const Ground& g, const Profile& p, const WallSpec& spec
                     l.graph.edges[e].moat = true;
         }
         else
-            gen.warnings.push_back("walls: no room for the moat outside the wall; left out");
+            gen.warnings.push_back("walls: no room for the moat outside the wall, so it was left out");
     }
     (void)p;
 }

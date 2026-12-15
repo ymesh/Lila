@@ -951,8 +951,8 @@ public:
                                                         "(3-12, 0: six)"})
                 .range(0, 12)
                 .when("style", {"fishtail", "rope"}),
-            ParamSpec{"dutch", false, "Cross the sections under instead of over (a raised braid; a rope twists the other "
-                                      "way)"}
+            ParamSpec{"dutch", false, "Cross the sections under instead of over (a raised braid). A rope twists the other "
+                                      "way"}
                 .when("style", {"three", "four", "five", "fishtail", "rope"}),
             ParamSpec{"width", 0.25, "Braid width at its start, scene units", "length"}.soft(0, 1),
             {"widthProfile", Ramp::linear(1.0f, 0.55f), "Width along the braid, start to end"},
@@ -980,12 +980,12 @@ public:
                 .soft(-180, 180)
                 .adv(),
             ParamSpec{"region", 0.25, "Strands rooted within this distance of a braid's root join it (large: a "
-                                      "ponytail's), or with feed of its path (the nearer braid's, when two reach); "
-                                      "without a braids input, its own braids are about this far apart", "length"}
+                                      "ponytail's), or with feed of its path (the nearer braid's, when two reach). "
+                                      "Without a braids input, its own braids are about this far apart", "length"}
                 .soft(0, 2),
             ParamSpec{"feed", false, "Pick up strands all along the path, where they grow (cornrows, French braids)"}
                 .in("Feed"),
-            ParamSpec{"feedUntil", 1.0, "With feed: pick up strands along this share of the path only; past it the "
+            ParamSpec{"feedUntil", 1.0, "With feed: pick up strands along this share of the path only. Past it the "
                                         "braid hangs free (0: only the root region, a ponytail braid)", "fraction"}
                 .range(0, 1)
                 .in("Feed")
@@ -994,9 +994,9 @@ public:
                 .range(0, 0.9)
                 .in("Strands"),
             ParamSpec{"end", std::string("fan"),
-                      "How the braid ends: fan (over the tail the sections let go and the ends spread), tuft (they "
-                      "let go into a gathered tuft, as below a hair tie) or bound (woven to the tip, narrowing: sealed "
-                      "box-braid ends, no tail)",
+                      "How the braid ends. With fan, the sections let go over the tail and the ends spread. With tuft, they "
+                      "let go into a gathered tuft, as below a hair tie. With bound, it is woven to the tip and narrows, "
+                      "like sealed box-braid ends without a tail",
                       "", {"fan", "tuft", "bound"}}
                 .in("Ends"),
             ParamSpec{"tail", 0.12, "Share at the end where the sections let go (fan, tuft)", "fraction"}
@@ -1018,8 +1018,8 @@ public:
             ParamSpec{"strays", 0.03, "Share of the region's strands left loose", "fraction"}.range(0, 1).in("Strands"),
             ParamSpec{"fuzz", 0.02, "Random wander within the sections, scene units", "length"}.soft(0, 0.1).in("Strands"),
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).in("Strands").adv(),
-            {"display", std::string("hair"), "hair: the braided strands; paths: each braid's path and its sections' "
-                                             "center curves in their place, to see the weave",
+            {"display", std::string("hair"), "hair: the braided strands. paths: each braid's path and its sections' center curves in their place, "
+                                             "to see the weave",
              "", {"hair", "paths"}},
         };
     }

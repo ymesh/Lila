@@ -144,7 +144,7 @@ NotesPanel::NotesPanel(QWidget* parent) : QWidget(parent)
     mPicker->setEditable(true);
     mPicker->setInsertPolicy(QComboBox::NoInsert);
     mPicker->lineEdit()->setPlaceholderText("Notes");
-    mPicker->setToolTip("The note or list shown; edit the text to rename it");
+    mPicker->setToolTip("The note or list shown. Edit the text to rename it");
     mPicker->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     bar->addWidget(mPicker, 1);
     auto add = [&](const char* iconName, const QString& tip, auto fn) {

@@ -283,7 +283,7 @@ BorderBlendResult borderBlend(const BorderSide& A, const BorderSide& B, const Sp
     {
         if (!isValid(ps) || ps.closed)
         {
-            r.warnings.push_back("a profile curve is closed or invalid; ignored");
+            r.warnings.push_back("a profile curve is closed or invalid and was ignored");
             continue;
         }
         Polyline pl = tessellate(ps);

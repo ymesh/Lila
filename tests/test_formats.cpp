@@ -11,6 +11,13 @@
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
 #include "scene/MeshData.h"
+#include "scene/MeshPaging.h"
+#include "core/PrefStore.h"
+#include "core/MainQueue.h"
+#include "ops/Undo.h"
+
+#include <chrono>
+#include <thread>
 
 #include <filesystem>
 
@@ -297,4 +304,172 @@ TEST_CASE("scene preview reads stored meshes, transforms and instances without l
         CHECK(maxX == doctest::Approx(1050.0));
     }
     g.clear();
+}
+
+namespace
+{
+/** A plane dense enough that its arrays go into blobs and it pages. */
+scene::MeshPtr densePlane(double width, int subdiv = 60)
+{
+    geo::PlaneOptions o;
+    o.width = o.depth = width;
+    o.subdivX = o.subdivZ = subdiv;
+    return std::make_shared<geo::Mesh>(geo::makePlane(o));
+}
+
+bool sameMesh(const geo::Mesh& a, const geo::Mesh& b)
+{
+    if (a.numPoints() != b.numPoints() || a.numFaces() != b.numFaces())
+        return false;
+    const auto pa = a.positions(), pb = b.positions();
+    return std::equal(pa.begin(), pa.end(), pb.begin(), pb.end());
+}
+} // namespace
+
+TEST_CASE("paging: a binary scene opens with its meshes on disk, reads them on demand and saves them as they lie")
+{
+    PrefStore::get().set("general", "/scene/pageMeshKB", 1.0);
+    scene::Graph& g = scene::Graph::current();
+    g.clear();
+    auto* a = g.createNode(*scene::types::find("mesh"), "A", scene::kNoNode, false);
+    g.setValue({a->id(), scene::MeshNode::kInMesh, -1}, densePlane(100.0));
+    auto* b = g.createNode(*scene::types::find("mesh"), "B", scene::kNoNode, false);
+    g.setValue({b->id(), scene::MeshNode::kInMesh, -1}, densePlane(300.0));
+    const scene::MeshPtr originalA = a->as<scene::MeshPtr>(scene::MeshNode::kInMesh);
+    const scene::MeshPtr originalB = b->as<scene::MeshPtr>(scene::MeshNode::kInMesh);
+    const auto path = std::filesystem::temp_directory_path() / "lila_paging.lila";
+    io::save(path);
+
+    io::load(path);
+    g.evaluate();
+    scene::Node* la = g.find("A");
+    scene::Node* lb = g.find("B");
+    REQUIRE(la);
+    REQUIRE(lb);
+    CHECK(scene::paging::pagedOut(*la, scene::MeshNode::kInMesh));
+    // Evaluating leaves outMesh on disk too.
+    CHECK(scene::paging::pagedOut(*la, scene::MeshNode::kOutMesh));
+    const scene::paging::PagedPtr rec = scene::paging::record(*lb, scene::MeshNode::kInMesh);
+    REQUIRE(rec);
+    REQUIRE(rec->bounds());
+    CHECK(rec->bounds()->second.x == doctest::Approx(150.0));
+    CHECK(rec->faces == 3600);
+    // A simplified stand-in is stored with it and reads on its own.
+    REQUIRE(rec->proxy);
+    const scene::MeshPtr proxy = rec->proxy->get();
+    REQUIRE(proxy);
+    CHECK(proxy->numFaces() > 0);
+    CHECK(proxy->numFaces() < 1000);
+
+    // Reading pages it in, equal to what was saved.
+    const scene::MeshPtr readA = la->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    REQUIRE(readA);
+    CHECK(sameMesh(*readA, *originalA));
+    CHECK_FALSE(scene::paging::pagedOut(*la, scene::MeshNode::kOutMesh));
+
+    // Saved over itself: B goes out as it lies in the file, still unread, and reads back whole from the moved copy.
+    io::save(path);
+    CHECK(scene::paging::pagedOut(*lb, scene::MeshNode::kInMesh));
+    const scene::MeshPtr readB = lb->as<scene::MeshPtr>(scene::MeshNode::kInMesh);
+    REQUIRE(readB);
+    CHECK(sameMesh(*readB, *originalB));
+
+    io::load(path);
+    scene::Node* again = g.find("B");
+    REQUIRE(again);
+    CHECK(scene::paging::pagedOut(*again, scene::MeshNode::kInMesh));
+    scene::MeshPtr held = again->as<scene::MeshPtr>(scene::MeshNode::kInMesh);
+    REQUIRE(held);
+    CHECK(sameMesh(*held, *originalB));
+
+    // An edit replaces the paged value.
+    scene::Node* ea = g.find("A");
+    REQUIRE(ea);
+    g.setValue({ea->id(), scene::MeshNode::kInMesh, -1}, densePlane(10.0));
+    CHECK_FALSE(scene::paging::record(*ea, scene::MeshNode::kInMesh));
+
+    // Dropping lets go of what nothing else holds; it reads in again on demand.
+    held.reset();
+    CHECK(scene::paging::dropAll(g) > 0);
+    CHECK(scene::paging::pagedOut(*again, scene::MeshNode::kInMesh));
+    CHECK(sameMesh(*again->as<scene::MeshPtr>(scene::MeshNode::kInMesh), *originalB));
+
+    g.clear();
+    std::filesystem::remove(path);
+    PrefStore::get().set("general", "/scene/pageMeshKB", 256.0);
+}
+
+TEST_CASE("paging: small meshes and text scenes load as they always did")
+{
+    scene::Graph& g = scene::Graph::current();
+    g.clear();
+    auto* a = g.createNode(*scene::types::find("mesh"), "A", scene::kNoNode, false);
+    g.setValue({a->id(), scene::MeshNode::kInMesh, -1}, densePlane(100.0, 20));
+    for (const char* ext : {".lila", ".lilaa"})
+    {
+        CAPTURE(ext);
+        const auto path = std::filesystem::temp_directory_path() / (std::string("lila_paging_small") + ext);
+        io::save(path);
+        io::load(path);
+        scene::Node* n = g.find("A");
+        REQUIRE(n);
+        // Well under the default 256 KB of arrays.
+        CHECK_FALSE(scene::paging::record(*n, scene::MeshNode::kInMesh));
+        CHECK(n->as<scene::MeshPtr>(scene::MeshNode::kInMesh));
+        std::filesystem::remove(path);
+    }
+    g.clear();
+}
+
+namespace
+{
+/** Runs the main queue until n's attr is paged or a timeout. */
+bool waitPaged(scene::Node& n, int attr)
+{
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!scene::paging::record(n, attr) && std::chrono::steady_clock::now() < end)
+    {
+        mainq::drain();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return scene::paging::record(n, attr) != nullptr;
+}
+} // namespace
+
+TEST_CASE("paging: a mesh that lives only in memory goes to the page file over budget and saves from it")
+{
+    scene::Graph& g = scene::Graph::current();
+    g.clear();
+    auto* a = g.createNode(*scene::types::find("mesh"), "A", scene::kNoNode, false);
+    g.setValue({a->id(), scene::MeshNode::kInMesh, -1}, densePlane(100.0));
+    g.evaluate();
+    scene::MeshPtr held = a->as<scene::MeshPtr>(scene::MeshNode::kInMesh);
+    const geo::Mesh kept = *held;
+
+    // Something besides the node and undo holds it, so it stays in memory.
+    scene::paging::trim(g, 1);
+    CHECK_FALSE(waitPaged(*a, scene::MeshNode::kInMesh));
+
+    std::weak_ptr<const geo::Mesh> gone = held;
+    held.reset();
+    scene::paging::trim(g, 1);
+    REQUIRE(waitPaged(*a, scene::MeshNode::kInMesh));
+    CHECK(scene::paging::pagedOut(*a, scene::MeshNode::kInMesh));
+    CHECK(gone.expired());
+    CHECK(sameMesh(*a->as<scene::MeshPtr>(scene::MeshNode::kOutMesh), kept));
+
+    // Undo held it too: undoing an edit puts it back from the page file.
+    g.setValue({a->id(), scene::MeshNode::kInMesh, -1}, densePlane(10.0, 4));
+    UndoStack::get().undo();
+    CHECK(sameMesh(*a->as<scene::MeshPtr>(scene::MeshNode::kInMesh), kept));
+
+    const auto path = std::filesystem::temp_directory_path() / "lila_paging_pagefile.lila";
+    scene::paging::dropAll(g);
+    io::save(path);
+    io::load(path);
+    scene::Node* back = g.find("A");
+    REQUIRE(back);
+    CHECK(sameMesh(*back->as<scene::MeshPtr>(scene::MeshNode::kInMesh), kept));
+    g.clear();
+    std::filesystem::remove(path);
 }

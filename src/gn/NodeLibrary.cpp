@@ -1,5 +1,6 @@
 #include "gn/Bake.h"
 #include "gn/NodesCommon.h"
+#include "particles/ParticleNodes.h"
 
 namespace lila::gn
 {
@@ -51,6 +52,7 @@ void registerNodeLibrary()
     nodes::registerTopology2Nodes();
     nodes::registerSelectionNodes();
     nodes::registerRemeshNodes();
+    particles::registerParticleNodes();
     registerBakeNode();
 }
 } // namespace lila::gn

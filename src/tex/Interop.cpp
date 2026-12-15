@@ -188,7 +188,7 @@ json exportLayerPsd(scene::Node& set, const PsdOptions& options)
         if (state.layered && !state.graphMode)
             collectLayers(state.stack, state.stack.layers, ch.name, {}, layers);
         else
-            warnings.push_back(ch.name + ": the set isn't a layer stack; its composite is the only layer");
+            warnings.push_back(ch.name + ": the set isn't a layer stack, so its composite is the only layer");
 
         std::vector<OutputRequest> requests;
         auto request = [&](const std::string& name, const std::string& node, const std::string& socket, PortType type) {
@@ -361,8 +361,8 @@ void registerInteropCommands()
         .doc = "Write one channel or any node output (node.socket) of a texture set as an image, for one tile. A material socket takes "
                "field= (baseColor by default). Returns {file, width, height, warnings}.",
         .positionalDoc = "set source file",
-        .flags = {presetFlag({"resolution", "", T::Int, nullptr, "Width and height; the tile's when left out.", {}, {}, 1.0}, kTextureSizePresets),
-                  {"udim", "", T::Int, nullptr, "The tile; the first when left out.", {}, {}, 1001.0},
+        .flags = {presetFlag({"resolution", "", T::Int, nullptr, "Width and height. Default is the tile's.", {}, {}, 1.0}, kTextureSizePresets),
+                  {"udim", "", T::Int, nullptr, "The tile. Default is the first.", {}, {}, 1001.0},
                   {"bits", "", T::Int, 0, "8, 16 or 32 (exr, tif); 0 uses the channel's, else 8.", {}, {}, 0.0, 32.0},
                   {"field", "", T::String, nullptr, "Material sockets: the channel taken."},
                   {"backend", "", T::String, nullptr, "gpu or cpu.", {"gpu", "cpu"}}},
@@ -413,8 +413,8 @@ void registerInteropCommands()
         .doc = "Export a texture set's layer stack as one layered PSD per channel (and tile): a Base layer, then each layer writing the "
                "channel with its values in RGB and its mask times opacity in alpha. Returns {files, warnings}.",
         .positionalDoc = "set",
-        .flags = {{"channels", "", T::List, nullptr, "Channel names; all when left out."},
-                  {"folder", "", T::String, nullptr, "Output folder; relative ones resolve like bake folders. Default textures/<set>."},
+        .flags = {{"channels", "", T::List, nullptr, "Channel names. Default is all."},
+                  {"folder", "", T::String, nullptr, "Output folder. Relative ones resolve like bake folders. Default is textures/<set>."},
                   presetFlag({"resolution", "", T::Int, nullptr, "Width and height, overriding the tiles'.", {}, {}, 1.0}, kTextureSizePresets),
                   {"backend", "", T::String, nullptr, "gpu or cpu.", {"gpu", "cpu"}}},
         .undoable = false,
@@ -439,9 +439,9 @@ void registerInteropCommands()
 
     ops::registerCommand({
         .name = "texImportImage",
-        .doc = "Bring images into a texture set's stack as layers, bottom to top: each image (a PSD's layers each, unless layers=False) "
-               "becomes a paint layer whose channel image is its colour and whose painted mask is its alpha, or with kind=fill a fill "
-               "layer (material=) masked by the image's alpha (its luminance when it is opaque). The pixels are copied to "
+        .doc = "Bring images into a texture set's stack as layers, bottom to top. Each image (a PSD's layers each, unless layers=False) "
+               "becomes a paint layer whose channel image is its colour and whose painted mask is its alpha. With kind=fill it becomes a "
+               "fill layer (material=) masked by the image's alpha (its luminance when it is opaque). The pixels are copied to "
                "textures/<set>/imported. Returns {layers, files}.",
         .positionalDoc = "set file [file...]",
         .flags = {{"kind", "", T::String, "paint", "paint or fill.", {"paint", "fill"}},
@@ -449,7 +449,7 @@ void registerInteropCommands()
                   {"material", "", T::Any, nullptr, "Fill: channel values."},
                   {"layers", "", T::Bool, true, "A PSD's layers as separate layers (else its flattened image)."},
                   {"parent", "", T::String, nullptr, "Folder to put them in."},
-                  {"folder", "", T::String, nullptr, "Where the copies go; textures/<set>/imported by default."}},
+                  {"folder", "", T::String, nullptr, "Where the copies go. Default is textures/<set>/imported."}},
         .run = [](const Args& a) -> json {
             scene::Node& set = setArg(a, "texImportImage");
             if (a.positional.size() < 2)

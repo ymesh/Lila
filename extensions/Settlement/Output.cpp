@@ -7,6 +7,7 @@
 #include <lila/Profile.h>
 
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_invoke.h>
 
 #include <algorithm>
 #include <array>
@@ -18,6 +19,7 @@
 #include <numeric>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace settlement
 {
@@ -81,6 +83,7 @@ enum Surface : int32_t
     SurfYard,
     SurfField,
     SurfCemetery,
+    SurfCurb,
 };
 
 constexpr SurfaceMaterial kSurfaces[] = {
@@ -88,7 +91,7 @@ constexpr SurfaceMaterial kSurfaces[] = {
     {"Settlement_Dirt", {0.26f, 0.19f, 0.12f}, 0.95f},     {"Settlement_Paving", {0.4f, 0.33f, 0.26f}, 0.85f},
     {"Settlement_Concrete", {0.3f, 0.29f, 0.27f}, 0.85f},  {"Settlement_Grass", {0.075f, 0.13f, 0.04f}, 0.95f},
     {"Settlement_Yard", {0.25f, 0.22f, 0.18f}, 0.9f},      {"Settlement_Field", {0.13f, 0.14f, 0.06f}, 0.95f},
-    {"Settlement_Cemetery", {0.2f, 0.19f, 0.15f}, 0.9f},
+    {"Settlement_Cemetery", {0.2f, 0.19f, 0.15f}, 0.9f},  {"Settlement_Curb", {0.58f, 0.56f, 0.52f}, 0.85f},
 };
 
 double townDistance(const Layout& l, Vec2 q) { return std::clamp(glm::length(q - l.center) / std::max(l.radius, 1.0), 0.0, 1.0); }
@@ -126,30 +129,6 @@ double walkWidth(const Layout& l, int e, double width, bool medieval)
     const RoadProfile& rp = edgeProfile(l, e);
     const double full = rp.width();
     return full > 0.0 ? width * std::clamp((rp.sidewalk + rp.verge) / full, 0.0, 0.3) : 0.0;
-}
-
-/** Convex hull, counter-clockwise. */
-std::vector<Vec2> hull(std::vector<Vec2> pts)
-{
-    std::sort(pts.begin(), pts.end(), [](Vec2 a, Vec2 b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
-    if (pts.size() < 3)
-        return pts;
-    std::vector<Vec2> h(2 * pts.size());
-    size_t k = 0;
-    for (size_t i = 0; i < pts.size(); ++i)
-    {
-        while (k >= 2 && cross(h[k - 1] - h[k - 2], pts[i] - h[k - 2]) <= 0.0)
-            --k;
-        h[k++] = pts[i];
-    }
-    for (size_t i = pts.size() - 1, t = k + 1; i-- > 0;)
-    {
-        while (k >= t && cross(h[k - 1] - h[k - 2], pts[i] - h[k - 2]) <= 0.0)
-            --k;
-        h[k++] = pts[i];
-    }
-    h.resize(k - 1);
-    return h;
 }
 
 /** Per-face values a Polys carries until it is appended: street, class, path, material (or block, material). */
@@ -220,6 +199,17 @@ struct Polys
         idx.insert(idx.end(), ids.begin(), ids.end());
         sizes.push_back(uint32_t(ids.size()));
         tags.push_back(t);
+    }
+    /** Takes o's points and faces after its own, in order. */
+    void append(Polys&& o)
+    {
+        const uint32_t off = uint32_t(pts.size());
+        pts.insert(pts.end(), o.pts.begin(), o.pts.end());
+        idx.reserve(idx.size() + o.idx.size());
+        for (uint32_t i : o.idx)
+            idx.push_back(i + off);
+        sizes.insert(sizes.end(), o.sizes.begin(), o.sizes.end());
+        tags.insert(tags.end(), o.tags.begin(), o.tags.end());
     }
     /** Adds the points and faces to the mesh, calling tag once per face in order. */
     void appendTo(geo::Mesh& m, const std::function<void(const FaceTags&)>& tag) const
@@ -415,10 +405,14 @@ std::vector<Polygon> nearStreets(const Polygon& area, const Layout& l, std::span
                 near.fillPolygon(around.pts);
     for (size_t k = 0; k < near.on.size(); ++k)
         near.on[k] = near.on[k] && inside.on[k];
+    // The mask reaches a little past the area (its dilation, its outline tolerance): cut back to the area, so the ground of
+    // neighbouring lots and blocks meets instead of lying twice where they touch.
     std::vector<Polygon> out;
     for (const Polygon& p : near.outlines(1.5 * cell))
         if (Polygon q = makePolygon(p.pts); q.size() >= 3)
-            out.push_back(std::move(q));
+            for (Polygon& piece : piecesInside(q, area))
+                if (Polygon r = makePolygon(piece.pts); r.size() >= 3)
+                    out.push_back(std::move(r));
     return out;
 }
 } // namespace
@@ -784,14 +778,11 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
     const double seg = std::max(std::min(o.segment, ground.isPlane() ? o.segment : std::max(ground.cellSize(), 50.0)), 10.0);
     auto at = [&](Vec2 p, double lift) { return glm::dvec3(p.x, ground.surfaceHeight(p) + lift, p.y); };
 
-    // Each street is a carriageway between two sidewalks a curb above it, cut back where it meets other streets. Every
-    // junction and bend gets a carriageway patch with rounded curb returns and a sidewalk corner round each return. All of
-    // it is draped on the same ground at the same lifts, so the pieces meet edge to edge; faces are wound so their normals
-    // face up (clockwise in XZ seen as x, z), curbs face the road and the sidewalks' outer skirts face away from it.
-    // Draping is the cost (a raycast per corner), so each edge, junction, block and lot is made apart and appended in order.
+    // Streets are draped on the ground: the carriageway, sidewalks a curb above it, and skirts down into the ground round
+    // both. Faces are wound so their normals face up (clockwise in XZ seen as x, z), curbs face the road and skirts face out.
     const bool medieval = medievalStyle(l);
     // The road stands a few cm clear of the ground: between draped points a curved terrain can rise over a flat face.
-    const double skirtLift = o.lift * 0.25, roadLift = o.lift + kRoadRise, walkLift = roadLift + kCurbHeight;
+    const double roadLift = o.lift + kRoadRise, walkLift = roadLift + kCurbHeight;
     auto strip = [&](Polys& m, Vec2 a, Vec2 b, double left, double right, double lift, const FaceTags& tags) {
         const double len = glm::length(b - a);
         const Vec2 d = (b - a) / len, n(-d.y, d.x);
@@ -881,6 +872,8 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
     // the town ends at a turning head.
     constexpr double kEdgeReach = 3000.0;
     auto runsOut = [&](Vec2 p) { return l.outline.size() >= 3 && (!contains(l.outline.pts, p) || boundaryDistance(l.outline.pts, p) < kEdgeReach); };
+    /** Whether a street ending here gets a turning head: not alleys and paths, which just stop, nor ends at the edge of town. */
+    auto headed = [&](const NodeEnd& x, Vec2 p) { return x.cls != StreetClass::Alley && x.cls != StreetClass::Path && !runsOut(p); };
     /** cm: a turning head's carriageway radius on a street of this carriageway half-width. */
     auto headRadius = [](double inner) { return std::min(std::max(inner + 250.0, 1.6 * inner), inner + 1200.0); };
     // How far each street's strips stop short of its ends: past its curb returns and sidewalk corners.
@@ -891,7 +884,7 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
             for (size_t nd = range.begin(); nd < range.end(); ++nd)
             {
                 const std::vector<NodeEnd>& es = ends[nd];
-                if (es.size() == 1 && !runsOut(g.nodes[nd].p))
+                if (es.size() == 1 && headed(es[0], g.nodes[nd].p))
                 {
                     const double r = headRadius(es[0].inner);
                     trims[size_t(es[0].edge)][size_t(es[0].side)] = std::sqrt(r * r - es[0].inner * es[0].inner);
@@ -925,264 +918,8 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
         }
     };
 
-    /** n + 1 points along a polyline, evenly by length. */
-    auto resample = [](const std::vector<Vec2>& line, int n) {
-        std::vector<double> at(line.size(), 0.0);
-        for (size_t k = 1; k < line.size(); ++k)
-            at[k] = at[k - 1] + glm::length(line[k] - line[k - 1]);
-        std::vector<Vec2> out;
-        size_t piece = 0;
-        for (int i = 0; i <= n; ++i)
-        {
-            const double t = at.back() * i / n;
-            while (piece + 2 < line.size() && at[piece + 1] < t)
-                ++piece;
-            const double span = at[piece + 1] - at[piece];
-            out.push_back(span > 1e-9 ? glm::mix(line[piece], line[piece + 1], std::clamp((t - at[piece]) / span, 0.0, 1.0)) : line[piece]);
-        }
-        return out;
-    };
-    /** n + 1 points turning counter-clockwise round c from p to q (straight across when q is not ahead of p). */
-    auto around = [](Vec2 c, Vec2 p, Vec2 q, int n) {
-        const double a0 = std::atan2(p.y - c.y, p.x - c.x), r0 = glm::length(p - c), r1 = glm::length(q - c);
-        double turn = std::atan2(q.y - c.y, q.x - c.x) - a0;
-        while (turn > kPi)
-            turn -= 2.0 * kPi;
-        while (turn <= -kPi)
-            turn += 2.0 * kPi;
-        std::vector<Vec2> out;
-        for (int i = 0; i <= n; ++i)
-        {
-            const double t = double(i) / n;
-            out.push_back(turn > 1e-6 ? c + Vec2(std::cos(a0 + turn * t), std::sin(a0 + turn * t)) * glm::mix(r0, r1, t) : glm::mix(p, q, t));
-        }
-        return out;
-    };
-    /** A junction's plan: the carriageway outline, and per corner its curb and the sidewalk's outer edge, point for point. */
-    struct NodeShape
-    {
-        std::vector<Vec2> outline;
-        std::vector<size_t> startOf, curbStart;
-        std::vector<std::vector<Vec2>> curbs, outers;
-        std::vector<bool> walks;
-    };
-    auto shape = [&](size_t nd) {
-        NodeShape s;
-        const std::vector<NodeEnd>& es = ends[nd];
-        const Vec2 c = g.nodes[nd].p;
-        const size_t count = es.size();
-        // Each street's mouth: its curb points right and left of its direction, and its sidewalks' outer edges.
-        std::vector<Vec2> R(count), L(count), oR(count), oL(count);
-        std::vector<double> trim(count);
-        for (size_t k = 0; k < count; ++k)
-        {
-            const NodeEnd& x = es[k];
-            trim[k] = trims[size_t(x.edge)][size_t(x.side)];
-            const Vec2 n(-x.dir.y, x.dir.x), mouth = c + x.dir * trim[k];
-            R[k] = mouth - n * x.inner;
-            L[k] = mouth + n * x.inner;
-            oR[k] = mouth - n * x.right;
-            oL[k] = mouth + n * x.left;
-        }
-        s.curbs.resize(count);
-        s.outers.resize(count);
-        s.walks.resize(count);
-        for (size_t k = 0; k < count; ++k)
-        {
-            const size_t k1 = (k + 1) % count;
-            const Corner cr = corner(c, es[k], es[k1], gapAfter(es, k));
-            s.walks[k] = cr.walks;
-            if (!cr.lines)
-            {
-                const int n = std::clamp(int(std::ceil(glm::length(oR[k1] - oL[k]) / kCornerStep)), 1, 16);
-                s.curbs[k] = around(c, L[k], R[k1], n);
-                s.outers[k] = around(c, oL[k], oR[k1], n);
-                continue;
-            }
-            std::vector<Vec2> line{L[k]};
-            const double pk = glm::dot(cr.curb - c, es[k].dir), pk1 = glm::dot(cr.curb - c, es[k1].dir);
-            const double tangent = cr.radius > 0.0 ? std::min({cr.radius / std::tan(0.5 * cr.gap), trim[k] - pk, trim[k1] - pk1}) : 0.0;
-            if (tangent > 1.0)
-            {
-                const double r = tangent * std::tan(0.5 * cr.gap);
-                const Vec2 ti = cr.curb + es[k].dir * tangent, tj = cr.curb + es[k1].dir * tangent;
-                const Vec2 centre = cr.curb + glm::normalize(es[k].dir + es[k1].dir) * (r / std::sin(0.5 * cr.gap));
-                const double a0 = std::atan2(ti.y - centre.y, ti.x - centre.x);
-                double turn = std::atan2(tj.y - centre.y, tj.x - centre.x) - a0;
-                while (turn > kPi)
-                    turn -= 2.0 * kPi;
-                while (turn <= -kPi)
-                    turn += 2.0 * kPi;
-                const int n = std::clamp(int(std::ceil(std::abs(turn) * r / kCornerStep)), 2, 12);
-                for (int i = 0; i <= n; ++i)
-                    line.push_back(centre + Vec2(std::cos(a0 + turn * i / n), std::sin(a0 + turn * i / n)) * r);
-            }
-            else if (pk < trim[k] && pk1 < trim[k1])
-                line.push_back(cr.curb);
-            line.push_back(R[k1]);
-            double length = 0.0;
-            for (size_t i = 1; i < line.size(); ++i)
-                length += glm::length(line[i] - line[i - 1]);
-            const int n = 2 * std::clamp(int(std::ceil(length / (2.0 * kCornerStep))), 1, 8);
-            s.curbs[k] = resample(line, n);
-            // The outer corner pairs with the middle of the curb, so the sidewalk keeps its width round the turn.
-            if (glm::dot(cr.outer - c, es[k].dir) <= trim[k] + 1.0 && glm::dot(cr.outer - c, es[k1].dir) <= trim[k1] + 1.0)
-            {
-                s.outers[k] = resample({oL[k], cr.outer}, n / 2);
-                const std::vector<Vec2> back = resample({cr.outer, oR[k1]}, n / 2);
-                s.outers[k].insert(s.outers[k].end(), back.begin() + 1, back.end());
-            }
-            else
-                s.outers[k] = resample({oL[k], oR[k1]}, n);
-        }
-        s.startOf.resize(count);
-        s.curbStart.resize(count);
-        for (size_t k = 0; k < count; ++k)
-        {
-            s.startOf[k] = s.outline.size();
-            s.outline.push_back(R[k]);
-            // The mouth takes the points the street's strip is cut across at, so the two share every edge.
-            const int across = std::clamp(int(std::ceil(2.0 * es[k].inner / seg)), 1, 8);
-            for (int j = across - 1; j >= 1; --j)
-                s.outline.push_back(glm::mix(L[k], R[k], double(j) / across));
-            s.curbStart[k] = s.outline.size();
-            s.outline.insert(s.outline.end(), s.curbs[k].begin(), s.curbs[k].end() - 1);
-        }
-        return s;
-    };
-
-    // Where the carriageways lie: each street's strip and each junction's outline, binned for point tests.
-    struct Area
-    {
-        std::vector<Vec2> ring;
-        Vec2 lo{0.0}, hi{0.0};
-    };
-    std::vector<Area> areas;
-    std::unordered_map<int64_t, std::vector<uint32_t>> areaBins;
-    constexpr double kAreaCell = 2000.0;
-    auto areaKey = [](int x, int z) { return (int64_t(x) << 32) ^ int64_t(uint32_t(z)); };
-    auto makeAreas = [&](const std::vector<NodeShape>& shapes) {
-        areas.clear();
-        areaBins.clear();
-        for (size_t e = 0; e < g.edges.size(); ++e)
-        {
-            const StreetEdge& x = g.edges[e];
-            if (!g.isStreet(int(e)))
-                continue;
-            Vec2 a = g.nodes[size_t(x.a)].p, b = g.nodes[size_t(x.b)].p;
-            const double len = glm::length(b - a);
-            if (len < 1e-6 || len - trims[e][0] - trims[e][1] < 1.0)
-                continue;
-            const Vec2 d = (b - a) / len, n(-d.y, d.x);
-            a += d * trims[e][0];
-            b -= d * trims[e][1];
-            const double half = 0.5 * edgeWidth(l, int(e)), inner = half - walkWidth(l, int(e), 2.0 * half, medieval);
-            areas.push_back({{a + n * inner, b + n * inner, b - n * inner, a - n * inner}});
-        }
-        for (const NodeShape& s : shapes)
-            if (s.outline.size() >= 3)
-                areas.push_back({s.outline});
-        for (size_t nd = 0; nd < ends.size(); ++nd)
-            if (ends[nd].size() == 1 && !runsOut(g.nodes[nd].p))
-            {
-                Area head;
-                const double r = headRadius(ends[nd][0].inner);
-                for (int k = 0; k < 24; ++k)
-                    head.ring.push_back(g.nodes[nd].p + Vec2(std::cos(k * kPi / 12.0), std::sin(k * kPi / 12.0)) * r);
-                areas.push_back(std::move(head));
-            }
-        for (size_t i = 0; i < areas.size(); ++i)
-        {
-            Area& ar = areas[i];
-            ar.lo = Vec2(std::numeric_limits<double>::max());
-            ar.hi = Vec2(-std::numeric_limits<double>::max());
-            for (const Vec2& p : ar.ring)
-                ar.lo = glm::min(ar.lo, p), ar.hi = glm::max(ar.hi, p);
-            for (int x = int(std::floor(ar.lo.x / kAreaCell)); x <= int(std::floor(ar.hi.x / kAreaCell)); ++x)
-                for (int z = int(std::floor(ar.lo.y / kAreaCell)); z <= int(std::floor(ar.hi.y / kAreaCell)); ++z)
-                    areaBins[areaKey(x, z)].push_back(uint32_t(i));
-        }
-    };
-    auto onRoad = [&](Vec2 p) {
-        const auto it = areaBins.find(areaKey(int(std::floor(p.x / kAreaCell)), int(std::floor(p.y / kAreaCell))));
-        if (it == areaBins.end())
-            return false;
-        for (uint32_t i : it->second)
-        {
-            const Area& ar = areas[i];
-            if (p.x < ar.lo.x || p.x > ar.hi.x || p.y < ar.lo.y || p.y > ar.hi.y)
-                continue;
-            bool in = false;
-            for (size_t a = 0, b = ar.ring.size() - 1; a < ar.ring.size(); b = a++)
-                if ((ar.ring[a].y > p.y) != (ar.ring[b].y > p.y) &&
-                    p.x < (ar.ring[b].x - ar.ring[a].x) * (p.y - ar.ring[a].y) / (ar.ring[b].y - ar.ring[a].y) + ar.ring[a].x)
-                    in = !in;
-            if (in)
-                return true;
-        }
-        return false;
-    };
-    /** Whether a piece of sidewalk reaches into a carriageway: its centre or a point halfway to any corner lies on one. */
-    auto pieceOnRoad = [&](std::initializer_list<Vec2> corners) {
-        Vec2 c(0.0);
-        for (const Vec2& p : corners)
-            c += p / double(corners.size());
-        if (onRoad(c))
-            return true;
-        for (const Vec2& p : corners)
-            if (onRoad(glm::mix(c, p, 0.5)))
-                return true;
-        return false;
-    };
-    std::vector<NodeShape> shapes(g.nodes.size());
-    auto makeShapes = [&] {
-        tbb::parallel_for(tbb::blocked_range<size_t>(0, ends.size()), [&](const tbb::blocked_range<size_t>& range) {
-            for (size_t nd = range.begin(); nd < range.end(); ++nd)
-                shapes[nd] = plain(ends[nd]) ? NodeShape{} : shape(nd);
-        });
-        makeAreas(shapes);
-    };
     makeEnds();
     makeTrims();
-    makeShapes();
-    // A side whose sidewalk would lie on another carriageway (a divided road's inner sides, a sliver between streets) has none.
-    bool dropped = false;
-    for (size_t e = 0; e < g.edges.size(); ++e)
-    {
-        const StreetEdge& x = g.edges[e];
-        if (!g.isStreet(int(e)))
-            continue;
-        Vec2 a = g.nodes[size_t(x.a)].p, b = g.nodes[size_t(x.b)].p;
-        const double len = glm::length(b - a);
-        const double half = 0.5 * edgeWidth(l, int(e)), inner = half - walkWidth(l, int(e), 2.0 * half, medieval);
-        if (len < 1e-6 || half - inner < 1e-6 || len - trims[e][0] - trims[e][1] < 1.0)
-            continue;
-        const Vec2 d = (b - a) / len, n(-d.y, d.x);
-        a += d * trims[e][0];
-        b -= d * trims[e][1];
-        const int samples = std::max(3, int(glm::length(b - a) / 200.0));
-        for (int s = 0; s < 2; ++s)
-        {
-            int hit = 0;
-            for (int i = 0; i < samples; ++i)
-            {
-                const Vec2 c = glm::mix(a, b, (i + 0.5) / samples);
-                for (double off : {0.5 * (inner + half), half - 0.1 * (half - inner)})
-                    hit += onRoad(c + n * (s == 0 ? off : -off)) ? 1 : 0;
-            }
-            if (hit > samples / 2)
-            {
-                walkSides[e][size_t(s)] = false;
-                dropped = true;
-            }
-        }
-    }
-    if (dropped)
-    {
-        makeEnds();
-        makeTrims();
-        makeShapes();
-    }
 
     /** Adds a face wound so its normal points along want (up when want is zero); slivers are dropped. */
     auto orient = [](Polys& m, std::vector<uint32_t> ids, Vec2 want, const FaceTags& t) {
@@ -1203,346 +940,331 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
         for (size_t e = range.begin(); e < range.end(); ++e)
         {
             const StreetEdge& x = g.edges[e];
-            const bool water = x.alive && x.cls == StreetClass::Water;
-            if (!g.isStreet(int(e)) && !water)
+            if (!x.alive || x.cls != StreetClass::Water || g.isStreet(int(e)))
                 continue;
-            Vec2 a = g.nodes[size_t(x.a)].p, b = g.nodes[size_t(x.b)].p;
-            const double len = glm::length(b - a);
-            if (len < 1e-6)
-                continue;
+            const Vec2 a = g.nodes[size_t(x.a)].p, b = g.nodes[size_t(x.b)].p;
             const double half = 0.5 * edgeWidth(l, int(e));
-            if (water)
-            {
+            if (glm::length(b - a) > 1e-6)
                 strip(edgePolys[e], a, b, half, -half, o.lift * 0.5, {int32_t(e), 0, 0, 0});
-                continue;
-            }
-            if (len - trims[e][0] - trims[e][1] < 1.0)
-                continue;
-            const Vec2 d = (b - a) / len, n(-d.y, d.x);
-            a += d * trims[e][0];
-            b -= d * trims[e][1];
-            const double inner = half - walkWidth(l, int(e), 2.0 * half, medieval);
-            const bool walk = half - inner > 1e-6;
-            const FaceTags road{int32_t(e), int32_t(x.cls), int32_t(x.path), streetSurface(l, x, (a + b) * 0.5, medieval)};
-            const FaceTags side{road[0], road[1], road[2], SurfSidewalk}, curb{road[0], road[1], road[2], SurfConcrete};
-            Polys& m = edgePolys[e];
-            const int steps = std::max(1, int(std::ceil(glm::length(b - a) / seg)));
-            // Per station: the curb lines at road level, then each side's curb and outer edge at sidewalk level and its foot.
-            // The carriageway is cut across too, so a wide one follows the ground under its middle.
-            const int across = std::clamp(int(std::ceil(2.0 * inner / seg)), 1, 8);
-            std::array<uint32_t, 8> prev{}, cur{};
-            std::vector<uint32_t> prevRoad(size_t(across) + 1), curRoad(size_t(across) + 1);
-            auto pt = [&](Vec2 p, double h) { return m.point(glm::dvec3(p.x, h, p.y)); };
-            Vec2 prevC = a;
-            for (int s = 0; s <= steps; ++s)
-            {
-                const Vec2 c = a + (b - a) * (double(s) / steps);
-                const double hl = ground.surfaceHeight(c + n * inner), hr = ground.surfaceHeight(c - n * inner);
-                cur[0] = curRoad.front() = pt(c + n * inner, hl + roadLift);
-                cur[1] = curRoad.back() = pt(c - n * inner, hr + roadLift);
-                for (int j = 1; j < across; ++j)
-                    curRoad[size_t(j)] = m.point(at(c + n * (inner * (1.0 - 2.0 * j / across)), roadLift));
-                if (walk)
-                {
-                    const double ol = ground.surfaceHeight(c + n * half), orr = ground.surfaceHeight(c - n * half);
-                    cur[2] = pt(c + n * inner, hl + walkLift);
-                    cur[3] = pt(c + n * half, ol + walkLift);
-                    cur[4] = pt(c + n * half, ol + skirtLift);
-                    cur[5] = pt(c - n * inner, hr + walkLift);
-                    cur[6] = pt(c - n * half, orr + walkLift);
-                    cur[7] = pt(c - n * half, orr + skirtLift);
-                }
-                if (s > 0)
-                {
-                    for (size_t j = 0; j < size_t(across); ++j)
-                        m.face({prevRoad[j], curRoad[j], curRoad[j + 1], prevRoad[j + 1]}, road);
-                    if (walk && walkSides[e][0] && !pieceOnRoad({prevC + n * inner, c + n * inner, c + n * half, prevC + n * half}))
-                    {
-                        m.face({prev[3], cur[3], cur[2], prev[2]}, side);
-                        orient(m, {prev[0], cur[0], cur[2], prev[2]}, -n, curb);
-                        orient(m, {prev[3], cur[3], cur[4], prev[4]}, n, side);
-                    }
-                    if (walk && walkSides[e][1] && !pieceOnRoad({prevC - n * inner, c - n * inner, c - n * half, prevC - n * half}))
-                    {
-                        m.face({prev[5], cur[5], cur[6], prev[6]}, side);
-                        orient(m, {prev[1], cur[1], cur[5], prev[5]}, n, curb);
-                        orient(m, {prev[6], cur[6], cur[7], prev[7]}, -n, side);
-                    }
-                }
-                prev = cur;
-                prevC = c;
-                std::swap(prevRoad, curRoad);
-            }
         }
     });
-    /** A fan from c over the outline (counter-clockwise or not), cut in rings no wider than the drape step. */
-    auto fan = [&](Polys& m, Vec2 c, const std::vector<Vec2>& outline, const std::vector<uint32_t>& outlineIds, double lift, const FaceTags& t) {
-        double reach = 0.0;
-        for (const Vec2& p : outline)
-            reach = std::max(reach, glm::length(p - c));
-        const int rings = std::clamp(int(std::ceil(reach / seg)), 1, 8);
-        const uint32_t centre = m.point(at(c, lift));
-        std::vector<std::vector<uint32_t>> spokes(outline.size());
-        for (size_t i = 0; i < outline.size(); ++i)
+
+    // Sidewalks are the streets' footprint less their carriageways, so none lies on a road; every edge of the tops then
+    // gets a curb or a skirt under it, so none is left open.
+    StreetRegionInput ri;
+    struct Seg
+    {
+        Vec2 a{0.0}, b{0.0};
+        int e = -1;
+    };
+    std::vector<Seg> segs;
+    std::vector<double> nodeInner(g.nodes.size(), 0.0), curbInners;
+    double narrowestWalk = std::numeric_limits<double>::max();
+    auto disk = [](Vec2 c, double r) {
+        const int n = std::clamp(int(std::ceil(2.0 * kPi * r / 60.0)), 16, 96);
+        std::vector<Vec2> out;
+        for (int k = 0; k < n; ++k)
+            out.push_back(c + Vec2(std::cos(2.0 * kPi * k / n), std::sin(2.0 * kPi * k / n)) * r);
+        return out;
+    };
+    auto rect = [](Vec2 a, Vec2 b, double half) {
+        const Vec2 d = glm::normalize(b - a), n(-d.y, d.x);
+        return std::vector<Vec2>{a + n * half, b + n * half, b - n * half, a - n * half};
+    };
+    struct SurfaceZone
+    {
+        int best = 1 << 30;
+        std::vector<int> edges;
+    };
+    std::map<int32_t, SurfaceZone> bySurface;
+    for (size_t e = 0; e < g.edges.size(); ++e)
+    {
+        const StreetEdge& x = g.edges[e];
+        if (!g.isStreet(int(e)))
+            continue;
+        const Vec2 a = g.nodes[size_t(x.a)].p, b = g.nodes[size_t(x.b)].p;
+        if (glm::length(b - a) < 1e-6)
+            continue;
+        const double half = 0.5 * edgeWidth(l, int(e)), inner = half - walkWidth(l, int(e), 2.0 * half, medieval);
+        segs.push_back({a, b, int(e)});
+        ri.carriage.push_back(rect(a, b, inner));
+        ri.footprint.push_back(rect(a, b, half));
+        if (half - inner > 1.0)
         {
-            spokes[i].push_back(centre);
-            for (int r = 1; r < rings; ++r)
-                spokes[i].push_back(m.point(at(glm::mix(c, outline[i], double(r) / rings), lift)));
-            spokes[i].push_back(outlineIds[i]);
+            curbInners.push_back(inner);
+            narrowestWalk = std::min(narrowestWalk, half - inner);
         }
-        for (size_t i = 0; i < outline.size(); ++i)
+        for (const int nd : {x.a, x.b})
         {
-            const std::vector<uint32_t>&p = spokes[i], &q = spokes[(i + 1) % outline.size()];
-            orient(m, {p[0], p[1], q[1]}, Vec2(0.0), t);
-            for (size_t r = 1; r < size_t(rings); ++r)
-                orient(m, {p[r], p[r + 1], q[r + 1], q[r]}, Vec2(0.0), t);
+            const Vec2 p = g.nodes[size_t(nd)].p;
+            nodeInner[size_t(nd)] = std::max(nodeInner[size_t(nd)], inner);
+            if (ends[size_t(nd)].size() >= 2)
+            {
+                ri.carriage.push_back(disk(p, inner));
+                ri.footprint.push_back(disk(p, half));
+            }
+            else if (ends[size_t(nd)].size() == 1 && headed(ends[size_t(nd)][0], p))
+            {
+                const double r = headRadius(inner);
+                ri.carriage.push_back(disk(p, r));
+                ri.footprint.push_back(disk(p, r + half - inner));
+            }
+        }
+        SurfaceZone& z = bySurface[streetSurface(l, x, (a + b) * 0.5, medieval)];
+        z.best = std::min(z.best, int(x.cls));
+        z.edges.push_back(int(e));
+    }
+    ri.fillet = 300.0;
+    if (!curbInners.empty())
+    {
+        std::nth_element(curbInners.begin(), curbInners.begin() + std::ptrdiff_t(curbInners.size() / 2), curbInners.end());
+        ri.fillet = std::clamp(0.5 * curbInners[curbInners.size() / 2], 100.0, 600.0);
+    }
+    // Each junction's zone reaches past where its sharpest corner's curb lines meet and the return round it ends.
+    for (size_t nd = 0; nd < g.nodes.size(); ++nd)
+        if (ends[nd].size() >= 2 && !plain(ends[nd]))
+        {
+            double gap = kPi;
+            for (size_t k = 0; k < ends[nd].size(); ++k)
+                gap = std::min(gap, gapAfter(ends[nd], k));
+            const double half = 0.5 * std::max(gap, glm::radians(10.0));
+            const double reach = nodeInner[nd] / std::sin(half) + ri.fillet / std::tan(half) + ri.fillet;
+            ri.filletZones.push_back(disk(g.nodes[nd].p, std::min(reach, nodeInner[nd] + 6000.0)));
+        }
+    // A junction of streets of different surfaces takes its most important street's.
+    std::vector<std::pair<int, int32_t>> order;
+    for (const auto& [s, z] : bySurface)
+        order.push_back({z.best, s});
+    std::sort(order.begin(), order.end());
+    for (const auto& [best, s] : order)
+    {
+        std::vector<std::vector<Vec2>> zone;
+        for (const int e : bySurface[s].edges)
+        {
+            const StreetEdge& x = g.edges[size_t(e)];
+            const Vec2 a = g.nodes[size_t(x.a)].p, b = g.nodes[size_t(x.b)].p;
+            const double half = 0.5 * edgeWidth(l, e), inner = half - walkWidth(l, e, 2.0 * half, medieval);
+            zone.push_back(rect(a, b, inner + ri.fillet));
+            for (const int nd : {x.a, x.b})
+                zone.push_back(disk(g.nodes[size_t(nd)].p, std::max(nodeInner[size_t(nd)], headRadius(inner)) + 2.0 * ri.fillet));
+        }
+        ri.surfaces.push_back({s, std::move(zone)});
+    }
+    ri.defaultSurface = medieval ? SurfPaving : SurfAsphalt;
+    ri.islandArea = l.profile.minLot * kM2;
+    ri.plantInset = 150.0;
+    ri.plantArea = kM2;
+    // Sidewalk narrower than most of the narrowest street's sidewalk is a sliver between curb lines.
+    ri.sliver = curbInners.empty() ? 40.0 : std::clamp(0.4 * narrowestWalk, 20.0, 70.0);
+    ri.cell = seg;
+    // On a grid terrain the tops are cut on its cells and diagonals, so each lies parallel to the ground drawn under it.
+    if (const Ground::Lattice* lat = ground.lattice())
+    {
+        ri.origin = lat->origin;
+        if (std::abs(lat->cell.x - lat->cell.y) < 1e-6 * lat->cell.x)
+        {
+            ri.cell = lat->cell.x;
+            ri.diagonal = lat->mainDiagonal ? 1 : 2;
+        }
+    }
+    const StreetRegions rg = streetRegions(ri);
+
+    // The street each top belongs to: the nearest centre line.
+    constexpr double kSegCell = 2000.0;
+    auto binKey = [](int64_t x, int64_t z) { return (x << 32) ^ int64_t(uint32_t(z)); };
+    std::unordered_map<int64_t, std::vector<uint32_t>> segBins;
+    for (size_t i = 0; i < segs.size(); ++i)
+    {
+        const Vec2 lo = glm::min(segs[i].a, segs[i].b), hi = glm::max(segs[i].a, segs[i].b);
+        for (int64_t x = int64_t(std::floor(lo.x / kSegCell)); x <= int64_t(std::floor(hi.x / kSegCell)); ++x)
+            for (int64_t z = int64_t(std::floor(lo.y / kSegCell)); z <= int64_t(std::floor(hi.y / kSegCell)); ++z)
+                segBins[binKey(x, z)].push_back(uint32_t(i));
+    }
+    /** The nearest centre line's street, and how far along it (cm) the point lies. */
+    auto nearestStreet = [&](Vec2 p) {
+        std::pair<int, double> best{-1, 0.0};
+        double bestD = std::numeric_limits<double>::max();
+        const int64_t cx = int64_t(std::floor(p.x / kSegCell)), cz = int64_t(std::floor(p.y / kSegCell));
+        for (int64_t x = cx - 1; x <= cx + 1; ++x)
+            for (int64_t z = cz - 1; z <= cz + 1; ++z)
+                if (const auto it = segBins.find(binKey(x, z)); it != segBins.end())
+                    for (uint32_t i : it->second)
+                    {
+                        const Vec2 ab = segs[i].b - segs[i].a;
+                        const double t = std::clamp(glm::dot(p - segs[i].a, ab) / glm::dot(ab, ab), 0.0, 1.0);
+                        const double d = glm::length(p - (segs[i].a + ab * t));
+                        if (d < bestD)
+                            bestD = d, best = {segs[i].e, t * glm::length(ab)};
+                    }
+        return best;
+    };
+    // Tops within a junction (short of a street's trims at either end) belong to no one street.
+    auto tagsAt = [&](Vec2 p, int32_t surface) {
+        const auto [e, along] = nearestStreet(p);
+        if (e < 0)
+            return FaceTags{-1, int32_t(StreetClass::Local), -1, surface};
+        const StreetEdge& x = g.edges[size_t(e)];
+        const double len = glm::length(g.nodes[size_t(x.b)].p - g.nodes[size_t(x.a)].p);
+        if (along < trims[size_t(e)][0] || along > len - trims[size_t(e)][1])
+            return FaceTags{-1, int32_t(x.cls), -1, surface};
+        return FaceTags{int32_t(e), int32_t(x.cls), int32_t(x.path), surface};
+    };
+
+    // Which top a point lies on: every triangle sits in one cell of the grid, so a point is looked up in its cell and the
+    // cells round it.
+    struct TriIndex
+    {
+        const std::vector<std::array<Vec2, 3>>* tris = nullptr;
+        std::unordered_map<int64_t, std::vector<uint32_t>> bins;
+    };
+    auto cellKey = [&](Vec2 p) {
+        return std::pair<int64_t, int64_t>{int64_t(std::floor((p.x - ri.origin.x) / ri.cell)), int64_t(std::floor((p.y - ri.origin.y) / ri.cell))};
+    };
+    auto makeIndex = [&](const std::vector<std::array<Vec2, 3>>& tris) {
+        TriIndex ix;
+        ix.tris = &tris;
+        for (size_t i = 0; i < tris.size(); ++i)
+        {
+            const auto [x, z] = cellKey((tris[i][0] + tris[i][1] + tris[i][2]) / 3.0);
+            ix.bins[binKey(x, z)].push_back(uint32_t(i));
+        }
+        return ix;
+    };
+    auto inside = [&](const TriIndex& ix, Vec2 p) {
+        const auto [cx, cz] = cellKey(p);
+        for (int64_t x = cx - 1; x <= cx + 1; ++x)
+            for (int64_t z = cz - 1; z <= cz + 1; ++z)
+                if (const auto it = ix.bins.find(binKey(x, z)); it != ix.bins.end())
+                    for (uint32_t i : it->second)
+                    {
+                        const std::array<Vec2, 3>& t = (*ix.tris)[i];
+                        const double s = cross(t[1] - t[0], t[2] - t[0]);
+                        const double a = cross(t[1] - t[0], p - t[0]) * s, b = cross(t[2] - t[1], p - t[1]) * s, c = cross(t[0] - t[2], p - t[2]) * s;
+                        if (a >= 0.0 && b >= 0.0 && c >= 0.0)
+                            return true;
+                    }
+        return false;
+    };
+    const TriIndex roadIx = makeIndex(rg.road), walkIx = makeIndex(rg.walk);
+    // cm: skirts reach this far into the ground, so no slope between their draped corners shows a gap under them.
+    constexpr double kSkirtDepth = 15.0;
+    using Edge = std::pair<std::pair<int64_t, int64_t>, std::pair<int64_t, int64_t>>;
+    struct EdgeHash
+    {
+        size_t operator()(const Edge& e) const
+        {
+            uint64_t h = hash64(uint64_t(e.second.second));
+            h = hash64(uint64_t(e.second.first) ^ h);
+            h = hash64(uint64_t(e.first.second) ^ h);
+            return size_t(hash64(uint64_t(e.first.first) ^ h));
         }
     };
-    /**
-     * A street's open end: a dirt track running on out of the settlement, its sidewalks closed across their ends; or, inside
-     * the town, a turning head with its sidewalk round it.
-     */
-    auto deadEnd = [&](Polys& m, size_t nd) {
+    auto key = [](Vec2 p) { return std::pair<int64_t, int64_t>{std::llround(p.x * 100.0), std::llround(p.y * 100.0)}; };
+    auto edgeKey = [&](Vec2 p, Vec2 q) {
+        const auto a = key(p), b = key(q);
+        return a < b ? Edge{a, b} : Edge{b, a};
+    };
+    // The carriageway's edges: a sidewalk edge that is one of them already has the road's curb.
+    std::unordered_set<Edge, EdgeHash> roadEdges;
+    for (const std::array<Vec2, 3>& t : rg.road)
+        for (int k = 0; k < 3; ++k)
+            roadEdges.insert(edgeKey(t[size_t(k)], t[size_t(k + 1) % 3]));
+    /** A region's tops, and a wall under each edge of them no neighbouring top shares: a curb or a skirt. */
+    auto tops = [&](Polys& whole, const std::vector<std::array<Vec2, 3>>& tris, bool road) {
+        const double lift = road ? roadLift : walkLift;
+        std::unordered_map<Edge, int, EdgeHash> uses;
+        uses.reserve(tris.size() * 2);
+        for (const std::array<Vec2, 3>& t : tris)
+            for (int k = 0; k < 3; ++k)
+                ++uses[edgeKey(t[size_t(k)], t[size_t(k + 1) % 3])];
+        // In chunks of triangles in parallel, appended in order: the same points and faces as one pass.
+        constexpr size_t kChunk = 2048;
+        std::vector<Polys> parts((tris.size() + kChunk - 1) / kChunk);
+        tbb::parallel_for(size_t(0), parts.size(), [&](size_t c) {
+            Polys& m = parts[c];
+            for (size_t i = c * kChunk; i < std::min(tris.size(), (c + 1) * kChunk); ++i)
+            {
+                const std::array<Vec2, 3>& t = tris[i];
+                const int32_t surface = road ? rg.roadSurface[i] : rg.walkGrass[i] ? SurfGrass : SurfSidewalk;
+                const FaceTags top = tagsAt((t[0] + t[1] + t[2]) / 3.0, surface);
+                orient(m, {m.point(at(t[0], lift)), m.point(at(t[1], lift)), m.point(at(t[2], lift))}, Vec2(0.0), top);
+                for (int k = 0; k < 3; ++k)
+                {
+                    const Vec2 p = t[size_t(k)], q = t[size_t(k + 1) % 3], third = t[size_t(k + 2) % 3];
+                    if (glm::length(q - p) < 0.5 || uses.at(edgeKey(p, q)) != 1)
+                        continue;
+                    const Vec2 d = glm::normalize(q - p);
+                    Vec2 out(d.y, -d.x);
+                    if (glm::dot(out, third - p) > 0.0)
+                        out = -out;
+                    const Vec2 probe = 0.5 * (p + q) + out * 3.0;
+                    if (inside(road ? roadIx : walkIx, probe))
+                        continue;
+                    const bool curb = road && inside(walkIx, probe);
+                    if (!road && (inside(roadIx, probe) || roadEdges.contains(edgeKey(p, q))))
+                        continue;
+                    const FaceTags wall{top[0], top[1], top[2], road && !curb ? surface : SurfCurb};
+                    const uint32_t p1 = m.point(at(p, lift)), q1 = m.point(at(q, lift));
+                    const uint32_t p0 = curb ? m.point(at(p, walkLift)) : m.point(at(p, -kSkirtDepth));
+                    const uint32_t q0 = curb ? m.point(at(q, walkLift)) : m.point(at(q, -kSkirtDepth));
+                    // A curb faces the road it stands over; a skirt faces out of its top.
+                    orient(m, {p1, q1, q0, p0}, curb ? -out : out, wall);
+                }
+            }
+        });
+        for (Polys& part : parts)
+            whole.append(std::move(part));
+    };
+    Polys roadTops, walkTops;
+    tbb::parallel_invoke([&] { tops(roadTops, rg.road, true); }, [&] { tops(walkTops, rg.walk, false); });
+
+    /** A street running on out of the settlement: a dirt track narrowing from the carriageway and coming down to the ground. */
+    auto track = [&](Polys& m, size_t nd) {
         const NodeEnd& x = ends[nd][0];
         const Vec2 c = g.nodes[nd].p, n(-x.dir.y, x.dir.x);
-        const FaceTags tag{int32_t(x.edge), int32_t(x.cls), -1, x.surface};
-        const FaceTags side{tag[0], tag[1], -1, SurfSidewalk}, curb{tag[0], tag[1], -1, SurfConcrete}, dirt{tag[0], tag[1], -1, SurfDirt};
+        if (!runsOut(c))
+            return;
+        const FaceTags dirt{int32_t(x.edge), int32_t(x.cls), -1, SurfDirt};
         const int across = std::clamp(int(std::ceil(2.0 * x.inner / seg)), 1, 8);
-        auto lifted = [&](Vec2 p, double lift) { return m.point(glm::dvec3(p.x, ground.surfaceHeight(p) + lift, p.y)); };
-        if (runsOut(c))
+        const double length = 2000.0, endHalf = std::max(150.0, 0.5 * x.inner);
+        const int steps = std::max(2, int(std::ceil(length / seg)));
+        std::vector<uint32_t> prev, cur;
+        for (int s = 0; s <= steps; ++s)
         {
-            for (const double s : {1.0, -1.0})
+            const double u = double(s) / steps, half = glm::mix(x.inner, endHalf, u), lift = glm::mix(roadLift + 0.5, o.lift, u);
+            const Vec2 mid = c - x.dir * (length * u);
+            cur.clear();
+            for (int j = 0; j <= across; ++j)
+                cur.push_back(m.point(at(mid + n * (half * (1.0 - 2.0 * j / across)), lift)));
+            cur.push_back(m.point(at(mid + n * half, -kSkirtDepth)));
+            cur.push_back(m.point(at(mid - n * half, -kSkirtDepth)));
+            if (s > 0)
             {
-                const double reach = s > 0.0 ? x.left : x.right;
-                if (reach - x.inner < 1.0)
-                    continue;
-                const Vec2 pi = c + n * (s * x.inner), po = c + n * (s * reach);
-                orient(m, {lifted(pi, roadLift), lifted(pi, walkLift), lifted(po, walkLift), lifted(po, skirtLift)}, -x.dir, curb);
+                for (size_t j = 0; j < size_t(across); ++j)
+                    orient(m, {prev[j], cur[j], cur[j + 1], prev[j + 1]}, Vec2(0.0), dirt);
+                orient(m, {prev[0], cur[0], cur[size_t(across) + 1], prev[size_t(across) + 1]}, n, dirt);
+                orient(m, {prev[size_t(across)], cur[size_t(across)], cur[size_t(across) + 2], prev[size_t(across) + 2]}, -n, dirt);
             }
-            // The track narrows from the carriageway to a lane and comes down from the road to the ground.
-            const double length = 2000.0, endHalf = std::max(150.0, 0.5 * x.inner);
-            const int steps = std::max(2, int(std::ceil(length / seg)));
-            std::vector<uint32_t> prev, cur;
-            for (int s = 0; s <= steps; ++s)
-            {
-                const double u = double(s) / steps, half = glm::mix(x.inner, endHalf, u), lift = glm::mix(roadLift, o.lift, u);
-                const Vec2 mid = c - x.dir * (length * u);
-                cur.clear();
-                for (int j = 0; j <= across; ++j)
-                {
-                    const Vec2 p = mid + n * (half * (1.0 - 2.0 * j / across));
-                    cur.push_back(j == 0 || j == across ? lifted(p, lift) : m.point(at(p, lift)));
-                }
-                cur.push_back(lifted(mid + n * half, skirtLift));
-                cur.push_back(lifted(mid - n * half, skirtLift));
-                if (s > 0)
-                {
-                    for (size_t j = 0; j < size_t(across); ++j)
-                        orient(m, {prev[j], cur[j], cur[j + 1], prev[j + 1]}, Vec2(0.0), dirt);
-                    orient(m, {prev[0], cur[0], cur[size_t(across) + 1], prev[size_t(across) + 1]}, n, dirt);
-                    orient(m, {prev[size_t(across)], cur[size_t(across)], cur[size_t(across) + 2], prev[size_t(across) + 2]}, -n, dirt);
-                }
-                std::swap(prev, cur);
-            }
-            return;
-        }
-        // The head: a disc round the node meeting the street's strip where its curb lines cross the circle.
-        const double r = headRadius(x.inner), t = trims[size_t(x.edge)][size_t(x.side)];
-        const Vec2 mouth = c + x.dir * t, L = mouth + n * x.inner, R = mouth - n * x.inner;
-        const double a0 = std::atan2(L.y - c.y, L.x - c.x);
-        double turn = std::atan2(R.y - c.y, R.x - c.x) - a0;
-        while (turn <= 0.0)
-            turn += 2.0 * kPi;
-        const int count = std::clamp(int(std::ceil(turn * r / kCornerStep)), 6, 32);
-        std::vector<Vec2> arc, outline;
-        for (int i = 0; i <= count; ++i)
-            arc.push_back(i == 0 ? L : i == count ? R : c + Vec2(std::cos(a0 + turn * i / count), std::sin(a0 + turn * i / count)) * r);
-        outline = arc;
-        for (int j = across - 1; j >= 1; --j)
-            outline.push_back(glm::mix(L, R, double(j) / across));
-        std::vector<uint32_t> ids;
-        for (size_t i = 0; i < outline.size(); ++i)
-            ids.push_back(i == 0 || i == size_t(count) ? lifted(outline[i], roadLift) : m.point(at(outline[i], roadLift)));
-        fan(m, c, outline, ids, roadLift, tag);
-        const double walk = std::max(x.left, x.right) - x.inner;
-        if (walk < 1.0)
-            return;
-        for (int i = 0; i < count; ++i)
-        {
-            const Vec2 in0 = arc[size_t(i)], in1 = arc[size_t(i) + 1];
-            auto outer = [&](int k) {
-                return k == 0 ? mouth + n * x.left : k == count ? mouth - n * x.right : c + glm::normalize(arc[size_t(k)] - c) * (r + walk);
-            };
-            const Vec2 out0 = outer(i), out1 = outer(i + 1);
-            if (pieceOnRoad({in0, out0, out1, in1}))
-                continue;
-            const uint32_t w0 = lifted(in0, walkLift), w1 = lifted(in1, walkLift), o0 = lifted(out0, walkLift), o1 = lifted(out1, walkLift);
-            orient(m, {w0, o0, o1, w1}, Vec2(0.0), side);
-            orient(m, {lifted(in0, roadLift), lifted(in1, roadLift), w1, w0}, c - 0.5 * (in0 + in1), curb);
-            orient(m, {o0, o1, lifted(out1, skirtLift), lifted(out0, skirtLift)}, 0.5 * (out0 + out1) - c, side);
+            std::swap(prev, cur);
         }
     };
-    std::vector<Polys> nodePolys(g.nodes.size());
-    tbb::parallel_for(tbb::blocked_range<size_t>(0, ends.size()), [&](const tbb::blocked_range<size_t>& range) {
-        for (size_t nd = range.begin(); nd < range.end(); ++nd)
-        {
-            const std::vector<NodeEnd>& es = ends[nd];
-            if (es.size() == 1)
-            {
-                deadEnd(nodePolys[nd], nd);
-                continue;
-            }
-            if (plain(es))
-                continue;
-            const NodeShape& s = shapes[nd];
-            const Vec2 c = g.nodes[nd].p;
-            const NodeEnd* top = &es[0];
-            for (const NodeEnd& x : es)
-                if (x.cls < top->cls)
-                    top = &x;
-            const FaceTags road{-1, int32_t(top->cls), -1, top->surface}, side{-1, int32_t(top->cls), -1, SurfSidewalk},
-                curb{-1, int32_t(top->cls), -1, SurfConcrete};
-            const size_t count = es.size();
-            Polys& m = nodePolys[nd];
-            // The carriageway: a fan from the centre over its outline, cut in rings so it follows the ground.
-            std::vector<uint32_t> outlineIds;
-            double reach = 0.0;
-            for (const Vec2& p : s.outline)
-            {
-                outlineIds.push_back(m.point(at(p, roadLift)));
-                reach = std::max(reach, glm::length(p - c));
-            }
-            std::vector<std::vector<uint32_t>> curbIds(count);
-            for (size_t k = 0; k < count; ++k)
-            {
-                for (size_t i = 0; i + 1 < s.curbs[k].size(); ++i)
-                    curbIds[k].push_back(outlineIds[s.curbStart[k] + i]);
-                curbIds[k].push_back(outlineIds[s.startOf[(k + 1) % count]]);
-            }
-            const int rings = std::clamp(int(std::ceil(reach / seg)), 1, 8);
-            const uint32_t centre = m.point(at(c, roadLift));
-            std::vector<std::vector<uint32_t>> spokes(s.outline.size());
-            for (size_t i = 0; i < s.outline.size(); ++i)
-            {
-                spokes[i].push_back(centre);
-                for (int r = 1; r < rings; ++r)
-                    spokes[i].push_back(m.point(at(glm::mix(c, s.outline[i], double(r) / rings), roadLift)));
-                spokes[i].push_back(outlineIds[i]);
-            }
-            for (size_t i = 0; i < s.outline.size(); ++i)
-            {
-                const std::vector<uint32_t>&p = spokes[i], &q = spokes[(i + 1) % s.outline.size()];
-                orient(m, {p[0], p[1], q[1]}, Vec2(0.0), road);
-                for (size_t r = 1; r < size_t(rings); ++r)
-                    orient(m, {p[r], p[r + 1], q[r + 1], q[r]}, Vec2(0.0), road);
-            }
-            // Sidewalk corners: the paving between curb and outer edge, the curb face and the outer skirt; a piece that
-            // would reach into a carriageway (a sharp corner's point, an island narrower than its sidewalks) is left out.
-            for (size_t k = 0; k < count; ++k)
-            {
-                if (!s.walks[k])
-                    continue;
-                const std::vector<Vec2>&in = s.curbs[k], &out = s.outers[k];
-                std::vector<uint32_t> walkIn, walkOut, foot;
-                for (size_t i = 0; i < in.size(); ++i)
-                {
-                    walkIn.push_back(m.point(at(in[i], walkLift)));
-                    const double h = ground.surfaceHeight(out[i]);
-                    walkOut.push_back(m.point(glm::dvec3(out[i].x, h + walkLift, out[i].y)));
-                    foot.push_back(m.point(glm::dvec3(out[i].x, h + skirtLift, out[i].y)));
-                }
-                for (size_t i = 0; i + 1 < in.size(); ++i)
-                {
-                    if (pieceOnRoad({in[i], out[i], out[i + 1], in[i + 1]}))
-                        continue;
-                    orient(m, {walkIn[i], walkOut[i], walkOut[i + 1], walkIn[i + 1]}, Vec2(0.0), side);
-                    const Vec2 along = in[i + 1] - in[i], ahead = out[i + 1] - out[i];
-                    orient(m, {curbIds[k][i], curbIds[k][i + 1], walkIn[i + 1], walkIn[i]}, Vec2(-along.y, along.x), curb);
-                    orient(m, {walkOut[i], walkOut[i + 1], foot[i + 1], foot[i]}, Vec2(ahead.y, -ahead.x), side);
-                }
-            }
-        }
-    });
-    // Islands: faces of the street graph too small for a block (between a divided road's carriageways, inside a cluster of
-    // short streets) are raised to the sidewalks out to the curb lines, so no ground shows in the road; planted where they
-    // are 3 m or more across.
-    const std::vector<Face> faces = planarFaces(g);
-    // Just under the sidewalks, so an island's own sidewalk ring draws over its fill.
-    const double islandLift = walkLift - 1.5;
-    std::vector<Polys> islandPolys(faces.size());
-    tbb::parallel_for(tbb::blocked_range<size_t>(0, faces.size()), [&](const tbb::blocked_range<size_t>& range) {
-        for (size_t k = range.begin(); k < range.end(); ++k)
-        {
-            const Polygon& f = faces[k].outline;
-            std::vector<double> full(f.size()), curbs(f.size());
-            bool streets = true;
-            for (size_t i = 0; i < f.size() && streets; ++i)
-            {
-                const int e = f.tag[i];
-                streets = g.isStreet(e);
-                full[i] = streets ? 0.5 * edgeWidth(l, e) : 0.0;
-                curbs[i] = full[i] - (streets ? walkWidth(l, e, 2.0 * full[i], medieval) : 0.0);
-            }
-            if (!streets)
-                continue;
-            if (const Polygon block = inset(f, full); block.size() >= 3 && area(block) >= l.profile.minLot * kM2)
-                continue;
-            const Polygon island = inset(f, curbs);
-            if (island.size() < 3 || area(island) < 0.5 * kM2)
-                continue;
-            const std::vector<double> margin(island.size(), 150.0);
-            const Polygon core = inset(island, margin);
-            const FaceTags top{-1, int32_t(StreetClass::Local), -1, core.size() >= 3 && area(core) > kM2 ? SurfGrass : SurfSidewalk};
-            const FaceTags curb{-1, int32_t(StreetClass::Local), -1, SurfConcrete};
-            Polys& m = islandPolys[k];
-            addDraped(m, island, std::max(2.0 * seg, 400.0), ground.lattice(), [&](Vec2 q) { return at(q, islandLift); }, top);
-            for (size_t i = 0; i < island.size(); ++i)
-            {
-                const Vec2 a = island.pts[i], b = island.pts[(i + 1) % island.size()];
-                const Vec2 d = b - a;
-                const int steps = std::max(1, int(std::ceil(glm::length(d) / seg)));
-                for (int s = 0; s < steps; ++s)
-                {
-                    const Vec2 p = a + d * (double(s) / steps), q = a + d * (double(s + 1) / steps);
-                    const uint32_t p0 = m.point(at(p, roadLift)), q0 = m.point(at(q, roadLift)), p1 = m.point(at(p, islandLift)), q1 = m.point(at(q, islandLift));
-                    orient(m, {p0, q0, q1, p1}, Vec2(d.y, -d.x), curb);
-                }
-            }
-        }
-    });
+    Polys trackPolys;
+    for (size_t nd = 0; nd < ends.size(); ++nd)
+        // Not where the track would run straight onto another street's carriageway.
+        if (ends[nd].size() == 1 && !inside(roadIx, g.nodes[nd].p - ends[nd][0].dir * 150.0))
+            track(trackPolys, nd);
+
     std::vector<int32_t> streetId, streetClass, streetPath, streetMat, waterId;
     for (size_t e = 0; e < edgePolys.size(); ++e)
-    {
-        const bool water = g.edges[e].alive && g.edges[e].cls == StreetClass::Water;
-        edgePolys[e].appendTo(water ? out.water : out.streets, [&](const FaceTags& t) {
-            if (water)
-            {
-                waterId.push_back(t[0]);
-                return;
-            }
-            streetId.push_back(t[0]);
-            streetClass.push_back(t[1]);
-            streetPath.push_back(t[2]);
-            streetMat.push_back(t[3]);
-        });
-    }
+        edgePolys[e].appendTo(out.water, [&](const FaceTags& t) { waterId.push_back(t[0]); });
     edgePolys = {};
-    for (const Polys& p : nodePolys)
-        p.appendTo(out.streets, [&](const FaceTags& t) {
+    for (const Polys* p : {&roadTops, &walkTops, &trackPolys})
+        p->appendTo(out.streets, [&](const FaceTags& t) {
             streetId.push_back(t[0]);
             streetClass.push_back(t[1]);
             streetPath.push_back(t[2]);
             streetMat.push_back(t[3]);
         });
-    nodePolys = {};
-    for (const Polys& p : islandPolys)
-        p.appendTo(out.streets, [&](const FaceTags& t) {
-            streetId.push_back(t[0]);
-            streetClass.push_back(t[1]);
-            streetPath.push_back(t[2]);
-            streetMat.push_back(t[3]);
-        });
-    islandPolys = {};
     // Surface paths: ribbons on the walkable surface, level with each point, -1 for the street id.
     for (const SurfacePath& s : l.surfacePaths)
     {
@@ -1709,6 +1431,14 @@ MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o
         tagFace(2);
     }
     setFaceInts(out.envelopes, {{"lot", envLot}, {"use", envUse}, {"floors", envFloors}, {"part", envPart}});
+    out.trims = trims;
+    out.carriageHalf.assign(g.edges.size(), 0.0);
+    for (size_t e = 0; e < g.edges.size(); ++e)
+        if (g.isStreet(int(e)))
+        {
+            const double half = 0.5 * edgeWidth(l, int(e));
+            out.carriageHalf[e] = half - walkWidth(l, int(e), 2.0 * half, medieval);
+        }
     if (!flatRoofs.empty())
     {
         std::string lots;

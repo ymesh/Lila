@@ -60,6 +60,8 @@ struct ImportOptions
     bool setPlayback = true;
     /** Where packed and converted images are written; <file>.textures beside the .blend when empty. */
     std::string textureDir;
+    /** Leave written images that are newer than the file alone, so edits to them survive reading it again. */
+    bool keepNewerImages = false;
 };
 
 struct ImportResult

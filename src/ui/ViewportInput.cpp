@@ -295,7 +295,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
     }
     if (ViewportTool* tool = viewportTools::active(); tool && mNav == Nav::None && tool->mouseMove(e, viewInfo()))
     {
-        submit();
+        requestFrame();
         return;
     }
     if (mChannelDrag)
@@ -499,7 +499,8 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* e)
 void ViewportWidget::mouseDoubleClickEvent(QMouseEvent* e)
 {
     // The gizmo is ignored: the first click moved it under the cursor onto the component it selected.
-    if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier) && !viewportTools::active() &&
+    const ViewportTool* tool = viewportTools::active();
+    if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier) && (!tool || tool->selectsLoops()) &&
         !mTabHeld && scene::components::mode() != scene::ComponentMode::Object &&
         selectLoopAt(e->position(), e->modifiers()))
     {

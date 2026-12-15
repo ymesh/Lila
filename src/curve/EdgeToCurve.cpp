@@ -245,7 +245,7 @@ void registerEdgeToCurveType()
         {.name = "angle", .type = PlugType::Float, .defaultValue = 40.0, .flags = kIn, .doc = "Points turning more than this stay corners, degrees.",
          .minValue = 0.0, .maxValue = 180.0},
         {.name = "origin", .type = PlugType::Vec3, .defaultValue = D3(0.0), .flags = kIn | AttrHidden,
-         .childNames = {"originX", "originY", "originZ"}, .doc = "World position the curve sits at."},
+         .childNames = {"originX", "originY", "originZ"}, .doc = "World position of the curve."},
         {.name = "outCurve", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrOutput | AttrHidden, .doc = "The curves it makes."},
     };
     t.create = [] { return std::make_unique<EdgeToCurveNode>(); };
@@ -257,7 +257,7 @@ void registerEdgeToCurveCommand()
     ops::registerCommand({
         .name = "polyEdgeToCurve",
         .doc = "Make a curve from each chain of the selected mesh edges (or the borders of selected faces), in world space with "
-               "the curve at the chain's centre. Closed loops make closed curves; branching points split chains. Selects the new "
+               "the curve at the chain's centre. Closed loops make closed curves, and branching points split chains. Selects the new "
                "curves. Returns their names.",
         .positionalDoc = "[mesh]",
         .flags = {{"type", "t", T::String, "bezier", "Curve kind: Bezier points keep corners sharper than angle and are smooth elsewhere.",

@@ -404,6 +404,26 @@ QWidget* hoverContextUnderCursor()
     return nullptr;
 }
 
+bool isViewport(const QObject* w) { return w->property("hotkeyContext").toString() == "viewport"; }
+
+bool overViewport()
+{
+    QWidget* w = QApplication::widgetAt(QCursor::pos());
+    return w && isViewport(w);
+}
+
+/** A field a letter means nothing to, so one typed over the viewport is for the viewport. */
+bool takesOnlyNumbers(QWidget* w)
+{
+    if (qobject_cast<QAbstractSpinBox*>(w))
+        return true;
+    auto* line = qobject_cast<QLineEdit*>(w);
+    bool number = false;
+    if (line)
+        line->text().toDouble(&number);
+    return number;
+}
+
 QWidget* enclosingDock(QWidget* w)
 {
     for (; w; w = w->parentWidget())
@@ -418,6 +438,8 @@ bool Hotkeys::hoverTakesKey(QWidget* focus, int mods, const QKeyEvent* k) const
     if (!textInputFocused(focus) || mHoverEnteredAt <= mTextInputAt || (mods & ~Qt::ShiftModifier) != 0 ||
         k->text().isEmpty() || !k->text().front().isPrint() || k->key() == Qt::Key_Space)
         return false;
+    if (overViewport() && takesOnlyNumbers(focus) && k->text().front().isLetter() && k->key() != Qt::Key_E)
+        return true;
     QWidget* panel = hoverContextUnderCursor();
     // The panel's own fields (the outliner's filter) keep typing.
     return panel && !panel->isAncestorOf(focus) && (!enclosingDock(panel) || enclosingDock(panel) != enclosingDock(focus));
@@ -431,6 +453,8 @@ std::optional<Hotkeys::Binding> Hotkeys::lookup(QKeyEvent* e, QWidget* focus, bo
         if (w->property("hotkeyHover").toBool())
             if (QString ctx = w->property("hotkeyContext").toString(); !ctx.isEmpty())
                 chain.push_back(ctx.toStdString());
+    if (hoverOnly && hovered && isViewport(hovered) && takesOnlyNumbers(focus))
+        chain.push_back("viewport");
     if (hoverOnly)
         focus = nullptr;
     for (QWidget* w = focus; w; w = w->parentWidget())
@@ -490,12 +514,36 @@ namespace
 bool buttonsOnly(const hotkeys::Slots& t) { return t.press.is_null() && t.hold.is_null() && t.release.is_null(); }
 } // namespace
 
+namespace
+{
+std::string describeWidget(const QWidget* w)
+{
+    if (!w)
+        return "none";
+    const QString ctx = w->property("hotkeyContext").toString();
+    return std::string(w->metaObject()->className()) + (w->objectName().isEmpty() ? "" : "#" + w->objectName().toStdString()) +
+           (ctx.isEmpty() ? "" : " [" + ctx.toStdString() + "]");
+}
+
+/** Where a press of F went, so a report of it not framing says whether it reached the viewport. Typing into text fields isn't logged. */
+void logFrameKey(const QKeyEvent* k, const char* outcome, const std::string& action = {})
+{
+    if (k->key() != Qt::Key_F || k->modifiers() != Qt::NoModifier || k->isAutoRepeat() || k->type() != QEvent::KeyPress)
+        return;
+    const QWidget* focus = QApplication::focusWidget();
+    if (focus && focus->testAttribute(Qt::WA_InputMethodEnabled) && action.empty() && !overViewport())
+        return;
+    log::info("key F: {}{}; focus {}, under cursor {}, popup {}", outcome, action.empty() ? "" : " " + action, describeWidget(focus),
+              describeWidget(QApplication::widgetAt(QCursor::pos())), describeWidget(QApplication::activePopupWidget()));
+}
+} // namespace
+
 bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
 {
     // Key-ups are lost when the app loses focus mid-hold, so release everything then.
     if (e->type() == QEvent::ApplicationDeactivate)
         releaseAll();
-    if (e->type() == QEvent::Enter && obj->property("hotkeyHover").toBool())
+    if (e->type() == QEvent::Enter && (obj->property("hotkeyHover").toBool() || isViewport(obj)))
         mHoverEnteredAt = ++mInputSeq;
     if (e->type() == QEvent::FocusIn && obj->isWidgetType() && textInputFocused(static_cast<QWidget*>(obj)))
         mTextInputAt = ++mInputSeq;
@@ -516,6 +564,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     if (mPending && (mPending->scan ? mPending->scan == eventScancode(k) : mPending->qtKey == eventKey(k)))
     {
         const bool pass = buttonsOnly(mPending->binding.targets);
+        logFrameKey(k, "taken by a held key");
         if (e->type() == QEvent::KeyPress || k->isAutoRepeat())
             return !pass;
         Pending p = std::move(*mPending);
@@ -550,6 +599,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
         bool same = mRepeat->scan ? mRepeat->scan == eventScancode(k) : mRepeat->qtKey == eventKey(k);
         if (same)
         {
+            logFrameKey(k, "taken by a repeating key");
             if (e->type() == QEvent::KeyRelease && !k->isAutoRepeat())
                 stopRepeat();
             return true;
@@ -583,14 +633,23 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
 
     // A modal dialog (file dialog, message box) owns the keyboard; app hotkeys would act on the window behind it.
     if (QApplication::activeModalWidget())
+    {
+        logFrameKey(k, "left to the modal dialog");
         return false;
+    }
     QWidget* focus = QApplication::focusWidget();
     // A widget mid-gesture (a node editor grab) owns every key until the gesture ends.
     if (focus && focus->property("keysCaptured").toBool())
+    {
+        logFrameKey(k, "captured by the focused widget");
         return false;
+    }
     // An open menu takes typing as a search (MenuSearch).
     if (MarkingMenu::active() || qobject_cast<QMenu*>(QApplication::activePopupWidget()))
+    {
+        logFrameKey(k, MarkingMenu::active() ? "left to the marking menu" : "left to the open menu");
         return false;
+    }
     int mods = int(k->modifiers()) & kModMask;
     std::optional<Binding> hoverFound = hoverTakesKey(focus, mods, k) ? lookup(k, focus, true) : std::nullopt;
     if (!hoverFound && textInputFocused(focus))
@@ -603,7 +662,10 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     if (listNavigationFocused(focus) && mods == 0 && isArrowKey(k->key()))
         return false;
     if (itemRenameFocused(focus, mods, k->key()))
+    {
+        logFrameKey(k, "left to the focused list");
         return false;
+    }
     if (mods == 0 && startsNumber(k->text()) && focus && focus->property("numericEntry").toBool())
         return false;
 
@@ -611,6 +673,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     const Binding* b = found ? &*found : nullptr;
     if (!b)
     {
+        logFrameKey(k, "found no binding");
         // Eats unbound letters so the view doesn't jump to the first item starting with one.
         bool typed = (mods & ~Qt::ShiftModifier) == 0 && !k->text().isEmpty() && k->text().front().isPrint() &&
                      k->key() != Qt::Key_Space;
@@ -623,9 +686,11 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     if (ViewportTool* tool = viewportTools::active();
         tool && tool->hotkey(*k, t.press.is_string() ? std::string_view(t.press.get_ref<const std::string&>()) : std::string_view()))
     {
+        logFrameKey(k, "taken by the viewport tool");
         viewportTools::requestRedraw();
         return true;
     }
+    logFrameKey(k, "runs", t.press.is_string() ? t.press.get<std::string>() : t.press.dump());
     if (t.hold.is_null() && t.release.is_null() && !t.hasButtons())
     {
         runFromKey(t.press);

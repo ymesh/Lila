@@ -477,7 +477,7 @@ public:
         mHolster = new QComboBox(setBox);
         for (int i = 0; i < int(HolsterSpot::Count); ++i)
             mHolster->addItem(holsterSpot(HolsterSpot(i)).label, i);
-        mHolster->setToolTip("Holster: where Holster puts it away the first time; then move the holster point it made");
+        mHolster->setToolTip("Where Holster puts it away the first time. After that, move the holster point it made");
         connect(mHolster, &QComboBox::activated, this, [this](int i) { setPropAttr("holsterSpot", mHolster->itemData(i).toInt()); });
         label(form, "Holster", row, setBox);
         form->addWidget(mHolster, row++, 1);
@@ -498,7 +498,7 @@ public:
         mShape = new QComboBox(setBox);
         for (const char* shapeName : {"Auto", "Blade", "Haft", "Pole", "Firearm", "Tube", "Plate", "Bow", "Other"})
             mShape->addItem(shapeName);
-        mShape->setToolTip("Shape: how Fit Points reads the mesh. Auto reads it from the mesh; pick one when it reads wrong, then Fit Points");
+        mShape->setToolTip("Shape: how Fit Points reads the mesh. Auto reads it from the mesh. If it reads wrong, pick one, then Fit Points");
         connect(mShape, &QComboBox::activated, this, [](int i) { setPropAttr("fitShape", i); });
         label(form, "Shape", row, setBox);
         form->addWidget(mShape, row++, 1);
@@ -643,7 +643,7 @@ public:
         uf->setHorizontalSpacing(8);
         uf->setVerticalSpacing(4);
         mBone = new QLineEdit(ueBox);
-        mBone->setToolTip("Bone: the bone of the character's skeletal mesh the prop attaches to. Empty: the hand holding it (hand_r)");
+        mBone->setToolTip("Bone: the bone of the character's skeletal mesh the prop attaches to. Leave empty for the hand holding it (hand_r)");
         label(uf, "Bone", 0, ueBox);
         uf->addWidget(mBone, 0, 1);
         mSocket = new QLineEdit(ueBox);
@@ -655,7 +655,7 @@ public:
         uf->addWidget(mIkBones, 2, 1);
         auto* setUp = new QToolButton(ueBox);
         setUp->setText("Set Up");
-        setUp->setToolTip("Set the prop up for Unreal with this bone and socket; the Unreal link makes the socket when it sends the prop");
+        setUp->setToolTip("Set the prop up for Unreal with this bone and socket. The Unreal link makes the socket when it sends the prop");
         connect(setUp, &QToolButton::clicked, this, [this] {
             Graph& g = Graph::current();
             const std::optional<Prop> p = current(g);
@@ -1183,7 +1183,7 @@ void registerPropUi(lila::ext::Context& ctx)
                            }});
 
     addHandoff(ctx, "puppeteer.prop.plant", "Plant", "puppeteerPropPlant", nullptr,
-               "Stand the held prop on its tip or base on the ground or a surface ahead from the current frame, leaning; the hands carry "
+               "Stand the held prop on its tip or base on the ground or a surface ahead from the current frame, leaning. The hands bring "
                "it down and let go.",
                "arrow-bar-to-down", {"plant", "stand", "stick in ground", "lean", "rest"});
     addHandoff(ctx, "puppeteer.prop.throw", "Throw", "puppeteerPropThrow", nullptr,
@@ -1201,7 +1201,7 @@ void registerPropUi(lila::ext::Context& ctx)
                    (void)p;
                    return true;
                },
-               "Catch the thrown prop where its arc meets a hand (the selected character's, else the thrower's); the hand reaches to take it.",
+               "Catch the thrown prop where its arc meets a hand (the selected character's, else the thrower's). The hand reaches to take it.",
                "hand-move", {"catch", "grab", "receive"});
     addHandoff(ctx, "puppeteer.prop.place", "Put On", "puppeteerPropPlace",
                [](Graph& g, const Prop& p, json& call) {
@@ -1217,7 +1217,7 @@ void registerPropUi(lila::ext::Context& ctx)
                    return true;
                },
                "Put the held prop on the other selected object from the current frame (on its top, or hung from a second selected "
-               "transform as a hook); it rides the object after.",
+               "transform as a hook). It moves with the object after.",
                "table", {"put down", "place", "set down", "table", "rack", "hook", "hang", "shelf"});
     addHandoff(ctx, "puppeteer.prop.take", "Take", "puppeteerPropHold",
                [](Graph&, const Prop&, json& call) {
@@ -1280,8 +1280,8 @@ void registerPropUi(lila::ext::Context& ctx)
               "Let go of the prop at the current frame: it stays in the world where it is and the hands open.", "hand-stop",
               {"release", "let go", "detach"});
     addAction(ctx, "puppeteer.prop.aim", "Aim", aimAction,
-              "Aim the held prop at the other selected object, or at a new target placed in front of the character, from the current frame; "
-              "the arms and body follow.",
+              "Aim the held prop at the other selected object, or at a new target placed in front of the character, from the current frame. "
+              "The arms and body follow.",
               "target-arrow", {"point at", "look at", "shoulder", "aim at"});
     addAction(ctx, "puppeteer.prop.aimOff", "Aim Off", aimOffAction, "Blend the prop's aim out from the current frame.", "target-off", {"stop aiming"});
     addAction(ctx, "puppeteer.prop.solve", "Solve Props",
@@ -1298,7 +1298,7 @@ void registerPropUi(lila::ext::Context& ctx)
                   if (const std::optional<Prop> p = current(g))
                       runCommand("puppeteerPropFit", {{"args", {g.path(p->root)}}});
               },
-              "Fit the prop's points to its shape again; points added or moved by hand stay.", "focus-centered", {"refit", "auto fit", "grip points"});
+              "Fit the prop's points to its shape again. Points added or moved by hand are kept.", "focus-centered", {"refit", "auto fit", "grip points"});
     addAction(ctx, "puppeteer.prop.addGrip", "Add Grip",
               [] {
                   Graph& g = Graph::current();
@@ -1315,8 +1315,8 @@ void registerPropUi(lila::ext::Context& ctx)
                        .label = "Set Up for Unreal",
                        .category = kCat,
                        .enabled = hasProp,
-                       .doc = "Attach the prop to the holding bone (hand_r) through a socket at the offset it is held at, for the Unreal link; "
-                              "optionally key the hand IK bones.",
+                       .doc = "Attach the prop to the holding bone (hand_r) through a socket at the offset it is held at, for the Unreal link. "
+                              "It can also key the hand IK bones.",
                        .command = "puppeteerPropUnreal",
                        .icon = "package-export",
                        .keywords = [] {

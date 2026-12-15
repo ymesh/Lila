@@ -174,6 +174,11 @@ struct QuadRemeshOptions
     /** -1 off, 0/1/2 for a mirror plane through the origin across x/y/z: the result is exactly symmetric. */
     int symmetryAxis = -1;
     /**
+     * Pick the mirror plane: the axis the mesh is symmetric across through its origin (x first), or none, when it is
+     * remeshed whole with a note. symmetryAxis is then ignored.
+     */
+    bool autoSymmetry = false;
+    /**
      * With symmetry, how far the faces beside the middle edge loop leave the source to fill a groove along
      * it (a sternum, a spine), which otherwise dents every row that crosses: 0 stays on the source.
      */
@@ -270,6 +275,8 @@ struct QuadRemeshResult
     int defects = 0;
     /** Where the result departs from what was asked and why, such as a face count kept outside countTolerance. */
     std::vector<std::string> notes;
+    /** The axis the result was mirrored across, -1 when it wasn't. */
+    int symmetryAxis = -1;
     std::string error;
     bool ok() const { return error.empty(); }
 };
@@ -373,6 +380,54 @@ struct BorderRun
  * corner comes back open, with that corner's point first and last.
  */
 LILA_SCENE_API BorderRun walkBorder(const geo::Mesh& mesh, Index edge, double maxTurnDegrees = 180.0);
+
+struct BorderMatchOptions
+{
+    /** How far a border point may move, as a fraction of its border edges' mean length. */
+    double reach = 0.5;
+    /** Edges of the target folded at least this far, degrees, count as its outline along with its open borders. */
+    double creaseAngle = 40.0;
+    /** Per point capacity; when given only these move. Optional. */
+    std::vector<uint8_t> active;
+};
+
+struct BorderMatch
+{
+    size_t points = 0;     // border points considered
+    size_t matched = 0;    // on the outline now, corners included
+    size_t corners = 0;    // on one of its corners
+    size_t outOfReach = 0; // no outline near enough
+    size_t refused = 0;    // moving would have folded or flattened a face
+};
+
+/**
+ * Moves the mesh's border points onto the outline of the target (its open borders and creases), the target's corners
+ * taking a point each first. Points stay where the outline is out of reach or a face would fold.
+ */
+LILA_SCENE_API BorderMatch matchBorder(geo::Mesh& mesh, const geo::Mesh& target, const BorderMatchOptions& opts = {});
+
+struct SurfaceFitOptions
+{
+    /** How far a point may move, as a fraction of its edges' mean length. */
+    double reach = 0.5;
+    int passes = 10;
+    /** Per point capacity; when given only these move. Optional. */
+    std::vector<uint8_t> active;
+};
+
+struct SurfaceFit
+{
+    size_t moved = 0;
+    /** RMS distance from places across the faces to the target. */
+    double gapBefore = 0.0, gapAfter = 0.0;
+};
+
+/**
+ * Slides the points inside the mesh along the target so its faces lie closer to it: onto ridges, corners and creases within
+ * reach, and wherever else the gap shrinks. Every move shrinks the gap around its point and folds no face. Border points
+ * stay. The target mesh must be the one bvh was built from.
+ */
+LILA_SCENE_API SurfaceFit fitToSurface(geo::Mesh& mesh, const geo::Mesh& target, const geo::MeshBvh& bvh, const SurfaceFitOptions& opts = {});
 
 // Retopo Draw
 

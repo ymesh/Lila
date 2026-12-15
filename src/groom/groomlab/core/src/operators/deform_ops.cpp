@@ -79,15 +79,14 @@ public:
             ParamSpec{"offset", 0.05, "Distance kept between strands and the surfaces", "length"}.soft(0, 0.5),
             ParamSpec{"maxDepth", 3.0, "Points deeper under a surface than this are not pushed", "length"}.soft(0, 10),
             ParamSpec{"softness", 0.0, "Length along the strand, before it meets the collider, over which it curves onto "
-                                       "it and then slides along it, its segments' lengths kept, instead of folding flat "
-                                       "where it touches (0: a hard push; the scalp's always is)", "length"}
+                                       "it. It then slides along it, with its segments' lengths kept, instead of folding flat "
+                                       "where it touches (0 is a hard push, as the scalp's always is)", "length"}
                 .atLeast(0)
                 .soft(0, 5),
             ParamSpec{"iterations", std::int64_t{2}, "Root-to-tip passes"}.range(1, 16).soft(1, 8).adv(),
-            ParamSpec{"method", std::string("field"), "field: each surface's signed distance field alone, made once and kept "
-                                                      "(fast, within a small fraction of the offset of exact; what the GPU "
-                                                      "preview runs); exact: the closest point on the mesh at every point "
-                                                      "(the CPU's alone)", "", {"field", "exact"}}
+            ParamSpec{"method", std::string("field"), "field: each surface's signed distance field alone, made once and kept. It is fast, within a small "
+                                                      "fraction of the offset of exact, and is what the GPU preview runs. exact: the closest point on the "
+                                                      "mesh at every point (the CPU's alone)", "", {"field", "exact"}}
                 .adv(),
         };
     }
@@ -210,7 +209,7 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             ParamSpec{"partsFrom", std::string("painted"),
-                      "Where the parts come from: painted: the lines drawn with the Part tool; auto: found where the "
+                      "Where the parts come from. painted uses the lines drawn with the Part tool. auto finds where the "
                       "hair it takes splits on the scalp, flowing away to both sides of a line (a parting combed into "
                       "the guides)",
                       "", {"painted", "auto"}},
@@ -289,9 +288,9 @@ private:
         if (!parts || parts->empty() || !scalp) {
             if (incremental) return false;  // the input handed on: the graph passes its changes on
             if (flow && scalp) {
-                ctx.note("no parts found: the hair it takes splits nowhere by splitAngle over minLength; the strands pass through");
+                ctx.note("no parts found: the hair it takes splits nowhere by splitAngle over minLength. The strands pass through");
             } else if (!flow && (!parts || parts->empty())) {
-                ctx.note("no parts drawn: draw some with the Part tool; the strands pass through");
+                ctx.note("no parts drawn, so the strands pass through. Draw some with the Part tool");
             }
             *result = in;
             remember(*result, flow, nullptr);
@@ -357,8 +356,8 @@ public:
         return {
             ParamSpec{"strength", 1.0, "How far strands bend under their weight (mappable): 0 none, 1 hanging, more heavier"}
                 .soft(0, 2),
-            ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space; or an expression "
-                                                             "giving a vector per strand: a painted one, vmap(\"name\") * 2 - 1)"}
+            ParamSpec{"direction", Vec3f{0.0f, -1.0f, 0.0f}, "Gravity's direction (world space, or an expression "
+                                                             "giving a vector per strand such as a painted one, vmap(\"name\") * 2 - 1)"}
                 .world()
                 .vectorExpr(),
             ParamSpec{"stiffness", 1.0, "Bend stiffness: how much strands resist bending, 0-1, times stiffnessProfile (1 "
@@ -452,13 +451,13 @@ public:
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"distance", 0.1, "How far each point moves, scene units (mappable, per point; negative: the other way)",
+            ParamSpec{"distance", 0.1, "How far each point moves, scene units (mappable, per point). Negative moves the other way",
                       "length"}
                 .soft(-1, 1),
             {"profile", Ramp{{0.0f, 0.0f}, {0.2f, 1.0f}, {1.0f, 1.0f}}, "Distance along the length, root to tip"},
-            {"along", std::string("normal"), "normal: along the scalp's normal at the root; direction: along `direction`", "",
+            {"along", std::string("normal"), "normal: along the scalp's normal at the root. direction: along `direction`", "",
              {"normal", "direction"}},
-            ParamSpec{"direction", Vec3f{0.0f, 1.0f, 0.0f}, "The way strands move (world space; unrooted strands too; or an "
+            ParamSpec{"direction", Vec3f{0.0f, 1.0f, 0.0f}, "The way strands move (world space, unrooted strands too, or an "
                                                             "expression giving a vector per strand)"}
                 .world()
                 .vectorExpr(),
@@ -560,7 +559,7 @@ void registerCollideOperator(OperatorRegistry& registry) {
 void registerGravityOperator(OperatorRegistry& registry) {
     registry.registerType(op::kGravity,
                           {"deform",
-                           "Bends strands from the root under their weight; stiff at the root (a Collide after it keeps them off the scalp).",
+                           "Bends strands from the root under their weight. They are stiff at the root (a Collide after it keeps them off the scalp).",
                            "weight droop sag fall"},
                           [] { return std::make_unique<GravityOp>(); });
 }

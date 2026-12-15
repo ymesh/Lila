@@ -395,7 +395,7 @@ private:
         case RangeHandle::End: return QString("Range end: frame %1\nDrag to resize").arg(frameOf(sel.end));
         case RangeHandle::FalloffBefore:
         case RangeHandle::FalloffAfter:
-            return QString("Falloff: %1 frames, %2\nDrag to set this side, Ctrl + drag both; right-click for the falloff type")
+            return QString("Falloff: %1 frames, %2\nDrag to set this side, Ctrl + drag both. Right-click for the falloff type")
                 .arg(h == RangeHandle::FalloffBefore ? sel.before() : sel.after())
                 .arg(shape.left(1).toUpper() + shape.mid(1));
         default: return {};

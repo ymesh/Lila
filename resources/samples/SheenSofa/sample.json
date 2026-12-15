@@ -1,6 +1,7 @@
 {
     "name": "Sheen Wood Leather Sofa",
     "description": "A wood and leather sofa with woven fabric cushions: sheen and specular fabric materials, tiling and atlas UVs, vertex colour.",
+    "category": "assets",
     "files": [
         {
             "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenWoodLeatherSofa/glTF-Binary/SheenWoodLeatherSofa.glb",

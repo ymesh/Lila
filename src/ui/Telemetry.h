@@ -19,12 +19,16 @@ class QWidget;
  *
  * Each GUI session is kept in <userDir>/telemetry/sessions/<pid>.json while it runs and becomes a session_end event
  * when Lila exits. A crash is sent by the crash watchdog as it happens, from crash-events/<pid>.json; a session left
- * behind otherwise (killed, or the watchdog couldn't send) becomes a crashed session_end at the next start. Events
+ * behind otherwise becomes a session_end at the next start, whose "ended" says whether the watchdog saw a crash, Windows
+ * was shutting down, or Lila was interrupted (killed, or the power went). Events
  * wait in queue.json and go out as one batch: at startup, every half hour, and on exit with a short wait. Sending
  * fails silently; an event is dropped after kMaxAttempts failed sends. Nothing is sent from lilabatch.
  *
- * Collected: version, OS, GPU, RAM and display count, locale, install channel, command counts (built-in commands by
- * name, others as a total), active minutes, crashes, Unreal link use, and the optional onboarding answers. Never file
+ * On first run nothing is collected until the setup dialog is finished. Test instances and uncommitted builds mark their
+ * install with $internal_or_test_user, which PostHog's test account filter drops.
+ *
+ * Collected: version, OS, GPU and driver, whether the path tracer built, RAM and display count, locale, install channel, command counts (built-in commands by
+ * name, others as a total), active minutes, how long until the window, first edit and first save, crashes, Unreal link use, and the optional onboarding answers. Never file
  * names, paths, scene content or usernames.
  */
 namespace lila::telemetry
@@ -85,6 +89,14 @@ struct Session
     std::map<std::string, int> sources; // "ui", "python", "mcp"
     int unrealCalls = 0;
     std::vector<std::string> unrealVersions;
+    std::string gpuDriver;  // name, version and shader compiler
+    std::string pathTracer; // "built", "failed", "blocked", or empty when not attempted
+    std::string version;    // the Lila that ran it, which may not be the one that reports it
+    std::string gpu;
+    std::string channel;
+    std::string ended;      // set before the end when it is known: "shutdown", or "crash" once the watchdog saw one
+    bool first = false;     // the install's first session
+    std::map<std::string, int64_t> timings; // "window_ms" from the process starting; "first_edit_s", "first_save_s" from the session's
 
     json toJson() const;
     static Session fromJson(const json& j);
@@ -93,9 +105,15 @@ struct Session
 /** A top-level command run: built-in ones by name, the rest as a count. */
 LILA_UI_API void countCommand(Session& s, std::string_view name, bool builtIn, std::string_view source);
 
+/** Keeps the first value given for a timing. */
+LILA_UI_API void markTiming(Session& s, std::string_view name, int64_t value);
+
 /** A PostHog capture event. */
 LILA_UI_API json makeEvent(std::string_view name, const std::string& distinctId, int64_t timeMs, json properties);
-LILA_UI_API json sessionEndEvent(const Session& s, const std::string& distinctId, bool crashed);
+/** `ended` is "exit", "shutdown", "crash" or "interrupted". A session always gets the same uuid, so PostHog counts it once. */
+LILA_UI_API json sessionEndEvent(const Session& s, const std::string& distinctId, std::string_view ended);
+/** How a session whose process is gone ended. */
+LILA_UI_API std::string staleEnd(const Session& s);
 
 /** The on-disk side, rooted at a folder so tests can use their own. */
 class LILA_UI_API Store
@@ -130,6 +148,15 @@ private:
 
 /** Starts collecting for this GUI session when enabled, and follows the pref from then on. */
 LILA_UI_API void start();
+/** Records how long Lila took to show its window; the first call counts. */
+LILA_UI_API void windowShown();
+/** Records the user turning the welcome screen off, with how long after installing; nothing when usage statistics are off. */
+LILA_UI_API void welcomeTurnedOff();
+/**
+ * An Apprentice event (lesson_offered, lesson_started, lesson_chapter_done, lesson_finished, lesson_setup_skipped) with its
+ * properties; nothing when usage statistics are off.
+ */
+LILA_UI_API void lessonEvent(std::string_view name, json properties);
 /** Ends the session on a clean exit and sends the queue, waiting up to a couple of seconds; what doesn't go stays queued. */
 LILA_UI_API void stop();
 /** Shows what is queued and what this session will send, as JSON. */

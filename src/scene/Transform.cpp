@@ -1,8 +1,10 @@
 #include "scene/Transform.h"
 
+#include "core/Log.h"
 #include "core/PrefStore.h"
 #include "scene/DisplayLayers.h"
 #include "scene/Graph.h"
+#include "scene/MathNodes.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/euler_angles.hpp>
@@ -24,6 +26,26 @@ glm::dmat4 axisRotation(int axis, double radians)
     return glm::rotate(glm::dmat4(1.0), radians, a);
 }
 } // namespace
+
+bool scaleAndRotation(const glm::dmat4& m, glm::dvec3& scale, glm::dquat& rotation)
+{
+    for (int c = 0; c < 4; ++c)
+        if (glm::any(glm::isnan(m[c])) || glm::any(glm::isinf(m[c])))
+            return false;
+    glm::dvec3 s, translation, skew;
+    glm::dquat r;
+    glm::dvec4 perspective;
+    // glm gives up on a flattened matrix without filling anything in.
+    if (!glm::decompose(m, s, r, translation, skew, perspective))
+    {
+        const mathnodes::Decomposed d = mathnodes::decompose(m);
+        s = d.scale;
+        r = glm::quat_cast(d.rotation);
+    }
+    scale = s;
+    rotation = r;
+    return true;
+}
 
 bool inheritVisibility() { return PrefStore::get().value<bool>("general", kInheritVisibilityPref, true); }
 
@@ -137,18 +159,25 @@ void Transform::splitLocal(const Node& n, glm::dmat4& before, glm::dmat4& after)
 
 void Transform::compute(const EvalContext&)
 {
-    glm::dmat4 local = localMatrix(*this);
-    setOutput(kMatrix, local);
-    setOutput(kWorldMatrix, as<glm::dmat4>(kParentMatrix) * local);
+    const glm::dmat4 local = localMatrix(*this);
+    const glm::dmat4 world = as<glm::dmat4>(kParentMatrix) * local;
+    // A shape's transform runs again in its full compute while its children may be reading it: equal values aren't rewritten.
+    if (as<glm::dmat4>(kMatrix) != local)
+        setOutput(kMatrix, local);
+    if (as<glm::dmat4>(kWorldMatrix) != world)
+        setOutput(kWorldMatrix, world);
 }
 
 void Transform::setLocalMatrix(Graph& g, NodeId id, const glm::dmat4& m)
 {
     Node* n = g.node(id);
-    glm::dvec3 scale, translation, skew;
+    glm::dvec3 scale;
     glm::dquat orientation;
-    glm::dvec4 perspective;
-    glm::decompose(m, scale, orientation, translation, skew, perspective);
+    if (!scaleAndRotation(m, scale, orientation))
+    {
+        log::warn("{} keeps its own transform values: a parent scaled to zero leaves none that hold it in place", n->name());
+        return;
+    }
     auto order = RotateOrder(n->as<int64_t>(kRotateOrder));
     const auto* t = dynamic_cast<const Transform*>(n);
     glm::dmat3 pre = t ? glm::dmat3(t->preRotation()) : glm::dmat3(1.0);
@@ -195,12 +224,12 @@ NodeType Transform::makeType()
          .enumNames = {kOrderNames, kOrderNames + 6}, .doc = "Euler order, first-applied axis first."},
         unkeyable(vec3("rotatePivot", "rp", glm::dvec3(0.0), "Rotation pivot in local space.")),
         unkeyable(vec3("scalePivot", "sp", glm::dvec3(0.0), "Scale pivot in local space.")),
-        unkeyable(vec3("rotatePivotTranslate", "rpt", glm::dvec3(0.0), "Compensates rotatePivot moves so the object stays put.")),
-        unkeyable(vec3("scalePivotTranslate", "spt", glm::dvec3(0.0), "Compensates scalePivot moves so the object stays put.")),
+        unkeyable(vec3("rotatePivotTranslate", "rpt", glm::dvec3(0.0), "Compensates rotatePivot moves so the object doesn't move.")),
+        unkeyable(vec3("scalePivotTranslate", "spt", glm::dvec3(0.0), "Compensates scalePivot moves so the object doesn't move.")),
         {.name = "visibility", .shortName = "v", .type = PlugType::Bool, .defaultValue = true,
          .flags = AttrInput | AttrStorable | AttrKeyable},
         {.name = "parentMatrix", .shortName = "pm", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0),
-         .flags = AttrHidden, .doc = "World matrix of the frame translate, rotate and scale live in: the parent's, or the active space's."},
+         .flags = AttrHidden, .doc = "World matrix of the frame that translate, rotate and scale are in. It is the parent's, or the active space's."},
         {.name = "matrix", .shortName = "m", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0),
          .flags = AttrOutput, .doc = "Local matrix."},
         {.name = "worldMatrix", .shortName = "wm", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0),
@@ -215,17 +244,33 @@ NodeType Transform::makeType()
         rotationInterpolationAttr(0),
         {.name = "space", .shortName = "spc", .type = PlugType::Enum, .defaultValue = int64_t(0),
          .flags = AttrInput | AttrStorable | AttrKeyable | AttrHidden | AttrResetOnDisconnect,
-         .doc = "The active space (addSpace): translate, rotate and scale are read in its frame. 0 is the parent. Keyed "
-                "stepped; shown in the channel box only on nodes with spaces."},
+         .doc = "The active space (addSpace). Translate, rotate and scale are read in its frame. 0 is the parent. It is keyed "
+                "stepped and shown in the channel box only on nodes with spaces."},
         {.name = "spaceFrames", .shortName = "spf", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrHidden,
          .doc = "Every space's world frame, from the node's spaceSwitch."},
         {.name = "linkId", .shortName = "lid", .type = PlugType::String, .defaultValue = std::string(),
          .flags = AttrInput | AttrStorable | AttrHidden | AttrUnique,
-         .doc = "Identity Unreal placements are matched by, given on the first send. Saved with the scene; duplicates don't inherit it."},
+         .doc = "Identity Unreal placements are matched by, given on the first send. Saved with the scene. Duplicates don't inherit it."},
         {.name = "offsetParentMatrix", .shortName = "opm", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0),
          .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Maya's offset parent matrix: a frame between the parent and translate, rotate and scale, so parentMatrix is the "
                 "parent's world matrix times it."},
+        {.name = "selectLock", .shortName = "slk", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
+         .enumNames = {"off", "hierarchy", "object"},
+         .doc = "Keeps the object from being picked in the viewport. hierarchy locks its children too, object only itself. "
+                "The outliner and scripts can still select it."},
+        {.name = "template", .shortName = "tmp", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Draws the object and its children as a grey wireframe that can't be picked in the viewport."},
+        {.name = "boundingBoxDisplay", .shortName = "bbd", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Draws the meshes here and under it as their bounding boxes in the viewport. Renders draw them in full."},
+        {.name = "castsShadows", .shortName = "csh", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Off: the meshes here and under it cast no shadows in Lila's viewport and renders."},
+        {.name = "receiveShadows", .shortName = "rcsh", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Off: no shadows fall on the meshes here and under it in Lila's viewport and renders."},
+        {.name = "renderable", .shortName = "rnd", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "Off: the meshes here and under it are left out of renders. The viewport still shows them."},
+        {.name = "alwaysInTimelapse", .shortName = "ait", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
+         .doc = "Timelapse renders show this object and its children as they are now for the whole video, such as a backdrop."},
     };
     t.create = [] { return std::make_unique<Transform>(); };
     return t;

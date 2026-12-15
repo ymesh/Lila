@@ -1,7 +1,7 @@
 {
   "texturing": {"menus": ["Texture"]},
   "rendering": {"menus": ["Render"]},
-  "plating": {"extensions": ["Plating"], "menus": ["Mesh/Plating"], "actions": ["layout."]},
+  "panels": {"extensions": ["Panels"], "menus": ["Mesh/Panels"], "actions": ["layout."]},
   "grooms": {"menus": ["Curves/Groom"], "actions": ["groom."]},
   "tailor": {"extensions": ["Tailor"]},
   "deformers": {"menus": ["Deform"], "actions": ["deform."]},

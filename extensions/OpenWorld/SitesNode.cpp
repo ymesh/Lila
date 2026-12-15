@@ -455,12 +455,12 @@ lila::gn::NodeDecl siteDecl()
         .type = "SiteKit",
         .label = "Site Kit",
         .category = "Open World",
-        .doc = "A site kit laid out on the ground: a cargo port, cruise terminal, cemetery, airstrip, farm, village, compound, private island "
-               "or lighthouse from its spec (siteCreate writes it). Buildings come out as greybox massing of their envelopes (siteEnvelopes "
-               "lists them for a building generator); every other part is an instance published as a typed slot with a stable id under "
-               "the site's owner id, so slot rules and overrides swap them. Ground is the terrain the parts stand on.",
+        .doc = "A site kit laid out on the ground from its spec (siteCreate writes it). Kits are cargo port, cruise terminal, cemetery, "
+               "airstrip, farm, village, compound, private island and lighthouse. Buildings come out as greybox massing of their envelopes "
+               "(siteEnvelopes lists them for a building generator). Every other part is an instance published as a typed slot with a "
+               "stable id under the site's owner id, so slot rules and overrides swap them. Ground is the terrain the parts stand on.",
         .sockets = {.inputs = {{.id = "spec", .type = Socket::String, .defaultValue = "{}", .doc = "The site spec, JSON.", .editor = "multiline"},
-                               {.id = "ground", .type = Socket::Geometry, .doc = "The terrain, world space; none stands the site at height 0."},
+                               {.id = "ground", .type = Socket::Geometry, .doc = "The terrain, in world space. With none, the site stands at height 0."},
                                {.id = "massing", .type = Socket::Bool, .defaultValue = true, .doc = "Draw the buildings' envelopes as greybox massing."}},
                     .outputs = {{.id = "geometry", .type = Socket::Geometry}}},
         .exec =
@@ -513,7 +513,20 @@ lila::gn::NodeDecl siteDecl()
                 for (const SlotOut& s : L->slots)
                 {
                     const P2 w = toWorld(spec, s.at);
-                    const double base = s.level == Level::Water ? spec.waterLevel : s.level == Level::Site ? ev.originHeight : groundAt(w);
+                    double base = s.level == Level::Water ? spec.waterLevel : s.level == Level::Site ? ev.originHeight : groundAt(w);
+                    // A structure as big as a garage stands on the highest ground under its corners, so its floor never sinks
+                    // into a slope; its model's foundation reaches down to the low side.
+                    if (s.level == Level::Ground)
+                        if (const lila::slots::SlotType* t = lila::slots::resolveType(s.type); t && std::max(t->footprint.x, t->footprint.z) >= 250.0)
+                        {
+                            const double cs = std::cos(h + s.heading), sn = std::sin(h + s.heading);
+                            for (const double fx : {-0.5, 0.5})
+                                for (const double fz : {-0.5, 0.5})
+                                {
+                                    const double lx = fx * t->footprint.x * s.scale.x, lz = fz * t->footprint.z * s.scale.z;
+                                    base = std::max(base, groundAt(w + P2(lx * cs + lz * sn, -lx * sn + lz * cs)));
+                                }
+                        }
                     glm::dmat4 m = glm::translate(glm::dmat4(1.0), glm::dvec3(w.x, base + s.y, w.y));
                     m = glm::rotate(m, h + s.heading, glm::dvec3(0.0, 1.0, 0.0));
                     m = glm::scale(m, s.scale);

@@ -177,6 +177,38 @@ TEST_CASE("tex: the scheduler fuses chains and buffers fan-out, heavy taps, Buff
         for (const Pass& pass : p.passes)
             CHECK(pass.cost <= 400.0);
     }
+    SUBCASE("the node budget splits long chains")
+    {
+        Graph g = Graph::makeMaterial("Set");
+        add(g, "Noise", "perlin", {{"scale", 4}});
+        std::string prev = "Noise";
+        for (int i = 0; i < 16; ++i)
+        {
+            const std::string n = "Lv" + std::to_string(i);
+            add(g, n, "levels", {{"gamma", i % 2 ? 1.1 : 0.9}});
+            link(g, prev + ".out", n + ".input");
+            prev = n;
+        }
+        link(g, prev + ".out", "Output.baseColor");
+        PlanRequest r;
+        r.width = r.height = 16;
+        r.outputs = {{"out", "Output", "baseColor", PortType::Color, {}}};
+        r.passNodeBudget = 1000;
+        Plan whole = buildPlan(g, r);
+        REQUIRE(whole.error.empty());
+        CHECK(whole.passes.size() == 1);
+        r.passNodeBudget = 5;
+        Plan split = buildPlan(g, r);
+        REQUIRE(split.error.empty());
+        CHECK(split.passes.size() >= 3);
+        for (const Pass& pass : split.passes)
+        {
+            size_t nodes = 0;
+            for (size_t at = 0; (at = pass.source.find("// node ", at)) != std::string::npos; ++at)
+                ++nodes;
+            CHECK(nodes <= 5);
+        }
+    }
 }
 
 TEST_CASE("tex: plan errors name the problem")

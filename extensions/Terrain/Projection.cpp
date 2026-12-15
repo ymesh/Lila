@@ -436,10 +436,10 @@ Heightfield demToTerrain(Dem d, const DemOptions& o, ProjectionKind kind, int zo
     {
         g = georefOf(d);
         if (kind == ProjectionKind::Enu && !d.geographic)
-            throw std::runtime_error("the data is projected already; enu takes data in degrees (use local)");
+            throw std::runtime_error("the data is projected already, and enu takes data in degrees (use local)");
         if (kind == ProjectionKind::Utm && !d.geographic && (g.kind != ProjectionKind::Utm || (zone > 0 && zone != g.zone)))
             throw std::runtime_error(g.kind == ProjectionKind::Utm ? "the data is in UTM zone " + std::to_string(g.zone) + " already"
-                                                                   : "the data is projected (EPSG " + std::to_string(d.epsg) + "), not in degrees; use local");
+                                                                   : "the data is projected (EPSG " + std::to_string(d.epsg) + "), not in degrees. Use local");
     }
     if (fill)
         fillVoids(d);

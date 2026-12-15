@@ -9,6 +9,7 @@ vcpkg_from_github(
         build-tools.patch
         fix-vendor-versions.patch
         downgrade-capstone-5.patch # tracy wants capstone-6-alpha but vcpkg ships the most recent production capstone, 5.0.9 as of 2026-09-07
+        deferred-timer-calibration.patch # the client calibrates its timer when a capture connects, not with a 200 ms sleep at load
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

@@ -359,13 +359,14 @@ gn::NodeDecl damageDecl()
         .type = "DamagePieces",
         .label = "Damage Pieces",
         .category = "Destruction",
-        .doc = "Damages fractured pieces without simulating a break: cracked leaves every piece standing with a visible crack "
-               "between neighbours and some slipped out of place; missing takes out the pieces around the impact; chipped takes "
-               "small pieces off edges and corners; collapsed frees the pieces around the impact and lets everything settle under "
-               "gravity, so what lost its support falls. The same inputs always give the same result.",
+        .doc = "Damages fractured pieces without simulating a break. cracked leaves the pieces standing with a "
+               "visible crack between neighbours and some slipped out of place. missing takes out the pieces around "
+               "the impact. chipped takes small pieces off edges and corners. collapsed frees the pieces around the "
+               "impact and lets everything settle under gravity, so what lost its support falls. The same inputs "
+               "always give the same result.",
         .props = {{.id = "mode", .options = {"cracked", "missing", "chipped", "collapsed"}, .defaultValue = "cracked", .doc = "What kind of damage."}},
         .sockets = {.inputs = {geometrySocket("pieces", "Pieces, as instances (from Fracture)."), geometrySocket("links", "Links between them (from Fracture or Anchor Pieces)."),
-                               geometrySocket("colliders", "Collapsed: things the pieces land on besides the ground."),
+                               geometrySocket("colliders", "Collapsed: what the pieces can hit besides the ground."),
                                input("amount", Socket::Float, 0.3, "How much is damaged, 0 to 1.", 0.0, 1.0),
                                input("impact", Socket::Vector, vector3(0, 0, 0), "Where the damage centres, cm (missing, collapsed)."),
                                input("seed", Socket::Int, 1, "Another seed gives another result."),
@@ -375,7 +376,7 @@ gn::NodeDecl damageDecl()
                                input("gravity", Socket::Vector, vector3(0, -981, 0), "Collapsed: cm/s2."),
                                input("ground", Socket::Bool, true, "Collapsed: a floor at Ground Height."),
                                input("groundHeight", Socket::Float, 0.0, "Collapsed: cm."),
-                               input("strength", Socket::Float, 1.0, "Collapsed: multiplies the links' strength; lower brings more down.", 0.0),
+                               input("strength", Socket::Float, 1.0, "Collapsed: multiplies the links' strength. Lower brings more down.", 0.0),
                                input("density", Socket::Float, 2400.0, "Collapsed: kg/m3.", 1.0),
                                input("seconds", Socket::Float, 6.0, "Collapsed: longest it settles for, s.", 0.5, 60.0)},
                     .outputs = {geometrySocket("pieces", "The damaged pieces."), geometrySocket("links", "The links still holding."),
@@ -618,22 +619,22 @@ gn::NodeDecl debrisDecl()
         .type = "DebrisFromEvents",
         .label = "Debris From Events",
         .category = "Destruction",
-        .doc = "Small chunks and dust where things broke: each event point (a Rigid Body Solver's breaks) throws off chunks, "
-               "more for harder breaks, that settle on the ground and on the pieces, ready to keep as level dressing; dust comes "
-               "out as points (size, velocity, frame) for Niagara. Chunks share a few rock shapes, so they stay light. Without "
+        .doc = "Makes small chunks and dust where things broke. Each event point (a Rigid Body Solver's breaks) throws off chunks, "
+               "with more for harder breaks. They settle on the ground and on the pieces, and you can use them as level dressing. "
+               "Dust comes out as points (size, velocity, frame) for Niagara. Chunks share a few rock shapes, so they are light. Without "
                "Settle they come out flying, with velocity, for another Rigid Body Solver.",
         .sockets = {.inputs = {geometrySocket("events", "Where things broke: points, with impulse and frame attributes when they have them."),
-                               geometrySocket("colliders", "What chunks land on and take their inside material from: the pieces, or a mesh."),
+                               geometrySocket("colliders", "The pieces or a mesh that chunks settle on and take their inside material from."),
                                input("amount", Socket::Float, 4.0, "Chunks per break, on average.", 0.0, 1000.0),
                                input("size", Socket::Float, 8.0, "Typical chunk size, cm.", 0.1),
-                               input("sizeVariation", Socket::Float, 0.5, "0 makes every chunk the same size; 1 from nothing to twice it.", 0.0, 1.0),
+                               input("sizeVariation", Socket::Float, 0.5, "0 makes every chunk the same size. 1 from nothing to twice it.", 0.0, 1.0),
                                input("spread", Socket::Float, 300.0, "How fast chunks fly off, cm/s.", 0.0),
                                input("dust", Socket::Int, 20, "Dust points per break.", 0, 10000), input("seed", Socket::Int, 1, "Another seed gives another scatter."),
                                input("settle", Socket::Bool, true, "Let the chunks fall and come to rest."),
                                input("gravity", Socket::Vector, vector3(0, -981, 0), "cm/s2."), input("ground", Socket::Bool, true, "A floor at Ground Height."),
                                input("groundHeight", Socket::Float, 0.0, "cm."), input("density", Socket::Float, 2400.0, "kg/m3.", 1.0),
                                input("seconds", Socket::Float, 6.0, "Longest the chunks settle for, s.", 0.5, 60.0),
-                               input("material", Socket::String, "", "Material of the chunks; empty takes the pieces' inside material.")},
+                               input("material", Socket::String, "", "Material of the chunks. Leave empty for the pieces' inside material.")},
                     .outputs = {geometrySocket("debris", "The chunks, as instances of a few shared shapes."), geometrySocket("dust", "Dust points for Niagara.")}},
         .exec = debrisFromEvents,
     };

@@ -798,7 +798,7 @@ void registerHistoryTypes()
                                   fAttr("radius", 5.0, "Circle radius, cm.", 0.0), iAttr("sides", 8, "Circle sides.", 3),
                                   fAttr("width", 10.0, "Rectangle width, cm.", 0.0), fAttr("height", 5.0, "Rectangle height, cm.", 0.0),
                                   bAttr("alignProfile", true,
-                                        "Turn a profile curve to face along the path and centre it on the path start; off sweeps it from where it lies."),
+                                        "Turn a profile curve to face along the path and centre it on the path start. Off sweeps it from where it lies."),
                                   fAttr("twist", 0.0, "Twist from start to end, degrees."), fAttr("scaleStart", 1.0, "Profile scale at the start.", 0.0),
                                   fAttr("scaleEnd", 1.0, "Profile scale at the end.", 0.0),
                                   eAttr("startCap", {"none", "ngon", "grid", "round"}, 0, "Close the start: one face, a quad grid, or a rounded dome."),
@@ -808,14 +808,14 @@ void registerHistoryTypes()
                                         "How the profile turns along the path: rotation minimising (no twist), toward the up vector, or Frenet."),
                                   vAttr("upVector", D3(0, 1, 0), "Up for fixedUp frames, and the start orientation of others."),
                                   bAttr("miter", true, "At corners, set the profile in the bisector plane so walls keep their width."),
-                                  fAttr("splitEvery", 0.0, "Split the body into parts (own UV island and part id) every this many cm; 0 is none.", 0.0),
+                                  fAttr("splitEvery", 0.0, "Split the body into parts (own UV island and part id) every this many cm. 0 is none.", 0.0),
                                   bAttr("flip", false, "Flip the faces.")};
     for (AttrDef& a : stripUvAttrs({}, true))
         sweep.push_back(std::move(a));
     for (AttrDef& a : tessAttrs(2))
         sweep.push_back(a);
     sweep.push_back(meshOut());
-    registerOp("curveSweep", "route", "Sweeps a profile (a curve, circle or rectangle) along path curves into quads, with twist, scale, caps and UVs.",
+    registerOp("curveSweep", "route", "Sweeps a profile (a curve, circle or rectangle) along path curves into quads. It has twist, scale, caps and UVs.",
                sweep, sweepRun);
 
     std::vector<AttrDef> rev = {dataIn("profile", "Profile curves, world space."), vAttr("axisOrigin", D3(0.0), "A point on the axis."),
@@ -823,11 +823,11 @@ void registerHistoryTypes()
                                 fAttr("endSweep", 360.0, "End angle, degrees."), iAttr("sections", 16, "Segments around the axis.", 1),
                                 bAttr("caps", true, "Close the ends of a partial sweep of a closed profile."), bAttr("flip", false, "Flip the faces."),
                                 AttrDef{.name = "material", .type = PlugType::String, .defaultValue = std::string(), .flags = kIn,
-                                        .doc = "The material every face uses, by name; empty is the default."}};
+                                        .doc = "The material every face uses, by name. Empty is the default."}};
     for (AttrDef& a : tessAttrs(1))
         rev.push_back(a);
     rev.push_back(meshOut());
-    registerOp("curveRevolve", "rotate-360", "Revolves profile curves around an axis into quads; points on the axis become poles.", rev, [](const Node& n) {
+    registerOp("curveRevolve", "rotate-360", "Revolves profile curves around an axis into quads. Points on the axis become poles.", rev, [](const Node& n) {
         return revolveRun(n);
     });
 
@@ -835,7 +835,7 @@ void registerHistoryTypes()
     lo.push_back(dataArray("sections", "Section curves, world space, lofted in element order.", "section"));
     lo.push_back(dataIn("rail0", "First rail: in-between sections follow it.", false));
     lo.push_back(dataIn("rail1", "Second rail: sections also scale and turn to meet it.", false));
-    for (AttrDef a : {iAttr("samples", 0, "Points across each section; 0 matches the sections, corners lined up."),
+    for (AttrDef a : {iAttr("samples", 0, "Points across each section. 0 matches the sections, corners lined up."),
                       iAttr("spansBetween", 1, "Segments between consecutive sections.", 1), bAttr("smooth", true, "Curve through the sections rather than straight."),
                       bAttr("closeLoft", false, "Join the last section back to the first."), bAttr("caps", false, "Cap the ends of closed sections."),
                       bAttr("autoAlign", true, "Line closed sections up by turning and reversing them."), bAttr("flip", false, "Flip the faces.")})
@@ -856,12 +856,12 @@ void registerHistoryTypes()
     registerOp("filletCurve", "vector-bezier-arc", "Rounds, chamfers or blends curve corners.",
                {curveIn(), eAttr("mode", {"arc", "chamfer", "g2"}, 0, "Circular arc, straight cut, or a curvature-continuous blend."),
                 fAttr("radius", 1.0, "Radius for corners without their own, cm.", 0.0), bAttr("perPoint", true, "Use each point's cornerRadius where set."),
-                bAttr("exactArcs", true, "Exact rational arcs; off keeps Beziers Bezier with cubic arcs."), curveOut()},
+                bAttr("exactArcs", true, "Exact rational arcs. Off keeps Beziers Bezier with cubic arcs."), curveOut()},
                filletRun);
     registerOp("offsetCurve", "ripple", "Offsets curves within their plane, trimming the loops it makes.",
-               {curveIn(), fAttr("distance", 1.0, "cm; positive is outward (closed) or to the left (open)."),
+               {curveIn(), fAttr("distance", 1.0, "cm. Positive is outward (closed) or to the left (open)."),
                 eAttr("join", {"round", "miter", "square"}, 0, "How corners on the outside join."), fAttr("miterLimit", 4.0, "Longest miter, in distances.", 1.0),
-                vAttr("normal", D3(0.0), "Offset plane normal; zero uses the curve's own plane."), fAttr("tolerance", 0.01, "Fitting tolerance, cm.", 1e-5),
+                vAttr("normal", D3(0.0), "Offset plane normal. Zero uses the curve's own plane."), fAttr("tolerance", 0.01, "Fitting tolerance, cm.", 1e-5),
                 curveOut()},
                offsetRun);
     registerOp("rebuildCurve", "refresh", "Rebuilds curves with an even parameterisation and a given span count, keeping corners.",
@@ -874,12 +874,12 @@ void registerHistoryTypes()
                rebuildRun);
     registerOp("fitCurve", "scribble", "Refits curves as Beziers with as few points as the tolerance allows, corners kept.",
                {curveIn(), fAttr("tolerance", 0.05, "Largest distance from the original, cm.", 1e-5), curveOut()}, fitRun);
-    registerOp("projectCurve", "arrow-bar-to-down", "Projects curves onto a mesh, along a direction or to the closest point, kept live.",
+    registerOp("projectCurve", "arrow-bar-to-down", "Projects curves onto a mesh, along a direction or to the closest point. The projection is live.",
                {curveIn(),
                 {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden, .doc = "The surface."},
                 {.name = "meshMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden,
                  .doc = "The surface's world matrix."},
-                vAttr("direction", D3(0.0), "Projection direction; zero projects to the closest surface point."),
+                vAttr("direction", D3(0.0), "Projection direction. Zero projects to the closest surface point."),
                 fAttr("offset", 0.0, "Lift off the surface, cm."), fAttr("tolerance", 0.01, "Sampling and fitting tolerance, cm.", 1e-5), curveOut()},
                projectRun);
 }
@@ -959,7 +959,8 @@ void registerTypes()
     t.icon = "vector-spline";
     t.base = types::find("transform");
     t.dag = true;
-    t.doc = "A curve: poly, Bezier or NURBS splines. Sweep, revolve and loft it into meshes; edit its points and handles in vertex mode.";
+    t.shapeAfterTransform = true;
+    t.doc = "A curve of poly, Bezier or NURBS splines. Sweep, revolve and loft it into meshes. Edit its points and handles in vertex mode.";
     t.ownAttrs = {
         dataIn("create", "The splines, object space, or the output of a curve history node."),
         dataOut("local", "The splines, object space."),

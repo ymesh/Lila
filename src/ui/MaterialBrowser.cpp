@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "geo/Mesh.h"
 #include "ops/Command.h"
+#include "ops/Undo.h"
 #include "render/Renderer.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
@@ -44,9 +45,11 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <cctype>
 #include <deque>
 #include <format>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace lila::ui
@@ -161,6 +164,45 @@ bool dropMaterial(const QMimeData& mime, const viewportHooks::DropTarget& target
     }
     runUi("applyLibraryMaterial", call);
     return true;
+}
+
+/**
+ * The selection gets an instance of the library material. Its parent is the scene's material of that library material's
+ * name, made from the library when the scene has none, so every instance made here shares one parent.
+ */
+void createInstance(const std::string& id)
+{
+    scene::Graph& g = scene::Graph::current();
+    json objects = json::array();
+    for (scene::NodeId n : g.selection())
+        if (g.node(n)->type().isA("mesh"))
+            objects.push_back(g.node(n)->path());
+    const std::optional<library::Entry> entry = library::find(id);
+    if (objects.empty() || !entry)
+    {
+        log::warn("Create Material Instance: select the meshes to put it on");
+        return;
+    }
+    std::string parent = "M_";
+    for (char c : entry->meta.name)
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_')
+            parent += c;
+    UndoChunk chunk("Create Material Instance");
+    if (!scene::materials::find(g, parent))
+    {
+        json call = applyCall(id, objects);
+        call["slot"] = parent;
+        if (runUi("applyLibraryMaterial", call).is_null())
+            return;
+    }
+    const json name = runUi("createMaterialInstance", {{"args", json::array({parent})}});
+    if (!name.is_string())
+        return;
+    json assign = {{"args", json::array({name})}};
+    if (scene::components::mode() != scene::ComponentMode::Face)
+        for (const json& o : objects)
+            assign["args"].push_back(o);
+    runUi("assignMaterial", assign);
 }
 
 void logLint(const std::string& target, const json& r)
@@ -347,6 +389,8 @@ struct MaterialBrowser::Impl
         const std::string id = it->data(kMaterialIdRole).toString().toStdString();
         QMenu menu(list);
         menu.addAction(icon("check"), "Apply to Selection", [this] { self->applySelected(); });
+        menu.addAction(icon("copy-plus"), "Create Material Instance", [id] { createInstance(id); })
+            ->setEnabled(actions::hasSelection());
         const std::string set = currentTextureSet();
         if (ops::find("texAddLayer") && !set.empty())
             menu.addAction(icon("stack-2"), qs("Add as Layer to " + set), [id, set] {
@@ -542,8 +586,8 @@ void registerMaterialBrowserUi()
                           }
                           logLint(set, runUi("materialLint", {{"args", {set}}}));
                       },
-                  .doc = "Check the current texture set's values against physical ranges: albedo, metal reflectance, binary metallic, "
-                         "roughness, normals, height and tile seams. Problems go to the output.",
+                  .doc = "Check the current texture set's values against physical ranges (albedo, metal reflectance, binary metallic, "
+                         "roughness, normals, height, tile seams). Problems go to the output.",
                   .python = "materialLint(\"RockTex\")"});
     actions::add({.id = "material.lintFix",
                   .label = "Fix Material Values",

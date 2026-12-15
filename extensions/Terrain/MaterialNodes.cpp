@@ -106,7 +106,7 @@ gn::NodeDecl biomesDecl()
         .category = kSurfaceCategory,
         .doc = "Climate and biomes over the heightfield. Writes temperature (0 to 1 over -30 to 40 C: colder with height, warmer "
                "on slopes facing the sun), moisture (rain, less in the lee of ranges, more on windward slopes and where water "
-               "gathers) and biome_<name> per biome, the biome weights summing to 1 everywhere. Biomes fit by temperature (C), "
+               "gathers) and biome_<name> per biome. The biome weights sum to 1 everywhere. Biomes fit by temperature (C), "
                "moisture, height and slope, or follow a painted mask or an imported landcover mask. terrainBiomes writes the spec.",
         .props = {surfaceProp("biomes", "", "The spec, JSON: {climate, biomes: [{name, when, paint}], sharpness, landcover}; empty uses the defaults.")},
         .sockets = {.inputs = {surfaceGeo("heightfield")}, .outputs = {surfaceGeo("heightfield")}},
@@ -138,14 +138,14 @@ gn::NodeDecl layersDecl()
         .type = "TerrainLayers",
         .label = "Terrain Layers",
         .category = kSurfaceCategory,
-        .doc = "Material layers over the heightfield from rules: each layer (grass, rock, dirt, sand, snow, gravel, road, riverbed "
-               "or your own) lies where its ranges over masks and derived fields hold (height, slope, aspect, curvature, nearCliff, "
-               "flow, wear, deposit, wet, temperature, moisture, any painted mask) and in the biomes it names, with noise to break "
-               "up its edges. Writes layer_<name> per layer; the first layer is the base and the weights sum to 1 everywhere. "
+        .doc = "Material layers over the heightfield from rules. Each layer (grass, rock, dirt, sand, snow, gravel, road, riverbed "
+               "or your own) goes where its ranges over masks and derived fields match, in the biomes it names. Ranges can use "
+               "height, slope, aspect, curvature, nearCliff, flow, wear, deposit, wet, temperature, moisture or any painted mask. "
+               "Noise breaks up its edges. Writes layer_<name> per layer. The first layer is the base and the weights sum to 1 everywhere. "
                "Put it last, after erosion and stamps. terrainMaterialRules writes the rules.",
-        .props = {surfaceProp("rules", "", "The rules, JSON: {seed, layers: [{name, material, color, when, noise, ...}]}, bottom first; empty uses the defaults.")},
+        .props = {surfaceProp("rules", "", "The rules, JSON: {seed, layers: [{name, material, color, when, noise, ...}]}, bottom first. Empty uses the defaults.")},
         .sockets = {.inputs = {surfaceGeo("heightfield"), surfaceIn("seed", LayerSocket::Int, 0, "Moves the edge noise."),
-                               surfaceIn("material", LayerSocket::String, "", "Material the terrain's mesh is drawn with; terrainMaterialPreview sets it.")},
+                               surfaceIn("material", LayerSocket::String, "", "Material the terrain's mesh is drawn with. terrainMaterialPreview sets it.")},
                     .outputs = {surfaceGeo("heightfield")}},
         .exec =
             [](ExecContext& c) {
@@ -213,10 +213,10 @@ gn::NodeDecl coverDecl()
         .type = "TerrainGroundCover",
         .label = "Terrain Ground Cover",
         .category = kSurfaceCategory,
-        .doc = "Scatters items over a terrain by rules: each rule's items go where its ranges, biomes and layers fit, as densely "
+        .doc = "Scatters items over a terrain by rules. Each rule's items go where its ranges, biomes and layers fit, as densely "
                "as it asks, kept clear of each other by their footprints (the item's size across, or the rule's footprint). The "
                "terrain comes from the Object Info node named in terrain, each item from the Object Info node Item_<name>. "
-               "Outputs instances with rule, item, fit, random, cellX and cellZ attributes, ready for Settle Instances and for "
+               "Outputs instances with rule, item, fit, random, cellX and cellZ attributes. They work with Settle Instances and "
                "unrealPlaceInstances (HISM). terrainGroundCover builds the group.",
         .props = {surfaceProp("rules", "", "The rules, JSON: {seed, maxCount, rules: [{name, items, density, footprint, when, scale, align, turn, sink, solid}]}."),
                   surfaceProp("terrain", "Terrain", "The Object Info node reading the terrain.", "")},
@@ -333,6 +333,8 @@ gn::NodeDecl coverDecl()
                                {{"rules", rules}, {"count", kept.size()}, {"thinned", res.thinned}, {"missing", res.missing}, {"missingItems", missingItems}});
                 gn::Geometry out;
                 out.instances = std::move(inst);
+                // A forest is millions of pieces: drawn and sent instanced, never one realized mesh.
+                out.keepInstances = true;
                 c.out("instances", gn::makeGeometry(std::move(out)));
             },
     };

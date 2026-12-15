@@ -14,4 +14,4 @@ if(MSVC)
 endif()
 
 lila_module(lila_sculpt_cmds Scene SculptCommands.cpp SculptSession.h)
-target_link_libraries(lila_sculpt_cmds PUBLIC lila_sculpt lila_scene PRIVATE lila_retopo)
+target_link_libraries(lila_sculpt_cmds PUBLIC lila_sculpt lila_scene PRIVATE lila_retopo lila_io)

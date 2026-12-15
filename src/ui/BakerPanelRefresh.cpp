@@ -22,13 +22,13 @@ LintCheckView lintCheckView(const std::string& check)
     static const std::map<std::string, LintCheckView, std::less<>> views = {
         {"hardEdges", {"Hard edges off UV seams", "The normal map can't hide their shading split: split the UVs there or soften the edges."}},
         {"uvMissing", {"Missing UVs", "Texels without UV area get nothing: unwrap the mesh or fix the zero-area triangles."}},
-        {"mirroredTangents", {"Mirrored or folded UVs", "Mirrored UVs decode inverted when the tangent sign disagrees; folded islands bake twice."}},
+        {"mirroredTangents", {"Mirrored or folded UVs", "Mirrored UVs decode inverted when the tangent sign disagrees. Folded islands bake twice."}},
         {"uvOverlap", {"Overlapping UVs", "Overlapping islands writing one texture overwrite each other: offset or separate them."}},
         {"texelDensity", {"Texel density outliers", "Islands far from the project's median density look sharper or blurrier than the rest."}},
         {"highRange", {"Rays missing the high", "Move the high onto the low or raise the Frontal and Rear distances (or Auto Paint the cage)."}},
         {"cageContainment", {"High outside the cage", "Rays start inside the high there: raise Frontal or Rear, or Auto Paint the cage."}},
         {"triangulation", {"Non-planar faces", "They bake on Lila's triangle split: export triangulated so the game splits them the same way."}},
-        {"cageTopology", {"Cage doesn't match", "The editable cage isn't used until it matches its low; the auto cage bakes instead."}},
+        {"cageTopology", {"Cage doesn't match", "The editable cage isn't used until it matches its low. The auto cage bakes instead."}},
     };
     if (auto it = views.find(check); it != views.end())
         return it->second;
@@ -232,7 +232,7 @@ struct MapOption
 const std::vector<MapOption>& mapOptions()
 {
     static const std::vector<MapOption> o = {
-        {"normal", "greenUp", opt::FieldKind::Check, false, {}, "OpenGL normals (green up); off writes DirectX, as Unreal reads them."},
+        {"normal", "greenUp", opt::FieldKind::Check, false, {}, "OpenGL normals (green up). When off, writes DirectX, as Unreal reads them."},
         {"normal", "flipX", opt::FieldKind::Check, false, {}, "Flip the red channel."},
         {"normal", "highNormalMap", opt::FieldKind::Check, false, {}, "Add each high's material normal map. Self highs never use it."},
         {"height", "range", opt::FieldKind::Float, 0.0, {}, "Distance in cm that maps to 0 and 1 around the 0.5 low; 0 is auto."},
@@ -243,9 +243,9 @@ const std::vector<MapOption>& mapOptions()
         {"masks4", "source", opt::FieldKind::Choice, "material", {"material", "object", "group"}, "What gets a mask."},
         {"baseColor", "source", opt::FieldKind::Choice, "material", {"material", "vertexColor"},
          "Where the colour comes from: the high's material, or its vertex colours (polypaint)."},
-        {"baseColor", "set", opt::FieldKind::Text, "", {}, "With vertexColor: the colour set to read; empty is the first."},
+        {"baseColor", "set", opt::FieldKind::Text, "", {}, "With vertexColor: the colour set to read. Empty is the first."},
         {"ao", "rays", opt::FieldKind::Int, 64, {}, "Rays per sample."},
-        {"ao", "distance", opt::FieldKind::Float, 0.0, {}, "How far occluders count, cm; 0 is the group's high bounds."},
+        {"ao", "distance", opt::FieldKind::Float, 0.0, {}, "How far occluders count, cm. 0 is the group's high bounds."},
         {"ao", "scope", opt::FieldKind::Choice, "group", {"group", "self", "all"}, "Occluders: the group's highs, the hit high only, or every group's."},
     };
     return o;
@@ -707,10 +707,10 @@ void BakerPanel::refreshDetails()
         else if (s.highs.empty())
             mStackTitle->setText("Bake-only modifiers: add a high, or tick Self as high, to give it a stack.");
         else if (mixed)
-            mStackTitle->setText("The highs carry different stacks. Pick a preset to give every high the same one, or select a High row to edit "
+            mStackTitle->setText("The highs have different stacks. Pick a preset to give every high the same one, or select a High row to edit "
                                  "its own.");
         else
-            mStackTitle->setText("Bake-only modifiers shared by every high in the group; edits apply to all of them:");
+            mStackTitle->setText("Bake-only modifiers shared by every high in the group. Edits apply to all of them:");
         mPreset->setEnabled(!s.highs.empty());
         mPreset->setItemText(0, mixed ? "Mixed" : "Custom");
         int preset = 0;
@@ -779,7 +779,7 @@ void BakerPanel::refreshParams()
         return;
     if (!type)
     {
-        mParamForm->addRow(new QLabel(qs("'" + kind + "' is not a registered modifier; bakes skip it"), mParams));
+        mParamForm->addRow(new QLabel(qs("'" + kind + "' is not a registered modifier, so bakes skip it"), mParams));
         return;
     }
     for (const scene::AttrDef* d : editableParams(*type))
@@ -866,7 +866,7 @@ void BakerPanel::refreshMaps()
             {
                 for (int c = 0; c < 4; ++c)
                     it->setForeground(c, dim);
-                it->setToolTip(0, "Not implemented in this build; bakes skip it");
+                it->setToolTip(0, "Not implemented in this build, so bakes skip it");
             }
             else
                 it->setToolTip(0, qs(def->doc));
@@ -909,7 +909,7 @@ void BakerPanel::refreshMapSettings()
         else
             mMapForm->addRow(QString(), w.field);
     };
-    add(field("suffix", "Suffix", opt::FieldKind::Text, def ? json(def->suffix) : json(""), "The {map} token; empty uses the map's default"), m->suffix,
+    add(field("suffix", "Suffix", opt::FieldKind::Text, def ? json(def->suffix) : json(""), "The {map} token. Leave empty for the map's default"), m->suffix,
         {});
     opt::Field bits = field("bits", "Bits", opt::FieldKind::Choice, "0", "PNG bit depth for this map");
     bits.choices = {"0", "8", "16", "32"};
@@ -1354,13 +1354,13 @@ void BakerPanel::updateButtons()
     if (!mRunningBackend.empty())
     {
         mBackend->setText(backendBadge(mRunningBackend));
-        mBackend->setToolTip("Baking on the " + qs(mRunningBackend) + " backend; click to change where the next bake runs");
+        mBackend->setToolTip("Baking on the " + qs(mRunningBackend) + " backend. Click to change where the next bake runs");
     }
     else if (last.is_object() && last.contains("backendMode"))
     {
         const std::string mode = last.value("backendMode", std::string("cpu"));
         mBackend->setText(modeBadge(mode));
-        mBackend->setToolTip(QString("The last bake ran on the %1 backend (%2); the next runs on %3. Click to change.")
+        mBackend->setToolTip(QString("The last bake ran on the %1 backend (%2). The next runs on %3. Click to change.")
                                  .arg(qs(last.value("backend", std::string("cpu"))))
                                  .arg(mode == "rt" ? "ray query" : mode == "compute" ? "compute traversal" : "CPU")
                                  .arg(qs(backend)));
@@ -1368,7 +1368,7 @@ void BakerPanel::updateButtons()
     else
     {
         mBackend->setText(backendBadge(backend));
-        mBackend->setToolTip("Bakes run on the " + qs(backend) + " backend; click to change");
+        mBackend->setToolTip("Bakes run on the " + qs(backend) + " backend. Click to change");
     }
     mLintButton->setEnabled(has && ops::find("bakeLint"));
     mLintButton->setToolTip(ops::find("bakeLint") ? "Check the project for problems (bakeLint)" : "Lint is not available in this build");

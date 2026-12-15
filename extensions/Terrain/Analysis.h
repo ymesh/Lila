@@ -109,8 +109,9 @@ void forgetAnalyses();
 /** Contour lines of a grid at a level, chained into polylines (closed ones repeat their first point), in grid units. */
 std::vector<std::vector<glm::dvec2>> contourLines(const std::vector<float>& grid, int nx, int nz, float level);
 
-/** Outlines of the set samples, in the heightfield's XZ: outer rings and holes. */
-std::vector<std::vector<glm::dvec2>> outlines(const Heightfield& h, const std::vector<uint8_t>& set);
+/** Outlines of the set samples, in the heightfield's XZ: outer rings and holes. box (x0, z0, x1, z1) limits the samples looked
+ *  at when every set one lies inside it; the default looks at all. */
+std::vector<std::vector<glm::dvec2>> outlines(const Heightfield& h, const std::vector<uint8_t>& set, glm::ivec4 box = glm::ivec4(-1));
 
 /** Connected components (8-connected) of the set samples: a label per sample (-1 outside) and the count. */
 int components(const std::vector<uint8_t>& set, int nx, int nz, std::vector<int32_t>& label);

@@ -198,7 +198,7 @@ void registerCableCommands()
 {
     std::vector<FlagDef> flags = attrFlags("curveCable");
     for (FlagDef fd : std::vector<FlagDef>{
-             {"points", "p", T::List, nullptr, "[[x, y, z], ...] world anchor points, made into an anchor curve, instead of anchor curves."},
+             {"points", "p", T::List, nullptr, "[[x, y, z], ...] world anchor points to make an anchor curve from, instead of anchor curves."},
              {"closed", "c", T::Bool, false, "With points: a cable from the last point back to the first too."},
              nodeFlag({"colliders", "col", T::List, nullptr, "Meshes to drape over (default: the selected meshes), at most 4."}, "mesh"),
              {"pipe", "", T::Bool, false, "Also build pipe geometry along the cables (the cable pipe preset, live)."},
@@ -206,14 +206,14 @@ void registerCableCommands()
              {"pipeSides", "ps", T::Int, 6, "Pipe sides.", {}, {}, 3.0},
              {"pipeOptions", "", T::Any, nullptr, "{flag: value} for the pipe command, over the cable preset (uvLayout, texelDensity, vMin ...)."},
              {"constructionHistory", "ch", T::Bool, true, "Keep the cable node so moving anchors or editing slack updates the cables."},
-             {"name", "n", T::String, nullptr, "Cable curve name; made unique."}})
+             {"name", "n", T::String, nullptr, "Cable curve name. It is made unique."}})
         flags.push_back(std::move(fd));
 
     ops::registerCommand({
         .name = "cable",
-        .doc = "Hang cables between anchor points: true catenaries by slack (extra length) or sag depth under gravity, bundles of "
-               "several with seeded spread and sag variation, optionally draped over meshes, optionally piped. Live: moving the "
-               "anchor curve's points or editing the settings updates them. Returns [cable curve, curveCable, anchor curve, pipe "
+        .doc = "Hang cables between anchor points. They are true catenaries by slack (extra length) or sag depth under gravity, or "
+               "bundles of several with seeded spread and sag variation. You can drape them over meshes and pipe them. They update "
+               "when you move the anchor curve's points or edit the settings. Returns [cable curve, curveCable, anchor curve, pipe "
                "mesh or None] per anchor curve.",
         .positionalDoc = "anchor curves (default: the selected curves)",
         .flags = flags,

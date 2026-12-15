@@ -41,7 +41,7 @@
         "perChannel",
         "luminance"
       ],
-      "doc": "Per channel stretches red, green and blue separately; luminance stretches all three by the brightness range, keeping the hues. Alpha is untouched."
+      "doc": "Per channel stretches red, green and blue separately. Luminance stretches all three by the brightness range, keeping the hues. Alpha is untouched."
     }
   ],
   "cost": 10

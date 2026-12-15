@@ -1,9 +1,11 @@
 #include "core/Workspace.h"
 
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/PrefStore.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace lila
 {
@@ -37,7 +39,7 @@ void Workspace::open(const fs::path& root)
     fs::path canon = fs::weakly_canonical(root, ec);
     if (canon == mRoot)
         return;
-    mRoot = canon;
+    const fs::path old = std::exchange(mRoot, canon);
     // The workspace layer reads .lila/ if it exists; writing creates it.
     PrefStore::get().setWorkspaceDir(mRoot / ".lila");
 
@@ -54,16 +56,18 @@ void Workspace::open(const fs::path& root)
     log::info("workspace: {}", s);
     for (auto& fn : mListeners)
         fn();
+    events::send({.type = events::Event::WorkspaceChanged, .path = mRoot, .paths = {old}});
 }
 
 void Workspace::close()
 {
     if (mRoot.empty())
         return;
-    mRoot.clear();
+    const fs::path old = std::exchange(mRoot, {});
     PrefStore::get().setWorkspaceDir({});
     for (auto& fn : mListeners)
         fn();
+    events::send({.type = events::Event::WorkspaceChanged, .paths = {old}});
 }
 
 fs::path Workspace::stateDir(bool create) const

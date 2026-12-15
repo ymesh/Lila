@@ -28,6 +28,7 @@ web-ifc 0.78 and the CDT it bundles are statically linked and unmodified; their 
 | Alembic | BSD-3-Clause | Lucasfilm Entertainment Company Ltd. and Sony Pictures Imageworks Inc. | https://github.com/alembic/alembic |
 | OpenUSD (with the components it bundles: RapidJSON, double-conversion, PEGTL and others, listed in its notice) | Tomorrow Open Source Technology License 1.0 (Apache-2.0 with a different trademark section); bundled components under their own permissive licenses | Pixar Animation Studios | https://github.com/PixarAnimationStudios/OpenUSD |
 | Draco | Apache-2.0 | Google LLC | https://github.com/google/draco |
+| Neural Deformable Optimizer (NeDO): network architecture and contact energies, ported to `src/nedo`, Tailor's NeDO path and `tools/nedo` (Lila's own weights; the authors' checkpoint is not used) | Apache-2.0 | Jingyu Zhou, Chenyang Zhou, Junjie Cao, Miles Macklin, Anka He Chen | https://github.com/zhojyu/nedo |
 | PROJ (with its EPSG database, proj.db) | MIT; the EPSG dataset under the EPSG terms of use | Frank Warmerdam, Even Rouault and the PROJ contributors; IOGP | https://proj.org |
 | libE57Format | BSL-1.0 | Andy Maloney and the libE57Format contributors | https://github.com/asmaloney/libE57Format |
 | Xerces-C++ (for libE57Format) | Apache-2.0 | The Apache Software Foundation | https://xerces.apache.org/xerces-c |
@@ -60,6 +61,7 @@ web-ifc 0.78 and the CDT it bundles are statically linked and unmodified; their 
 | cgltf | MIT | Johannes Kuhlmann | `third_party/cgltf` (licence in `third_party/cgltf/LICENSE`), from https://github.com/jkuhlmann/cgltf at v1.15 |
 | stb_image | MIT OR Unlicense | Sean Barrett | `third_party/stb/stb_image.h` (licence at the end of the file), from https://github.com/nothings/stb, v2.30 |
 | bcdec | MIT OR Unlicense | Sergii Kudlai | `third_party/bcdec/bcdec.h` (licence at the end of the file), from https://github.com/iOrange/bcdec, v0.985 |
+| bc7enc | MIT OR Unlicense | Richard Geldreich, Jr. | `third_party/bc7enc` (licence in `third_party/bc7enc/LICENSE`), from https://github.com/richgel999/bc7enc_rdo at b9438627 |
 | libwebp | BSD-3-Clause | Google Inc. | https://chromium.googlesource.com/webm/libwebp |
 | nanobind | BSD-3-Clause | Wenzel Jakob | https://github.com/wjakob/nanobind |
 | Zstandard | BSD-3-Clause (dual GPL-2.0, BSD chosen) | Meta Platforms, Inc. and affiliates | https://github.com/facebook/zstd |
@@ -99,6 +101,8 @@ web-ifc 0.78 and the CDT it bundles are statically linked and unmodified; their 
 Licensed by NVIDIA Corporation under the NVIDIA Open Model Agreement.
 
 ## Training data
+
+The auto-pose model weights (`resources/models/autopose.lilanet`) and the NeDO solver weights (`resources/models/nedo.lilanet`) are trained on the motion capture data below. The data itself is not distributed with Lila. Terms as retrieved are recorded in `tools/autopose/DATA-PROVENANCE.md` and `tools/nedo/DATA-PROVENANCE.md`.
 
 The auto-pose model weights are trained on the motion capture data below. The data itself is not distributed with Lila. Terms as retrieved are recorded in `tools/autopose/DATA-PROVENANCE.md`.
 

@@ -557,7 +557,7 @@ void registerTracks(ext::Context& ctx)
     t.ownAttrs = {
         {.name = "character", .type = PlugType::String, .defaultValue = std::string(), .flags = stored, .doc = "The character's root joint."},
         {.name = "target", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = stored, .enumNames = {"character", "control"},
-         .doc = "character: posing keys the character keys. control: it goes to the posed control's track."},
+         .doc = "With character, posing keys the character keys. With control, it goes to the posed control's track."},
         {.name = "enabled", .type = PlugType::Bool, .defaultValue = true, .flags = stored, .doc = "Every track on or off."},
         {.name = "outWeight", .type = PlugType::Float, .defaultValue = 1.0, .flags = AttrOutput | AttrHidden, .doc = "Drives the tracks' weight."},
     };
@@ -575,8 +575,8 @@ void registerTracks(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "keyTarget",
-        .doc = "Where a character's posing and keys go: character (the character keys; tracks stay on top) or control "
-               "(the posed control's own track, made on the first edit). Returns the target.",
+        .doc = "Set where a character's posing and keys go. With character they go to the character keys, under any tracks. With "
+               "control they go to the posed control's own track, which the first edit makes. Returns the target.",
         .positionalDoc = "a node in the character (default the selection)",
         .flags = {{"target", "tg", T::String, nullptr, "character | control", {"character", "control"}},
                   {"toggle", "tgl", T::Bool, false, "Switch to the other target."}},
@@ -595,9 +595,9 @@ void registerTracks(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "characterKey",
-        .doc = "Set Key for a character. Key target character: every control the character animates is keyed (plus the "
-               "named or selected controls, and every joint's rotate on a first key), so one key holds the whole pose. "
-               "Key target control: the controls' tracks are keyed, an offset becoming a keyed track. Returns the target "
+        .doc = "Set Key for a character. With key target character, every control the character animates is keyed (plus the "
+               "named or selected controls, and every joint's rotate on a first key), so one key has the whole pose. "
+               "With key target control, the controls' tracks are keyed and an offset becomes a keyed track. Returns the target "
                "and the channel keys set.",
         .positionalDoc = "controls (default the selection)",
         .flags = {{"time", "t", T::Float, nullptr, "Seconds. Default: the current time."}},
@@ -677,8 +677,8 @@ void registerTracks(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "listControlTracks",
-        .doc = "A character's key target, whether its tracks are on, and each track: its control, whether it is an "
-               "offset, its key frames, mute and solo.",
+        .doc = "List a character's key target, whether its tracks are on, and each track. A track has its control, "
+               "whether it is an offset, its key frames, mute and solo.",
         .positionalDoc = "a node in the character (default the selection)",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -695,7 +695,7 @@ void registerTracks(ext::Context& ctx)
         .name = "editControlTrack",
         .doc = "Mute or solo control tracks (named, or the tracks of the named or selected controls). Returns them.",
         .positionalDoc = "tracks or controls (default the selection)",
-        .flags = {{"mute", "mu", T::Bool, nullptr, "Turn the track off; the character keys stay."},
+        .flags = {{"mute", "mu", T::Bool, nullptr, "Turn the track off. The character keys are kept."},
                   {"solo", "so", T::Bool, nullptr, "Mute every other layer."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -757,7 +757,7 @@ void registerTracks(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "deleteControlTrack",
-        .doc = "Delete control tracks; the character keys underneath stay as they are. Returns how many went.",
+        .doc = "Delete control tracks. The character keys underneath don't change. Returns how many went.",
         .positionalDoc = "tracks or controls (default the selection)",
         .run = [](const Args& a) -> json {
             Graph& g = graph();

@@ -485,6 +485,18 @@ def not_you():
     cube(15, 3, 3, rot=(0, 0, 45), round=0.8)
 
 
+def first_chapter():
+    for s in (-1, 1):
+        cube(9, 13, 1, pos=(s * 4.6, 0, s * 0.8), rot=(0, s * 12, 0), material=FROST, round=0.3)
+    cube(1.2, 13.4, 2, pos=(0, 0, -0.6), round=0.4)
+
+
+def graduate():
+    cube(16, 1, 16, pos=(0, 3, 0), rot=(20, 45, 0), round=0.3)
+    cyl(4.5, 4, pos=(0, -0.5, 0), material=FROST)
+    cyl(0.4, 8, pos=(6, -1, 0), round=0)
+
+
 # --- views -----------------------------------------------------------------------------------------------------------
 
 # Each achievement's builder and camera (yaw, pitch), by API name.
@@ -542,4 +554,6 @@ BUILDERS = {
     "GOING_LIVE": (going_live, (20, -10)),
     "ZIP_IT": (zip_it, (20, -10)),
     "NOT_YOU": (not_you, (15, -10)),
+    "FIRST_CHAPTER": (first_chapter, (30, -15)),
+    "GRADUATE": (graduate, (20, -10)),
 }

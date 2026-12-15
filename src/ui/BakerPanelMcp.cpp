@@ -78,7 +78,7 @@ json lastResultFor(const json& args)
 {
     json status = ops::execute("bakeStatus", withProject(args));
     if (status.contains("projects"))
-        throw std::runtime_error("several bake projects; pass project");
+        throw std::runtime_error("several bake projects. Pass project");
     return status.value("last", json());
 }
 
@@ -111,13 +111,13 @@ void registerBakerMcpTools()
         .name = "bake",
         .description =
             "Bake texture maps from high to low meshes and look at them. With `target` (substancePainter, unreal, or any from bakeTargets) "
-            "it is the one-click Bake for Target: applies the target's maps and file names, auto-groups _low/_high meshes when the project has "
-            "no groups, bakes everything. Without it, bakes the project's enabled maps (or `maps`) for its groups (or `groups`). Returns a "
+            "it is the one-click Bake for Target. It applies the target's maps and file names, auto-groups _low/_high meshes when the project "
+            "has no groups, and bakes everything. Without it, it bakes the project's enabled maps (or `maps`) for its groups (or `groups`). Returns a "
             "summary (files, per-group miss rates with what to raise when rays miss, warnings) and a contact sheet of every written map. "
-            "Set groups up first with run_command bakeGroup / autoGroupBake; use bake_lint before and bake_inspect after.",
+            "Set groups up first with run_command bakeGroup / autoGroupBake. Use bake_lint before and bake_inspect after.",
         .inputSchema = {{"type", "object"},
                         {"properties",
-                         {{"project", {{"type", "string"}, {"description", "Bake project; default the scene's only one (created by target bakes)."}}},
+                         {{"project", {{"type", "string"}, {"description", "Bake project. Defaults to the scene's only one (created by target bakes)."}}},
                           {"target", {{"type", "string"}, {"description", "Target profile for a one-click bake."}}},
                           {"optional", {{"type", "boolean"}, {"description", "With target: also bake its optional maps."}}},
                           {"groups", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Only these bake groups."}}},
@@ -156,13 +156,13 @@ void registerBakerMcpTools()
         .description = "Check a bake setup before baking: hard edges off UV seams, overlapping or missing UVs, texel density outliers, "
                        "mirrored islands, lows with no high in range, cage problems (bakeLint), plus the planned files and their warnings "
                        "from a dry run. Fix what it reports, then bake.",
-        .inputSchema = {{"type", "object"}, {"properties", {{"project", {{"type", "string"}, {"description", "Bake project; default the only one."}}}}}},
+        .inputSchema = {{"type", "object"}, {"properties", {{"project", {{"type", "string"}, {"description", "Bake project. Defaults to the only one."}}}}}},
         .run = [](const json& args) {
             std::string out;
             if (ops::find("bakeLint"))
                 out += "bakeLint: " + ops::execute("bakeLint", withProject(args)).dump(2) + "\n";
             else
-                out += "bakeLint is not available in this build; only the dry run below was checked.\n";
+                out += "bakeLint is not available in this build, so only the dry run below was checked.\n";
             const json status = ops::execute("bakeStatus", withProject(args));
             if (status.contains("projects"))
                 return out + "Several bake projects: pass project. " + status.dump();
@@ -187,13 +187,13 @@ void registerBakerMcpTools()
 
     s.addTool({
         .name = "bake_inspect",
-        .description = "Read the last bake's maps: the RGBA value of every map at a `uv` ([u, v], v up) or `texel` ([x, y], row 0 at the top), "
-                       "and with `map` plus image=true that map as an image with its per-channel min/mean/max. Use it to confirm a fix "
-                       "(misses gone, normals right, IDs exact) without leaving the agent loop.",
+        .description = "Read the last bake's maps. Returns the RGBA value of every map at a `uv` ([u, v], v up) or `texel` ([x, y], row 0 at the "
+                       "top). With `map` plus image=true, returns that map as an image with its per-channel min/mean/max. Use it to "
+                       "confirm a fix (misses gone, normals right, IDs exact) from the agent loop.",
         .inputSchema = {{"type", "object"},
                         {"properties",
                          {{"project", {{"type", "string"}}},
-                          {"map", {{"type", "string"}, {"description", "Map id (normal, height, id, ao, ...); default every output."}}},
+                          {"map", {{"type", "string"}, {"description", "Map id (normal, height, id, ao, ...). Default every output."}}},
                           {"udim", {{"type", "integer"}}},
                           {"uv", {{"type", "array"}, {"items", {{"type", "number"}}}}},
                           {"texel", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
@@ -218,7 +218,7 @@ void registerBakerMcpTools()
             }
             const json last = lastResultFor(args);
             if (!last.is_object())
-                throw std::runtime_error("no bake this session; run bake first");
+                throw std::runtime_error("no bake this session. Run bake first");
             const std::string map = args.value("map", std::string());
             QImage shown;
             for (const json& o : last.value("outputs", json::array()))

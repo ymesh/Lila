@@ -295,14 +295,14 @@ void registerHoseTypes()
                   .create = [] { return std::make_unique<HoseLimbNode>(); }};
     hose.ownAttrs = {
         {.name = "mode", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kHoseHidden, .enumNames = kHoseModes, .doc = "A limb or a finger."},
-        hoseAttr("chain", PlugType::String, std::string(), AttrInput | AttrStorable, "The spline chain riding the curve."),
+        hoseAttr("chain", PlugType::String, std::string(), AttrInput | AttrStorable, "The spline chain that follows the curve."),
         hoseAttr("hose", PlugType::Float, 1.0, kHoseKeyable, "0 bends at the elbow or knee, 1 is a smooth hose.", 0.0, 1.0),
         hoseAttr("autoArc", PlugType::Float, 1.0, kHoseKeyable,
                  "1: as the end nears the root the hose bows into an arc keeping its length. 0: a smooth curve through the elbow.", 0.0, 1.0),
         hoseAttr("rootMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The shoulder or hip."),
         hoseAttr("midMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The elbow or knee."),
         hoseAttr("endMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The wrist or ankle."),
-        hoseAttr("bendMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The bend control; moving it pushes the middle of the hose."),
+        hoseAttr("bendMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrInput | AttrHidden, "The bend control. Moving it pushes the middle of the hose."),
         hoseAttr("hasMid", PlugType::Bool, false, kHoseHidden, "Whether an elbow or knee joint shapes the limb."),
         hoseAttr("restLength", PlugType::Float, 0.0, kHoseHidden, "The limb's length without an elbow or knee, cm."),
         hoseAttr("pole", PlugType::Vec3, D3(0, 0, 1), kHoseHidden, "Where a straight limb bows, in the root's space."),
@@ -611,7 +611,7 @@ std::vector<NodeId> createHoseFingers(Graph& g, const std::vector<NodeId>& bases
         const D3 first = glm::normalize(p[1] - p[0]), last = glm::normalize(p.back() - p[p.size() - 2]);
         D3 a = acrossAxis(rotationOf(hoseWorld(g, base)) * axisLocal, first);
         if (glm::length(a) < 1e-6)
-            throw std::invalid_argument(g.node(base)->path() + "'s " + opts.curlAxis + " axis runs along the finger; pick another curlAxis");
+            throw std::invalid_argument(g.node(base)->path() + "'s " + opts.curlAxis + " axis runs along the finger. Pick another curlAxis");
         a = glm::normalize(a);
 
         const std::string name = g.node(base)->name() + "_hose";
@@ -753,8 +753,8 @@ void registerHoseCommands()
     ops::registerCommand({
         .name = "hoseLimb",
         .doc = "Make a rubber hose limb from the shoulder or hip to the wrist or ankle. A limb with an elbow or knee between keeps "
-               "its joints as drivers (no longer deforming) and gets a chain of hose joints that follow it, from jointed (hose 0) to a "
-               "smooth hose that bows into an arc as the end nears the root (hose 1). Without joints between, the hose spans the two "
+               "its joints as drivers (no longer deforming) and gets a chain of hose joints that follow it. At hose 0 it is jointed, and "
+               "at hose 1 it is a smooth hose that bows into an arc as the end nears the root. Without joints between, the hose spans the two "
                "joints. A bend control on the elbow pushes the middle of the hose. The limb joints' skin weights move onto the hose "
                "joints (reskin). Returns the hoseLimb.",
         .positionalDoc = "start joint, end joint (default the selection)",
@@ -762,7 +762,7 @@ void registerHoseCommands()
                   {"hose", "h", T::Float, 1.0, "0 bends at the elbow or knee, 1 is a smooth hose.", {}, {}, 0.0, 1.0},
                   {"autoArc", "aa", T::Float, 1.0, "1 bows into an arc keeping the limb's length as the end nears the root.", {}, {}, 0.0, 1.0},
                   {"reskin", "rs", T::Bool, true, "Move the limb joints' skin weights onto the hose joints, as hoseReskin does."},
-                  {"name", "n", T::String, nullptr, "Name for the hoseLimb; default <start>_hose."}},
+                  {"name", "n", T::String, nullptr, "Name for the hoseLimb. Default: <start>_hose."}},
         .run = hoseLimbCmd,
         .examples = {"hoseLimb(\"upperarm_l\", \"hand_l\", joints=12)"},
     });
@@ -777,13 +777,13 @@ void registerHoseCommands()
     });
     ops::registerCommand({
         .name = "hoseFingers",
-        .doc = "Make rubber hose fingers: each base joint's finger, down to its tip, curls along an arc. Each finger's hoseLimb has a "
-               "curl and spread; one hoseHand adds curl, spread and fist to all of them. Returns the hoseHand, then the fingers.",
+        .doc = "Make rubber hose fingers. Each base joint's finger, down to its tip, curls along an arc. Each finger's hoseLimb has a "
+               "curl and spread. One hoseHand adds curl, spread and fist to all of them. Returns the hoseHand, then the fingers.",
         .positionalDoc = "finger base joints (default the selection)",
         .flags = {{"curlAxis", "ca", T::String, "z", "The base joint's axis the finger curls about: x, y, z, -x, -y or -z."},
                   {"curlMax", "cm", T::Float, 270.0, "Degrees the whole finger curls at curl 1."},
                   {"spreadMax", "sm", T::Float, 20.0, "Degrees a finger turns sideways at spread 1."},
-                  {"name", "n", T::String, nullptr, "Name for the hoseHand; default <hand>_hoseHand."}},
+                  {"name", "n", T::String, nullptr, "Name for the hoseHand. Default: <hand>_hoseHand."}},
         .run = hoseFingersCmd,
         .examples = {"hoseFingers(\"index_01_l\", \"middle_01_l\", \"ring_01_l\", \"pinky_01_l\")"},
     });

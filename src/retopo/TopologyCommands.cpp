@@ -157,11 +157,20 @@ void mapSpec(json& spec, ConstructKind kind, const std::function<glm::dvec3(cons
             }
         break;
     case ConstructKind::Region:
-        points(spec["border"]);
+        if (spec.contains("border"))
+            points(spec["border"]);
+        if (spec.contains("borders"))
+            for (json& b : spec["borders"])
+                points(b.is_object() ? b["points"] : b);
         if (spec.contains("guides"))
             for (json& g : spec["guides"])
                 points(g);
         length("edgeLength");
+        break;
+    case ConstructKind::Loops:
+        points(spec["knots"]);
+        length("spacing");
+        length("width");
         break;
     }
 }
@@ -235,7 +244,7 @@ LiveRelaxOptions settleOptions(const Args& a, const Node& n)
     return o;
 }
 
-const char* kKindChoicesDoc = "patch, strip, stroke, bridge, sweep, cylinder or region";
+const char* kKindChoicesDoc = "patch, strip, stroke, bridge, sweep, cylinder, region or loops";
 } // namespace
 
 ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
@@ -338,7 +347,36 @@ ConstructSpec parseConstructSpec(ConstructKind kind, const json& s)
         p.targetFaces = s.value("targetFaces", 0);
         for (const json& g : s.value("guides", json::array()))
             p.guides.push_back(toVecs(g, "guides"));
-        p.border = toVecs(s.value("border", json::array()), "border");
+        // "border" is one whole loop; "borders" lists loops ([[x, y, z], ...]) or runs ({points, closed}).
+        if (std::vector<glm::dvec3> one = toVecs(s.value("border", json::array()), "border"); one.size() >= 3)
+            p.borders.push_back({std::move(one), true});
+        for (const json& b : s.value("borders", json::array()))
+        {
+            RegionBorder rb;
+            rb.points = toVecs(b.is_object() ? b.value("points", json::array()) : b, "borders");
+            rb.closed = b.is_object() ? b.value("closed", true) : true;
+            if (rb.points.size() >= (rb.closed ? 3u : 2u))
+                p.borders.push_back(std::move(rb));
+        }
+        return p;
+    }
+    case ConstructKind::Loops:
+    {
+        LoopsSpec p;
+        p.knots = toVecs(s.value("knots", json::array()), "knots");
+        for (const json& c : s.value("corners", json::array()))
+            p.corners.push_back(c.is_boolean() ? uint8_t(c.get<bool>()) : uint8_t(c.get<int>() != 0));
+        p.anchors = toList<int>(s.value("anchors", json::array()));
+        p.cornerPoints = s.value("cornerPoints", 0);
+        p.extra = toList<int>(s.value("extra", json::array()));
+        p.points = s.value("points", 0);
+        p.rings = s.value("rings", 3);
+        p.inner = s.value("inner", 0);
+        p.spacing = s.value("spacing", 0.0);
+        p.width = s.value("width", 0.0);
+        p.pinchCorners = s.value("pinchCorners", false);
+        p.wedgeCorners = s.value("wedgeCorners", false);
+        p.wedgeSubdivisions = std::clamp(s.value("wedgeSubdivisions", 0), 0, 50);
         return p;
     }
     }
@@ -379,6 +417,7 @@ std::vector<Guide> retopoGuides(const Node& retopo)
             continue;
         }
         guide.closed = g.value("closed", false);
+        guide.width = g.value("width", 0.0) * std::cbrt(std::abs(glm::determinant(glm::dmat3(world))));
         out.push_back(std::move(guide));
     }
     return out;
@@ -388,9 +427,10 @@ std::vector<ConstructRecord> retopoConstructs(const Graph& g, const Node& retopo
 {
     std::vector<ConstructRecord> out;
     json records = loadRecords(retopo);
-    MeshPtr base;
-    if (auto v = g.storedValue(scene::modifiers::editPlug(const_cast<Graph&>(g), retopo.id())); std::holds_alternative<MeshPtr>(v))
-        base = std::get<MeshPtr>(v);
+    if (records["items"].empty())
+        return out;
+    // The cage, not editPlug: reading must not bake a generator (a garment, say) feeding the mesh.
+    const MeshPtr base = scene::modifiers::cage(const_cast<Graph&>(g), retopo.id());
     glm::dmat4 world = worldOf(retopo);
     for (const json& r : records["items"])
     {
@@ -422,10 +462,10 @@ void registerTopologyCommands()
 
     ops::registerCommand({
         .name = "retopoSetGuides",
-        .doc = "Topology: replace the retopo mesh's guides, the planning lines the Pencil draws. Guides never export; quad "
+        .doc = "Topology: replace the retopo mesh's guides, the planning lines the Pencil draws. Guides never export. Quad "
                "remeshing a region follows the ones inside it. Returns the mesh name.",
         .flags = {meshFlag,
-                  {"guides", "", T::List, json::array(), "Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed."},
+                  {"guides", "", T::List, json::array(), "Each a dict: points (world [x, y, z] list), color ([r, g, b] sRGB 0-1), closed, width (world units; 0 or missing draws a line)."},
                   referenceFlag,
                   createFlag},
         .run = [](const Args& a) -> json {
@@ -450,6 +490,8 @@ void registerTopologyCommands()
                 json item = {{"points", local}, {"closed", guide.value("closed", false)}};
                 if (guide.contains("color"))
                     item["color"] = guide["color"];
+                if (double w = guide.value("width", 0.0); w > 0.0)
+                    item["width"] = w * std::cbrt(std::abs(glm::determinant(glm::dmat3(toLocal))));
                 out.push_back(item);
             }
             std::string text = out.empty() ? std::string() : out.dump();
@@ -461,14 +503,14 @@ void registerTopologyCommands()
 
     ops::registerCommand({
         .name = "retopoConstruct",
-        .doc = "Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder or auto region) on the retopo "
-               "mesh, or change one by id: its faces are regenerated from the new spec and settled on the reference. A "
+        .doc = "Topology: make a live construct (patch, strip, stroke, bridge, sweep, cylinder, auto region or loops) on the retopo "
+               "mesh, or change one by id. Its faces are regenerated from the new spec and settled on the reference. A "
                "construct whose faces were edited by hand since is frozen instead (left as plain geometry). Returns "
                "{mesh, id, faces, variants, sideCounts, frozen}.",
         .flags = {meshFlag,
                   {"kind", "", T::String, "patch", std::string("What to make: ") + kKindChoicesDoc + ".",
-                   {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region"}},
-                  {"spec", "", T::Any, json::object(), "The construct's inputs and settings, world space; see the Topology docs per kind."},
+                   {"patch", "strip", "stroke", "bridge", "sweep", "cylinder", "region", "loops"}},
+                  {"spec", "", T::Any, json::object(), "The construct's inputs and settings, in world space. See the Topology docs per kind."},
                   {"id", "", T::Int, 0, "The construct to change; 0 makes a new one.", {}, {}, 0.0},
                   {"edgeLength", "", T::Float, 0.0, "Edge length for counts left on auto, cm; 0 takes a fortieth of the reference's size.", {}, {}, 0.0},
                   {"settle", "", T::Int, 40, "Live relax steps on the new points; 0 leaves them as generated.", {}, {}, 0.0, 1000.0},
@@ -485,7 +527,7 @@ void registerTopologyCommands()
             Node& n = target(a, "retopoConstruct");
             const ReferenceSurface* surface = referenceSurface(n);
             if (!surface && kind != ConstructKind::Stroke)
-                throw CommandError("retopoConstruct: " + n.path() + " has no reference surface; give reference=");
+                throw CommandError("retopoConstruct: " + n.path() + " has no reference surface. Give reference=");
             PlugRef base = scene::modifiers::editPlug(g, n.id());
             geo::Mesh m = baseMesh(base);
             json records = loadRecords(n);
@@ -535,8 +577,14 @@ void registerTopologyCommands()
                 geo::Bounds b = surface->mesh.bounds();
                 ctx.edgeLength = glm::length(b.max - b.min) / 40.0;
             }
+            // A change keeps the edge length the construct was made with, so its joins and settling don't change scale.
+            const double keptEdge = existing ? existing->value("edgeLength", 0.0) : 0.0;
             if (double e = a.get<double>("edgeLength"); e > 0.0)
                 ctx.edgeLength = e * std::cbrt(std::abs(glm::determinant(glm::dmat3(toLocal))));
+            else if (keptEdge > 0.0)
+                ctx.edgeLength = keptEdge;
+            if (const LoopsSpec* loops = std::get_if<LoopsSpec>(&spec); loops && loops->spacing > 0.0)
+                ctx.edgeLength = loops->spacing;
             ctx.timeout = std::max(0.0, a.get<double>("timeout"));
             GenResult gen;
             if (kind == ConstructKind::Region)
@@ -556,7 +604,9 @@ void registerTopologyCommands()
             if (!gen.faces.empty() && st.faces.empty())
                 throw CommandError(std::string("retopoConstruct ") + constructKindName(kind) +
                                    ": every face would overlap existing faces or make a non-manifold edge");
-            if (int steps = std::clamp(a.get<int>("settle"), 0, 1000); steps > 0 && surface && !st.movable.empty())
+            // Loops are laid out exactly (straight edges across the rings, set ring spacing); relaxing them pulls the corners
+            // in and skews the edges across, so they are left as generated.
+            if (int steps = std::clamp(a.get<int>("settle"), 0, 1000); steps > 0 && surface && !st.movable.empty() && kind != ConstructKind::Loops)
             {
                 std::vector<uint8_t> active(m.pointCapacity(), 0);
                 for (Index p : st.movable)
@@ -573,7 +623,8 @@ void registerTopologyCommands()
                     if (!localSpec["sides"][i].value("fixed", false))
                         localSpec["sides"][i]["count"] = gen.sideCounts[i];
             uint64_t hash = constructHash(m, id);
-            json rec = {{"id", id}, {"kind", constructKindName(kind)}, {"spec", localSpec}, {"hash", hashText(hash)}, {"counts", gen.sideCounts}};
+            json rec = {{"id", id}, {"kind", constructKindName(kind)}, {"spec", localSpec}, {"hash", hashText(hash)}, {"counts", gen.sideCounts},
+                        {"edgeLength", ctx.edgeLength}};
             if (json* r = findRecord(records, id))
                 *r = rec;
             else
@@ -616,7 +667,7 @@ void registerTopologyCommands()
         .name = "retopoConstructFreeze",
         .doc = "Topology: freeze constructs, leaving their faces as plain geometry that no setting regenerates. No ids "
                "freezes them all.",
-        .flags = {meshFlag, {"ids", "", T::List, json::array(), "Construct ids; empty for all."}},
+        .flags = {meshFlag, {"ids", "", T::List, json::array(), "Construct ids. Empty for all."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = meshArg(a.get<std::string>("mesh"), "retopoConstructFreeze");
@@ -640,15 +691,15 @@ void registerTopologyCommands()
 
     ops::registerCommand({
         .name = "retopoSettle",
-        .doc = "Topology: live relax the retopo mesh to rest on its reference: faces even out toward squares of a common "
-               "size, points stay on the surface, borders stay put, symmetry is kept exactly. points= limits it to those "
+        .doc = "Topology: live relax the retopo mesh to rest on its reference. Faces even out toward squares of a common "
+               "size and points stay on the surface. Borders don't move and symmetry is kept exactly. points= limits it to those "
                "base mesh point ids.",
         .flags = {meshFlag,
-                  {"points", "", T::List, nullptr, "Point ids to move; all when not given."},
+                  {"points", "", T::List, nullptr, "Point ids to move. Moves all when not given."},
                   {"steps", "", T::Int, 100, "Relax steps, 1 to 5000.", {}, {}, 1.0, 5000.0},
                   {"evenSize", "", T::Float, 0.5, "0 keeps each face's size, 1 pulls every face to the same size.", {}, {}, 0.0, 1.0},
                   {"squareness", "", T::Float, 0.7, "0 only evens spacing, 1 pulls faces fully square.", {}, {}, 0.0, 1.0},
-                  {"pinBoundary", "", T::Bool, true, "Keep border points fixed; off lets them slide along the border."}},
+                  {"pinBoundary", "", T::Bool, true, "Keep border points fixed. Off lets them slide along the border."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             Node& n = meshArg(a.get<std::string>("mesh"), "retopoSettle");

@@ -1,5 +1,8 @@
 #include "ui/PointCloudDisplay.h"
+#include "ui/SplatDisplay.h"
+#include "ui/VideoTextures.h"
 #include "ui/AppMain.h"
+#include "ui/MaterialDraw.h"
 
 #include "bake/Bake.h"
 #include "bake/BakePipeline.h"
@@ -12,7 +15,9 @@
 
 #include "core/CrashHandler.h"
 #include "core/Events.h"
+#include "core/Log.h"
 #include "core/MainQueue.h"
+#include "scene/Graph.h"
 #include "extensions/ExtensionManager.h"
 #include "io/FileTypes.h"
 #include "io/Recovery.h"
@@ -35,14 +40,16 @@
 #include "ui/CommandPreview.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/AgentCapture.h"
+#include "ui/AgentVariants.h"
 #include "ui/RenderOutput.h"
-#include "ui/ArrayTool.h"
+#include "ui/ArrayHandles.h"
 #include "ui/DocsUi.h"
 #include "ui/MaterialThumbnails.h"
 #include "ui/AgentSetup.h"
 #include "ui/BakePaintTool.h"
 #include "ui/SurfaceSnap.h"
 #include "ui/ViewportRenderers.h"
+#include "ui/SlideTool.h"
 #include "ui/TargetWeldTool.h"
 #include "ui/TearOff.h"
 #include "ui/Telemetry.h"
@@ -55,6 +62,7 @@
 #include "ui/ScopesPanel.h"
 #include "ui/FocusTool.h"
 #include "ui/LayoutPencil.h"
+#include "ui/Layouts.h"
 #include "ui/ConformTool.h"
 #include "ui/TexturePaintTool.h"
 #include "ui/BakerPanel.h"
@@ -72,6 +80,7 @@
 #include "ui/ExtensionUi.h"
 #include "ui/Ghosting.h"
 #include "ui/Hotkeys.h"
+#include "ui/GpuDriverCheck.h"
 #include "ui/KnifeTool.h"
 #include "ui/MainWindow.h"
 #include "ui/Manipulator.h"
@@ -94,6 +103,8 @@
 #include "ui/TopologyTool.h"
 #include "ui/TopologyToolkit.h"
 #include "ui/CurveToolkit.h"
+#include "ui/VertexColorToolkit.h"
+#include "ui/SkinToolkit.h"
 #include "ui/RigViewport.h"
 #include "ui/SculptPanel.h"
 #include "ui/Shelf.h"
@@ -105,6 +116,7 @@
 #include "ui/VertexPaintTool.h"
 #include "ui/PaintSelect.h"
 #include "ui/ViewportTool.h"
+#include "ui/BasicRenderer.h"
 #include "ui/ViewportToast.h"
 #include "ui/UserMenus.h"
 
@@ -170,11 +182,17 @@ void registerUi()
     registerTopologyActions();
     registerTopologyToolkitActions();
     registerCurveToolkitActions();
+    registerVertexColorToolkitActions();
+    registerSkinToolkitActions();
     registerKnifeActions();
+    gpuDriver::registerActions();
+    basicRenderer::registerActions();
     registerTargetWeldActions();
-    registerArrayToolActions();
+    registerSlideActions();
+    arrayHandles::registerArrayHandles();
     registerCurveUi();
     pointCloudDisplay::registerUi();
+    splatDisplay::registerUi();
     registerConformActions();
     registerClayUi();
     registerColorManagementUi();
@@ -235,7 +253,13 @@ void registerBatchCommands()
     if (done)
         return;
     done = true;
+    // Without an application object Qt looks for its image plugins only where it was built: JPEG and WebP images then
+    // fail to load in lilabatch while PNG works.
+    QCoreApplication::addLibraryPath(QString::fromStdString(paths::toUtf8(paths::executableDir())));
     capture::registerCommands();
+    // lilabatch --mcp serves the image tools too, so a headless agent can look at its work.
+    capture::registerMcpTools();
+    variants::registerMcpTools();
     heightfieldDisplay::registerCommands();
     renderOutput::registerCommands();
     materialThumbs::registerCommands();
@@ -248,6 +272,9 @@ void registerBatchCommands()
     modes::registerBuiltins();
     // captureView starts the renderer on demand in batch mode.
     events::subscribe(events::Event::Shutdown, [](const events::EventData&) { render::Renderer::get().stop(); });
+    // Every material's maps start compressing once a scene opens or imports, so they are cached before they come into view.
+    for (events::Event e : {events::Event::SceneOpened, events::Event::SceneImported})
+        events::subscribe(e, [](const events::EventData&) { mainq::post("textures::warm", [] { warmMaterialTextures(scene::Graph::current()); }); });
 }
 
 int runApp(int argc, char** argv, const host::Options& opts, const fs::path& startupScene)
@@ -269,6 +296,13 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     mainq::setWakeup([&app] { QMetaObject::invokeMethod(&app, [] { mainq::drain(); }, Qt::QueuedConnection); });
     mainq::drain();
 
+    // Before any shader builds, so a driver that crashes Lila while starting can't keep it from updating.
+    if (updater::updateBeforeStart())
+    {
+        updater::installPendingOnExit();
+        return 0;
+    }
+
     registerUi();
     Hotkeys::get().install();
     render::Renderer::get().start();
@@ -282,6 +316,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     render::setLiveMapsAsync(true);
     registerUiTools();
     capture::registerMcpTools();
+    variants::registerMcpTools();
     registerBakerMcpTools();
     registerTexturePipelineMcpTools();
     agentSetup::registerActions();
@@ -323,16 +358,26 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     {
         MainWindow window;
         window.show();
+        layouts::setWindowReady();
+        telemetry::windowShown();
         // One callback, in order: a -c command must not run inside the scene load's event pumping.
         QTimer::singleShot(0, &window, [&window, &opts, stale, startupScene] {
-            // lila.ops was built at Python boot, before the UI registered its own commands.
-            python::run("__import__('lila.ops', fromlist=['refresh']).refresh()", "<startup>");
+            // lila.ops and its stubs were built at Python boot, before the UI registered its own commands.
+            python::run("__import__('lila.ops', fromlist=['refresh']).refresh()\n"
+                        "try:\n    __import__('lila._stubgen', fromlist=['write']).write()\nexcept Exception:\n    pass",
+                        "<startup>");
             window.startup(stale, io::currentPath().empty() && startupScene.empty());
             if (!startupScene.empty())
                 window.openFile(startupScene);
             if (!opts.command.empty())
                 python::run(opts.command, "<command>");
             mcp::Server::get().setReady();
+            // A turn of the event loop later, so dock and bar rebuilds the startup queued have run.
+            QTimer::singleShot(0, &window, [] {
+                log::info("startup complete");
+                events::send({.type = events::Event::StartupComplete});
+                python::run("__import__('lila._startup', fromlist=['run_user_ready']).run_user_ready()", "<userReady>");
+            });
         });
         QTimer::singleShot(3000, &window, [] { docs::startAutoUpdate(); });
         QTimer::singleShot(2000, &window, [] { io::fileTypes::applyPrefs(); });
@@ -341,6 +386,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
                 io::fileTypes::applyPrefs();
         });
         updater::startAutoCheck(&window);
+        QTimer::singleShot(60 * 1000, &window, [] { updater::startupFinished(); });
         issueReport::startup(&window);
         rc = app.exec();
         // Tearing the window down resizes and hides viewports, and a swapchain rebuilt for one of those crashes some drivers.
@@ -350,8 +396,10 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     // A bake still running on the GPU must stop before the renderer does.
     bake::shutdownRebakes();
     bake::cancelAsyncBake(true);
+    videoTextures::releaseAll();
     telemetry::stop();
     achievementRules::stop();
+    updater::startupFinished();
     updater::installPendingOnExit();
     io::recovery::endSession();
 
@@ -359,6 +407,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     stream::stopServer();
     render::Renderer::get().stop();
     mainq::setWakeup(nullptr);
+    basicRenderer::relaunchIfAsked();
     return rc;
 }
 } // namespace lila::ui

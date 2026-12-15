@@ -160,6 +160,8 @@ public:
     QString parentGroup() const;
     /** Writes the group to a file picked in a dialog. */
     void exportGroup();
+    /** Saves or copies a picture of the graph, at a scale picked in a dialog. */
+    void exportImage();
     /** Opens a name box over the group picker; Enter or leaving it renames the group through the backend, Esc cancels. */
     void startGroupRename();
     /** Reads group files into the scene and shows the last file's main group. */

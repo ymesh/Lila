@@ -423,7 +423,7 @@ StrapPathResult strapPath(std::span<const geo::SectionMesh> meshes, const StrapS
             std::ranges::reverse(open);
         pts = std::move(open);
         if (o.bridge > 0.0 || o.taut)
-            r.warning = "bridge and taut need a closed loop; the open cut is followed as it is";
+            r.warning = "bridge and taut need a closed loop, so the open cut is followed as it is";
     }
     else
     {
@@ -477,7 +477,7 @@ StrapResult makeStrap(const Spline& path, const StrapOptions& o)
     if (glm::length(up) < 1e-12)
     {
         up = D3(0, 1, 0);
-        r.warnings.push_back("the path has no plane; its outside is a guess");
+        r.warnings.push_back("the path has no plane, so its outside is a guess");
     }
     up = glm::normalize(o.flip ? -up : up);
 

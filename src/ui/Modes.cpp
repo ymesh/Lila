@@ -224,7 +224,7 @@ void registerBuiltins()
                   .doc = "Switches to the previous mode in the mode list.", .python = "lila.ui.run_action(\"mode.previous\")"});
     ops::registerCommand({
         .name = "mode",
-        .doc = "Switch to a mode (a bundle of layout, hotkeys, marking menus, shelf and gizmos), or with no argument return the "
+        .doc = "Switch to a mode (a bundle of layout, hotkeys, marking menus, shelf and gizmos). With no argument, returns the "
                "current one. list returns every mode as {id, label, doc}.",
         .positionalDoc = "mode",
         .flags = {{.name = "list", .shortName = "l", .type = ArgType::Bool, .doc = "Return every mode instead."}},

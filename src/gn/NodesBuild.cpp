@@ -85,7 +85,7 @@ void surfaceNodes()
         .label = "Loft",
         .category = "Curve",
         .doc = "A quad surface through the curves in their order, with UVs: U across each curve, V from first to last. Curves are "
-               "resampled to match; closed curves are turned to line up. Closed joins the last curve back to the first.",
+               "resampled to match, and closed curves are turned to line up. Closed joins the last curve back to the first.",
         .sockets = {.inputs = {geoIn("curve", "Sections, in order."), bounded(in("samples", T::Int, 0, "Points across each curve; 0 keeps their own."), 0, 100000),
                                bounded(in("spansBetween", T::Int, 4, "Rows between neighbouring curves."), 1, 1000),
                                in("smooth", T::Bool, true, "Curved through the sections instead of straight between them."), in("closed", T::Bool, false),
@@ -137,7 +137,7 @@ void planarNodes()
         .props = {prop("roof", {"hip", "gable"}, "hip")},
         .sockets = {.inputs = {geoIn("curve"), bounded(in("pitch", T::Float, 30.0, "Roof slope, degrees."), 0.0, 89.0),
                                bounded(in("overhang", T::Float, 0.0, "How far the eaves reach past the outline, cm."), 0.0),
-                               bounded(in("thickness", T::Float, 0.0, "Roof slab thickness, cm; 0 is a single surface."), 0.0),
+                               bounded(in("thickness", T::Float, 0.0, "Roof slab thickness, cm. 0 is a single surface."), 0.0),
                                bounded(in("uvScale", T::Float, 100.0, "cm per UV unit."), 0.001), in("lift", T::Bool, false)},
                     .outputs = {geoOut("skeleton"), geoOut("roof")}},
         .exec =
@@ -171,8 +171,8 @@ void planarNodes()
         .label = "Polygon Offset 2D",
         .category = "Curve",
         .doc = "Grows or shrinks the region closed planar curves enclose (holes by containment) within their plane. Loops that run "
-               "into each other merge, parts that pinch apart split and parts that vanish are dropped. Straight runs stay straight; "
-               "corners follow the join.",
+               "into each other merge, parts that pinch apart split and parts that vanish are dropped. Straight runs stay straight, "
+               "and corners follow the join.",
         .props = {prop("join", {"miter", "round", "square"}, "miter")},
         .sockets = {.inputs = {geoIn("curve"), in("distance", T::Float, 10.0, "cm; negative insets."),
                                bounded(in("miterLimit", T::Float, 4.0, "Miter corners longer than this many times the distance are squared off."), 1.0),
@@ -309,9 +309,9 @@ void tilerNode()
         .label = "Mesh Tiler",
         .category = "Mesh",
         .doc = "Tiles a module mesh along each curve of the target, or across every quad of a target mesh (a grid). Along curves the "
-               "module's forward axis follows the curve and each copy bends with it: stretch fits count copies to the length, fit "
+               "module's forward axis follows the curve and each copy bends with it. stretch fits count copies to the length, fit "
                "rounds to whole copies and evens them out, repeat keeps their own length. On a surface the module's X and Z footprint "
-               "fills each quad and its Y rises along the normal; fit scales the height with the quad, stretch keeps it in cm.",
+               "fills each quad and its Y rises along the normal. fit scales the height with the quad, stretch keeps it in cm.",
         .props = {prop("fit", {"fit", "stretch", "repeat"}, "fit"), prop("forwardAxis", {"x", "z"}, "x", "Module axis laid along curves.")},
         .sockets = {.inputs = {geoIn("module"), geoIn("target", "Curves, or a mesh of quads."), bounded(in("count", T::Int, 4, "Stretch along curves: copies per curve."), 1, 100000)},
                     .outputs = {geoOut("mesh")}},

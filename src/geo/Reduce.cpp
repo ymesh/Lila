@@ -625,6 +625,12 @@ ReduceResult reduceMesh(const Mesh& mesh, const ReduceOptions& opts)
     r.error = std::sqrt(std::max(0.0, collapser.maxCost())) / size;
     const std::vector<std::array<Index, 3>> tris = collapser.triangles();
 
+    // Each source corner's face, read before the faces go: a removed face's corners no longer name it, and the new
+    // triangles take their material and other face attributes from it.
+    std::vector<Index> faceOfCorner(m.cornerCapacity(), kInvalid);
+    for (Index c = 0; c < m.cornerCapacity(); ++c)
+        if (m.cornerValid(c))
+            faceOfCorner[c] = m.cornerFace(c);
     for (Index f : liveFaces(m))
         m.removeFace(f);
     std::vector<Index> fanOfCorner(m.cornerCapacity() + tris.size() * 3, kInvalid);
@@ -632,7 +638,7 @@ ReduceResult reduceMesh(const Mesh& mesh, const ReduceOptions& opts)
     {
         const Index pts[3] = {w.point[t[0]], w.point[t[1]], w.point[t[2]]};
         const Index src[3] = {w.corner[t[0]], w.corner[t[1]], w.corner[t[2]]};
-        const Index nf = m.addFace(pts, m.cornerFace(src[0]), src);
+        const Index nf = m.addFace(pts, src[0] < faceOfCorner.size() ? faceOfCorner[src[0]] : kInvalid, src);
         if (nf == kInvalid)
             continue;
         int k = 0;

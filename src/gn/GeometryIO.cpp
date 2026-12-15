@@ -198,6 +198,13 @@ json geometryToJson(const Geometry& g)
         j["volume"] = volumeToJson(*g.volume);
     if (!g.name.empty())
         j["name"] = g.name;
+    if (g.detail && !g.detail->empty())
+    {
+        json d = json::object();
+        for (const auto& [key, values] : *g.detail)
+            d[key] = blobOf(values);
+        j["detail"] = std::move(d);
+    }
     return j;
 }
 
@@ -232,6 +239,13 @@ GeometryPtr geometryFromJson(const json& j)
         if (j.contains("volume"))
             g.volume = std::make_shared<const Volume>(volumeFromJson(j["volume"]));
         g.name = j.value("name", std::string());
+        if (j.contains("detail") && j["detail"].is_object())
+        {
+            auto d = std::make_shared<std::map<std::string, std::vector<double>>>();
+            for (auto it = j["detail"].begin(); it != j["detail"].end(); ++it)
+                (*d)[it.key()] = unblob<double>(it.value());
+            g.detail = std::move(d);
+        }
         return makeGeometry(std::move(g));
     }
     catch (const json::exception& e)

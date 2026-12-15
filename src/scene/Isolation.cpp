@@ -205,6 +205,29 @@ void removeSelection(Set& set, Graph& g)
     set.touch();
 }
 
+void showNodes(Set& set, const Graph& g, const std::vector<NodeId>& ids, bool show)
+{
+    if (!show && !set.active())
+        return;
+    auto apply = [&](NodeId id) {
+        if (show)
+            set.nodes.insert(id);
+        else
+            set.nodes.erase(id);
+        set.partial.erase(id);
+    };
+    for (NodeId id : ids)
+    {
+        apply(id);
+        for (NodeId d : g.descendants(id))
+            apply(d);
+    }
+    // Isolating nothing would show everything; keep an empty isolation showing nothing instead.
+    if (set.nodes.empty())
+        set.nodes.insert(kNoNode);
+    set.touch();
+}
+
 nlohmann::json toJson(const Set& set, const Graph& g)
 {
     if (!set.active())
@@ -377,6 +400,57 @@ std::vector<uint8_t> subdividedFaces(const geo::Mesh& base, int levels, const st
 }
 
 void setActiveProvider(std::function<const Set*()> p) { provider() = std::move(p); }
+
+namespace
+{
+std::function<void(Set)>& activeEditor()
+{
+    static std::function<void(Set)> e;
+    return e;
+}
+
+std::map<int, std::function<void()>>& changeListeners()
+{
+    static std::map<int, std::function<void()>> l;
+    return l;
+}
+} // namespace
+
+void setActiveEditor(std::function<void(Set)> editor) { activeEditor() = std::move(editor); }
+
+void showInActive(const Graph& g, const std::vector<NodeId>& ids, bool show)
+{
+    if (!activeEditor())
+        return;
+    Set set = active() ? *active() : Set{};
+    showNodes(set, g, ids, show);
+    activeEditor()(std::move(set));
+}
+
+void clearActive()
+{
+    if (!activeEditor())
+        return;
+    Set set;
+    set.touch();
+    activeEditor()(std::move(set));
+}
+
+void notifyChanged()
+{
+    const auto listeners = changeListeners();
+    for (const auto& [id, fn] : listeners)
+        fn();
+}
+
+int addChangeListener(std::function<void()> fn)
+{
+    static int next = 0;
+    changeListeners()[++next] = std::move(fn);
+    return next;
+}
+
+void removeChangeListener(int id) { changeListeners().erase(id); }
 
 namespace
 {

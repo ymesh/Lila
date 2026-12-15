@@ -4,7 +4,7 @@
   "type": "normalToHeight",
   "label": "Normal to Height",
   "category": "Normal",
-  "doc": "Rebuilds a height from a tangent-space normal (OpenGL, as Height to Normal makes; use the same intensity to round-trip). The result averages 0.5. Runs as its own pass.",
+  "doc": "Rebuilds a height from a tangent-space normal (OpenGL, as Height to Normal makes). Use the same intensity as there. The result averages 0.5. Runs as its own pass.",
   "kind": "native",
   "inputs": [
     {

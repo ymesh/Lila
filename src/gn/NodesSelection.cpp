@@ -211,7 +211,7 @@ void expandNode()
         .props = {prop("domain", {"point", "edge", "face"}, "point"), prop("mode", {"topology", "distance"}, "distance"), acrossProp()},
         .sockets = {.inputs = {fin("selection", T::Bool, false), bounded(in("steps", T::Int, 2, "Topology mode."), 0, 100000),
                                bounded(in("distance", T::Float, 10.0, "Distance mode, cm."), 0.0)},
-                    .outputs = {fout("selection", T::Bool), fout("distance", T::Float, "Steps or cm from the selection; -1 beyond the limit."),
+                    .outputs = {fout("selection", T::Bool), fout("distance", T::Float, "Steps or cm from the selection. -1 beyond the limit."),
                                 fout("falloff", T::Float)}},
         .exec =
             [](ExecContext& c) {

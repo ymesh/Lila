@@ -105,7 +105,7 @@ std::shared_ptr<RpcClient> requireClientFor(const char* cmd)
         throw CommandError(std::string(cmd) + ": not connected to Unreal");
     json features = Link::get().status().value("features", json::array());
     if (!features.is_array() || std::ranges::find(features, json(kSplineFeature)) == features.end())
-        throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates splines; rebuild it from Lila's ue/LilaLink");
+        throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates splines. Update it with File > Install LilaLink in Project...");
     return c;
 }
 
@@ -193,7 +193,7 @@ json splineParams(scene::Graph& g, scene::NodeId id, const json& mapping)
                         {
                         }
             if (asset.empty())
-                throw std::invalid_argument("splineMesh " + mesh + " is not a mesh mapped to Unreal; map it (unrealMap) or give an asset path");
+                throw std::invalid_argument("splineMesh " + mesh + " is not a mesh mapped to Unreal. Map it (unrealMap) or give an asset path");
             mesh = asset;
         }
         params["mesh"] = {{"asset", mesh}, {"forwardAxis", mapping.value("splineMeshAxis", std::string("x"))}};
@@ -209,9 +209,9 @@ void registerSplineCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "unrealSendCurve",
-        .doc = "Send curves to the connected Unreal editor as splines: an actor with a spline component per curve (Bezier tangents, "
-               "closed loops, roll from tilt and scale from radius), or with mode=landscape control points and segments on the "
-               "landscape's splines, optionally with spline meshes of a sent mesh along them. The curves stay mapped, so every "
+        .doc = "Send curves to the connected Unreal editor as splines. Makes an actor with a spline component per curve (Bezier "
+               "tangents, closed loops, roll from tilt and scale from radius). With mode=landscape it makes control points and segments "
+               "on the landscape's splines. Either can have spline meshes of a sent mesh along them. The curves stay mapped, so every "
                "save sends them again and updates the same actor. Returns the setSpline replies with wait=True.",
         .positionalDoc = "curves (default: the selected curves)",
         .flags = {{"mode", "md", T::String, nullptr, "actor (default) or landscape.", {"actor", "landscape"}},
@@ -222,8 +222,8 @@ void registerSplineCommands()
                   {"deformTerrain", "dt", T::Bool, nullptr, "mode=landscape: the splines raise and lower the terrain (default on)."},
                   {"remove", "rm", T::Bool, false, "Unmap the curves and delete what they made in Unreal instead."},
                   {"validate", "va", T::Bool, true,
-                   "Run the validators first: an issue blocking unrealSendCurve, \"unreal\" or \"*\" on a curve stops the send; "
-                   "others are logged."},
+                   "Run the validators first. An issue blocking unrealSendCurve, \"unreal\" or \"*\" on a curve stops the send. "
+                   "Others are logged."},
                   {"wait", "wt", T::Bool, false, "Block until Unreal answers and return its replies."}},
         .undoable = false,
         .run = [](const Args& a) -> json {

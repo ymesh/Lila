@@ -265,7 +265,7 @@ const std::vector<Material>& materials()
         {"wood", 600.0, 0.6, 0.1, "Planks, shelves, furniture."},
         {"book", 750.0, 0.55, 0.05, "Bound books: dense, a little grippy, barely bounce."},
         {"paper", 500.0, 0.5, 0.0, "Loose paper and card stacks."},
-        {"cardboard", 150.0, 0.6, 0.05, "Empty boxes; light, so they tumble far."},
+        {"cardboard", 150.0, 0.6, 0.05, "Empty boxes. They are light, so they tumble far."},
         {"stone", 2400.0, 0.7, 0.05, "Rock, brick, concrete."},
         {"ceramic", 2000.0, 0.4, 0.1, "Plates, mugs, pots."},
         {"metal", 7800.0, 0.4, 0.15, "Steel tools, cans, pipes."},
@@ -471,8 +471,8 @@ bool registerNodes(ext::Context& ctx)
     t.base = base;
     t.dag = true;
     t.icon = "box-model";
-    t.doc = "Physics settings for the mesh it sits under: how it takes part when things settle, get pushed or dropped. "
-            "Duplicates, references and library assets carry it with the mesh.";
+    t.doc = "Physics settings for its parent mesh, for when things settle, get pushed or are dropped. "
+            "Duplicates, references and library assets include it with the mesh.";
     t.ownAttrs = {
         {.name = "role", .type = PlugType::Enum, .defaultValue = int64_t(0), .enumNames = {std::begin(kRoleNames), std::end(kRoleNames)},
          .doc = "dynamic: moves when pushed or settled. static: only gets hit. kinematic: moves only by hand. off: ignored."},
@@ -483,8 +483,8 @@ bool registerNodes(ext::Context& ctx)
         {.name = "bounce", .type = PlugType::Float, .defaultValue = wood.bounce, .doc = "0 lands dead, 1 bounces back as high.", .minValue = 0.0,
          .maxValue = 1.0},
         {.name = "shape", .type = PlugType::Enum, .defaultValue = int64_t(0), .enumNames = {std::begin(kShapeNames), std::end(kShapeNames)},
-         .doc = "auto: a box when the mesh nearly fills one, convex parts when it is hollow or branching (an arch, a chair), else its "
-                "convex hull. decompose: always convex parts. mesh: the exact triangles, for things that never move."},
+         .doc = "Auto is a box when the mesh nearly fills one, convex parts when it is hollow or branching (an arch, a chair), else its "
+                "convex hull. Decompose is always convex parts. Mesh is the exact triangles, for things that never move."},
         {.name = "rounding", .type = PlugType::Float, .defaultValue = 0.2, .doc = "Edge rounding of the collision shape, cm.", .minValue = 0.0,
          .softMax = 2.0},
         {.name = "maxParts", .type = PlugType::Int, .defaultValue = int64_t(16), .doc = "Most convex parts a decomposed shape is cut into.",

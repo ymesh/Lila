@@ -447,7 +447,7 @@ void registerConstraintTypes()
         vec3Attr("constraintJointOrient", glm::dvec3(0.0), stored, "The constrained joint's jointOrient."),
         vec3Attr("constraintRotatePivot", glm::dvec3(0.0), stored, "The constrained object's rotatePivot."),
         vec3Attr("constraintRotateTranslate", glm::dvec3(0.0), stored, "The constrained object's rotatePivotTranslate."),
-        vec3Attr("restTranslate", glm::dvec3(0.0), stored, "Translate for skipped axes; the aim origin."),
+        vec3Attr("restTranslate", glm::dvec3(0.0), stored, "Translate for skipped axes, and the aim origin."),
         vec3Attr("restRotate", glm::dvec3(0.0), stored, "Rotate for skipped axes."),
         boolAttr("skipTranslateX", false, "Leave translateX alone."),
         boolAttr("skipTranslateY", false, "Leave translateY alone."),

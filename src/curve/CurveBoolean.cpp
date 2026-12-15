@@ -405,7 +405,7 @@ CurveBooleanResult curveBoolean(const std::vector<Splines>& operands, const Curv
     double deviation = 0.0;
     res.plane = fitPlane(all, o.normal, &deviation);
     if (deviation > o.planarTolerance)
-        res.warnings.push_back("the curves are not planar (up to " + std::to_string(deviation) + " cm off their plane); the result follows their plane");
+        res.warnings.push_back("the curves are not planar (up to " + std::to_string(deviation) + " cm off their plane), so the result follows their plane");
 
     TessOptions tess;
     tess.chordError = std::max(o.tolerance, 1e-5);
@@ -576,7 +576,7 @@ CurveBooleanResult regionOffset(const Splines& curves, const RegionOffsetOptions
             res.curves.push_back(std::move(s));
     }
     if (res.curves.empty())
-        res.warnings.push_back("nothing is left after the offset");
+        res.warnings.push_back("the offset leaves nothing behind");
     return res;
 }
 } // namespace lila::curve

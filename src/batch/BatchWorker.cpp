@@ -78,7 +78,7 @@ json runScript(const json& context, const fs::path& dir, size_t index)
                              json(paths::toUtf8(outcomePath)).dump() + ")\n";
     python::run(code, "<batch worker>");
     if (!fs::exists(outcomePath, ec))
-        return {{"ok", false}, {"message", "the script runner did not report back; see the log"}};
+        return {{"ok", false}, {"message", "the script runner did not report back. See the log"}};
     return readJson(outcomePath);
 }
 } // namespace

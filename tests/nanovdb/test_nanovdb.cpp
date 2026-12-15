@@ -84,3 +84,45 @@ TEST_CASE("a geometry-nodes volume goes out to OpenVDB and back")
     CHECK(info["boundsMin"][2].get<double>() == doctest::Approx(-50.0).epsilon(0.05));
     std::filesystem::remove(written);
 }
+
+TEST_CASE("Read VDB and Read NanoVDB pick a sequence's file by frame")
+{
+    if (!gn::findDecl("ReadVDB"))
+        REQUIRE(extensions::ExtensionManager::get().load(LILA_TEST_NANOVDB_PACKAGE) == "NanoVDB");
+    const auto dir = std::filesystem::temp_directory_path() / "lila_vdb_frames";
+    std::filesystem::create_directories(dir);
+    for (const auto& [type, command, ext] : {std::tuple("ReadVDB", "exportVDB", ".vdb"), std::tuple("ReadNanoVDB", "exportNanoVDB", ".nvdb")})
+    {
+        run("newScene");
+        // Two frames of different sizes, so which one was read shows.
+        for (int f : {7, 12})
+        {
+            const std::string box = run("polyCube", {{"width", f * 10.0}, {"height", f * 10.0}, {"depth", f * 10.0}})[0];
+            const std::string group = "Sdf" + std::to_string(f);
+            run("gnCreateGroup", args({group}));
+            const std::string sdf = run("gnAddNode", args({group, "MeshToSDF"})).get<std::string>();
+            run("gnDisconnect", args({group, "GroupOutput.geometry"}));
+            run("gnConnect", args({group, "GroupInput.geometry", sdf + ".mesh"}));
+            run("gnConnect", args({group, sdf + ".volume", "GroupOutput.geometry"}));
+            run("gnApply", args({box, group}));
+            run(command, args({box, (dir / ("seq.00" + std::string(f < 10 ? "0" : "") + std::to_string(f) + ext)).string()}));
+        }
+        const std::string reader = run("polyCube", {{"name", "Reader"}})[0];
+        run("gnCreateGroup", args({"Read"}));
+        const std::string read = run("gnAddNode", args({"Read", type})).get<std::string>();
+        const std::string mesh = run("gnAddNode", args({"Read", "VolumeToMesh"})).get<std::string>();
+        run("gnDisconnect", args({"Read", "GroupOutput.geometry"}));
+        run("gnConnect", args({"Read", read + ".volume", mesh + ".volume"}));
+        run("gnConnect", args({"Read", mesh + ".mesh", "GroupOutput.geometry"}));
+        run("gnApply", args({reader, "Read"}));
+        for (const char* pattern : {"seq.####", "seq.$F4"})
+            for (int f : {7, 12})
+            {
+                run("gnSetValue", args({"Read", read + ".path", (dir / (std::string(pattern) + ext)).string()}));
+                run("gnSetValue", args({"Read", read + ".frame", f}));
+                INFO(type << " " << pattern << " " << f);
+                CHECK(run("meshInfo", args({reader}))["boundsMax"][0].get<double>() == doctest::Approx(f * 5.0).epsilon(0.1));
+            }
+    }
+    std::filesystem::remove_all(dir);
+}

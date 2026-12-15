@@ -7,6 +7,7 @@
 #include "geo/Mesh.h"
 #include "gn/Exec.h"
 #include "gn/Gn.h"
+#include "gn/NodeLayout.h"
 #include "gn/Viewer.h"
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
@@ -554,4 +555,31 @@ TEST_CASE("replacing a group's interface migrates every modifier of it, wired ho
     CHECK(outMesh(a));
     run("redo");
     CHECK(outMesh(a));
+}
+
+TEST_CASE("a group built from a spec is laid out without overlaps, around the nodes the spec places")
+{
+    gn::Group g = gn::Group::makeDefault("Tidy");
+    for (int i = 0; i < 4; ++i)
+    {
+        const std::string n = std::to_string(i);
+        g.nodes.push_back({"Range" + n, "MapRange", {}, json::object()});
+        g.nodes.push_back({"Info" + n, "ObjectInfo", {}, json::object()});
+        g.links.push_back({"Range" + n, "result", "Store", "value"});
+    }
+    g.nodes.push_back({"Store", "StoreNamedAttribute", {}, json::object()});
+    auto check = [&] {
+        for (const gn::GNode& a : g.nodes)
+            for (const gn::GNode& b : g.nodes)
+                if (a.name < b.name && std::abs(a.position.x - b.position.x) < gn::layout::kNodeWidth)
+                    CHECK_MESSAGE((a.position.y + gn::layout::height(g, a) <= b.position.y || b.position.y + gn::layout::height(g, b) <= a.position.y),
+                                  a.name << " covers " << b.name);
+    };
+    gn::layout::arrange(g);
+    check();
+    CHECK(g.node("Range0")->position.x < g.node("Store")->position.x);
+
+    gn::layout::keep(g, {{"Info2", g.node("Range1")->position}});
+    CHECK(g.node("Info2")->position.y > 0.0);
+    check();
 }

@@ -35,10 +35,10 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             {"path", std::string(), "Alembic file of the simulated guide curves (Export Guides for Simulation writes the "
-                                    "guides to simulate; keep each curve's strandId)"},
+                                    "guides to simulate). Keep each curve's strandId"},
             {"object", std::string(), "Only curves under this object name (empty: all)"},
             notAnimatable({"matchBy", std::string("id"),
-                           "id: each curve poses the guide its strandId names; order: the curves pose the guides in "
+                           "With id, each curve poses the guide its strandId names. With order, the curves pose the guides in "
                            "the order they come (a cache that lost strandId)",
                            "", {"id", "order"}}),
             notAnimatable({"frameOffset", 0.0, "Frames added to the scene's frame before reading the cache (a cache "
@@ -109,7 +109,7 @@ public:
                                            "(matchBy order poses them by order)"));
         } else if (posed < out->size()) {
             ctx.note(std::to_string(posed) + " of " + std::to_string(out->size()) +
-                     " guides posed by the cache; the others pass through");
+                     " guides posed by the cache, the others pass through");
         }
         return GuidesPtr(out);
     }

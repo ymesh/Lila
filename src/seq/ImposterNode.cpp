@@ -55,13 +55,13 @@ void imposterNode()
         .type = "Imposter",
         .label = "Imposter",
         .category = "Game",
-        .doc = "Bakes what reaches it into an octahedral imposter for Unreal: Bake in the side panel views it from Frames x Frames "
-               "directions and writes a base colour atlas (alpha is coverage), a normal atlas (alpha is depth), a card mesh FBX and a "
-               "JSON of the material inputs into imposters/ next to the scene; Send to Unreal bakes and imports it through LilaLink with a "
+        .doc = "Bakes what reaches it into an octahedral imposter for Unreal. Bake in the side panel views it from Frames x Frames "
+               "directions and writes a base colour atlas (alpha is coverage) and a normal atlas (alpha is depth). It also writes a card mesh FBX and a "
+               "JSON of the material inputs into imposters/ next to the scene. Send to Unreal bakes and imports it through LilaLink with a "
                "material that blends the three nearest views. Base colour comes from the mesh's current colour set, else light grey. "
-               "Geometry passes through; Card is the square the imposter draws on.",
+               "Geometry passes through. Card is the square the imposter draws on.",
         .props = {prop("layout", {"octahedral", "hemi-octahedral"}, "hemi-octahedral",
-                       "octahedral: views from every side; hemi-octahedral: only from above, twice the detail for things seen from the ground.")},
+                       "octahedral views it from every side. hemi-octahedral views it only from above, with twice the detail for things seen from the ground.")},
         .sockets = {.inputs = {geoIn("geometry"), bounded(in("frames", gn::SocketType::Int, 12, "Views per side of the atlas."), 2, 32),
                                bounded(in("resolution", gn::SocketType::Int, 256, "Pixels per view."), 16, 2048)},
                     .outputs = {geoOut("geometry"), geoOut("card", "A square through the centre, as wide as the bounding sphere, facing +Z.")}},
@@ -185,8 +185,8 @@ ImposterResult bakeImposter(const geo::Mesh& source, const ImposterOptions& o)
                   {"space", "unreal"},
                   {"centre", {centre.x, centre.y, centre.z}},
                   {"radius", radius},
-                  {"encoding", "cell (x, y), y from the top row, has octahedral uv (x, y) / (frames - 1) * 2 - 1; "
-                               "the view looks from the decoded direction toward the centre, z up"},
+                  {"encoding", "cell (x, y), y from the top row, has octahedral uv (x, y) / (frames - 1) * 2 - 1. "
+                               "The view looks from the decoded direction toward the centre, z up"},
                   {"files", {{"baseColor", r.baseColor.filename().generic_string()}, {"normal", r.normal.filename().generic_string()},
                              {"mesh", r.mesh.filename().generic_string()}}},
                   {"materialParams", {{"Frames", n}, {"Hemi", hemi ? 1 : 0}, {"Centre", {centre.x, centre.y, centre.z}}, {"Radius", radius},
@@ -202,13 +202,13 @@ void registerImposterNode()
     using A = ArgType;
     ops::registerCommand({
         .name = "gnBakeImposter",
-        .doc = "Bake an Imposter node: evaluate a mesh running its group at the current frame, view what reaches the node from every "
-               "atlas direction and write the base colour and normal-depth atlases, a card mesh FBX and a JSON of the material inputs. "
+        .doc = "Bake an Imposter node. Evaluates a mesh running its group at the current frame, views what reaches the node from every "
+               "atlas direction and writes the base colour and normal-depth atlases, a card mesh FBX and a JSON of the material inputs. "
                "Returns {files, materialParams}.",
         .positionalDoc = "group node",
-        .flags = {{"folder", "", A::String, nullptr, "Where to write; defaults to imposters/ next to the scene."},
-                  {"name", "", A::String, nullptr, "File base name; defaults to the mesh's."},
-                  {"modifier", "", A::String, nullptr, "The modifier to evaluate when several meshes run the group; defaults to the first."}},
+        .flags = {{"folder", "", A::String, nullptr, "Where to write. Defaults to imposters/ next to the scene."},
+                  {"name", "", A::String, nullptr, "File base name. Defaults to the mesh's."},
+                  {"modifier", "", A::String, nullptr, "The modifier to evaluate when several meshes run the group. Defaults to the first."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             scene::Graph& g = scene::Graph::current();

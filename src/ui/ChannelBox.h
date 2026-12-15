@@ -69,7 +69,15 @@ private:
         std::string label;
         /** An array's element, whose plug name attr holds ("targets[0].weight"). */
         int element = -1;
+        /** A world axis of the selected components' centre (0 to 2), edited by moving them; -1 for a channel. */
+        int point = -1;
     };
+    /** A row that is a node's plug: not a header and not the components' centre. */
+    static bool isChannel(const Row& r) { return !r.header && r.point < 0; }
+    /** The component centre rows, under a header naming the kind and count; none when nothing is selected in a component mode. */
+    std::vector<Row> componentRows() const;
+    /** Moves the selected components so their centre lands on value along axis. */
+    void applyPoint(int axis, const QString& text);
 
     /** The rows the lead node needs: its channels, then INPUTS (modifiers top first, then the generator). */
     std::vector<Row> buildRows(scene::NodeId lead) const;
@@ -160,6 +168,7 @@ private:
     std::vector<Row> mRows;
     scene::NodeId mNode = scene::kNoNode;
     int mListener = 0;
+    int mCompListener = 0;
     int mToolListener = -1;
     bool mQueued = false;
     bool mUpdating = false;
@@ -171,10 +180,14 @@ private:
         double accum = 0.0;
         std::vector<int> rows;
         std::vector<std::pair<scene::PlugRef, scene::PlugValue>> saved;
+        /** How far the scrub has moved the components along each axis so far. */
+        glm::dvec3 pointMoved{0.0};
         bool moved = false;
         bool chunk = false; // the drag's undo chunk is open
     };
     std::optional<Scrub> mScrub;
+    /** Moves the scrub's component centre rows so they sit offset from where the drag started. */
+    void movePoints(Scrub& s, double offset);
     valueReset::ClickTracker mMidClick;
     int mMidRow = -1; // the channel a middle press landed on
     QElapsedTimer mClock;

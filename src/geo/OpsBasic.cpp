@@ -1,6 +1,8 @@
 #include "geo/Ops.h"
 #include "geo/OpsCommon.h"
+#include "geo/QuadPairing.h"
 
+#include "geo/Symmetry.h"
 #include "geo/Topology.h"
 #include "geo/Triangulate.h"
 
@@ -368,7 +370,56 @@ std::vector<Index> triangulateFaces(Mesh& mesh, std::span<const Index> faces, co
     return out;
 }
 
-std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, const QuadrangulateOptions& opts)
+namespace
+{
+using UvLayers = std::vector<std::span<const glm::vec2>>;
+
+UvLayers uvLayers(const Mesh& mesh)
+{
+    UvLayers out;
+    for (int i = 0; i < 8; ++i)
+        if (std::span<const glm::vec2> uv = mesh.cornerAttrs().get<glm::vec2>(attr::uvName(i)); !uv.empty())
+            out.push_back(uv);
+    return out;
+}
+
+/** c1 and c2 are the two corners of a manifold edge, one in each face. */
+bool uvsSplit(const Mesh& mesh, const UvLayers& layers, Index c1, Index c2)
+{
+    const Index n1 = mesh.cornerNext(c1), n2 = mesh.cornerNext(c2);
+    return std::any_of(layers.begin(), layers.end(), [&](std::span<const glm::vec2> uv) { return uv[c1] != uv[n2] || uv[n1] != uv[c2]; });
+}
+
+/** Edges inside the driving wedge first, so the other wedges follow it. */
+void orderByWedge(const Mesh& mesh, const SymmetryMap& symmetry, std::vector<Index>& edges)
+{
+    auto wedge = [&](Index e) { return std::max(symmetry.wedge(mesh.edgePoint(e, 0)), symmetry.wedge(mesh.edgePoint(e, 1))); };
+    std::stable_sort(edges.begin(), edges.end(), [&](Index a, Index b) { return wedge(a) < wedge(b); });
+}
+
+/** Every edge may be joined across, and no triangle is taken or wanted by two of them. */
+bool orbitFits(const Mesh& mesh, std::span<const Index> orbit, std::span<const uint8_t> joinable, std::span<const uint8_t> used)
+{
+    std::vector<Index> taken;
+    for (Index e : orbit)
+    {
+        if (!mesh.edgeValid(e) || !joinable[e])
+            return false;
+        const Index c = mesh.edgeCorner(e);
+        for (Index f : {mesh.cornerFace(c), mesh.cornerFace(mesh.cornerRadial(c))})
+        {
+            if (used[f])
+                return false;
+            taken.push_back(f);
+        }
+    }
+    std::sort(taken.begin(), taken.end());
+    return std::adjacent_find(taken.begin(), taken.end()) == taken.end();
+}
+} // namespace
+
+std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, const QuadrangulateOptions& opts,
+                                      const SymmetryMap* symmetry)
 {
     LILA_ZONE();
 
@@ -381,12 +432,8 @@ std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, 
     std::span<const int32_t> mat = std::as_const(mesh).faceAttrs().get<int32_t>(attr::kMaterial);
     const double cosMax = std::cos(glm::radians(opts.maxFaceAngle));
 
-    struct Candidate
-    {
-        double score;
-        Index edge;
-    };
-    std::vector<Candidate> cands;
+    const UvLayers uvs = opts.keepSeams ? uvLayers(std::as_const(mesh)) : UvLayers();
+    std::vector<detail::QuadCandidate> cands;
     for (Index e : edgesOfFaces(mesh, faces))
     {
         if (!mesh.isManifoldEdge(e))
@@ -397,6 +444,8 @@ std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, 
         if (!in[f1] || !in[f2] || mesh.cornerPoint(c1) == mesh.cornerPoint(c2))
             continue;
         if ((opts.keepHardEdges && !hard.empty() && hard[e]) || (opts.keepSeams && !seam.empty() && seam[e]))
+            continue;
+        if (uvsSplit(mesh, uvs, c1, c2))
             continue;
         if (opts.keepMaterials && !mat.empty() && mat[f1] != mat[f2])
             continue;
@@ -419,25 +468,34 @@ std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, 
             score += std::abs(glm::half_pi<double>() - ang);
         }
         if (convex)
-            cands.push_back({score, e});
+            cands.push_back({e, {f1, f2}, score});
     }
-    std::stable_sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
+    std::vector<Index> picked = detail::pairTriangles(mesh, cands);
+    if (symmetry)
+        orderByWedge(mesh, *symmetry, picked);
+    std::vector<uint8_t> joinable(mesh.edgeCapacity(), 0);
+    for (const detail::QuadCandidate& cand : cands)
+        joinable[cand.edge] = 1;
 
     std::vector<uint8_t> used(mesh.faceCapacity(), 0);
     std::vector<Index> out;
-    for (const Candidate& cand : cands)
+    for (Index e : picked)
     {
-        if (!mesh.edgeValid(cand.edge) || !mesh.isManifoldEdge(cand.edge))
+        if (!mesh.edgeValid(e))
             continue;
-        const Index c1 = mesh.edgeCorner(cand.edge);
-        const Index f1 = mesh.cornerFace(c1), f2 = mesh.cornerFace(mesh.cornerRadial(c1));
-        if (used[f1] || used[f2])
+        const std::vector<Index> orbit = symmetry ? symmetry->expandEdges(mesh, std::span(&e, 1)) : std::vector<Index>{e};
+        if (!orbitFits(mesh, orbit, joinable, used))
             continue;
-        const Index f = mesh.joinFaces(cand.edge);
-        if (f == kInvalid)
-            continue;
-        used[f1] = used[f2] = 1;
-        out.push_back(f);
+        for (Index o : orbit)
+        {
+            const Index c = mesh.edgeCorner(o);
+            const Index f1 = mesh.cornerFace(c), f2 = mesh.cornerFace(mesh.cornerRadial(c));
+            const Index f = mesh.joinFaces(o);
+            if (f == kInvalid)
+                continue;
+            used[f1] = used[f2] = 1;
+            out.push_back(f);
+        }
     }
     for (Index f : faces)
         if (in[f] && !used[f] && mesh.faceValid(f))
@@ -818,6 +876,72 @@ bool isWingedPoint(const Mesh& mesh, Index p)
 }
 } // namespace
 
+namespace
+{
+/**
+ * Joins the two faces on e into one when they share more edges than e (joinFaces refuses that, as its result would
+ * repeat a point): every edge they share goes, and the edges and points left loose with them. kInvalid when what is
+ * left of their outlines isn't one simple loop.
+ */
+Index joinAlongShared(Mesh& mesh, Index e)
+{
+    Index f1 = kInvalid, f2 = kInvalid;
+    mesh.forEachEdgeCorner(e, [&](Index c) { (f1 == kInvalid ? f1 : f2) = mesh.cornerFace(c); });
+    if (f1 == kInvalid || f2 == kInvalid || f1 == f2)
+        return kInvalid;
+    const FaceCopy a = copyFace(mesh, f1), b = copyFace(mesh, f2);
+    // Directed outline edges of both faces; an edge one face runs one way and the other runs back is shared.
+    struct Step
+    {
+        Index from, to, corner;
+    };
+    std::vector<Step> steps;
+    for (const FaceCopy* fc : {&a, &b})
+        for (size_t i = 0; i < fc->points.size(); ++i)
+            steps.push_back({fc->points[i], fc->points[(i + 1) % fc->points.size()], fc->corners[i]});
+    std::vector<Step> outline;
+    std::vector<Index> shared;
+    for (const Step& s : steps)
+    {
+        const bool back = std::any_of(steps.begin(), steps.end(), [&](const Step& t) { return t.from == s.to && t.to == s.from; });
+        if (!back)
+            outline.push_back(s);
+        else if (const Index se = mesh.findEdge(s.from, s.to); se != kInvalid)
+            shared.push_back(se);
+    }
+    if (outline.size() < 3)
+        return kInvalid;
+    std::vector<Index> pts, corners;
+    Index at = outline.front().from;
+    for (size_t k = 0; k < outline.size(); ++k)
+    {
+        auto next = std::find_if(outline.begin(), outline.end(), [&](const Step& s) { return s.from == at; });
+        if (next == outline.end() || std::count_if(outline.begin(), outline.end(), [&](const Step& s) { return s.from == at; }) != 1)
+            return kInvalid;
+        pts.push_back(next->from);
+        corners.push_back(next->corner);
+        at = next->to;
+    }
+    if (at != outline.front().from)
+        return kInvalid;
+    std::vector<Index> sorted = pts;
+    std::sort(sorted.begin(), sorted.end());
+    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
+        return kInvalid;
+    // Only the points inside the shared run go; the run's two ends are on the new outline.
+    std::vector<Index> sharedPoints;
+    for (Index se : shared)
+        for (int k = 0; k < 2; ++k)
+            if (Index q = mesh.edgePoint(se, k); std::find(pts.begin(), pts.end(), q) == pts.end())
+                sharedPoints.push_back(q);
+    mesh.removeFace(f1);
+    mesh.removeFace(f2);
+    const Index f = mesh.addFace(pts, f1, corners);
+    mesh.removeLoose(shared, sharedPoints);
+    return f;
+}
+} // namespace
+
 std::vector<Index> dissolveEdges(Mesh& mesh, std::span<const Index> edges, bool clean)
 {
     LILA_ZONE();
@@ -828,7 +952,9 @@ std::vector<Index> dissolveEdges(Mesh& mesh, std::span<const Index> edges, bool 
     {
         if (!mesh.edgeValid(e))
             continue;
-        const Index f = mesh.joinFaces(e);
+        Index f = mesh.joinFaces(e);
+        if (f == kInvalid)
+            f = joinAlongShared(mesh, e);
         if (f != kInvalid)
             faces.push_back(f);
     }

@@ -236,7 +236,7 @@ std::shared_ptr<const SourceData> loadSource(const Source& s, double landToleran
             throw std::runtime_error("source " + s.id + ": no elevation file " + lila::paths::toUtf8(p));
         terrain::Dem dem = cropDem(terrain::readDem(p), s.bbox);
         if (!dem.geographic && dem.epsg == 0)
-            out->notes.push_back("source " + s.id + ": elevation is not in degrees; its OSM data and land cover can't be placed on it");
+            out->notes.push_back("source " + s.id + ": elevation is not in degrees, so its OSM data and land cover can't be placed on it");
         terrain::DemOptions o;
         out->hf = terrain::demToTerrain(std::move(dem), o, terrain::ProjectionKind::Local, 0, true, &out->geo);
         out->hasDem = true;
@@ -265,7 +265,7 @@ std::shared_ptr<const SourceData> loadSource(const Source& s, double landToleran
         out->hf.origin = -out->hf.extent() * 0.5;
         out->hf.heights.assign(out->hf.size(), 100.0f);
         out->geo = localGeoref(centre, Vec2(0.0));
-        out->notes.push_back("source " + s.id + ": no elevation file; flat ground at 1 m");
+        out->notes.push_back("source " + s.id + ": no elevation file, so it uses flat ground at 1 m");
     }
     if (!s.bathymetry.empty())
     {
@@ -275,7 +275,7 @@ std::shared_ptr<const SourceData> loadSource(const Source& s, double landToleran
         auto grid = std::make_shared<terrain::Dem>(terrain::readDem(p));
         bool south = false;
         if (grid->width < 2 || grid->height < 2 || (!grid->geographic && terrain::utmZoneOfEpsg(grid->epsg, &south) == 0))
-            throw std::runtime_error("source " + s.id + ": " + p.filename().string() + " is not a geographic or UTM grid; bathymetry needs one");
+            throw std::runtime_error("source " + s.id + ": " + p.filename().string() + " is not a geographic or UTM grid, which bathymetry needs");
         out->bathymetry = std::move(grid);
     }
     if (!s.landcover.empty())
@@ -1048,7 +1048,7 @@ void prepareSources(Work& w, Vec2 lo, Vec2 hi)
                 v = float(v * k);
             E.inside = std::make_shared<const std::vector<float>>(std::move(inside));
             if (!hf.findMask("landcover_urban") && w.out)
-                w.out->notes.push_back("source " + src.id + ": extent builtUp but no built-up land cover; the source is left out");
+                w.out->notes.push_back("source " + src.id + ": extent builtUp but no built-up land cover, so the source is left out");
         }
     }
 }
@@ -1105,7 +1105,7 @@ void extendGrids(terrain::Dem& g, RemixResult& out)
     for (size_t i = 0; i < g.metres.size(); ++i)
         if (std::isnan(g.metres[i]))
             g.metres[i] = std::min(carried[i], 0.0f);
-    out.notes.push_back("bathymetry: depths carried from the grids over the " + std::to_string(int(std::lround(100.0 * double(outside) / double(g.metres.size())))) +
+    out.notes.push_back("bathymetry: depths extended from the grids over the " + std::to_string(int(std::lround(100.0 * double(outside) / double(g.metres.size())))) +
                         "% of the map no grid reaches");
 }
 
@@ -1187,7 +1187,7 @@ void layBathymetry(Work& w, RemixResult& out, const Heightfield& grid)
     out.stats["bathymetry"] = {{"source", r.source},      {"seaSamples", r.seaSamples}, {"gridSamples", r.gridSamples},
                                {"maxDepth", r.maxDepth}, {"meanDepth", r.meanDepth},   {"grids", anyGrid}};
     if (!anyGrid && r.seaSamples > 0)
-        out.notes.push_back("bathymetry: no source has a bathymetry grid; the sea floor is the shelf profile");
+        out.notes.push_back("bathymetry: no source has a bathymetry grid, so the sea floor is the shelf profile");
     for (const std::string& n : r.notes)
         out.notes.push_back("bathymetry: " + n);
     w.seaFloor = std::move(sf);
@@ -1269,7 +1269,7 @@ std::shared_ptr<RemixResult> runRemix(const RemixSpec& spec, const RunOptions& o
     {
         const double was = cell;
         cell = std::max(size.x, size.y) / double(spec.map.maxResolution - 1);
-        out.notes.push_back("cell " + std::to_string(int(std::round(was))) + " cm would pass map.maxResolution; using " + std::to_string(int(std::round(cell))) + " cm");
+        out.notes.push_back("cell " + std::to_string(int(std::round(was))) + " cm would pass map.maxResolution, so it uses " + std::to_string(int(std::round(cell))) + " cm");
     }
     Heightfield& h = out.after;
     h.cell = cell;

@@ -600,7 +600,7 @@ Sockets voronoiSockets(const Group&, const GNode& n)
     bool fractalOk = f != tex::VoronoiFeature::NSphereRadius;
     Sockets s;
     if (dims != 1)
-        s.inputs.push_back(fin("vector", T::Vector, nullptr, Implicit::Position, "Where to sample; defaults to the position."));
+        s.inputs.push_back(fin("vector", T::Vector, nullptr, Implicit::Position, "Where to sample. Defaults to the position."));
     if (dims == 1 || dims == 4)
         s.inputs.push_back(fin("w", T::Float, 0.0, Implicit::None, "The fourth coordinate (the only one in 1D). Animate it to make the cells evolve."));
     s.inputs.push_back(fin("scale", T::Float, 5.0, Implicit::None, "Cells per unit of the vector. Positions are in cm."));
@@ -794,7 +794,7 @@ void imageNode()
                "would. Relative paths are under the workspace. The file is read again when it changes on disk, so an image being "
                "painted elsewhere updates on save. Value is the red channel, for greyscale images such as heightmaps.",
         .props = {prop("interpolation", {"linear", "closest"}, "linear"),
-                  prop("extension", {"repeat", "extend", "clip"}, "repeat", "Outside 0 to 1: tile, carry the edge on, or transparent black.")},
+                  prop("extension", {"repeat", "extend", "clip"}, "repeat", "Outside 0 to 1: tile, extend the edge, or transparent black.")},
         .sockets = {.inputs = {fin("vector", T::Vector, vec(0, 0, 0), Implicit::None, "Where to read: X and Y, 0 to 1."),
                                in("file", T::String, "", "Image path.")},
                     .outputs = {fout("color", T::Color), fout("alpha", T::Float), fout("value", T::Float)}},

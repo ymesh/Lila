@@ -357,7 +357,7 @@ std::vector<AttrDef> seamAttrs()
         param("minLength", P::Float, 0.5, "Shorter joins are dropped, cm.", "Find", 0.0),
         {.name = "ignorePairs", .type = P::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
          .doc = "Object pairs never joined: \"wall rock; crate barrel\".", .category = "Find"},
-        param("exposureRays", P::Int, int64_t(16), "Rays for each point's sky visibility; 0 skips it.", "Facts", 0.0, 256.0),
+        param("exposureRays", P::Int, int64_t(16), "Rays for each point's sky visibility. 0 skips it.", "Facts", 0.0, 256.0),
         param("exposureRange", P::Float, 2000.0, "How far something blocks the sky, cm.", "Facts", 1.0),
         param("width", P::Float, 30.0, "Band width either side of a join, cm.", "Band", 0.0),
         {.name = "falloff", .type = P::Enum, .defaultValue = int64_t(1), .flags = AttrInput | AttrStorable | AttrKeyable, .enumNames = falloffNames(),
@@ -555,9 +555,9 @@ bool registerNodes(ext::Context& ctx)
     NodeType t;
     t.name = kSeamType;
     t.icon = "layers-intersect";
-    t.doc = "Where objects meet the ground and each other: contact curves with facts at every point (angle, depth, gap, exposure, "
-            "ground layer), points along them, distance fields for the meshes and a contact mask for the terrain. Live: it follows "
-            "the objects as they move.";
+    t.doc = "Finds where objects meet the ground and each other. Makes contact curves and points along them. Each "
+            "point has its angle, depth, gap, exposure and ground layer. It also makes distance fields for the meshes and a contact mask "
+            "for the terrain. It updates live as the objects move.";
     t.ownAttrs = seamAttrs();
     t.create = [] { return std::make_unique<SeamNode>(); };
     if (!types::registerType(ctx, std::move(t)))

@@ -57,9 +57,76 @@ VkDeviceSize packBuffers(const Plan& plan, const std::vector<VkDeviceSize>& span
     return total;
 }
 
+/** Places the buffers one page evaluates with (texels), reusing the room of those no later pass reads; texels is what a page takes. */
+std::vector<VkDeviceSize> packPage(const Prepared& p, VkDeviceSize& texels)
+{
+    const Plan& plan = p.plan;
+    const size_t n = plan.buffers.size();
+    constexpr int kNever = -2, kAlways = std::numeric_limits<int>::max();
+    std::vector<int> first(n, kNever), last(n, kNever);
+    std::vector<VkDeviceSize> spans(n, 0), at(n, 0);
+    const VkDeviceSize page = VkDeviceSize(std::max(p.inputs.pageSize, 8));
+    auto span = [&](size_t b, bool half) {
+        const VkDeviceSize side = page + 2 * VkDeviceSize(p.pageMargin[b]);
+        return ((half ? (side * side + 1) / 2 : side * side) + 15) & ~VkDeviceSize(15);
+    };
+    for (const BufferDesc& b : plan.buffers)
+        if (const size_t id = size_t(b.id); p.regionExternal[id])
+        {
+            // Loaded right before the first pass that reads it.
+            first[id] = last[id] = kNever;
+            spans[id] = span(id, p.pageHalf[id] != 0);
+        }
+    for (size_t i = 0; i < plan.passes.size(); ++i)
+    {
+        if (!p.pagePass[i])
+            continue;
+        const size_t out = size_t(plan.passes[i].output);
+        first[out] = int(i);
+        // Outputs are composed after the last pass.
+        last[out] = std::max(last[out], plan.buffers[out].kind == BufferKind::Output ? kAlways : int(i));
+        spans[out] = span(out, p.pageHalf[out] != 0);
+        for (int r : plan.passes[i].reads)
+        {
+            if (first[size_t(r)] == kNever && p.regionExternal[size_t(r)])
+                first[size_t(r)] = int(i);
+            if (first[size_t(r)] != kNever)
+                last[size_t(r)] = std::max(last[size_t(r)], int(i));
+        }
+    }
+    std::vector<size_t> order;
+    for (size_t b = 0; b < n; ++b)
+        if (first[b] != kNever)
+            order.push_back(b);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return spans[a] > spans[b]; });
+    texels = 0;
+    for (size_t k = 0; k < order.size(); ++k)
+    {
+        const size_t b = order[k];
+        std::vector<std::pair<VkDeviceSize, VkDeviceSize>> taken;
+        for (size_t o = 0; o < k; ++o)
+            if (const size_t q = order[o]; first[q] <= last[b] && first[b] <= last[q])
+                taken.emplace_back(at[q], at[q] + spans[q]);
+        std::sort(taken.begin(), taken.end());
+        for (const auto& [lo, hi] : taken)
+        {
+            if (lo >= at[b] + spans[b])
+                break;
+            at[b] = std::max(at[b], hi);
+        }
+        texels = std::max(texels, at[b] + spans[b]);
+    }
+    return at;
+}
+
 bool sameBits(const float* a, const float* b) { return std::memcmp(a, b, sizeof(float) * 4) == 0; }
 
-bool sameImage(const image::Image& a, const image::Image& b) { return a.width == b.width && a.height == b.height && a.rgba == b.rgba; }
+bool sameImage(const std::shared_ptr<const image::Image>& a, const std::shared_ptr<const image::Image>& b)
+{
+    if (a == b)
+        return true;
+    return a && b && a->width == b->width && a->height == b->height && a->rgba == b->rgba;
+}
 
 bool sameStores(const std::vector<StoreTarget>& a, const std::vector<StoreTarget>& b)
 {
@@ -220,7 +287,7 @@ void Evaluator::State::adopt(VkDeviceSize maxBytes)
     const size_t nPasses = np.passes.size(), nBuffers = np.buffers.size();
     const bool keep = cur && arena.buffer && cur->plan.structureHash == np.structureHash && cur->plan.width == np.width &&
                       cur->plan.height == np.height && cur->sizes == next->sizes && cur->unused == next->unused && cur->half == next->half &&
-                      cur->pagePass == next->pagePass && cur->regionExternal == next->regionExternal && cur->plan.passes.size() == nPasses &&
+                      cur->pagePass == next->pagePass && cur->regionExternal == next->regionExternal && cur->pageHalf == next->pageHalf && cur->plan.passes.size() == nPasses &&
                       next->scratchTexels <= scratchCapacity;
     // A new structure (a layer added) still keeps the buffers the last plan computed that the new one makes the same way.
     std::vector<std::pair<int, int>> carried;
@@ -260,6 +327,7 @@ void Evaluator::State::adopt(VkDeviceSize maxBytes)
     std::vector<std::pair<size_t, GpuImageRef>> gpuLoads;
     if (!keep)
     {
+        wholeMade = false;
         reallocate = true;
         load.assign(nBuffers, 1);
         dirty.assign(nPasses, 1);
@@ -389,28 +457,32 @@ void Evaluator::State::adopt(VkDeviceSize maxBytes)
         stats.passesDirty = size_t(std::count(dirty.begin(), dirty.end(), uint8_t(1)));
         stats.passesCarried = carried.size();
     }
-    // Pages plans: room for a batch of pages after the buffers, each page its region externals (with a margin for
-    // bilinear reads) and its page passes' outputs.
+    // Pages plans: room for a batch of pages after the buffers, each page the regions of its externals and of what its
+    // page passes make (with their margins), sharing memory once nothing later in the page reads them.
     pageBase = total;
     pageTexels = 0;
     pageExternalAt.clear();
     pageOutputAt.clear();
     if (cur->inputs.pages)
     {
-        const VkDeviceSize side = VkDeviceSize(std::max(cur->inputs.pageSize, 8));
+        const std::vector<VkDeviceSize> at = packPage(*cur, pageTexels);
         for (const BufferDesc& b : cur->plan.buffers)
             if (cur->regionExternal[size_t(b.id)])
-            {
-                pageExternalAt[b.id] = pageTexels;
-                pageTexels += ((side + 2 * kPageMargin) * (side + 2 * kPageMargin) + 15) & ~VkDeviceSize(15);
-            }
+                pageExternalAt[b.id] = at[size_t(b.id)];
+        size_t passes = 0;
         for (size_t p = 0; p < nPasses; ++p)
             if (cur->pagePass[p])
             {
-                pageOutputAt[cur->plan.passes[p].output] = pageTexels;
-                pageTexels += (side * side + 15) & ~VkDeviceSize(15);
+                pageOutputAt[cur->plan.passes[p].output] = at[size_t(cur->plan.passes[p].output)];
+                ++passes;
             }
-        total += pageTexels * Evaluator::kPagesPerBatch;
+        const VkDeviceSize room = std::min<VkDeviceSize>(cur->inputs.pageBytes, arenaLimit > total * kTexel ? arenaLimit - total * kTexel : 0);
+        pageBatch = std::clamp<size_t>(size_t(room / std::max<VkDeviceSize>(pageTexels * kTexel, 1)), 1, size_t(std::max(cur->inputs.pageBatch, 1)));
+        pageBatch = std::clamp<size_t>(pageBatch, 1, std::max<size_t>(kMaxDispatches / std::max<size_t>(passes, 1), 1));
+        total += pageTexels * pageBatch;
+        constBase = total;
+        total += 32;
+        kept = {};
     }
     if (!keep)
         scratchCapacity = cur->scratchTexels;
@@ -689,6 +761,11 @@ void Evaluator::State::allocate(VulkanContext& vk)
     LILA_ZONE();
     ensurePassLayout(vk);
     sub.init(vk);
+    if (!std::exchange(rateScaled, true))
+    {
+        rate *= compute::startingRateScale(vk);
+        loadRate *= compute::startingRateScale(vk);
+    }
     if (!pool)
     {
         VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxDispatches}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * kMaxDispatches}};
@@ -723,14 +800,13 @@ void Evaluator::State::allocate(VulkanContext& vk)
                 compute::memoryBarrier(cmd);
             });
         }
-        compute::destroy(vk, old);
+        compute::retire(vk, {&old});
         carry.clear();
     }
     const VkDeviceSize uniformBytes = uniformValues.size() * sizeof(float);
     if (uniforms.size < uniformBytes)
     {
-        compute::destroy(vk, uniforms);
-        compute::destroy(vk, uniformStaging);
+        compute::retire(vk, {&uniforms, &uniformStaging});
         uniforms = compute::makeBuffer(vk, uniformBytes, 0, compute::Host::None);
         uniformStaging = compute::makeBuffer(vk, uniformBytes, 0, compute::Host::Write);
         uniformsDirty = true;
@@ -748,12 +824,12 @@ void Evaluator::State::allocate(VulkanContext& vk)
                                                 ~VkDeviceSize(3));
     if (scratch.size < scratchBytes)
     {
-        compute::destroy(vk, scratch);
+        compute::retire(vk, {&scratch});
         scratch = compute::makeBuffer(vk, scratchBytes, 0, compute::Host::None);
     }
     if (words.size < wordBytes)
     {
-        compute::destroy(vk, words);
+        compute::retire(vk, {&words});
         words = compute::makeBuffer(vk, wordBytes, 0, compute::Host::None);
     }
 }

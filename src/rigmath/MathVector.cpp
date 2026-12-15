@@ -34,7 +34,7 @@ void addVector(Library& lib)
     over(lib.fn("breakVector", "vector", "A vector's components."), "inVec", "x y z", [](D3 v) { return std::tuple{v.x, v.y, v.z}; });
     over(lib.fn("dot", "vector", "A . B."), "a b", "result", [](D3 a, D3 b) { return glm::dot(a, b); });
     over(lib.fn("cross", "vector", "A x B (right-handed)."), "a b", "result", [](D3 a, D3 b) { return glm::cross(a, b); });
-    over(lib.fn("normal", "vector", "A scaled to length 1; zero when it is shorter than tolerance."), "a tolerance=0.0001", "result",
+    over(lib.fn("normal", "vector", "A scaled to length 1, or zero when it is shorter than tolerance."), "a tolerance=0.0001", "result",
          [](D3 a, double t) { return safeNormal(a, t * t); });
     over(lib.fn("vSize", "vector", "The length of A."), "a", "result", [](D3 a) { return glm::length(a); });
     over(lib.fn("vSizeSquared", "vector", "The squared length of A."), "a", "result", [](D3 a) { return glm::dot(a, a); });
@@ -43,7 +43,7 @@ void addVector(Library& lib)
         const D3 d = a - b;
         return glm::dot(d, d);
     });
-    over(lib.fn("getDirectionUnitVector", "vector", "The unit vector from one point to another; zero when they coincide."), "from to", "result",
+    over(lib.fn("getDirectionUnitVector", "vector", "The unit vector from one point to another, or zero when they coincide."), "from to", "result",
          [](D3 a, D3 b) { return safeNormal(b - a); });
     over(lib.fn("projectVectorOnToVector", "vector", "The part of V along target."), "v target=1,0,0", "result",
          [](D3 v, D3 t) { return V(v).projectOnTo(t).toGlm(); });
@@ -58,7 +58,7 @@ void addVector(Library& lib)
          [](D3 d, D3 n) { return V(d).mirrorByVector(safeNormal(n)).toGlm(); });
     over(lib.fn("rotateAngleAxis", "vector", "V turned angleDeg degrees about axis (right-hand rule)."), "inVect angleDeg axis=0,1,0", "result",
          [](D3 v, double a, D3 axis) { return glm::length(axis) < math::kSmallNumber ? v : V(v).rotateAngleAxis(a, axis).toGlm(); });
-    over(lib.fn("angleBetween", "vector", "The angle in degrees between two directions, 0..180; 0 when either is zero."), "a b", "result", [](D3 a, D3 b) {
+    over(lib.fn("angleBetween", "vector", "The angle in degrees between two directions, 0..180. 0 when either is zero."), "a b", "result", [](D3 a, D3 b) {
         if (glm::length(a) < math::kSmallNumber || glm::length(b) < math::kSmallNumber)
             return 0.0;
         return math::radiansToDegrees(std::atan2(glm::length(glm::cross(a, b)), glm::dot(a, b)));
@@ -82,7 +82,7 @@ void addVector(Library& lib)
     over(lib.fn("getPointDistanceToSegment", "vector", "The distance from point to the segment."), "point segmentStart segmentEnd=1,0,0", "result",
          [](D3 p, D3 a, D3 b) { return glm::distance(p, closestOnSegment(p, a, b)); });
     over(lib.fn("vlerp", "interpolation", "Vector A + alpha * (B - A)."), "a b=1,1,1 alpha=0.5", "result", [](D3 a, D3 b, double t) { return glm::mix(a, b, t); });
-    over(lib.fn("vinterpTo", "interpolation", "One step of easing a vector toward target; a speed of 0 or less snaps."),
+    over(lib.fn("vinterpTo", "interpolation", "One step of easing a vector toward target. A speed of 0 or less snaps."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result",
          [](D3 c, D3 t, double dt, double s) { return math::vinterpTo(V(c), V(t), dt, s).toGlm(); });
     over(lib.fn("vinterpToConstant", "interpolation", "One step of moving a vector toward target at interpSpeed units a second."),
@@ -110,7 +110,7 @@ void addVector(Library& lib)
          "result", [](Col c, double d) { return Col{math::LinearColor(V(c.rgb)).desaturate(float(d)).toVector().toGlm()}; });
     over(lib.fn("linearColorGetLuminance", "color", "Rec. 709 luminance of a linear colour."), "inColor", "result",
          [](Col c) { return double(math::LinearColor(V(c.rgb)).getLuminance()); });
-    over(lib.fn("cinterpTo", "interpolation", "One step of easing a colour toward target; a speed of 0 or less snaps."),
+    over(lib.fn("cinterpTo", "interpolation", "One step of easing a colour toward target. A speed of 0 or less snaps."),
          "current target deltaTime=0.0333333 interpSpeed=1", "result", [](Col c, Col t, double dt, double s) {
              return Col{math::cinterpTo(math::LinearColor(V(c.rgb)), math::LinearColor(V(t.rgb)), dt, s).toVector().toGlm()};
          });

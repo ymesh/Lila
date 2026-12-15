@@ -67,7 +67,7 @@ bool wantsGpu(const ExecContext& c)
 {
     const std::string d = c.prop("device");
     if (d == "gpu" && !gpu::available())
-        throw gn::ExecError(c.node.name + ": no GPU here (it needs Lila's renderer running); set device to cpu or auto");
+        throw gn::ExecError(c.node.name + ": no GPU here (it needs Lila's renderer running). Set device to cpu or auto");
     return d == "gpu" || (d == "auto" && gpu::available());
 }
 
@@ -122,10 +122,10 @@ std::vector<gn::NodeDecl> decls()
                        "toward the steady state where uplift and erosion balance. Every valley drains. One drainage pass, so it is "
                        "fast at any age. Keeps the height range. Writes flow, lakes, wear and deposit.",
                        {num("age", Socket::Float, ap.age, "0 is the input, 1 the steady state almost everywhere.", 0.0, 4.0),
-                        num("strength", Socket::Float, ap.strength, "Erodibility; the hardness mask slows it.", 0.0),
+                        num("strength", Socket::Float, ap.strength, "Erodibility. The hardness mask slows it.", 0.0),
                         num("areaExponent", Socket::Float, ap.areaExponent, "How much bigger rivers cut faster (0.3 to 0.7).", 0.1, 1.0),
                         num("hardnessMask", Socket::String, "", "Mask of hard rock (1) that erodes slower."),
-                        num("upliftMask", Socket::String, "", "Mask scaling the uplift that builds ranges; empty is uniform."),
+                        num("upliftMask", Socket::String, "", "Mask scaling the uplift that builds ranges. Leave empty for uniform."),
                         num("keepRange", Socket::Bool, true, "Rescale to the input's height range.")},
                        [](ExecContext& c, Heightfield& h) {
                            AnalyticParams p;
@@ -151,7 +151,7 @@ std::vector<gn::NodeDecl> decls()
                            p.age = c.f("age");
                            p.seed = seedOf(c);
                            if (int64_t(h.nx - 1) * p.factor + 1 > 16385 || int64_t(h.nz - 1) * p.factor + 1 > 16385)
-                               throw gn::ExecError(c.node.name + ": the result would pass 16385 samples a side; lower factor");
+                               throw gn::ExecError(c.node.name + ": the result would pass 16385 samples a side, lower factor");
                            h = amplified(h, p);
                        }));
     const DebrisParams dp;
@@ -202,8 +202,8 @@ std::vector<gn::NodeDecl> decls()
                        }));
     const DepositionParams sp;
     d.push_back(simple("TerrainDeposition", "Deposition",
-                       "Material weathered off slopes rides the drainage and settles where the flow slows: fans at valley mouths, "
-                       "filled valley floors and lakes. Writes sediment (depth laid down), deposit and wear.",
+                       "Material weathered off slopes moves with the drainage and settles where the flow slows. It makes fans at valley mouths, "
+                       "and fills valley floors and lakes. Writes sediment (depth laid down), deposit and wear.",
                        {num("supply", Socket::Float, sp.supply, "Weathered off a slope of 1 per pass, cm.", 0.0),
                         num("transport", Socket::Float, sp.transport, "How much the flow carries.", 0.0),
                         num("areaExponent", Socket::Float, sp.areaExponent, "How much more big rivers carry.", 0.1, 1.0),
@@ -280,7 +280,7 @@ std::vector<gn::NodeDecl> decls()
     const TerraceParams tp;
     d.push_back(simple("TerrainTerrace", "Terrace", "Steps the ground into flat treads and risers every step cm.",
                        {num("step", Socket::Float, tp.step, "Step height, cm.", 1.0), num("sharpness", Socket::Float, tp.sharpness, "0 soft to 1 sheer risers.", 0.0, 1.0),
-                        num("offset", Socket::Float, tp.offset, "Height of a tread, cm."), num("mask", Socket::String, "", "Mask scaling it; empty is everywhere."),
+                        num("offset", Socket::Float, tp.offset, "Height of a tread, cm."), num("mask", Socket::String, "", "Mask scaling it. Leave empty for everywhere."),
                         num("strength", Socket::Float, tp.strength, "0 to 1.", 0.0, 1.0)},
                        [](ExecContext& c, Heightfield& h) {
                            TerraceParams p;

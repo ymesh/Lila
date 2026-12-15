@@ -2,6 +2,7 @@
 
 #include "core/Profile.h"
 #include "tex/Expressions.h"
+#include "tex/PaintStrokes.h"
 #include "tex/Ports.h"
 #include "tex/Prelude.h"
 #include "tex/TextRaster.h"
@@ -20,7 +21,7 @@
 /**
  * Scheduling: every flattened node output is either fused into the passes that read it (re-evaluated per sample, as a
  * function call) or cached in a buffer by a pass of its own. An output is buffered when it is a native node's or a
- * Buffer node's, feeds a native node, is read by several inputs and is not cheap (cheapCost), is sampled by a multi-tap
+ * Buffer node's, is what a paint layer blends over (splitPaint), feeds a native node, is read by several inputs and is not cheap (cheapCost), is sampled by a multi-tap
  * input at a cost over tapBudget, or when a pass would otherwise cost more than passBudget per texel (then its most
  * expensive fused output is buffered, repeatedly). Material values are never buffered: they don't fit one texel.
  */
@@ -78,7 +79,7 @@ struct Root
 
 const std::vector<NodeSetting> kNodeSettings = {
     {"outputSize", "Size", {"eighth", "quarter", "half", "set", "double", "quadruple"}, "set", "Resolution of the node's output against the set's."},
-    {"bitDepth", "Bit Depth", {"set", "8", "16", "32"}, "set", "Bits per channel the node's output is stored at; set keeps the set's."},
+    {"bitDepth", "Bit Depth", {"set", "8", "16", "32"}, "set", "Bits per channel the node's output is stored at. set keeps the set's."},
 };
 
 /** The option index a node's value picks for a setting, -1 when it has none or an unknown one. */
@@ -618,6 +619,9 @@ private:
             }
         }
 
+        if (mReq.splitPaint)
+            splitAtPaint();
+
         // Split passes that would cost too much per texel.
         for (int guard = 0; guard < 256; ++guard)
         {
@@ -661,6 +665,115 @@ private:
             }
             if (!changed)
                 break;
+        }
+        splitLongPasses();
+    }
+
+    /** The outputs a pass computing r fuses: r and what it reads, up to buffers and constants. */
+    std::vector<Ref> fusedRefs(const Ref& r, bool rootComputed)
+    {
+        std::vector<Ref> out;
+        std::set<std::string> seen;
+        std::vector<Ref> stack{r};
+        while (!stack.empty())
+        {
+            Ref x = stack.back();
+            stack.pop_back();
+            if (x.constant() || !seen.insert(x.key()).second)
+                continue;
+            if (mBuffered.contains(x.key()) && !(rootComputed && x.key() == r.key()))
+                continue;
+            out.push_back(x);
+            for (const Ref& in : mNodes[size_t(x.node)].inputs)
+                stack.push_back(in);
+        }
+        return out;
+    }
+
+    /** Buffers, while a pass fuses more than passNodeBudget outputs, the largest fused part that fits the budget. */
+    void splitLongPasses()
+    {
+        const size_t budget = size_t(std::max(mReq.passNodeBudget, 2));
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            std::vector<Ref> roots;
+            for (auto& [k, r] : mBufferRefs)
+                roots.push_back(r);
+            for (const Root& r : mRoots)
+                roots.push_back(r.ref);
+            for (const Ref& root : roots)
+            {
+                if (root.constant())
+                    continue;
+                const std::vector<Ref> fused = fusedRefs(root, true);
+                if (fused.size() <= budget)
+                    continue;
+                Ref best;
+                size_t bestSize = 0;
+                for (const Ref& r : fused)
+                {
+                    if (r.key() == root.key() || r.type == PortType::Material)
+                        continue;
+                    const size_t n = fusedRefs(r, false).size();
+                    if (n <= budget && n > bestSize)
+                    {
+                        best = r;
+                        bestSize = n;
+                    }
+                }
+                if (best.node < 0)
+                    continue;
+                buffer(best, "pass length");
+                changed = true;
+            }
+        }
+    }
+
+    /** The paint buffers an output's texels come from. */
+    const std::set<std::string>& paintBehind(const Ref& r, std::map<std::string, std::set<std::string>>& memo)
+    {
+        static const std::set<std::string> none;
+        if (r.constant())
+            return none;
+        if (auto it = memo.find(r.key()); it != memo.end())
+            return it->second;
+        memo[r.key()] = {};
+        std::set<std::string> out;
+        const FlatNode& n = mNodes[size_t(r.node)];
+        for (const ParamDecl& p : n.ports.params)
+            if (p.type == ParamType::Image)
+                if (auto v = n.values.find(p.id); v != n.values.end() && v->second.is_string())
+                {
+                    constexpr std::string_view kExternal = "external:";
+                    const std::string file = v->second.get<std::string>();
+                    if (std::string layer; file.starts_with(kExternal) && paint::parseExternalName(file.substr(kExternal.size()), &layer, nullptr))
+                        out.insert(layer);
+                }
+        for (const Ref& in : n.inputs)
+            out.merge(std::set<std::string>(paintBehind(in, memo)));
+        return memo[r.key()] = std::move(out);
+    }
+
+    /** Where paint meets something another layer's paint (or none) made, that other side gets a buffer of its own. */
+    void splitAtPaint()
+    {
+        std::map<std::string, std::set<std::string>> memo;
+        for (const FlatNode& n : mNodes)
+        {
+            if (n.def->kind == NodeKind::Native)
+                continue;
+            for (const Ref& side : n.inputs)
+            {
+                if (side.constant() || side.type == PortType::Material || fusedCost(side) <= mReq.cheapCost)
+                    continue;
+                const std::set<std::string>& own = paintBehind(side, memo);
+                const bool meets = std::ranges::any_of(n.inputs, [&](const Ref& other) {
+                    return !std::ranges::includes(own, paintBehind(other, memo));
+                });
+                if (meets)
+                    buffer(side, "what paint blends over");
+            }
         }
     }
 

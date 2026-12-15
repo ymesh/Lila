@@ -29,11 +29,11 @@ NodeId grappleFrom(Graph& g, const Args& a)
         if (g.node(id)->type().isA(gp::kType))
         {
             if (only)
-                throw CommandError("grappleRagdoll: the scene has several grapples; name one");
+                throw CommandError("grappleRagdoll: the scene has several grapples. Name one");
             only = id;
         }
     if (!only)
-        throw CommandError("grappleRagdoll: no grapple; make contacts with grappleContact first");
+        throw CommandError("grappleRagdoll: no grapple. Make contacts with grappleContact first");
     return only;
 }
 
@@ -54,9 +54,9 @@ void registerGrappleRagdoll(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "grappleRagdoll",
-        .doc = "Make the grapple's characters one ragdoll: a physics solver with markers on every character (from their joints' labels, "
-               "fitted to the skinned meshes), pulled toward the animation (with the grapple's bake) by pose matching, the grapple's "
-               "contacts as springs between the bodies and the characters colliding with each other. Simulate, then recordPhysics "
+        .doc = "Make the grapple's characters one ragdoll. A physics solver gets markers on every character (from their joints' labels, "
+               "fitted to the skinned meshes), pulled toward the animation (with the grapple's bake) by pose matching. The grapple's "
+               "contacts are springs between the bodies, and the characters collide with each other. Simulate, then recordPhysics "
                "bakes it. Returns {'solver', 'markers'}.",
         .positionalDoc = "grapple or one of its contacts (default the selection, else the scene's only grapple)",
         .flags = {{"name", "n", T::String, nullptr, "Name for a new solver. Default: the grapple's name with _physics."},

@@ -81,7 +81,7 @@ const Alias kUnsupportedVariables[] = {
     {"dPdvref", "XGen's surface derivatives ($dPdu, $dPdv) are not available: build a direction from $N, e.g. cross($N, [0, 1, 0])"},
     {"dPdurefg", "XGen's surface derivatives ($dPdu, $dPdv) are not available: build a direction from $N, e.g. cross($N, [0, 1, 0])"},
     {"dPdvrefg", "XGen's surface derivatives ($dPdu, $dPdv) are not available: build a direction from $N, e.g. cross($N, [0, 1, 0])"},
-    {"cWidth", "XGen's $cWidth has no GroomLab equivalent: the Width node sets the width, and no variable reads it"},
+    {"cWidth", "XGen's $cWidth has no GroomLab equivalent: the Width node sets the width, and variables can't read it"},
     {"cDepth", "XGen's $cDepth (a card's depth) has no GroomLab equivalent"},
     {"aCount", "XGen's $aCount (archives) has no GroomLab equivalent"},
     {"descId", "XGen's $descId has no GroomLab equivalent (an expression belongs to one groom)"},
@@ -1587,7 +1587,7 @@ private:
             if (environment_ && environment_->map) {
                 map = environment_->map(mapName);
                 if (!map && written != mapName) {
-                    fail(name + "('" + written + "'): XGen's paint maps do not carry over; GroomLab reads the groom's own maps by name, here '" +
+                    fail(name + "('" + written + "'): XGen's paint maps are not imported. GroomLab reads the groom's own maps by name, here '" +
                          mapName + "', and the groom has none of that name (paint one in Groom Tools > Paint, or write map(\"name\"))");
                 }
                 if (!map) fail("no map named '" + mapName + "' (Groom Tools > Paint lists them)");
@@ -2521,10 +2521,10 @@ Expression::Expression(const std::string& text, const std::vector<std::pair<std:
     Parser parser(text, program_, channels_, constants, ramps_, curves_, mapNames_, maps_, environment);
     vector_ = parser.parse() == kVector;
     if (want == ExpressionType::Number && vector_) {
-        throw ExpressionError("expression '" + text + "' gives a vector; this takes a number (use .x, length(...) or dot(...))");
+        throw ExpressionError("expression '" + text + "' gives a vector, but this takes a number (use .x, length(...) or dot(...))");
     }
     if (want == ExpressionType::Vector && !vector_) {
-        throw ExpressionError("expression '" + text + "' gives a number; this takes a vector, e.g. [0, -1, 0] or normalize(N)");
+        throw ExpressionError("expression '" + text + "' gives a number, but this takes a vector, e.g. [0, -1, 0] or normalize(N)");
     }
     for (const Op& op : program_) {
         if (op.kind != Op::Variable) continue;

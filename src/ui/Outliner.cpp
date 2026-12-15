@@ -6,22 +6,28 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "io/References.h"
+#include "io/UndoRecord.h"
 #include "scene/Diagnostics.h"
+#include "scene/DisplayLayers.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
+#include "scene/Isolation.h"
 #include "scene/Light.h"
 #include "scene/ObjectSets.h"
 #include "ui/AchievementRules.h"
 #include "ui/Actions.h"
+#include "ui/BringBack.h"
 #include "ui/Deletion.h"
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
 #include "ui/Icons.h"
 #include "ui/Issues.h"
 #include "ui/OutlinerLogic.h"
+#include "ui/OutlinerStates.h"
 #include "ui/Theme.h"
 #include "ui/TokenCompleter.h"
 #include "ui/UiCommands.h"
+#include "ui/ViewportTool.h"
 #include "ui/ViewportToolbar.h"
 
 #include <QApplication>
@@ -31,6 +37,7 @@
 #include <QMimeData>
 #include <QDropEvent>
 #include <QHash>
+#include <QHelpEvent>
 #include <QHeaderView>
 #include <QKeySequence>
 #include <QInputDialog>
@@ -39,10 +46,12 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QPushButton>
 #include <QSplitter>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -60,29 +69,22 @@ constexpr int kSetRole = Qt::UserRole + 4;
 constexpr int kSetMemberRole = Qt::UserRole + 5; // a member row's member string, as setMembers lists it
 constexpr int kSourceRole = Qt::UserRole + 6;    // the outliner::RowSource id of a group row and its rows
 constexpr int kSourceRowRole = Qt::UserRole + 7; // the ExtraRow id of a source's row
-constexpr int kVisRole = Qt::UserRole + 8;       // RowVis: whether the row has an eye and how it reads
+constexpr int kStatesRole = Qt::UserRole + 8;    // outlinerStates::packed
 constexpr int kIssueRole = Qt::UserRole + 9;     // worst own issue: severity * 2 + blocking, -1 for none
 constexpr int kIssueCountRole = Qt::UserRole + 10;
 
-enum RowVis
-{
-    kNoEye = 0,
-    kShown,
-    kHiddenSelf,
-    kHiddenAbove,
-};
-
 constexpr int kOutlinerRowHeight = 24;
-constexpr int kEyeSize = 16;
-constexpr int kEyePad = 6;
+constexpr int kStateIcon = 16;
+constexpr int kStatePad = 6;
+constexpr int kStateStep = kStateIcon + 4;
 
-/** The visibility eye's hit and draw area in a row's rect. */
-QRect outlinerEyeRect(const QRect& row)
+/** The draw area of a row's slot-th state icon, counted from the right. */
+QRect stateIconRect(const QRect& row, int slot)
 {
-    return QRect(row.right() - kEyePad - kEyeSize + 1, row.top() + (row.height() - kEyeSize) / 2, kEyeSize, kEyeSize);
+    return QRect(row.right() - kStatePad - kStateIcon + 1 - slot * kStateStep, row.top() + (row.height() - kStateIcon) / 2, kStateIcon, kStateIcon);
 }
 
-/** Rows 24 px tall; the issue badge with its count, then the visibility eye, at the row's right edge. */
+/** Rows 24 px tall; the issue badge with its count, then the state icons, at the row's right edge. */
 class OutlinerRowDelegate : public QStyledItemDelegate
 {
 public:
@@ -97,9 +99,9 @@ public:
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
-        const int vis = index.data(kVisRole).toInt();
+        const uint32_t states = index.data(kStatesRole).toUInt();
         const int issue = index.data(kIssueRole).isValid() ? index.data(kIssueRole).toInt() : -1;
-        if (vis == kNoEye && issue < 0)
+        if (states == 0 && issue < 0)
             return QStyledItemDelegate::paint(painter, option, index);
 
         QStyleOptionViewItem full(option);
@@ -108,8 +110,8 @@ public:
         QStyle* style = w ? w->style() : QApplication::style();
         // The row's fill spans the trailing marks too; the name is laid out short of them so it elides first.
         style->drawPrimitive(QStyle::PE_PanelItemViewItem, &full, painter, w);
-        const QRect eye = outlinerEyeRect(option.rect);
-        int right = vis != kNoEye ? eye.left() - 4 : option.rect.right() - kEyePad;
+        const std::vector<int> slots = states ? outlinerStates::slots(states) : std::vector<int>();
+        int right = slots.empty() ? option.rect.right() - kStatePad : stateIconRect(option.rect, int(slots.size()) - 1).left() - 4;
         QString count;
         QRect badge;
         const QFontMetrics fm(option.font);
@@ -141,13 +143,33 @@ public:
                                   Qt::AlignLeft | Qt::AlignVCenter, count);
             }
         }
-        if (vis != kNoEye)
-        {
-            const bool selected = option.state & QStyle::State_Selected;
-            const QIcon::Mode mode = vis == kShown ? (selected ? QIcon::Active : QIcon::Normal) : QIcon::Disabled;
-            icon(vis == kHiddenSelf ? "eye-off" : "eye").paint(painter, eye, Qt::AlignCenter, mode);
-        }
+        paintStates(painter, option, states, slots);
         painter->restore();
+    }
+
+private:
+    /** An icon whose state is off shows only under the cursor, except the eye, unless Always Show Icons is on. */
+    static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots)
+    {
+        using outlinerStates::Id;
+        using outlinerStates::Value;
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool showOff = (option.state & QStyle::State_MouseOver) || outlinerStates::showOffIcons();
+        for (size_t s = 0; s < slots.size(); ++s)
+        {
+            if (slots[s] < 0)
+                continue;
+            const Id id = Id(slots[s]);
+            const Value v = outlinerStates::unpack(states, id);
+            if (v == Value::Off && id != Id::Visibility && !showOff)
+                continue;
+            const outlinerStates::Def& d = outlinerStates::def(id);
+            // Hidden reads dimmed, like the row; the other states read brighter on than off.
+            const bool dim = v == Value::Inherited || (id == Id::Visibility ? v == Value::On : v == Value::Off);
+            const bool slashed = v == Value::On || (v == Value::Inherited && id != Id::Visibility);
+            icon(slashed ? d.iconOn : d.iconOff)
+                .paint(painter, stateIconRect(option.rect, int(s)), Qt::AlignCenter, dim ? QIcon::Disabled : selected ? QIcon::Active : QIcon::Normal);
+        }
     }
 };
 
@@ -305,7 +327,10 @@ bool flagPlaceholderLights()
 void restyleOutliners()
 {
     for (Outliner* o : gOutliners)
+    {
         o->scheduleRestyle();
+        o->viewport()->update();
+    }
 }
 
 void copyToClipboard(bool fullPath)
@@ -359,6 +384,8 @@ void registerOutlinerActions()
     });
     scene::lights::providers().addListener([](RegistryChange, const std::string&, const std::string&) { restyleOutliners(); });
     scene::diagnostics::addListener(restyleOutliners);
+    scene::isolation::addChangeListener(restyleOutliners);
+    outlinerStates::registerActions();
     actions::add({"outliner.copyName", "Copy Name", "Outliner", [] { copyToClipboard(false); }, nullptr,
                   "Puts the selected objects' names on the clipboard, one per line."});
     actions::add({"outliner.copyPath", "Copy Path", "Outliner", [] { copyToClipboard(true); }, nullptr,
@@ -378,12 +405,15 @@ void registerOutlinerActions()
     using iconBars::Kind;
     const std::string bar = iconBars::kOutliner;
     iconBars::add({.id = "outliner/rename", .bar = bar, .action = "window.rename", .icon = "forms", .label = "Batch Rename"});
+    iconBars::add({.id = "outliner/removeNumberSuffix", .bar = bar, .action = "edit.removeNumberSuffix", .icon = "eraser"});
     iconBars::add({.id = "outliner/naming", .bar = bar, .kind = Kind::Menu, .icon = "text-spellcheck", .label = "Naming Conventions",
                    .menuActions = {"edit.checkNames", "edit.conformNames", "", "naming.toggleEnforce"}});
     iconBars::add({.id = "outliner/-view", .bar = bar, .kind = Kind::Separator});
     iconBars::add({.id = "outliner/reveal", .bar = bar, .action = "outliner.revealSelected", .icon = "focus-2"});
     iconBars::add({.id = "outliner/expand", .bar = bar, .action = "outliner.expandAll", .icon = "fold-down"});
     iconBars::add({.id = "outliner/collapse", .bar = bar, .action = "outliner.collapseAll", .icon = "fold-up"});
+    iconBars::add({.id = "outliner/icons", .bar = bar, .kind = Kind::Menu, .icon = "layout-columns", .label = "Icons",
+                   .menuActions = outlinerStates::iconActions()});
     iconBars::add({.id = "outliner/-copy", .bar = bar, .kind = Kind::Separator});
     iconBars::add({.id = "outliner/copy", .bar = bar, .kind = Kind::Menu, .icon = "copy", .label = "Copy",
                    .menuActions = {"outliner.copyName", "outliner.copyPath"}});
@@ -480,6 +510,8 @@ Outliner::Outliner(QWidget* parent) : QTreeWidget(parent)
         const scene::Node* n = scene::Graph::current().node(id);
         if (c == scene::Change::Value && n && scene::objectSets::isSet(*n))
             scheduleRebuild();
+        else if (n && scene::displayLayers::isLayer(*n) && c == scene::Change::Value)
+            scheduleRestyle();
         else if (c == scene::Change::Value || c == scene::Change::Connection)
             scheduleRowRestyle(id);
         else if (c == scene::Change::Selection)
@@ -519,6 +551,9 @@ Outliner::Outliner(QWidget* parent) : QTreeWidget(parent)
         try
         {
             ops::execute("rename", {{"args", {n->path(), to}}}, CallSource::UI);
+            // Numbering or the naming convention can change the name, or keep the old one without a change event.
+            if (n->name() != to)
+                scheduleRebuild();
         }
         catch (const CommandError& e)
         {
@@ -643,31 +678,99 @@ void Outliner::keyPressEvent(QKeyEvent* e)
         setFocus();
         return;
     }
+    if (ViewportTool* tool = viewportTools::active(); tool && tool->picksNodes() && e->key() == Qt::Key_Escape && state() != EditingState)
+    {
+        tool->cancelPick();
+        return e->accept();
+    }
     QTreeWidget::keyPressEvent(e);
 }
 
-bool Outliner::eyeAt(const QPoint& pos, bool toggle)
+std::optional<Outliner::StateHit> Outliner::stateAt(const QPoint& pos) const
 {
-    QTreeWidgetItem* item = itemAt(pos);
-    if (!item || item->data(0, kVisRole).toInt() == kNoEye || !outlinerEyeRect(visualItemRect(item)).contains(pos))
-        return false;
-    if (toggle)
-        if (scene::Node* n = scene::Graph::current().node(item->data(0, kIdRole).toULongLong()))
-            runUi("toggleVisibility", {{"args", {n->path()}}});
-    return true;
+    const QTreeWidgetItem* item = itemAt(pos);
+    const uint32_t states = item ? item->data(0, kStatesRole).toUInt() : 0;
+    if (!states)
+        return std::nullopt;
+    const std::vector<int> slots = outlinerStates::slots(states);
+    const QRect row = visualItemRect(item);
+    for (size_t s = 0; s < slots.size(); ++s)
+        if (slots[s] >= 0 && stateIconRect(row, int(s)).adjusted(-2, -4, 2, 4).contains(pos))
+            return StateHit{item->data(0, kIdRole).toULongLong(), slots[s]};
+    return std::nullopt;
+}
+
+void Outliner::startStateDrag(const StateHit& hit)
+{
+    using outlinerStates::Id;
+    const bool on = outlinerStates::valueOf(scene::Graph::current(), hit.node, Id(hit.state)) != outlinerStates::Value::On;
+    mStateDrag = std::make_unique<StateDrag>(hit.state, on);
+    outlinerStates::set(Id(hit.state), outliner::menuTargets(hit.node, selectedIds()), on);
+}
+
+void Outliner::dragState(const QPoint& pos)
+{
+    const QTreeWidgetItem* item = itemAt(pos);
+    const scene::NodeId id = item ? scene::NodeId(item->data(0, kIdRole).toULongLong()) : scene::kNoNode;
+    if (id != scene::kNoNode)
+        outlinerStates::set(outlinerStates::Id(mStateDrag->state), {id}, mStateDrag->on);
+}
+
+void Outliner::hideEvent(QHideEvent* e)
+{
+    mStateDrag.reset();
+    QTreeWidget::hideEvent(e);
+}
+
+void Outliner::focusOutEvent(QFocusEvent* e)
+{
+    mStateDrag.reset();
+    QTreeWidget::focusOutEvent(e);
+}
+
+bool Outliner::viewportEvent(QEvent* e)
+{
+    if (e->type() == QEvent::ToolTip)
+    {
+        auto* help = static_cast<QHelpEvent*>(e);
+        if (const auto hit = stateAt(help->pos()))
+        {
+            QToolTip::showText(help->globalPos(), outlinerStates::tooltip(scene::Graph::current(), hit->node, outlinerStates::Id(hit->state)), viewport());
+            return true;
+        }
+    }
+    return QTreeWidget::viewportEvent(e);
 }
 
 void Outliner::mouseDoubleClickEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton && eyeAt(e->position().toPoint(), false))
+    if (e->button() == Qt::LeftButton && stateAt(e->position().toPoint()))
         return e->accept();
     QTreeWidget::mouseDoubleClickEvent(e);
 }
 
 void Outliner::mousePressEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier && eyeAt(e->position().toPoint(), true))
+    mStateDrag.reset();
+    if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier)
+        if (const auto hit = stateAt(e->position().toPoint()))
+        {
+            startStateDrag(*hit);
+            return e->accept();
+        }
+    if (ViewportTool* tool = viewportTools::active(); tool && tool->picksNodes() && e->button() == Qt::LeftButton)
+    {
+        mDragSelecting = false;
+        if (QTreeWidgetItem* item = itemAt(e->position().toPoint()))
+        {
+            // The branch arrow still opens and closes the row.
+            if (e->position().x() < visualItemRect(item).left())
+                return QTreeWidget::mousePressEvent(e);
+            if (const scene::NodeId id = item->data(0, kIdRole).toULongLong())
+                tool->pickNode(id);
+        }
         return e->accept();
+    }
     if (e->button() == Qt::MiddleButton)
     {
         mMoving.clear();
@@ -684,6 +787,14 @@ void Outliner::mousePressEvent(QMouseEvent* e)
 
 void Outliner::mouseMoveEvent(QMouseEvent* e)
 {
+    if (mStateDrag)
+    {
+        if (e->buttons() & Qt::LeftButton)
+            dragState(e->position().toPoint());
+        else
+            mStateDrag.reset();
+        return e->accept();
+    }
     if (!mMoving.empty() && (e->buttons() & Qt::MiddleButton))
     {
         if ((e->position().toPoint() - mMovePress).manhattanLength() >= QApplication::startDragDistance())
@@ -696,6 +807,11 @@ void Outliner::mouseMoveEvent(QMouseEvent* e)
 
 void Outliner::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (mStateDrag && e->button() == Qt::LeftButton)
+    {
+        mStateDrag.reset();
+        return e->accept();
+    }
     if (e->button() == Qt::MiddleButton)
     {
         mMoving.clear();
@@ -891,7 +1007,7 @@ void Outliner::addSetRows()
         f.setItalic(referenced);
         item->setFont(0, f);
         item->setToolTip(0, QString::fromStdString(std::string(quick ? "Quick select set" : "Object set") +
-                                                   "\nClick to select its members; drop rows on it to add them."));
+                                                   "\nClick to select its members. Drop rows on it to add them."));
         for (const std::string& m : scene::objectSets::format(g, scene::objectSets::members(g, s->id())))
         {
             auto* row = new QTreeWidgetItem(item);
@@ -1016,6 +1132,9 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
             rows.emplace_back(id, item);
         shownChildren(item);
     }
+    const scene::isolation::Set* iso = scene::isolation::active();
+    if (iso && !iso->active())
+        iso = nullptr;
     for (auto& [id, item] : rows)
     {
         scene::Node* n = g.node(id);
@@ -1042,21 +1161,26 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
         QString style = iconName + (referenced ? "/r" : "") + (hidden ? "/h" : "") + (kept ? "/k" : "") + (instanced ? "/i" : "") +
                         (flagged ? "/f" : "") + marks.key() + (tinted ? "/t" : "") +
                         (rowIssues ? QString("/v%1").arg(dx::version()) : QString());
-        const RowVis vis = n->type().attrIndex("visibility") < 0 ? kNoEye
-                           : !outliner::visibleSelf(g, id)        ? kHiddenSelf
-                           : hidden                               ? kHiddenAbove
-                                                                  : kShown;
-        if (vis == kHiddenSelf)
+        using outlinerStates::Id;
+        using outlinerStates::Value;
+        const uint32_t states = outlinerStates::packed(g, id);
+        if (outlinerStates::unpack(states, Id::Visibility) == Value::On)
             style += "/o";
+        for (int s = int(Id::Visibility) + 1; s < outlinerStates::kCount; ++s)
+            if (const Value v = outlinerStates::unpack(states, Id(s)); v == Value::On || v == Value::Inherited)
+                style += QString("/%1%2").arg(outlinerStates::def(Id(s)).key, v == Value::On ? "" : "+");
+        const bool leftOut = iso && !iso->shows(id) && n->type().dag;
+        if (leftOut)
+            style += "/l";
         if (item->data(0, kStyleRole).toString() == style)
             continue;
         item->setData(0, kStyleRole, style);
-        item->setData(0, kVisRole, int(vis));
+        item->setData(0, kStatesRole, states);
         item->setData(0, kIssueRole, marks.own ? QVariant(int(marks.own->severity) * 2 + (marks.own->blocking ? 1 : 0)) : QVariant());
         item->setData(0, kIssueCountRole, rowIssues ? int(rowIssues->size()) : 0);
         RowIssues iconMarks = marks;
         iconMarks.own.reset();
-        item->setIcon(0, rowIcon(iconName, referenced, hidden, flagged, iconMarks));
+        item->setIcon(0, rowIcon(iconName, referenced, hidden || leftOut, flagged, iconMarks));
         QFont f = item->font(0);
         f.setItalic(referenced || instanced);
         item->setFont(0, f);
@@ -1074,7 +1198,7 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
         }
         if (rowIssues)
             item->setToolTip(0, item->toolTip(0) + "\n\n" + issues::lines(*rowIssues));
-        QColor c = hidden || kept ? themeShade(100) : referenced ? themeShade(150) : normal;
+        QColor c = hidden || kept || leftOut ? themeShade(100) : referenced ? themeShade(150) : normal;
         if (tinted)
             c = issues::color(marks.own->severity);
         item->setForeground(0, c);
@@ -1327,6 +1451,8 @@ void Outliner::showContextMenu(const QPoint& pos)
     item("select.children", any && anyChildren);
     item("viewport.frameSelected", any, "Frame in Viewport");
     item("outliner.revealSelected", any);
+    if (io::undoRecord::recording())
+        menu.addAction(icon("history"), "Bring Back from History...", [] { bringBack::open(); });
     menu.addSeparator();
     item("outliner.rename", targets.size() == 1 && clickedItem && (clickedItem->flags() & Qt::ItemIsEditable));
     item("edit.duplicate", any);
@@ -1363,10 +1489,8 @@ void Outliner::showContextMenu(const QPoint& pos)
     });
     parentTo->setEnabled(any);
     menu.addSeparator();
-    item("display.hide", any);
-    item("display.show", any);
-    item("display.toggleVisibility", any);
-    item("viewport.isolate", any);
+    if (any)
+        outlinerStates::fillMenu(&menu, targets);
     menu.addSeparator();
     if (anyTransform)
     {
@@ -1426,6 +1550,7 @@ void revealInOutliners(const std::vector<scene::NodeId>& ids)
 namespace
 {
 constexpr const char* kSplitPref = "/outliner/split";
+constexpr const char* kSecondPref = "/outliner/second";
 
 /** Clicking into it selects all of it, so typing replaces the filter; Esc clears it. */
 class FilterEdit : public QLineEdit
@@ -1491,10 +1616,11 @@ void fillOutlinerMore(QMenu* menu)
         iconBars::addActionRows(menu, {item->action}, outlinerActionState);
         if (QAction* added = menu->actions().isEmpty() ? nullptr : menu->actions().back())
         {
-            if (!item->label.empty())
-                added->setText(QString::fromStdString(item->label));
+            QString text = item->label.empty() ? added->text().section('\t', 0, 0) : QString::fromStdString(item->label);
+            // Shown as text, not setShortcut: a QAction shortcut would take the key from the whole window.
             if (const QString key = Hotkeys::get().keyFor(item->action); !key.isEmpty())
-                added->setShortcut(QKeySequence(key));
+                text += '\t' + key;
+            added->setText(text);
             if (!item->icon.empty())
                 added->setIcon(icon(QString::fromStdString(item->icon)));
         }
@@ -1515,11 +1641,30 @@ QToolButton* outlinerMenuButton(QWidget* parent, const char* iconName, const QSt
     return b;
 }
 
+/** Shown while the active view isolates; a click ends it. */
+QWidget* isolationBanner(QWidget* parent)
+{
+    auto* b = new QPushButton(icon("focus-2"), "Isolated", parent);
+    b->setObjectName("outlinerIsolated");
+    b->setToolTip("<b>Isolated</b><br>The active view shows only part of the scene. Click to show everything.");
+    b->setFocusPolicy(Qt::NoFocus);
+    auto sync = [b] {
+        const scene::isolation::Set* iso = scene::isolation::active();
+        b->setVisible(iso && iso->active());
+    };
+    QObject::connect(b, &QPushButton::clicked, b, [] { scene::isolation::clearActive(); });
+    const int listener = scene::isolation::addChangeListener([b, sync] { QTimer::singleShot(0, b, sync); });
+    QObject::connect(b, &QObject::destroyed, [listener] { scene::isolation::removeChangeListener(listener); });
+    sync();
+    return b;
+}
+
 /**
  * An outliner under its filter row: the filter field and its options; the first pane also carries + (new groups and
  * sets) and ... (the rarer outliner actions, extension items included).
  */
-QWidget* filteredOutliner(QWidget* parent, bool primary)
+/** The filter row, then the tree. trailing, when given, ends the filter row. */
+QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nullptr)
 {
     auto* pane = new QWidget(parent);
     auto* v = new QVBoxLayout(pane);
@@ -1562,14 +1707,24 @@ QWidget* filteredOutliner(QWidget* parent, bool primary)
     {
         row->addSpacing(4);
         auto* add = outlinerMenuButton(pane, "plus", "<b>New</b><br>Group the selection, or make an empty group or a set.", "outlinerAdd");
-        iconBars::addActionRows(add->menu(), {"edit.group", "create.emptyGroup", "", "sets.create", "sets.createQuickSelect"},
-                                outlinerActionState);
+        // Filled on open: the sets actions register after the Outliner is built.
+        QObject::connect(add->menu(), &QMenu::aboutToShow, add, [m = add->menu()] {
+            m->clear();
+            iconBars::addActionRows(m, {"edit.group", "create.emptyGroup", "", "sets.create", "sets.createQuickSelect"},
+                                    outlinerActionState);
+        });
         row->addWidget(add);
         auto* more = outlinerMenuButton(pane, "dots", "<b>More</b><br>Rename, naming, expand and collapse, copy names.", "outlinerMore");
         QObject::connect(more->menu(), &QMenu::aboutToShow, more, [m = more->menu()] { fillOutlinerMore(m); });
         row->addWidget(more);
     }
+    if (trailing)
+    {
+        trailing->setParent(pane);
+        row->addWidget(trailing);
+    }
     v->addLayout(row);
+    v->addWidget(isolationBanner(pane));
     auto* tree = new Outliner(pane);
     v->addWidget(tree, 1);
 
@@ -1589,7 +1744,7 @@ QWidget* filteredOutliner(QWidget* parent, bool primary)
     return pane;
 }
 
-/** A splitter handle with a short grip line, so the collapsed second pane can still be found. */
+/** A splitter handle with a short grip line. */
 class GripHandle : public QSplitterHandle
 {
 public:
@@ -1632,20 +1787,45 @@ OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     auto* split = new GripSplitter(Qt::Vertical, this);
     split->setHandleWidth(5);
-    split->addWidget(filteredOutliner(split, true));
-    split->addWidget(filteredOutliner(split, false));
+
+    auto* toggle = new QToolButton;
+    toggle->setObjectName("outlinerSplit");
+    toggle->setAutoRaise(true);
+    toggle->setCheckable(true);
+    toggle->setIcon(icon("layout-rows"));
+    toggle->setToolTip("<b>Second Outliner</b><br>A second outliner below this one, with its own filter.");
+    auto* close = new QToolButton;
+    close->setObjectName("outlinerCloseSecond");
+    close->setAutoRaise(true);
+    close->setIcon(icon("x"));
+    close->setToolTip("<b>Close</b><br>Close the second outliner.");
+
+    split->addWidget(filteredOutliner(split, true, toggle));
+    QWidget* second = filteredOutliner(split, false, close);
+    split->addWidget(second);
     split->setCollapsible(0, false);
-    split->setCollapsible(1, true);
+    split->setCollapsible(1, false);
     split->setStretchFactor(0, 1);
     split->setStretchFactor(1, 0);
-    split->handle(1)->setToolTip("Drag up for a second outliner");
     layout->addWidget(split);
 
-    QList<int> sizes{1, 0};
+    QList<int> sizes{1, 1};
     json saved = PrefStore::get().value("general", kSplitPref, json());
-    if (saved.is_array() && saved.size() == 2 && saved[0].is_number_integer() && saved[1].is_number_integer())
-        sizes = {std::max(1, saved[0].get<int>()), std::max(0, saved[1].get<int>())};
+    if (saved.is_array() && saved.size() == 2 && saved[0].is_number_integer() && saved[1].is_number_integer() && saved[1].get<int>() > 0)
+        sizes = {std::max(1, saved[0].get<int>()), saved[1].get<int>()};
     split->setSizes(sizes);
+    auto show = [split, second, toggle, sizes](bool on) {
+        second->setVisible(on);
+        QSignalBlocker block(toggle);
+        toggle->setChecked(on);
+        // A fresh split takes half the height.
+        if (on && split->sizes().value(1) <= 0)
+            split->setSizes(sizes);
+        PrefStore::get().set("general", kSecondPref, on);
+    };
+    show(PrefStore::get().value<bool>("general", kSecondPref, false));
+    connect(toggle, &QToolButton::toggled, this, show);
+    connect(close, &QToolButton::clicked, this, [show] { show(false); });
     connect(split, &QSplitter::splitterMoved, this, [split] {
         QList<int> s = split->sizes();
         if (s.size() == 2)

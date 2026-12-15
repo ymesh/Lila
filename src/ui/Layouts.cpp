@@ -3,6 +3,8 @@
 #include "ops/Command.h"
 #include "core/Events.h"
 #include "core/ExtensionContext.h"
+#include "core/Log.h"
+#include "core/MainQueue.h"
 #include "core/PrefStore.h"
 #include "core/Workspace.h"
 
@@ -84,6 +86,13 @@ json preset(std::vector<std::string> open, std::vector<std::string> raise, std::
     return {{"version", 1}, {"preset", std::move(p)}, {"menuSet", std::move(menuSet)}, {"viewport", {{"quad", false}, {"camera", "persp"}}}};
 }
 
+/** Other names menu search finds the layout's apply action by. */
+json withKeywords(json layout, std::vector<std::string> keywords)
+{
+    layout["keywords"] = std::move(keywords);
+    return layout;
+}
+
 const std::vector<std::pair<std::string, json>>& presets()
 {
     // Every layout keeps the outliner and the inspector (channels, attributes) on the right: the selection is always
@@ -103,14 +112,15 @@ const std::vector<std::pair<std::string, json>>& presets()
         {"Texture", preset(with({"textureSets", "materialEditor"}), {"textureSets", "materialEditor"}, "Texture", {{"textureSets", {{"width", 460}}}})},
         {"Bake", preset(with({"baker", "textureSets", "materialEditor", "modifierStack"}), {"baker", "channelBox"}, "Texture", {{"baker", {{"width", 375}}}})},
         {"Render", preset(with({"renderToolkit"}), {"renderToolkit", "attributeEditor"}, "Render", {{"renderToolkit", {{"width", 360}}}})},
-        {"Rig", preset(with({"timeSlider"}), {"channelBox"}, "Rig", {{"outliner", {{"height", 0.5}}}})},
+        {"Rig", preset(with({"skinToolkit", "timeSlider"}), {"skinToolkit", "channelBox"}, "Rig", {{"outliner", {{"height", 0.5}}}})},
         {"Animate", preset(with({"animLayers", "graphEditor", "timeSlider"}), {"graphEditor", "channelBox"}, "Animate",
                            {{"outliner", {{"height", 0.45}}}, {"graphEditor", {{"height", 0.32}}}})},
         {"Level", preset(with({"levelToolkit", "blockworkToolkit", "stagehand.library", "modelingToolkit"}), {"levelToolkit", "channelBox"}, "Level",
                          {{"stagehand.library", {{"height", 0.4}}}}, {"stagehand.library"})},
-        {"Effects", preset(with({"timeSlider"}), {"channelBox"}, "Effects")},
+        {"Effects", preset(with({"flurryToolkit", "timeSlider"}), {"flurryToolkit", "channelBox"}, "Effects")},
         {"Groom", preset(with({"groomPalette"}), {"groomPalette", "channelBox"}, "Groom", {{"groomPalette", {{"width", 300}}}})},
-        {"Print", preset(with({"modelingToolkit"}), {"modelingToolkit", "channelBox"}, "Print")},
+        {"Print", withKeywords(preset(with({"printToolkit", "modelingToolkit"}), {"printToolkit", "channelBox"}, "Print"),
+                               {"3d print", "printing", "printer", "stl", "3mf", "slicer"})},
         {"Script", preset(with({"scriptEditor", "scriptOutput"}), {"scriptEditor", "channelBox"}, "Script", {{"scriptEditor", {{"height", 0.45}}}})},
     };
     return all;
@@ -141,14 +151,17 @@ const char* originName(Origin o)
     case Origin::User: return "user";
     case Origin::Workspace: return "workspace";
     case Origin::Extension: return "extension";
+    case Origin::Studio: return "studio";
     }
     return "user";
 }
 
 std::vector<Entry> merge(const std::vector<std::string>& builtIns, const std::vector<std::string>& user,
-                         const std::vector<std::string>& workspace)
+                         const std::vector<std::string>& workspace, const std::vector<std::string>& studio)
 {
     std::map<std::string, Origin> top;
+    for (const std::string& n : studio)
+        top[n] = Origin::Studio;
     for (const std::string& n : user)
         top[n] = Origin::User;
     for (const std::string& n : workspace)
@@ -197,7 +210,16 @@ std::vector<Entry> list()
     for (const std::string& name : contributed().idsInOrder())
         if (std::find(fixed.begin(), fixed.end(), name) == fixed.end())
             fixed.push_back(name);
-    std::vector<Entry> out = merge(fixed, namesIn(userLayoutsDir()), namesIn(workspaceLayoutsDir()));
+    std::vector<std::string> studio;
+    for (const std::string& file : PrefStore::get().studioFiles("layouts/"))
+    {
+        std::string name = file.substr(8);
+        if (name.ends_with(".json"))
+            name.resize(name.size() - 5);
+        if (!name.empty() && name.find('/') == std::string::npos && name != kReserved)
+            studio.push_back(std::move(name));
+    }
+    std::vector<Entry> out = merge(fixed, namesIn(userLayoutsDir()), namesIn(workspaceLayoutsDir()), studio);
     std::vector<std::string> builtIns = builtInNames();
     for (Entry& e : out)
         if (e.origin == Origin::BuiltIn && std::find(builtIns.begin(), builtIns.end(), e.name) == builtIns.end())
@@ -243,7 +265,7 @@ std::string invalidReason(const std::string& name)
     if (name.empty())
         return "a layout needs a name";
     if (name == kReserved)
-        return "\"main\" is the window's own saved layout; pick another name";
+        return "\"main\" is the window's own saved layout. Pick another name";
     if (name.front() == '.' || name.front() == ' ' || name.back() == ' ' || name.back() == '.')
         return "a layout name can't start or end with a space or a dot";
     for (char c : name)
@@ -297,7 +319,7 @@ void write(const std::string& name, const json& layout, Origin scope)
 bool remove(const std::string& name)
 {
     std::optional<Entry> e = find(name);
-    if (!e || e->origin == Origin::BuiltIn || e->origin == Origin::Extension)
+    if (!e || e->origin == Origin::BuiltIn || e->origin == Origin::Extension || e->origin == Origin::Studio)
         return false;
     PrefStore& p = PrefStore::get();
     // Emptied through the store first so its cached copy doesn't outlive the file.
@@ -319,7 +341,7 @@ void rename(const std::string& from, const std::string& to)
     if (!e)
         throw CommandError("no layout named \"" + from + "\"");
     if (e->origin == Origin::BuiltIn || e->origin == Origin::Extension)
-        throw CommandError("\"" + from + "\" is built in; save it under a new name instead");
+        throw CommandError("\"" + from + "\" is built in. Save it under a new name instead");
     if (from == to)
         return;
     if (std::optional<Entry> clash = find(to); clash && clash->origin != Origin::BuiltIn && clash->origin != Origin::Extension)
@@ -335,14 +357,50 @@ void rename(const std::string& from, const std::string& to)
         setCurrent(to);
 }
 
+namespace
+{
+/** The layout applied this session. A workspace or studio prefs file can set the one a session opens with, and its
+ *  value outranks the user's, so the pref alone would keep naming that layout after the user picks another. */
+std::optional<std::string>& sessionCurrent()
+{
+    static std::optional<std::string> name;
+    return name;
+}
+} // namespace
+
 std::string current()
 {
+    if (const std::optional<std::string>& name = sessionCurrent())
+        return *name;
     return PrefStore::get().value<std::string>("general", "/layouts/current", "");
 }
 
 void setCurrent(const std::string& name)
 {
+    sessionCurrent() = name;
     PrefStore::get().set("general", "/layouts/current", name);
+}
+
+bool& guiExpected()
+{
+    static bool expected = false;
+    return expected;
+}
+
+bool& windowReady()
+{
+    static bool ready = false;
+    return ready;
+}
+
+void expectGui()
+{
+    guiExpected() = true;
+}
+
+void setWindowReady()
+{
+    windowReady() = true;
 }
 
 void setGuiHooks(GuiHooks h)
@@ -377,11 +435,31 @@ void registerCommands()
         .undoable = false,
         .run = [](const Args& a) -> json {
             std::string name = nameArg(a, "applyLayout");
-            requireGui("applyLayout", bool(hooks().apply));
             std::optional<json> layout = read(name);
             if (!layout)
                 throw CommandError("applyLayout: no layout named \"" + name + "\"");
             const bool reset = a.get<bool>("reset", false);
+            // The window is still being built or arranging its docks, or another layout is being applied: rearranging
+            // them from inside that pulls docks out from under Qt, so the call waits its turn.
+            static bool applying = false;
+            const bool early = guiExpected() && !windowReady() && !events::startupCompleted();
+            if (!early)
+                requireGui("applyLayout", bool(hooks().apply));
+            if (early || applying)
+            {
+                log::info("applyLayout: \"{}\" applies once {}", name, applying ? "the current layout is applied" : "startup completes");
+                auto later = [name, reset] { ops::execute("applyLayout", json::object({{"name", name}, {"reset", reset}})); };
+                if (applying)
+                    mainq::post("applyLayout", later);
+                else
+                    events::afterStartup(later);
+                return name;
+            }
+            struct Applying
+            {
+                Applying() { applying = true; }
+                ~Applying() { applying = false; }
+            } guard;
             const std::string from = current();
             if (from == name && !reset)
                 return name;
@@ -416,7 +494,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "deleteLayout",
-        .doc = "Delete a saved layout (the workspace copy first, when both exist). Built-ins can't be deleted; deleting a "
+        .doc = "Delete a saved layout (the workspace copy first, when both exist). Built-ins can't be deleted. Deleting a "
                "saved layout that shadows one brings the built-in back.",
         .positionalDoc = "name",
         .flags = {nameFlag},

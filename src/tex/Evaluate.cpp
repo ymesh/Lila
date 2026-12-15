@@ -210,11 +210,12 @@ EvalResult evaluateCpu(const Plan& plan, const EvalOptions& options)
     EvalResult result;
 
     // Place every buffer in one arena; images and externals bring their own sizes.
-    std::vector<image::Image> sourced(plan.buffers.size());
+    std::vector<std::shared_ptr<const image::Image>> sourced(plan.buffers.size());
     std::vector<size_t> offset(plan.buffers.size());
     std::vector<std::pair<int, int>> size(plan.buffers.size());
     std::vector<uint32_t> flags(plan.buffers.size(), 0);
     size_t total = 0;
+    std::map<const image::Image*, size_t> placed;
     for (const BufferDesc& b : plan.buffers)
     {
         int w = b.width, h = b.height;
@@ -234,18 +235,18 @@ EvalResult evaluateCpu(const Plan& plan, const EvalOptions& options)
             }
             if (b.mips)
                 img = withMipLevels(img, flags[size_t(b.id)]);
-            sourced[size_t(b.id)] = std::move(img);
+            sourced[size_t(b.id)] = std::make_shared<const image::Image>(std::move(img));
         }
         else if (b.kind == BufferKind::External)
         {
             auto it = options.externals.find(b.name);
-            if (it != options.externals.end() && it->second.width > 0)
+            if (it != options.externals.end() && it->second && it->second->width > 0)
                 sourced[size_t(b.id)] = it->second;
             else if (std::string channel; paint::parseExternalName(b.name, nullptr, &channel))
             {
                 // A paint channel never painted covers nothing; a mask never painted masks nothing.
                 const float v = channel == paint::kMaskChannel ? 1.0f : 0.0f;
-                sourced[size_t(b.id)] = image::Image{1, 1, {v, v, v, v}};
+                sourced[size_t(b.id)] = std::make_shared<const image::Image>(image::Image{1, 1, {v, v, v, v}});
             }
             else
             {
@@ -259,21 +260,31 @@ EvalResult evaluateCpu(const Plan& plan, const EvalOptions& options)
                         t[2] = 0.0f;
                         t[3] = 1.0f;
                     }
-                sourced[size_t(b.id)] = std::move(img);
+                sourced[size_t(b.id)] = std::make_shared<const image::Image>(std::move(img));
             }
         }
         if (b.kind == BufferKind::Image || b.kind == BufferKind::External)
-            w = sourced[size_t(b.id)].width, h = sourced[size_t(b.id)].height;
-        offset[size_t(b.id)] = total;
+            w = sourced[size_t(b.id)]->width, h = sourced[size_t(b.id)]->height;
         size[size_t(b.id)] = {w, h};
+        // Externals sharing one image share its texels: passes only read them.
+        if (const image::Image* img = sourced[size_t(b.id)].get(); img && b.kind == BufferKind::External)
+            if (auto at = placed.find(img); at != placed.end())
+            {
+                offset[size_t(b.id)] = at->second;
+                sourced[size_t(b.id)] = nullptr;
+                continue;
+            }
+            else
+                placed.emplace(img, total);
+        offset[size_t(b.id)] = total;
         total += size_t(w) * size_t(h);
     }
     if (total >= (size_t(1) << 32))
         throw std::runtime_error("texture graph buffers exceed 4G texels");
     std::vector<float> arena(std::max<size_t>(total, 1) * 4, 0.0f);
     for (const BufferDesc& b : plan.buffers)
-        if (!sourced[size_t(b.id)].rgba.empty())
-            std::memcpy(&arena[offset[size_t(b.id)] * 4], sourced[size_t(b.id)].rgba.data(), sourced[size_t(b.id)].rgba.size() * sizeof(float));
+        if (const auto& img = sourced[size_t(b.id)]; img && !img->rgba.empty())
+            std::memcpy(&arena[offset[size_t(b.id)] * 4], img->rgba.data(), img->rgba.size() * sizeof(float));
 
     std::vector<float> uniforms = plan.uniforms;
     if (uniforms.empty())

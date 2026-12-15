@@ -11,6 +11,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
 namespace lila::tex::paint
@@ -365,10 +366,9 @@ SurfaceAtlas::SurfaceAtlas(std::shared_ptr<const PaintMesh> mesh, int udim, int 
     mOrigin = {float(ou), float(ov)};
     mPageTris.resize(size_t(mPagesX) * size_t(mPagesY));
     const size_t n = mMesh->triangleCount();
-    mTriPageStart.assign(n + 1, 0);
+    std::vector<std::vector<Box>> pageBoxes(mPageTris.size());
     for (size_t t = 0; t < n; ++t)
     {
-        mTriPageStart[t] = uint32_t(mTriPages.size());
         if (!mMesh->paintable[t])
             continue;
         glm::dvec2 lo(1e300), hi(-1e300);
@@ -391,12 +391,14 @@ SurfaceAtlas::SurfaceAtlas(std::shared_ptr<const PaintMesh> mesh, int udim, int 
             p[k] = glm::dvec3(mMesh->positions[t * 3 + size_t(k)]);
         }
         const double area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y);
+        // On a dense mesh nearly every triangle sits inside one page: its own bounds then, with nothing to clip.
+        const bool onePage = x0 / kPageSize == x1 / kPageSize && y0 / kPageSize == y1 / kPageSize;
         for (int py = y0 / kPageSize; py <= y1 / kPageSize; ++py)
             for (int px = x0 / kPageSize; px <= x1 / kPageSize; ++px)
             {
                 // Every texel this triangle owns in the page (padding included) lies on the triangle within this piece.
                 Box box;
-                if (std::abs(area) > 1e-12)
+                if (!onePage && std::abs(area) > 1e-12)
                 {
                     const glm::dvec2 blo(px * kPageSize - pad, py * kPageSize - pad), bhi((px + 1) * kPageSize + pad, (py + 1) * kPageSize + pad);
                     const std::vector<glm::dvec2> piece = clipToBox({c[0], c[1], c[2]}, blo, bhi);
@@ -413,12 +415,28 @@ SurfaceAtlas::SurfaceAtlas(std::shared_ptr<const PaintMesh> mesh, int udim, int 
                     for (const glm::dvec3& q : p)
                         box.extend(glm::vec3(q));
                 const uint32_t page = uint32_t(py * mPagesX + px);
-                mTriPages.push_back(page);
-                mTriPageBoxes.push_back(box);
+                pageBoxes[page].push_back(box);
                 mPageTris[page].push_back(uint32_t(t));
             }
     }
-    mTriPageStart[n] = uint32_t(mTriPages.size());
+    for (const std::vector<Box>& boxes : pageBoxes)
+    {
+        mPieceStart.push_back(uint32_t(mPieces.size()));
+        mGroupStart.push_back(uint32_t(mGroups.size()));
+        Box& all = mPageBoxes.emplace_back();
+        for (size_t i = 0; i < boxes.size(); ++i)
+        {
+            if (i % kPieceGroup == 0)
+                mGroups.emplace_back();
+            mGroups.back().extend(boxes[i].lo);
+            mGroups.back().extend(boxes[i].hi);
+            all.extend(boxes[i].lo);
+            all.extend(boxes[i].hi);
+        }
+        mPieces.insert(mPieces.end(), boxes.begin(), boxes.end());
+    }
+    mPieceStart.push_back(uint32_t(mPieces.size()));
+    mGroupStart.push_back(uint32_t(mGroups.size()));
 }
 
 glm::vec2 SurfaceAtlas::uvOf(double x, double y) const
@@ -451,6 +469,15 @@ void SurfaceAtlas::preparePages(std::span<const uint32_t> pages)
     tbb::parallel_for(size_t(0), missing.size(), [&](size_t i) { built[i] = rasterise(missing[i]); });
     for (size_t i = 0; i < missing.size(); ++i)
         mPages.emplace(missing[i], std::move(built[i]));
+}
+
+void SurfaceAtlas::prepareAll(size_t most)
+{
+    std::vector<uint32_t> pages;
+    for (uint32_t p = 0; p < uint32_t(mPageTris.size()) && pages.size() < most; ++p)
+        if (!mPageTris[p].empty())
+            pages.push_back(p);
+    preparePages(pages);
 }
 
 std::vector<GeoTexel> SurfaceAtlas::rasterise(uint32_t index) const
@@ -520,34 +547,40 @@ std::vector<uint32_t> SurfaceAtlas::pagesWhere(const std::function<bool(uint32_t
 std::map<uint32_t, std::vector<uint32_t>> SurfaceAtlas::pagesFor(std::span<const DabReach> dabs, uint32_t first, std::span<const uint8_t> skip) const
 {
     LILA_ZONE();
-    std::map<uint32_t, std::vector<uint32_t>> out;
-    const geo::MeshBvh& bvh = *mMesh->bvh;
-    std::vector<uint32_t> seen;
-    for (size_t i = 0; i < dabs.size(); ++i)
-    {
-        geo::Bounds box;
-        box.min = glm::dvec3(dabs[i].center - dabs[i].radius);
-        box.max = glm::dvec3(dabs[i].center + dabs[i].radius);
-        seen.clear();
-        const glm::vec3 c = dabs[i].center;
-        const float r2 = dabs[i].radius * dabs[i].radius;
-        for (geo::Index t : bvh.overlapping(box))
+    auto within = [](const DabReach& d, const Box& b) {
+        const glm::vec3 v = d.center - glm::clamp(d.center, b.lo, b.hi);
+        return glm::dot(v, v) <= d.radius * d.radius;
+    };
+    auto reaches = [&](const DabReach& d, uint32_t page) {
+        const uint32_t start = mPieceStart[page], end = mPieceStart[page + 1];
+        for (uint32_t g = mGroupStart[page], at = start; at < end; ++g, at += kPieceGroup)
         {
-            if (t >= mMesh->triangleCount() || !mMesh->paintable[t] || (t < skip.size() && skip[t]))
+            if (!within(d, mGroups[g]))
                 continue;
-            for (uint32_t k = mTriPageStart[t]; k < mTriPageStart[size_t(t) + 1]; ++k)
+            for (uint32_t i = at; i < std::min(at + kPieceGroup, end); ++i)
             {
-                const Box& b = mTriPageBoxes[k];
-                const glm::vec3 d = c - glm::clamp(c, b.lo, b.hi);
-                if (glm::dot(d, d) <= r2)
-                    seen.push_back(mTriPages[k]);
+                const uint32_t t = mPageTris[page][i - start];
+                if ((t >= skip.size() || !skip[t]) && within(d, mPieces[i]))
+                    return true;
             }
         }
-        std::sort(seen.begin(), seen.end());
-        seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
-        for (uint32_t p : seen)
-            out[p].push_back(first + uint32_t(i));
-    }
+        return false;
+    };
+    std::vector<std::vector<uint32_t>> found(mPageTris.size());
+    tbb::parallel_for(tbb::blocked_range<uint32_t>(0, uint32_t(found.size()), 64), [&](const tbb::blocked_range<uint32_t>& r) {
+        for (uint32_t page = r.begin(); page < r.end(); ++page)
+        {
+            if (mPageTris[page].empty())
+                continue;
+            for (size_t i = 0; i < dabs.size(); ++i)
+                if (dabs[i].radius > 0.0f && within(dabs[i], mPageBoxes[page]) && reaches(dabs[i], page))
+                    found[page].push_back(first + uint32_t(i));
+        }
+    });
+    std::map<uint32_t, std::vector<uint32_t>> out;
+    for (uint32_t page = 0; page < uint32_t(found.size()); ++page)
+        if (!found[page].empty())
+            out.emplace_hint(out.end(), page, std::move(found[page]));
     return out;
 }
 } // namespace lila::tex::paint

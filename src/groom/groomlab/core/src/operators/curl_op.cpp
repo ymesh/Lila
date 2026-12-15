@@ -123,7 +123,7 @@ public:
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"radius", 0.5, "Curl radius, scene units (mappable, per point); a coil's is coilWidths", "length"}
+            ParamSpec{"radius", 0.5, "Curl radius, scene units (mappable, per point). A coil's is coilWidths", "length"}
                 .soft(0, 2)
                 .when("shape", {"helix", "wave", "zigzag"}),
             ParamSpec{"frequency", 0.4, "Turns per unit of length", "perLength"}.soft(0, 2),
@@ -139,9 +139,9 @@ public:
             {"profile", Ramp{{0.0f, 0.0f}, {0.25f, 1.0f}, {1.0f, 1.0f}},
              "Radius along the length, root to tip (eased in from 0 at the root over the first quarter turn)"},
             {"shape", std::string("helix"),
-             "helix: around the strand; wave: a planar sine; zigzag: sharp planar kinks (kinky hair); coil: a tight helix "
-             "coilWidths strand widths across (coily hair)", "", {"helix", "wave", "zigzag", "coil"}},
-            ParamSpec{"coilWidths", 3.0, "Coil: its radius in strand widths at each point (the widths the strands carry: put "
+             "helix: around the strand. wave: a planar sine. zigzag: sharp planar kinks (kinky hair). coil: a "
+             "tight helix coilWidths strand widths across (coily hair)", "", {"helix", "wave", "zigzag", "coil"}},
+            ParamSpec{"coilWidths", 3.0, "Coil: its radius in strand widths at each point (the strands' own widths, so put "
                                          "a Width node before it)"}
                 .soft(0, 10)
                 .when("shape", {"coil"}),
@@ -152,19 +152,19 @@ public:
                 .range(0, 1)
                 .adv(),
             {"coherence", std::string("strand"),
-             "strand: each strand curls on its own; clump: the strands of a clump curl together around its middle, with "
-             "one phase, frequency and plane (ringlets; after a Clump)", "", {"strand", "clump"}},
+             "strand curls each strand on its own. clump curls the strands of a clump together around its middle, with "
+             "one phase, frequency and plane (for ringlets, after a Clump)", "", {"strand", "clump"}},
             ParamSpec{"clumpChannel", std::string("clumpId"),
                       "Coherence clump: the channel naming each strand's clump (Clump writes clumpId)"}
                 .adv()
                 .when("coherence", {"clump"})
                 .readsChannel(),
             ParamSpec{"weight", 0.0,
-                      "How much each part of a curl stretches under the hair hanging below it, 0 or more: its turns spread "
-                      "apart where more turns hang below them along weightDirection (loose at the root, tight at the tip; "
-                      "long ringlets more than short curls, hair lying across it or pointing up barely), each turn keeping "
-                      "its length, so the radius narrows (an overstretched curl goes straight). 0: none; 1: 10 turns hanging "
-                      "straight below a point double its spacing"}
+                      "How much each part of a curl stretches under the hair hanging below it, 0 or more. Its turns spread "
+                      "apart where more turns hang below them along weightDirection (loose at the root, tight at the tip). "
+                      "Long ringlets stretch more than short curls, and hair lying across it or pointing up barely stretches. "
+                      "Each turn keeps its length, so the radius narrows (an overstretched curl goes straight). 0 is none. At "
+                      "1, 10 turns hanging straight below a point double its spacing"}
                 .range(0, 10)
                 .soft(0, 2),
             ParamSpec{"weightDirection", Vec3f{0.0f, -1.0f, 0.0f},
@@ -172,11 +172,12 @@ public:
                 .world()
                 .adv(),
             notAnimatable(ParamSpec{"tolerance", 0.5,
-                                    "How far a straight segment may stray from the round curl, a share of its radius: where the "
+                                    "How far a straight segment may stray from the round curl, a share of its radius. Where the "
                                     "points coming in are too few a turn for it, Curl cuts each segment evenly along the smooth "
-                                    "strand first (0.5: 3 a turn, so no curl aliases into another; 0.3: 4; 0.1: 7; 0.03: 13; a "
-                                    "zigzag more than 2 / tolerance, keeping its kinks' peaks). 0: only the points coming in. "
-                                    "Points added take the GPU preview off this node: more Resample segments keep it",
+                                    "strand first. At 0.5 that is 3 a turn, so no curl aliases into another, at 0.3 it is 4, at "
+                                    "0.1 7 and at 0.03 13. A zigzag gets more than 2 / tolerance, keeping its kinks' peaks. 0 "
+                                    "uses only the points coming in. Points added take the GPU preview off this node, and more "
+                                    "Resample segments keep it",
                                     "fraction"}
                               .range(0, 1)
                               .soft(0, 0.5))

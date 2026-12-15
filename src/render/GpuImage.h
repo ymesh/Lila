@@ -148,6 +148,14 @@ public:
      */
     void beginWrite(VkCommandBuffer cmd);
     void endWrite(VkCommandBuffer cmd);
+    /** The size of a mip level (1 and up halve, rounding down). */
+    std::array<int, 2> levelSize(int level) const { return {std::max(mDesc.width >> level, 1), std::max(mDesc.height >> level, 1)}; }
+    int levels() const { return int(mMips); }
+    /**
+     * After prepare, instead of beginWrite and endWrite: copies a whole level's texels (tightly packed, in from at
+     * offset) into mip level, then fills every level from it, the finer ones upsampled. For a coarse preview.
+     */
+    void recordFromLevel(VkCommandBuffer cmd, int level, VkBuffer from, VkDeviceSize offset);
     /** Between beginWrite and endWrite: fills mip 0 with one value (raw channel values, before any sRGB encoding). */
     void recordClear(VkCommandBuffer cmd, const float (&rgba)[4]);
     /** After prepare: copies mip 0 into a buffer for the host to read, leaving the image shader-readable. */
@@ -167,11 +175,11 @@ private:
     void destroyDevice(VulkanContext& vk);
     bool createShared(VulkanContext& vk, VkImageCreateInfo ici);
     /**
-     * Rebuilds the mips below level 0 from it, all of them or (rect, texels of level 0, once they have been built whole)
-     * only over that region, keeping the rest.
+     * Rebuilds the mips below level 0 from it, all of them or (rects, texels of level 0, once they have been built whole)
+     * only over those regions, keeping the rest.
      */
     void recordMips(VkCommandBuffer cmd, VkImageLayout from, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
-                    const int* rect = nullptr);
+                    std::span<const std::array<int, 4>> rects = {});
     uint32_t mipCount() const;
 
     struct Pending

@@ -48,7 +48,7 @@ Imported build(scene::Graph& g, std::vector<abc::MeshCache>& caches, const glm::
         g.setValue({n->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(c.rest))));
         r.nodes.push_back(n->id());
         if (c.topologyChanges)
-            r.warnings.push_back(std::format("{}: the topology changes over time; imported at its first sample", c.path));
+            r.warnings.push_back(std::format("{}: the topology changes over time, so it was imported at its first sample", c.path));
         if (c.points.size() < 2)
             continue;
         auto samples = std::make_shared<scene::MeshCacheSamples>();
@@ -80,7 +80,7 @@ void registerAlembicImport()
     ops::registerCommand({
         .name = "importAlembic",
         .doc = "Import an Alembic (.abc) file's PolyMeshes as meshes, each placed through its transforms at its first sample. A "
-               "mesh whose points move over time gets a meshCache deformer playing every sample (interpolated between them); one "
+               "mesh whose points move over time gets a meshCache deformer playing every sample (interpolated between them). One "
                "whose topology changes keeps its first sample. Returns the new mesh names, or with report=True a dict of nodes, "
                "meshCaches, start, end and warnings.",
         .positionalDoc = "path",

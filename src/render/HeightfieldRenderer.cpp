@@ -460,7 +460,7 @@ HeightfieldSelection selectHeightfieldPatches(const HeightfieldDraw& d, const He
         for (int bx = 0; bx < py.dims[top].x; ++bx)
             s.select(top, bx, bz);
     if (s.full)
-        log::warn("render: a heightfield reached {} patches; the rest of it is not drawn this frame", maxPatches);
+        log::warn("render: a heightfield reached {} patches, and the rest of it is not drawn this frame", maxPatches);
     return sel;
 }
 
@@ -612,7 +612,7 @@ void HeightfieldRenderer::prepare(VulkanContext& vk, VkCommandBuffer cmd, const 
             bool skippedMaps = false;
             if (d.layers.size() > size_t(kHeightfieldMaxLayers) && !mWarnedLayers)
             {
-                log::warn("render: a terrain has {} paint layers; the viewport draws the first {}, the rest show as none", d.layers.size(),
+                log::warn("render: a terrain has {} paint layers. The viewport draws the first {}, and the rest show as none", d.layers.size(),
                           kHeightfieldMaxLayers);
                 mWarnedLayers = true;
             }

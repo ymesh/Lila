@@ -183,7 +183,7 @@ json exportFile(const Rebuilt& r, const Args& a, const char* cmd)
     {
         std::string ext = path.extension().string();
         if (ext == ".usdc" || ext == ".usdz")
-            throw CommandError(std::string(cmd) + ": USD goes out as text; give a .usda or .usd path");
+            throw CommandError(std::string(cmd) + ": USD is written as text, so give a .usda or .usd path");
         const std::string text = toUsda(r.layout, r.ground, net, baseName(r));
         writeText(path, text, cmd);
         size_t prims = 0;
@@ -243,18 +243,18 @@ void registerExportCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "settlementExport",
-        .doc = "Writes a settlement as files. format='json' (lila.settlement): street nodes and edges with class, width and era, "
-               "blocks, lots, envelopes, 2D points [x, z] in cm, heights world Y; what building generators read. 'geojson': a "
-               "FeatureCollection with a layer property per feature (street, junction, block, lot, envelope, lane, placement) and "
-               "their fields, metres, x east and -z north. 'usd': USD text with Scopes Streets and Lanes (BasisCurves), "
-               "Junctions (Xforms), Blocks, Lots and Envelopes (Meshes) and Placements (Xforms), fields as lila: attributes, "
-               "Y up, cm. 'dxf': a plan with layers Streets, Paths, Water, Blocks, Lots, Buildings and Lanes, Z up, in unit. "
-               "'unity' and 'godot': path is a folder that gets the engine JSON (engine space, metres), the streets and massing "
-               "as FBX and the importer script (Unity: an Editor script, Tools > Lila > Import Settlement; Godot: an "
-               "EditorScript run from the Script Editor). The format follows the path's extension when not given. Returns the "
-               "files and counts.",
+        .doc = "Writes a settlement as files. With format='json' (lila.settlement) it has street nodes and edges with class, width and "
+               "era. It also has blocks, lots and envelopes. 2D points are [x, z] in cm and heights are world Y. Building generators read this format. "
+               "A 'geojson' file is a FeatureCollection with a layer property per feature (street, junction, block, lot, envelope, "
+               "lane, placement) and their fields, in metres with x east and -z north. A 'usd' file is USD text with Scopes "
+               "Streets and Lanes (BasisCurves), Junctions (Xforms), Blocks, Lots and Envelopes (Meshes) and Placements (Xforms). "
+               "It is Y up in cm, with fields as lila: attributes. A 'dxf' file is a plan, Z up, in unit. Its layers are Streets and Lanes, "
+               "Paths, Water, Blocks, Lots and Buildings. For 'unity' and 'godot', path is a folder that gets the engine JSON (engine "
+               "space, metres), the streets and massing as FBX and the importer script. In Unity it is an Editor script at "
+               "Tools > Lila > Import Settlement, and in Godot an EditorScript run from the Script Editor. The format "
+               "follows the path's extension when not given. Returns the files and counts.",
         .positionalDoc = "mesh or its settlement modifier (default the selection)",
-        .flags = {{"path", "p", ArgType::String, "", "File to write; a folder for unity and godot."},
+        .flags = {{"path", "p", ArgType::String, "", "File to write, or a folder for unity and godot."},
                   {"format", "fm", ArgType::String, "", "File format (default from the extension: .geojson, .usda, .usd, .dxf, else json).",
                    {"", "json", "geojson", "usd", "dxf", "unity", "godot"}},
                   {"unit", "u", ArgType::String, "m", "dxf: the drawing unit.", {"mm", "cm", "m", "in", "ft"}},

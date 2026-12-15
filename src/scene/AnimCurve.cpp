@@ -514,7 +514,7 @@ void registerTypes()
         {.name = "muteTime", .shortName = "mut", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Seconds: the time a muted curve holds."},
         {.name = "modifiers", .shortName = "mods", .type = PlugType::String, .defaultValue = std::string(),
-         .flags = AttrInput | AttrStorable | AttrHidden, .doc = "Non-destructive modifiers as JSON; see the curveModifier command."},
+         .flags = AttrInput | AttrStorable | AttrHidden, .doc = "Non-destructive modifiers as JSON. See the curveModifier command."},
     };
     const NodeType& b = types::registerType(std::move(base));
     for (const char* name : {"animCurveTL", "animCurveTA", "animCurveTU"})

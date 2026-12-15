@@ -71,14 +71,14 @@ LILA_UI_API bool pivotEdit();
 LILA_UI_API void setPivotEdit(bool on);
 
 /**
- * Clone drag: hold Y. A drag on a manipulator handle in object mode duplicates the objects first (in the duplicate
+ * Clone drag: Shift, or hold Y when cloneOnShift() is off. A drag on a manipulator handle in object mode duplicates the objects first (in the duplicate
  * option box's mode) and moves the copies, leaving the originals where they were; on faces and edges it extrudes them
  * first (in the extrude option box's mode) and moves the extruded ones. A tap of Y without a drag runs Repeat Last Tool
- * instead. With cloneShiftSwapped(), Shift-drag clones and holding Y gives the fine control Shift normally does.
+ * instead. With cloneOnShift() (the default), Shift-drag clones and holding Y gives fine control; off, they swap.
  */
 LILA_UI_API bool cloneDrag();
-/** The /manipulator/swapCloneShift pref: Shift and the clone key (Y) trade roles on manipulator drags. */
-LILA_UI_API bool cloneShiftSwapped();
+/** The /manipulator/shiftClones pref (on by default): Shift-drag clones and extrudes, and Y gives fine control. Off, they swap. */
+LILA_UI_API bool cloneOnShift();
 LILA_UI_API void setCloneDrag(bool on);
 /** Called when a clone drag happens, so releasing the clone key doesn't count as a tap. */
 LILA_UI_API void markCloneDragUsed();

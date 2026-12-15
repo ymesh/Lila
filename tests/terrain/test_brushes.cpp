@@ -233,7 +233,7 @@ TEST_CASE("brushes: Sculpt Region bakes a sculpted patch back and lists the over
     json r = run("terrainSculptRegion", {{"args", {"RegionPatch"}}, {"center", {0.0, 0.0}}, {"size", 10000.0}});
     CHECK(r["sculpting"] == true);
     CHECK(run("getAttr", {{"args", {"RegionPatch.visibility"}}}) == false);
-    run("sculptCancel");
+    run("sculptExit");
     // Sculpt the proxy by hand: a mound in the middle, and a shelf floating over one corner.
     scene::Graph& g = scene::Graph::current();
     scene::Node* proxy = g.find(r["mesh"].get<std::string>());

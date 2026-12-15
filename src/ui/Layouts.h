@@ -36,6 +36,7 @@ enum class Origin
     User,
     Workspace,
     Extension, // contributed in code or from an extension's resources/layouts; read-only like a built-in
+    Studio,    // a layouts/<name>.json in a studio folder (LILA_STUDIO_PREFS); read-only, and a user or folder copy replaces it
 };
 
 struct Entry
@@ -49,9 +50,9 @@ LILA_SCENE_API const char* originName(Origin o);
 
 /** Built-ins in their preset order, then every other name sorted case-insensitively; the topmost layer wins. */
 LILA_SCENE_API std::vector<Entry> merge(const std::vector<std::string>& builtIns, const std::vector<std::string>& user,
-                         const std::vector<std::string>& workspace);
+                         const std::vector<std::string>& workspace, const std::vector<std::string>& studio = {});
 
-/** Every layout: built-ins, the user prefs dir and the open workspace. */
+/** Every layout: built-ins, the studio folders, the user prefs dir and the open workspace. */
 LILA_SCENE_API std::vector<Entry> list();
 LILA_SCENE_API std::optional<Entry> find(const std::string& name);
 
@@ -93,6 +94,10 @@ struct GuiHooks
     std::function<void(const std::string& name, const nlohmann::json& layout)> apply;
     std::function<nlohmann::json()> capture;
 };
+/** Marks a session that will have a window, so layout calls made before it is ready wait for it instead of failing. */
+LILA_SCENE_API void expectGui();
+/** The window is built and shown: layout calls apply from here on, where before they waited for startup to complete. */
+LILA_SCENE_API void setWindowReady();
 LILA_SCENE_API void setGuiHooks(GuiHooks hooks);
 
 /** applyLayout, saveLayout, listLayouts, deleteLayout, renameLayout. Not undoable: they only touch the UI. */

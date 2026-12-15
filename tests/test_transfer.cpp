@@ -29,12 +29,85 @@ TEST_CASE("transfer attributes copies uvs and positions")
 
     // Shrink-wrap: a big cube pulled onto the sphere ends inside the sphere's bounds.
     std::string box = run("polyCube", {{"name", "Box"}, {"generator", false}, {"width", 300}, {"height", 300}, {"depth", 300},
-                                       {"subdivisionsX", 4}, {"subdivisionsY", 4}, {"subdivisionsZ", 4}})[0];
+                                       {"subdivisionsX", 4}, {"subdivisionsZ", 4}, {"subdivisionsZ", 4}})[0];
     run("transferAttributes", {{"args", {src, box}}, {"uvs", false}, {"positions", true}});
     json info = run("meshInfo", {{"args", {box}}});
     CHECK(info["boundsMax"][0].get<double>() <= 50.0 + 1e-6);
     run("undo");
     CHECK(run("meshInfo", {{"args", {box}}})["boundsMax"][0].get<double>() == doctest::Approx(150));
+}
+
+TEST_CASE("transfer attributes keeps faces off the far side of a uv seam")
+{
+    run("newScene");
+    std::string src = run("polySphere", {{"radius", 50.0}, {"name", "Src"}, {"generator", false}})[0];
+    std::string dst = run("polySphere", {{"radius", 50.0}, {"name", "Dst"}, {"generator", false}})[0];
+    // Half a segment round, so every target point sits between the source's and faces straddle its seam.
+    run("setAttr", {{"args", {dst + ".rotateY", 9.0}}});
+    run("transferAttributes", {{"args", {src, dst}}});
+    const geo::Mesh& d = meshOf(dst);
+    auto uv = d.cornerAttrs().get<glm::vec2>("uv0");
+    REQUIRE(!uv.empty());
+    float widest = 0.0f;
+    for (geo::Index f = 0; f < d.faceCapacity(); ++f)
+    {
+        if (!d.faceValid(f))
+            continue;
+        float lo = 2.0f, hi = -2.0f;
+        d.forEachFaceCorner(f, [&](geo::Index c) {
+            lo = std::min(lo, uv[c].x);
+            hi = std::max(hi, uv[c].x);
+        });
+        widest = std::max(widest, hi - lo);
+    }
+    CHECK(widest < 0.2f);
+
+    // Corners sampled one by one are welded again: the target splits along the source's seams, not along every edge.
+    auto splitEdges = [](const geo::Mesh& m) {
+        auto t = m.cornerAttrs().get<glm::vec2>("uv0");
+        size_t split = 0;
+        for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+        {
+            if (!m.edgeValid(e))
+                continue;
+            geo::Index c = m.edgeCorner(e), r = m.cornerRadial(c);
+            if (r == c)
+                continue;
+            bool aligned = m.cornerPoint(r) == m.cornerPoint(c);
+            geo::Index r0 = aligned ? r : m.cornerNext(r), r1 = aligned ? m.cornerNext(r) : r;
+            split += t[c] != t[r0] || t[m.cornerNext(c)] != t[r1];
+        }
+        return split;
+    };
+    CHECK(splitEdges(d) <= splitEdges(meshOf(src)) + 4);
+}
+
+TEST_CASE("transfer attributes onto chosen faces leaves the rest")
+{
+    run("newScene");
+    std::string src = run("polyPlane", {{"name", "Src"}, {"generator", false}, {"subdivisionsX", 4}, {"subdivisionsZ", 4}})[0];
+    std::string dst = run("polyPlane", {{"name", "Dst"}, {"generator", false}, {"subdivisionsX", 4}, {"subdivisionsZ", 4}})[0];
+    // A quarter turn, so the uvs sampled in world space differ from the target's own.
+    run("setAttr", {{"args", {src + ".rotateY", 90.0}}});
+    auto before = meshOf(dst).cornerAttrs().get<glm::vec2>("uv0");
+    std::vector<glm::vec2> old(before.begin(), before.end());
+    run("transferAttributes", {{"args", {src, dst}}, {"faces", {0, 1}}});
+    const geo::Mesh& d = meshOf(dst);
+    auto uv = d.cornerAttrs().get<glm::vec2>("uv0");
+    size_t changed = 0, kept = 0, others = 0;
+    for (geo::Index f = 0; f < d.faceCapacity(); ++f)
+        if (d.faceValid(f))
+            d.forEachFaceCorner(f, [&](geo::Index c) {
+                if (f <= 1)
+                    changed += glm::distance(uv[c], old[c]) > 1e-4f;
+                else
+                {
+                    ++others;
+                    kept += uv[c] == old[c];
+                }
+            });
+    CHECK(changed > 0);
+    CHECK(kept == others);
 }
 
 TEST_CASE("boolean difference cuts a closed hole")

@@ -83,6 +83,14 @@ std::optional<double> bracketStep(const QKeyEvent* e)
     return std::nullopt;
 }
 
+/** Moves node to a world position, in its parent's space, without turning it: for items whose rotation means something (joints). */
+void placeUnturned(scene::Graph& g, NodeId node, const glm::dvec3& position)
+{
+    g.evaluate();
+    const glm::dmat4 parent = g.node(node)->as<glm::dmat4>(scene::Transform::kParentMatrix);
+    g.setValue({node, scene::Transform::kTranslate, -1}, glm::dvec3(glm::inverse(parent) * glm::dvec4(position, 1.0)));
+}
+
 /**
  * Carries a just-created primitive under the cursor, standing on whatever surface is there (the ground plane where there
  * is none), until a click drops it. Shift keeps it upright instead of turning it to the surface; B-drag or Ctrl+scroll
@@ -92,8 +100,8 @@ std::optional<double> bracketStep(const QKeyEvent* e)
 class PlacePrimitiveTool : public ViewportTool
 {
 public:
-    PlacePrimitiveTool(NodeId mesh, std::string command, QString label, uint64_t undoSerial)
-        : mMesh(mesh), mCommand(std::move(command)), mLabel(std::move(label)), mSerial(undoSerial), mSizes(sizesOf(mesh))
+    PlacePrimitiveTool(NodeId mesh, std::string command, QString label, bool orient, uint64_t undoSerial)
+        : mMesh(mesh), mCommand(std::move(command)), mLabel(std::move(label)), mOrient(orient), mSerial(undoSerial), mSizes(sizesOf(mesh))
     {
     }
 
@@ -191,11 +199,13 @@ public:
 
     void draw(render::FrameState&, OverlayPainter& p, const ViewInfo& view) override
     {
-        drawToolStatus(p, view,
-                       {.tool = "Place",
-                        .mode = mLabel,
-                        .prompt = "click to drop on the surface",
-                        .keys = {{"Shift", "upright"}, {"B-drag", "resize"}, {"Esc", "cancel"}}});
+        std::vector<KeyHint> keys;
+        if (mOrient)
+            keys.push_back({"Shift", "upright"});
+        if (!mSizes.empty())
+            keys.push_back({"B-drag", "resize"});
+        keys.push_back({"Esc", "cancel"});
+        drawToolStatus(p, view, {.tool = "Place", .mode = mLabel, .prompt = "click to drop on the surface", .keys = keys});
     }
 
     std::optional<QCursor> cursor() const override { return QCursor(Qt::CrossCursor); }
@@ -226,7 +236,7 @@ private:
     void place()
     {
         if (mLast)
-            unrecorded([&] { scene::placePrimitive(scene::Graph::current(), mMesh, mLast->position, mLast->normal); });
+            unrecorded([&] { placeNode(); });
         viewportTools::requestRedraw();
     }
 
@@ -241,6 +251,14 @@ private:
                 scene::Graph::current().setValue({gen->id(), gen->type().attrIndex(attr), -1}, size * mScale);
         });
         place();
+    }
+
+    void placeNode()
+    {
+        if (mOrient)
+            scene::placePrimitive(scene::Graph::current(), mMesh, mLast->position, mLast->normal);
+        else
+            placeUnturned(scene::Graph::current(), mMesh, mLast->position);
     }
 
     json sizeFlags() const
@@ -270,13 +288,14 @@ private:
             u.flushFuture();
             json call = sizeFlags();
             call["position"] = vecJson(mLast->position);
-            call["normal"] = vecJson(mLast->normal);
+            if (mOrient)
+                call["normal"] = vecJson(mLast->normal);
             actions::runWithOptions(mCommand, call);
         }
         else
         {
             setVisible(mMesh, true);
-            scene::placePrimitive(g, mMesh, mLast->position, mLast->normal);
+            placeNode();
         }
         end();
     }
@@ -313,6 +332,8 @@ private:
     NodeId mMesh;
     std::string mCommand;
     QString mLabel;
+    /** Turned to the surface normal on drop; off for joints, whose rotation is the rig's. */
+    bool mOrient;
     uint64_t mSerial;
     std::optional<Placement> mLast;
     std::optional<QPointF> mLastPx;
@@ -473,12 +494,15 @@ void focusViewportUnderCursor()
             return w->setFocus();
 }
 
-void createAt(const std::string& command, const QString& label)
+void createAt(const std::string& command, const QString& label, bool orient)
 {
     focusViewportUnderCursor();
     if (hasComponentSelection())
     {
-        actions::runWithOptions(command, {{"position", vecJson(scene::symmetricSelectionCenter())}, {"normal", vecJson(scene::selectionNormal())}});
+        json at = {{"position", vecJson(scene::symmetricSelectionCenter())}};
+        if (orient)
+            at["normal"] = vecJson(scene::selectionNormal());
+        actions::runWithOptions(command, at);
         achievementRules::primitivePlaced();
         if (const scene::lastOp::Op* op = scene::lastOp::current(); op && op->command == command && scene::lastOp::live())
             viewportTools::set(std::make_unique<ResizeCreatedTool>(command, label));
@@ -495,12 +519,13 @@ void createAt(const std::string& command, const QString& label)
         log::error("{}", e.what());
         return;
     }
-    scene::Node* mesh = result.is_array() && !result.empty() && result[0].is_string() ? scene::Graph::current().find(result[0].get<std::string>()) : nullptr;
+    const json& first = result.is_array() && !result.empty() ? result[0] : result;
+    scene::Node* mesh = first.is_string() ? scene::Graph::current().find(first.get<std::string>()) : nullptr;
     if (!mesh)
         return;
     // Hidden until the cursor first gives it a spot, so it never flashes at the origin.
     setVisible(mesh->id(), false);
-    viewportTools::set(std::make_unique<PlacePrimitiveTool>(mesh->id(), command, label, UndoStack::get().serial()));
+    viewportTools::set(std::make_unique<PlacePrimitiveTool>(mesh->id(), command, label, orient, UndoStack::get().serial()));
 }
 } // namespace
 
@@ -525,12 +550,26 @@ void registerPlacePrimitiveUi()
         actions::add({.id = id,
                       .label = label,
                       .category = "Create",
-                      .run = [cmd, text] { createAt(cmd, text); },
+                      .run = [cmd, text] { createAt(cmd, text, true); },
                       .doc = std::string("Creates a ") + QString(label).toLower().toStdString() +
                              " standing on the selected components, centred on them and facing along their normal. With no components "
                              "selected it follows the cursor over the surfaces until you click to drop it: Shift keeps it upright. Either "
                              "way B-drag, Ctrl+scroll or [ ] resizes it. Uses the option box settings.",
                       .python = std::string(command) + "(position=[0, 0, 0], normal=[0, 1, 0])"});
     }
+    actions::add({.id = "createAt.locator",
+                  .label = "Locator",
+                  .category = "Create",
+                  .run = [] { createAt("spaceLocator", "locator", true); },
+                  .doc = "Creates a locator on the selected components, centred on them and facing along their normal. With no components "
+                         "selected it follows the cursor over the surfaces until you click to drop it: Shift keeps it upright.",
+                  .python = "spaceLocator(position=[0, 0, 0], normal=[0, 1, 0])"});
+    actions::add({.id = "createAt.joint",
+                  .label = "Joint",
+                  .category = "Create",
+                  .run = [] { createAt("joint", "joint", false); },
+                  .doc = "Creates a joint at the centre of the selected components, under the selected joint if there is one. With no "
+                         "components selected it follows the cursor over the surfaces until you click to drop it.",
+                  .python = "joint(position=[0, 0, 0])"});
 }
 } // namespace lila::ui

@@ -518,8 +518,8 @@ void registerBuiltinMaps()
                  .label = "Normal",
                  .suffix = "normal",
                  .doc = "Tangent-space normal in the MikkTSpace per-fragment frame Unreal and the viewport decode. DirectX (green down) by "
-                        "default; options greenUp (OpenGL, Painter) and flipX. highNormalMap (off) adds the high's own material "
-                        "normal map; self highs never use it.",
+                        "default. The options are greenUp (OpenGL, Painter) and flipX. highNormalMap (off) adds the high's own material "
+                        "normal map. Self highs never use it.",
                  .background = {0.5f, 0.5f, 1.0f, 1.0f},
                  .cpu = normalKernel,
                  .finalize = renormalize,
@@ -543,7 +543,7 @@ void registerBuiltinMaps()
                  .label = "Height",
                  .suffix = "height",
                  .doc = "Signed distance of the high above the low, 0.5 at the low. option range (cm, 0 = auto: the largest distance "
-                        "baked); the range used is in meta heightRange.",
+                        "baked). The range used is in meta heightRange.",
                  .background = {0.5f, 0.5f, 0.5f, 1.0f},
                  .preferredBits = 16,
                  .cpu = heightKernel,
@@ -561,7 +561,7 @@ void registerBuiltinMaps()
     registerMap({.id = "alpha",
                  .label = "Alpha / Coverage",
                  .suffix = "opacity",
-                 .doc = "The fraction of each texel the low's UVs cover; not dilated.",
+                 .doc = "The fraction of each texel the low's UVs cover. It is not dilated.",
                  .resolve = Resolve::Coverage,
                  .dilate = false,
                  .cpu = alphaKernel});
@@ -575,9 +575,9 @@ void registerBuiltinMaps()
     registerMap({.id = "ao",
                  .label = "Ambient Occlusion",
                  .suffix = "ao",
-                 .doc = "Cosine-weighted occlusion from the high's surface; a point buried inside another high (where parts meet) "
-                        "shades like the surface where it leaves that high, front faces only. options rays (64), distance (cm, 0 = the "
-                        "group's high bounds), scope (self, group, all; default the group's aoScope).",
+                 .doc = "Cosine-weighted occlusion from the high's surface. A point buried inside another high (where parts meet) "
+                        "shades like the surface where it leaves that high, front faces only. The options are rays (64), distance (cm, "
+                        "0 = the group's high bounds) and scope (self, group or all, default the group's aoScope).",
                  .secondaryRays = true,
                  .cpu = aoKernel});
     for (int pack = 0; pack < 4; ++pack)

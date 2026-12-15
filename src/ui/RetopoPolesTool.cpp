@@ -281,7 +281,7 @@ void RetopoPolesTool::removePair(int i)
         }
     if (j < 0)
     {
-        log::warn("Retopo Poles: no pole of the other kind to remove with it; the count has to stay balanced");
+        log::warn("Retopo Poles: no pole of the other kind to remove with it. The count has to stay balanced");
         return;
     }
     std::vector<int> gone = {i, j, mirrorOf(i), mirrorOf(j)};
@@ -476,8 +476,8 @@ void registerRetopoPolesActions()
                 log::warn("Retopo Poles: select the mesh to remesh");
             },
         .doc = "Shows where an auto quad remesh of the selected mesh would turn its edge flow (three- and five-edge poles) with a "
-               "live preview, and lets you move them: drag a pole, Ctrl-click to add a 3/5 pair, Ctrl+Alt-click to remove a "
-               "pair, Ctrl-wheel for the face count, Backspace to reset, Enter to build the mesh.",
+               "live preview. Drag a pole to move it, Ctrl-click to add a 3/5 pair and Ctrl+Alt-click to remove a "
+               "pair. Use Ctrl-wheel for the face count, Backspace to reset and Enter to build the mesh.",
         .python = "lila.ui.run_action(\"retopo.poles\")",
     });
 }

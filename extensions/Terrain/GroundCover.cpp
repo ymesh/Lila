@@ -48,11 +48,14 @@ struct CoverInputs
 {
     std::vector<std::pair<const Term*, const std::vector<float>*>> terms;
     std::vector<const std::vector<float>*> weights;
+    /** The settlement masks (cityFootprint, landcover_urban), for rules kept out of towns. */
+    const std::vector<float>* town = nullptr;
+    const std::vector<float>* urban = nullptr;
     bool dead = false;
 
     double fit(const Heightfield& h, double x, double z) const
     {
-        if (dead)
+        if (dead || (town && coverSample(*town, h, x, z) > 0.05) || (urban && coverSample(*urban, h, x, z) > 0.25))
             return 0.0;
         double a = 1.0;
         for (const auto& [t, g] : terms)
@@ -136,7 +139,8 @@ json CoverSpec::toJson() const
                           {"sink", r.sink},
                           {"solid", r.solid},
                           {"minFit", r.minFit},
-                          {"faceDownhill", r.faceDownhill}});
+                          {"faceDownhill", r.faceDownhill},
+                          {"inTowns", r.inTowns}});
     }
     return {{"seed", seed}, {"maxCount", maxCount}, {"densityScale", densityScale}, {"rules", rulesJ}};
 }
@@ -198,7 +202,7 @@ CoverSpec CoverSpec::fromJson(const json& j)
         std::vector<std::vector<Term>> any;
         readWhen(rj.value("when", json()), r.terms, any, r.biomes, r.name, &r.layers);
         if (!any.empty())
-            throw std::runtime_error(r.name + ": when is one {input: range} object; use another rule for an alternative");
+            throw std::runtime_error(r.name + ": when is one {input: range} object. Use another rule for an alternative");
         if (rj.contains("scale"))
         {
             const json& sc = rj["scale"];
@@ -220,6 +224,7 @@ CoverSpec CoverSpec::fromJson(const json& j)
         r.solid = rj.value("solid", r.solid);
         r.minFit = std::clamp(rj.value("minFit", r.minFit), 0.0, 1.0);
         r.faceDownhill = rj.value("faceDownhill", r.faceDownhill);
+        r.inTowns = rj.value("inTowns", r.inTowns);
         s.rules.push_back(std::move(r));
     }
     return s;
@@ -470,6 +475,11 @@ CoverResult scatterCover(const Heightfield& h, const CoverSpec& s, const std::ve
         };
         weights(rule.biomes, &biomeMask);
         weights(rule.layers, &layerMask);
+        if (!rule.inTowns)
+        {
+            in.town = fields.get("cityFootprint");
+            in.urban = fields.get("landcover_urban");
+        }
         if (in.weights.empty() && (!rule.biomes.empty() || !rule.layers.empty()))
             in.dead = true;
         for (size_t i = 0; i < rule.items.size(); ++i)
@@ -548,6 +558,9 @@ CoverResult scatterCover(const Heightfield& h, const CoverSpec& s, const std::ve
             p.slope = std::acos(std::clamp(p.normal.y, -1.0, 1.0)) * 57.29577951308232;
             if (const double hl = std::hypot(p.normal.x, p.normal.z); hl > 1e-9)
                 p.downhill = {p.normal.x / hl, 0.0, p.normal.z / hl};
+            // The grid this samples is coarser than the heightfield the engine draws: on a slope the true ground can lie half a
+            // cell's rise lower. Set in by that much, the piece never floats; a sunk foot doesn't show.
+            p.position.y -= std::min(200.0, 0.5 * h.cell * std::tan(std::min(p.slope, 75.0) * 0.017453292519943295));
             p.scale = scale;
             p.turn = (coverUnit(coverHash(c.hash, 5u, 19u)) * 2.0 - 1.0) * rule.turn / 57.29577951308232;
             // Facing downhill: the turn that brings +Z onto the downhill direction, jittered by turn.

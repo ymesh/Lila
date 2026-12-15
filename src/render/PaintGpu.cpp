@@ -8,6 +8,7 @@
 #include "core/Profile.h"
 #include "ops/Undo.h"
 #include "render/Compute.h"
+#include "render/GpuProfile.h"
 #include "render/Renderer.h"
 #include "scene/MeshNodes.h"
 #include "scene/Node.h"
@@ -21,6 +22,7 @@
 #include "tex/TextureSet.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <tbb/task_arena.h>
 
 #include <algorithm>
 #include <atomic>
@@ -50,6 +52,8 @@ constexpr uint32_t kMaxChannels = 24;
 constexpr uint32_t kItemsPerDispatch = 4096;
 constexpr uint32_t kDabsPerBatch = 512;
 constexpr int kMaxDepthSize = 1024;
+/** Geometry pages a warm-up makes ahead over all of a mesh's tiles: a 4K tile's worth, 256 MB until the device has them. */
+constexpr size_t kWarmPages = 1024;
 constexpr VkShaderStageFlags kCompute = VK_SHADER_STAGE_COMPUTE_BIT;
 
 // ------------------------------------------------------------------------------------------- GPU-side structures
@@ -246,8 +250,13 @@ public:
         if (mFree.empty())
         {
             compute::Buffer b = compute::makeBuffer(vk, mPage * mPerChunk, 0, compute::Host::None);
-            const uint32_t base = uint32_t(mChunks.size()) * mPerChunk;
-            mChunks.push_back(b);
+            // A chunk given back left its place, which its slot numbers belong to.
+            auto gap = std::ranges::find_if(mChunks, [](const compute::Buffer& c) { return !c.buffer; });
+            const uint32_t base = uint32_t(gap - mChunks.begin()) * mPerChunk;
+            if (gap == mChunks.end())
+                mChunks.push_back(b);
+            else
+                *gap = b;
             for (uint32_t i = mPerChunk; i-- > 0;)
                 mFree.push_back(base + i);
         }
@@ -262,6 +271,22 @@ public:
             return;
         mFree.push_back(slot);
         --mUsed;
+    }
+    /** Frees the chunks nothing uses, all but one to start the next stroke with. The queue must be idle. */
+    void shrink(VulkanContext& vk)
+    {
+        std::vector<uint32_t> unused(mChunks.size(), 0);
+        for (uint32_t s : mFree)
+            ++unused[s / mPerChunk];
+        std::vector<uint8_t> gone(mChunks.size(), 0);
+        bool spare = false;
+        for (size_t c = 0; c < mChunks.size(); ++c)
+            if (mChunks[c].buffer && unused[c] == mPerChunk && std::exchange(spare, true))
+            {
+                compute::destroy(vk, mChunks[c]);
+                gone[c] = 1;
+            }
+        std::erase_if(mFree, [&](uint32_t s) { return gone[s / mPerChunk] != 0; });
     }
     VkBuffer buffer(uint32_t slot) const { return mChunks[slot / mPerChunk].buffer; }
     VkDeviceSize offset(uint32_t slot) const { return VkDeviceSize(slot % mPerChunk) * mPage; }
@@ -290,6 +315,7 @@ struct ViewEntry
 {
     compute::Buffer table;
     int width = 0, height = 0;
+    std::vector<uint8_t> painted;
 };
 std::map<std::tuple<NodeId, std::string, std::string, int>, ViewEntry> gViews; // set, buffer, channel, udim
 /** Tile sizes of every buffer, for views of channels nothing painted yet. Render thread. */
@@ -459,9 +485,10 @@ void drain();
 
 /**
  * Runs f on the render thread and waits for it, once queued live batches have painted. Main thread. f may free what
- * earlier GPU work (live batches, launched texture graph slices) used: the queue is idle when it starts.
+ * earlier GPU work (live batches, launched texture graph slices) used: the queue is idle when it starts. Without idle
+ * only the live batches have finished, for an f that frees nothing anything else could still use.
  */
-template <class F> void gpuRun(F&& f)
+template <class F> void gpuRun(F&& f, bool idle = true)
 {
     drain();
     Renderer& r = Renderer::get();
@@ -471,7 +498,8 @@ template <class F> void gpuRun(F&& f)
     r.runTask([&](VulkanContext& vk) {
          Gpu& g = gpu();
          g.init(vk);
-         vkQueueWaitIdle(vk.queue);
+         if (idle)
+             vkQueueWaitIdle(vk.queue);
          f(vk, g);
          return true;
      }).get();
@@ -599,7 +627,7 @@ struct Layer
     bool synced = false;
     std::unique_ptr<Live> live;
     /** Texels {x0, y0, x1, y1} per UDIM tile whose pages changed since takeChanges last looked. */
-    std::map<int, std::array<int, 4>> changed;
+    std::map<int, std::set<std::array<int, 4>>> changed;
 };
 
 std::atomic<uint64_t> gGeneration{1};
@@ -737,9 +765,18 @@ std::mutex gChangedMutex;
 void noteChanged(Layer& l, int udim, int x0, int y0, int x1, int y1)
 {
     std::scoped_lock lock(gChangedMutex);
-    auto [it, fresh] = l.changed.try_emplace(udim, std::array<int, 4>{x0, y0, x1, y1});
-    if (!fresh)
-        it->second = {std::min(it->second[0], x0), std::min(it->second[1], y0), std::max(it->second[2], x1), std::max(it->second[3], y1)};
+    l.changed[udim].insert({x0, y0, x1, y1});
+}
+
+/** Notes a page of a tile changed. */
+void notePage(Layer& l, int udim, uint32_t page)
+{
+    auto size = l.sizes.find(udim);
+    if (size == l.sizes.end())
+        return;
+    const int pagesX = (size->second.first + kPageSize - 1) / kPageSize;
+    const int x0 = int(page % uint32_t(pagesX)) * kPageSize, y0 = int(page / uint32_t(pagesX)) * kPageSize;
+    noteChanged(l, udim, x0, y0, x0 + kPageSize, y0 + kPageSize);
 }
 
 void setSlot(Layer& l, const TileKey& k, uint32_t page, uint32_t slot)
@@ -750,12 +787,9 @@ void setSlot(Layer& l, const TileKey& k, uint32_t page, uint32_t slot)
     else
         t.pages[page] = slot;
     t.dirty.insert(page);
-    if (auto size = l.sizes.find(k.second); size != l.sizes.end())
-    {
-        const int pagesX = (size->second.first + kPageSize - 1) / kPageSize;
-        const int x0 = int(page % uint32_t(pagesX)) * kPageSize, y0 = int(page / uint32_t(pagesX)) * kPageSize;
-        noteChanged(l, k.second, x0, y0, x0 + kPageSize, y0 + kPageSize);
-    }
+    // A live batch reports its pages itself, once it knows whether it has shown them.
+    if (!l.live)
+        notePage(l, k.second, page);
 }
 
 // ---------------------------------------------------------------------------------------------------- page views
@@ -802,9 +836,13 @@ void updateViews(VulkanContext& vk, VkCommandBuffer cmd, Gpu& g, const Key& key,
         v.width = w;
         v.height = h;
         std::vector<VkDeviceAddress> table(size_t(bytes / sizeof(VkDeviceAddress)), 0);
+        v.painted.assign(pagesX * pagesY, 0);
         for (auto& [page, slot] : tile.pages)
             if (page < pagesX * pagesY)
+            {
                 table[page] = g.half.address(slot);
+                v.painted[page] = 1;
+            }
         temps.push_back(compute::hostBuffer(vk, table.data(), bytes));
         compute::copy(cmd, temps.back(), v.table, bytes);
         copied = true;
@@ -1299,7 +1337,7 @@ std::unique_ptr<Live> makeLive(StrokePtr header, std::shared_ptr<const PaintMesh
     if (!header->payload.limit.empty())
     {
         if (!limit)
-            log::warn("paint stroke {}: its limit mask {} is missing; painted without it", header->id, header->payload.limit);
+            log::warn("paint stroke {}: its limit mask {} is missing, so it was painted without it", header->id, header->payload.limit);
         else
         {
             live->limit = limit->rgba();
@@ -1310,9 +1348,9 @@ std::unique_ptr<Live> makeLive(StrokePtr header, std::shared_ptr<const PaintMesh
     if (header->stencil)
     {
         if (!header->view)
-            log::warn("paint stroke {}: its stencil needs the view it was painted in; painted without it", header->id);
+            log::warn("paint stroke {}: its stencil needs the view it was painted in, so it was painted without the stencil", header->id);
         else if (!stencil)
-            log::warn("paint stroke {}: stencil image {} is missing; painted without it", header->id, header->stencil->image);
+            log::warn("paint stroke {}: stencil image {} is missing, so it was painted without it", header->id, header->stencil->image);
         else
         {
             live->stencil = stencil->rgba();
@@ -1560,6 +1598,45 @@ Batch prepareWhole(Layer& l, Live& live)
  * Paints a batch (render thread): copy on write, build-up pages, the dab kernel, then the images. With launched, the work
  * is launched on Gpu::batches and its temporaries go there, to be freed once it finishes; else it waits for the GPU.
  */
+/** strokeLatency's samples, and the dabs on their way to a frame. */
+struct Latency
+{
+    using Time = std::chrono::steady_clock::time_point;
+    std::mutex mutex;
+    std::vector<float> samples;
+    /** Oldest dab queued and not yet in a batch, in the batch being recorded, and in a batch no frame has shown yet. */
+    std::optional<Time> queued, recording, landing, drawn;
+
+    void reset()
+    {
+        std::scoped_lock lock(mutex);
+        samples.clear();
+        queued = recording = landing = drawn = std::nullopt;
+    }
+};
+Latency gLatency;
+/** When liveDabs last queued any, steady clock ticks. */
+std::atomic<int64_t> gLastDabs{std::numeric_limits<int64_t>::min() / 2};
+
+/** Render thread, but set from the main one before any stroke. */
+LiveCompositor& liveCompositor()
+{
+    static LiveCompositor fn;
+    return fn;
+}
+
+std::function<void(NodeId set, double gpuMs)>& liveTook()
+{
+    static std::function<void(NodeId, double)> fn;
+    return fn;
+}
+
+/** Whether paintDabPlainCS can paint the stroke: plain values, nothing else steering them. */
+bool plainStroke(const GpuParams& p)
+{
+    return p.mode == kModePaint && (p.flags & (kFlagDirection | kFlagValueImages)) == 0 && p.gradOn == 0 && p.stencilFlags == 0 && !p.limit;
+}
+
 size_t runBatch(VulkanContext& vk, Gpu& g, const Key& key, Layer& l, Live& live, Batch& b, std::vector<compute::Buffer>* launched = nullptr)
 {
     LILA_ZONE();
@@ -1776,6 +1853,9 @@ size_t runBatch(VulkanContext& vk, Gpu& g, const Key& key, Layer& l, Live& live,
     std::vector<compute::Buffer> geoStaging;
     for (auto& [texels, slot] : uploads)
         geoStaging.push_back(compute::hostBuffer(vk, texels->data(), texels->size() * sizeof(GeoTexel)));
+    // From here on the device has them.
+    for (auto& [s, page] : b.geo)
+        s->atlas->dropPage(page);
     const TriBuffer& tb = g.triangles(vk, live.mesh);
     params.items = host(items.data(), items.size() * sizeof(GpuItem));
     params.dabIndex = host(b.index.data(), b.index.size() * 4);
@@ -1800,6 +1880,8 @@ size_t runBatch(VulkanContext& vk, Gpu& g, const Key& key, Layer& l, Live& live,
     const VkDeviceAddress paramsAddr = host(&params, sizeof(params));
 
     auto record = [&](VkCommandBuffer cmd) {
+        gpuProfile::Sections gpuPass(cmd);
+        LILA_GPU_SECTION(gpuPass, "Paint page setup");
         for (size_t i = 0; i < uploads.size(); ++i)
         {
             VkBufferCopy r{0, g.wide.offset(uploads[i].second), kWidePage};
@@ -1817,7 +1899,8 @@ size_t runBatch(VulkanContext& vk, Gpu& g, const Key& key, Layer& l, Live& live,
         compute::memoryBarrier(cmd);
         if (!items.empty())
         {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeline(vk, g.dab, "paintDabCS"));
+            LILA_GPU_SECTION(gpuPass, "Paint dabs");
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeline(vk, g.dab, plainStroke(params) ? "paintDabPlainCS" : "paintDabCS"));
             for (uint32_t first = 0; first < items.size(); first += kItemsPerDispatch)
             {
                 DabPush push{paramsAddr, first, 0};
@@ -1826,7 +1909,41 @@ size_t runBatch(VulkanContext& vk, Gpu& g, const Key& key, Layer& l, Live& live,
             }
             compute::memoryBarrier(cmd);
         }
+        LILA_GPU_SECTION(gpuPass, "Paint resolve");
         recordResolve(vk, cmd, g, key, l, temps);
+        std::map<int, LivePages> touched;
+        std::vector<const Batch::Item*> newest;
+        for (const Batch::Item& it : b.items)
+            newest.push_back(&it);
+        // Each item lists its dabs in order, so its last is its newest.
+        std::ranges::stable_sort(newest, std::greater{}, [&](const Batch::Item* it) { return it->count ? b.index[it->first + it->count - 1] : 0u; });
+        for (const Batch::Item* item : newest)
+        {
+            const Batch::Item& it = *item;
+            LivePages& t = touched[it.udim];
+            t.udim = it.udim;
+            std::tie(t.width, t.height) = l.sizes.at(it.udim);
+            t.pages.push_back(it.page);
+        }
+        std::vector<LivePages> tiles;
+        for (auto& [udim, t] : touched)
+            tiles.push_back(std::move(t));
+        std::set<std::string> names;
+        for (const std::string& c : live.channels)
+            names.insert(tex::paint::externalName(key.buffer, c));
+        const LiveShown shown = launched && liveCompositor() ? liveCompositor()(vk, cmd, key.set, tiles, names, temps) : LiveShown::No;
+        if (shown != LiveShown::No)
+        {
+            std::scoped_lock lock(gLatency.mutex);
+            std::optional<Latency::Time>& next = shown == LiveShown::Now ? gLatency.drawn : gLatency.landing;
+            if (gLatency.recording && !next)
+                next = gLatency.recording;
+            gLatency.recording.reset();
+        }
+        else
+            for (const LivePages& t : tiles)
+                for (uint32_t page : t.pages)
+                    notePage(l, t.udim, page);
     };
     if (launched)
     {
@@ -1950,6 +2067,8 @@ void paintQueued(const Key& key, LiveQueue::Job& job)
         if (VulkanContext* vk = r.context())
         {
             gpu().batches.waitLaunched(*vk);
+            if (liveTook())
+                liveTook()(key.set, gpu().batches.stampedMs(*vk));
             for (compute::Buffer& t : temps)
                 compute::destroy(*vk, t);
         }
@@ -1977,6 +2096,10 @@ void workerLoop()
         q.queued.erase(it);
         q.busy = true;
         q.nextLaunch = std::chrono::steady_clock::now() + kBatchInterval;
+        {
+            std::scoped_lock hold(gLatency.mutex);
+            gLatency.recording = std::exchange(gLatency.queued, std::nullopt);
+        }
         lock.unlock();
         try
         {
@@ -2034,15 +2157,19 @@ std::vector<std::pair<std::pair<TileKey, uint32_t>, CowPage>> finishLive(Layer& 
 {
     std::vector<std::pair<std::pair<TileKey, uint32_t>, CowPage>> out(l.live->cow.begin(), l.live->cow.end());
     std::unique_ptr<Live> live = std::move(l.live);
-    gpuRun([&](VulkanContext& vk, Gpu& g) {
-        for (auto& [k, slot] : live->acc)
-            g.wide.release(slot);
-        if (!keepOriginals)
-            for (auto& [k, c] : out)
-                g.half.release(c.before);
-        releaseLive(vk, *live);
-        pruneSurfaces(vk, g);
-    });
+    // The stroke's own buffers were only in its batches, which have finished, and pages go back to pools the queue uses in
+    // order: waiting for the frames and texture pages still on the GPU would only hold up the release.
+    gpuRun(
+        [&](VulkanContext& vk, Gpu& g) {
+            for (auto& [k, slot] : live->acc)
+                g.wide.release(slot);
+            if (!keepOriginals)
+                for (auto& [k, c] : out)
+                    g.half.release(c.before);
+            releaseLive(vk, *live);
+            pruneSurfaces(vk, g);
+        },
+        false);
     return out;
 }
 
@@ -2146,7 +2273,7 @@ void replay(const Key& key, Layer& l, scene::Graph& g, const std::string& materi
     std::shared_ptr<const PaintMesh> mesh = paintMesh(g, s->mesh, material);
     if (!mesh)
     {
-        log::warn("paint buffer {}: stroke {} paints {}, which isn't a mesh any more; skipped", key.buffer, s->id, s->mesh);
+        log::warn("paint buffer {}: stroke {} paints {}, which isn't a mesh any more, so it was skipped", key.buffer, s->id, s->mesh);
         return;
     }
     l.meshSignatures[s->mesh] = mesh->signature;
@@ -2321,6 +2448,31 @@ void loadBaseline(Layer& l, const Baseline& b)
 // ---------------------------------------------------------------------------------------------------- undo
 
 /** A stroke's or a clear's pages before and after; undo swaps them back into the buffer's tables. */
+/** Gives paint memory nothing uses any more back to the device, once the main thread is done with what freed it. Main thread. */
+void queueShrink()
+{
+    static bool queued = false;
+    if (std::exchange(queued, true))
+        return;
+    mainq::post([] {
+        queued = false;
+        if (!Renderer::get().running())
+            return;
+        try
+        {
+            gpuRun([](VulkanContext& vk, Gpu& g) {
+                pruneSurfaces(vk, g);
+                g.half.shrink(vk);
+                g.wide.shrink(vk);
+            });
+        }
+        catch (const std::exception& e)
+        {
+            log::debug("paint memory: {}", e.what());
+        }
+    });
+}
+
 struct PageRecord
 {
     Key key;
@@ -2359,6 +2511,7 @@ public:
                 for (uint32_t s : slots)
                     g.half.release(s);
             });
+            queueShrink();
         }
         catch (const std::exception&)
         {
@@ -2528,6 +2681,7 @@ void dropLayer(const Key& key)
         {
             freeAll(*l);
             gpuRun([&](VulkanContext& vk, Gpu&) { dropViews(vk, key.set, key.buffer); });
+            queueShrink();
         }
         catch (const std::exception& e)
         {
@@ -2718,11 +2872,17 @@ void prewarmTarget(scene::Graph& g, scene::Node& set, const std::string& meshPat
             for (const std::string& m : {std::string(), material})
                 if (!out->paint.contains(m))
                     out->paint[m] = have.contains(m) ? have[m] : PaintMesh::build(*mesh, out->bvh, m);
+            size_t warmed = 0;
             for (const auto& [udim, size] : sizes)
             {
                 auto sf = std::make_shared<Surface>();
                 sf->mesh = out->paint[material];
                 sf->atlas = std::make_unique<SurfaceAtlas>(sf->mesh, udim, size.first, size.second);
+                // Every page a brush could enter, so the first stroke across the mesh doesn't stop to make them. On half the
+                // processor's threads: the user is already moving the brush about.
+                tbb::task_arena arena(std::max(1, int(std::thread::hardware_concurrency()) / 2));
+                arena.execute([&, left = kWarmPages - std::min(kWarmPages, warmed)] { sf->atlas->prepareAll(left); });
+                warmed += sf->atlas->pagesRasterised();
                 out->surfaces.emplace_back(udim, size.first, size.second, std::move(sf));
             }
         }
@@ -2804,6 +2964,7 @@ void prewarm()
         {
             Gpu& g = gpu();
             g.init(vk);
+            g.pipeline(vk, g.dab, "paintDabPlainCS");
             g.pipeline(vk, g.dab, "paintDabCS");
             g.pipeline(vk, g.depth, "paintDepthCS");
         }
@@ -2827,6 +2988,7 @@ void beginLive(scene::Graph& g, scene::Node& set, const std::string& buffer, Str
         throw std::runtime_error(header->mesh + " isn't a mesh with faces");
     std::shared_ptr<const PaintImage> stencil = stencilOf(&set, *header), limit = limitOf(&set, *header);
     l.live = makeLive(std::move(header), std::move(mesh), nullptr, std::move(stencil), std::move(limit));
+    gLatency.reset();
 }
 
 void liveDabs(NodeId set, const std::string& buffer, std::span<const Dab> dabs)
@@ -2843,7 +3005,59 @@ void liveDabs(NodeId set, const std::string& buffer, std::span<const Dab> dabs)
     LiveQueue::Job& job = q.queued[key];
     job.layer = std::move(l);
     job.dabs.insert(job.dabs.end(), dabs.begin(), dabs.end());
+    gLastDabs = std::chrono::steady_clock::now().time_since_epoch().count();
+    {
+        std::scoped_lock hold(gLatency.mutex);
+        if (!gLatency.queued)
+            gLatency.queued = std::chrono::steady_clock::now();
+    }
     q.cv.notify_all();
+}
+
+bool strokeRecent()
+{
+    constexpr int64_t kQuiet = std::chrono::steady_clock::duration(std::chrono::milliseconds(700)).count();
+    return std::chrono::steady_clock::now().time_since_epoch().count() - gLastDabs.load() < kQuiet;
+}
+
+void waitOutStrokes()
+{
+    while (strokeRecent())
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+}
+
+StrokeLatency strokeLatency()
+{
+    std::vector<float> s;
+    {
+        std::scoped_lock lock(gLatency.mutex);
+        s = gLatency.samples;
+    }
+    StrokeLatency out;
+    out.batches = s.size();
+    if (s.empty())
+        return out;
+    std::sort(s.begin(), s.end());
+    out.medianMs = s[s.size() / 2];
+    out.p95Ms = s[std::min(s.size() - 1, s.size() * 95 / 100)];
+    out.maxMs = s.back();
+    return out;
+}
+
+void livePagesLanded()
+{
+    std::scoped_lock lock(gLatency.mutex);
+    if (gLatency.landing && !gLatency.drawn)
+        gLatency.drawn = std::exchange(gLatency.landing, std::nullopt);
+}
+
+void framePresented()
+{
+    std::scoped_lock lock(gLatency.mutex);
+    if (!gLatency.drawn)
+        return;
+    gLatency.samples.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - *gLatency.drawn).count());
+    gLatency.drawn.reset();
 }
 
 void settleLive()
@@ -3019,6 +3233,14 @@ image::Image readChannel(NodeId set, const std::string& buffer, const std::strin
     return img;
 }
 
+ChannelState channelState(NodeId set, const std::string& buffer, const std::string& channel, int udim)
+{
+    Layer* l = findLayer({set, buffer});
+    if (!l || !l->sizes.count(udim))
+        return ChannelState::Missing;
+    return l->tiles.contains({channel, udim}) ? ChannelState::Painted : ChannelState::Blank;
+}
+
 std::map<std::string, std::vector<uint8_t>> pageBytes(NodeId set, const std::string& buffer)
 {
     std::map<std::string, std::vector<uint8_t>> out;
@@ -3074,14 +3296,32 @@ size_t pagesInUse()
 PageView pageView(NodeId set, const std::string& buffer, const std::string& channel, int udim)
 {
     if (auto it = gViews.find({set, buffer, channel, udim}); it != gViews.end())
-        return {it->second.table.address, it->second.width, it->second.height};
+        return {it->second.table.address, it->second.width, it->second.height, &it->second.painted};
     if (auto it = gViewSizes.find({set, buffer, udim}); it != gViewSizes.end())
         return {0, it->second.first, it->second.second};
     return {};
 }
 
+bool PageView::paintedIn(const std::array<int, 4>& rect, int levelWidth, int levelHeight) const
+{
+    if (!table || !painted || width < 1 || height < 1)
+        return false;
+    const int pagesX = (width + kPageSize - 1) / kPageSize, pagesY = (height + kPageSize - 1) / kPageSize;
+    auto page = [](int v, int level, int size, int pages) {
+        return std::clamp(int(int64_t(std::clamp(v, 0, std::max(level, 1) - 1)) * size / std::max(level, 1)) / kPageSize, 0, pages - 1);
+    };
+    // A texel more on each side: a smaller level's samples may round into the next page.
+    const int x0 = page(rect[0] - 1, levelWidth, width, pagesX), x1 = page(rect[2] + 1, levelWidth, width, pagesX);
+    const int y0 = page(rect[1] - 1, levelHeight, height, pagesY), y1 = page(rect[3] + 1, levelHeight, height, pagesY);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (const size_t i = size_t(y) * size_t(pagesX) + size_t(x); i < painted->size() && (*painted)[i])
+                return true;
+    return false;
+}
+
 void recordGather(VulkanContext& vk, VkCommandBuffer cmd, const PageView& view, int levelWidth, int levelHeight, const std::array<int, 4>& rect,
-                  VkDeviceAddress dst, uint32_t dstStride)
+                  VkDeviceAddress dst, uint32_t dstStride, bool half)
 {
     const int w = rect[2] - rect[0], h = rect[3] - rect[1];
     if (w <= 0 || h <= 0 || !view.table)
@@ -3104,29 +3344,35 @@ void recordGather(VulkanContext& vk, VkCommandBuffer cmd, const PageView& view, 
                     uint32_t((view.width + kPageSize - 1) / kPageSize),
                     dstStride,
                     gx,
-                    0};
+                    half ? 1u : 0u};
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeline(vk, g.gather, "paintGatherCS"));
     vkCmdPushConstants(cmd, g.gather.layout, kCompute, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, gx, uint32_t((groups + gx - 1) / gx), 1);
 }
 
-std::map<int, std::array<int, 4>> takeChanges(NodeId set)
+std::vector<PaintChange> takeChanges(NodeId set)
 {
-    std::map<int, std::array<int, 4>> out;
+    std::vector<PaintChange> out;
     std::scoped_lock lock(gChangedMutex);
     for (auto& [k, l] : gLayers)
     {
         if (k.set != set)
             continue;
-        for (auto& [udim, r] : l->changed)
-        {
-            auto [it, fresh] = out.try_emplace(udim, r);
-            if (!fresh)
-                it->second = {std::min(it->second[0], r[0]), std::min(it->second[1], r[1]), std::max(it->second[2], r[2]), std::max(it->second[3], r[3])};
-        }
+        for (auto& [udim, rects] : l->changed)
+            if (auto size = l->sizes.find(udim); size != l->sizes.end())
+                for (const std::array<int, 4>& r : rects)
+                    out.push_back({udim, r, size->second.first, size->second.second});
         l->changed.clear();
     }
     return out;
+}
+
+void setLiveCompositor(LiveCompositor fn, std::function<void(NodeId set, double gpuMs)> took)
+{
+    // Between batches: a drained queue has nothing recording with the old one.
+    drain();
+    liveCompositor() = std::move(fn);
+    liveTook() = std::move(took);
 }
 
 GpuImageRef externalImage(NodeId set, const std::string& name, int udim)

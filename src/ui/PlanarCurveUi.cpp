@@ -137,7 +137,7 @@ QWidget* textPanel(NodeId textNode)
     std::vector<std::function<void()>> updaters;
 
     auto* text = new MultilineEdit;
-    text->setToolTip("The text. Enter starts a new line; it updates when you pause typing, Ctrl+Enter applies at once.");
+    text->setToolTip("The text. Enter starts a new line. It updates when you pause typing, or at once with Ctrl+Enter.");
     QObject::connect(text, &MultilineEdit::committed, w, [set](const QString& t) { set("text", t.toStdString()); });
     updaters.push_back([text, str] { text->showText(str("text")); });
     v->addWidget(text);
@@ -245,14 +245,14 @@ QWidget* textPanel(NodeId textNode)
         form->addRow(QString(), c);
     };
     addSpin("size", "Size", "Em size.", optionSpin(0.001, 1e5, 0.5, 3, " cm", 10.0));
-    addCombo("anchor", "Anchor", "Which part of the block sits on the origin.", {"Baseline", "Top", "Middle", "Bottom"});
-    addSpin("wrapWidth", "Wrap Width", "Lines break between words to fit this width; 0 breaks only at new lines.", optionSpin(0.0, 1e5, 1.0, 3, " cm", 0.0));
+    addCombo("anchor", "Anchor", "Which part of the block is at the origin.", {"Baseline", "Top", "Middle", "Bottom"});
+    addSpin("wrapWidth", "Wrap Width", "Lines break between words to fit this width. 0 breaks only at new lines.", optionSpin(0.0, 1e5, 1.0, 3, " cm", 0.0));
     addSpin("letterSpacing", "Letter Spacing", "Extra space after each character.", optionSpin(-1e4, 1e4, 0.1, 3, " cm", 0.0));
     addSpin("wordSpacing", "Word Spacing", "Extra space after each space.", optionSpin(-1e4, 1e4, 0.1, 3, " cm", 0.0));
     addSpin("lineSpacing", "Line Spacing", "Baseline to baseline, in the font's line heights.", optionSpin(0.0, 100.0, 0.05, 3, QString(), 1.0));
     addCombo("textCase", "Case", "Changes the letters' case without editing the text.", {"As Typed", "UPPER", "lower", "Title"});
     addSpin("width", "Width", "Horizontal scale of the glyphs: below 1 condenses, above 1 widens.", optionSpin(0.01, 100.0, 0.05, 3, QString(), 1.0));
-    addSpin("slant", "Slant", "Oblique slant; positive leans right.", optionSpin(-60.0, 60.0, 1.0, 2, QString::fromUtf8("°"), 0.0));
+    addSpin("slant", "Slant", "Oblique slant. Positive leans right.", optionSpin(-60.0, 60.0, 1.0, 2, QString::fromUtf8("°"), 0.0));
     addSpin("weight", "Weight", "Grows each letter's outline (negative thins it).", optionSpin(-1e4, 1e4, 0.01, 3, " cm", 0.0));
     addCheck("kerning", "Kerning", "Use the font's kerning.", true);
     addCheck("mergeOverlaps", "Merge Overlaps", "Join a letter's overlapping contours so each area fills once.", true);
@@ -305,13 +305,13 @@ QWidget* textSection(NodeId id)
 void registerPlanarCurveUi()
 {
     addCommand("curve.text", "Text", "Curves", "textCurves", json::object(),
-        "Makes text as closed Bezier curves from a font, kept live: select the curve (or what you built from it) and edit the text, font and formatting in the Attribute Editor's Text section.");
+        "Makes live text as closed Bezier curves from a font. Select the curve (or what you built from it) and edit the text, font and formatting in the Attribute Editor's Text section.");
     addCommand("curve.textMesh", "Text Mesh", "Curves", "textMesh", json::object(),
-        "Makes text as a bevelled solid mesh in one step. The text, font, depth and bevels stay live: select the mesh and edit them in the Attribute Editor.");
+        "Makes text as a bevelled solid mesh in one step. It is live, so you can select the mesh and edit the text, font, depth and bevels in the Attribute Editor.");
     attributeEditor::addSection("curve", "Text", textSection);
     attributeEditor::addSection("mesh", "Text", textSection);
     addCommand("curve.bevelPlus", "Bevel Plus", "Curves", "bevelPlus", json::object(),
-        "Turns the selected closed planar curves into a bevelled solid; curves inside others become holes. Live history.");
+        "Turns the selected closed planar curves into a bevelled solid with live history. Curves inside others become holes.");
     addCommand("curve.booleanUnion", "Curve Union", "Curves", "curveBoolean", {{"operation", "union"}},
         "Joins the selected closed planar curves into one outline, live.");
     addCommand("curve.booleanSubtract", "Curve Subtract", "Curves", "curveBoolean", {{"operation", "subtract"}},

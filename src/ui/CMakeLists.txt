@@ -17,6 +17,7 @@ lila_module(lila_ui UI
     TexturePicker.cpp TexturePicker.h
     Favourites.cpp Favourites.h
     AgentCapture.cpp AgentCapture.h
+    AgentVariants.cpp AgentVariants.h
     HeightfieldDisplay.cpp HeightfieldDisplay.h
     RenderOutput.cpp RenderOutput.h
     RenderToolkit.cpp RenderToolkit.h
@@ -34,19 +35,23 @@ lila_module(lila_ui UI
     ComponentSheet.cpp ComponentSheet.h
     RelationshipsPanel.cpp RelationshipsPanel.h
     FileDialog.cpp FileDialog.h FilePreview.cpp FilePreview.h FileDrop.cpp FileDrop.h
-    CodeEdit.cpp CodeEdit.h FontPicker.cpp FontPicker.h NodePicker.cpp NodePicker.h MultilineEdit.cpp MultilineEdit.h
+    CodeEdit.cpp CodeEdit.h ExpressionEdit.cpp ExpressionEdit.h FontPicker.cpp FontPicker.h NodePicker.cpp NodePicker.h MultilineEdit.cpp MultilineEdit.h
     AutoBevelUi.cpp AutoBevelUi.h
     SplitRingsUi.cpp SplitRingsUi.h
     SmartJoinUi.cpp SmartJoinUi.h
     Camera.cpp
     ChannelBox.cpp ChannelBox.h
-    CurveTools.cpp CurveToolkit.cpp CurveToolkit.h CurveToolsCommon.h EzCurveTool.cpp CurvePointTool.cpp CurveUi.cpp CurveUi.h PipeTool.cpp PipeLevelTools.cpp CableTool.cpp SectionTool.cpp StrapTool.cpp PlanarCurveUi.cpp
+    CurveTools.cpp CurveToolkit.cpp CurveToolkit.h VertexColorToolkit.cpp VertexColorToolkit.h LevelsEditor.cpp LevelsEditor.h SkinToolkit.cpp SkinToolkit.h CurveToolsCommon.h EzCurveTool.cpp CurvePointTool.cpp CurveUi.cpp CurveUi.h PipeTool.cpp PipeLevelTools.cpp CableTool.cpp SectionTool.cpp StrapTool.cpp PlanarCurveUi.cpp
     BlendCurveTool.cpp CurvePick.cpp CurvePick.h TrimCurveTool.cpp VehicleCurveUi.cpp
     SketchTool.cpp SketchUi.cpp SketchUi.h CurveSculptTool.cpp GroomBrushTool.cpp GroomGpu.cpp GroomGpu.h GroomTool.cpp
     DisplayLayersPanel.cpp DisplayLayersPanel.h
     AnimLayersPanel.cpp AnimLayersPanel.h
     SceneSettingsPanel.cpp SceneSettingsPanel.h
+    ParticleDisplay.cpp ParticleDisplay.h
+    ParticleUi.cpp ParticleUi.h
+    FlurryToolkit.cpp FlurryToolkit.h
     PointCloudDisplay.cpp PointCloudDisplay.h
+    SplatDisplay.cpp SplatDisplay.h
     OffsetsPanel.cpp OffsetsPanel.h
     SlotsUi.cpp SlotsUi.h
     RenamePanel.cpp RenamePanel.h
@@ -64,6 +69,7 @@ lila_module(lila_ui UI
     GameExporter.cpp GameExporter.h
     MeshSequenceExporter.cpp MeshSequenceExporter.h
     AnimatedSend.cpp AnimatedSend.h
+    UnrealSendOptions.cpp UnrealSendOptions.h
     Ghosting.cpp Ghosting.h
     GnViewerDraw.cpp GnViewerDraw.h
     GnSpreadsheet.cpp GnSpreadsheet.h
@@ -94,7 +100,7 @@ lila_module(lila_ui UI
     MarkingMenu.cpp MarkingMenu.h
     MarkingMenuEditor.cpp MarkingMenuEditor.h
     UserMenus.cpp UserMenus.h UserMenuEditor.cpp UserMenuEditor.h
-    MainWindow.cpp MainWindow.h MainWindowDetail.h MainWindowFiles.cpp MainWindowActions.cpp MainWindowMenus.cpp MainWindowLayout.cpp MenuContext.cpp MenuContext.h TopBar.cpp TopBar.h Controls.cpp Controls.h ViewportHeaderConfig.cpp ViewportHeaderConfig.h BarPresets.cpp BarPresets.h
+    MainWindow.cpp MainWindow.h MainWindowDetail.h MainWindowFiles.cpp MainWindowActions.cpp UnrealSetup.cpp UnrealSetup.h MainWindowMenus.cpp MainWindowLayout.cpp MenuContext.cpp MenuContext.h TopBar.cpp TopBar.h Controls.cpp Controls.h ViewportHeaderConfig.cpp ViewportHeaderConfig.h BarPresets.cpp BarPresets.h
     Menus.cpp Menus.h MenuSets.cpp MenuSets.h
     Modes.cpp Modes.h SceneLayout.cpp SceneLayout.h
     ExtensionUi.cpp ExtensionUi.h
@@ -129,7 +135,7 @@ lila_module(lila_ui UI
     ModelingToolkit.cpp ModelingToolkit.h LevelToolkit.cpp LevelToolkit.h
     SoftSelectPanel.cpp SoftSelectPanel.h
     ModifierStack.cpp ModifierStack.h
-    NodeEditor.cpp NodeEditor.h NodeCanvas.cpp NodeCanvas.h NodeCanvasLayout.cpp NodeCanvasInput.cpp NodeCanvasWires.cpp NodeCanvasTies.cpp NodeCanvasFrames.cpp NodeCanvasGrab.cpp NodeCanvasFields.cpp GraphBackend.cpp GraphBackend.h GnGraphBackend.cpp
+    NodeEditor.cpp NodeEditor.h NodeCanvas.cpp NodeCanvas.h NodeCanvasLayout.cpp NodeCanvasInput.cpp NodeCanvasWires.cpp NodeCanvasTies.cpp NodeCanvasFrames.cpp NodeCanvasGrab.cpp NodeCanvasFields.cpp NodeCanvasImage.cpp GraphBackend.cpp GraphBackend.h GnGraphBackend.cpp
     SceneGraphBackend.cpp
     TexGraphBackend.cpp TexGraphPreview.cpp TexGraphPreview.h TexParams.cpp TexParams.h TexPreview.cpp TexPreview.h Texture2DView.cpp TextureGraphUi.h TextureSetPanel.cpp TextureSetPanel.h
     Overlay.cpp Overlay.h
@@ -140,8 +146,9 @@ lila_module(lila_ui UI
     RetopoPolesTool.cpp RetopoPolesTool.h
     TopologyTool.cpp TopologyTool.h TopologyModes.cpp TopologyToolkit.cpp TopologyToolkit.h
     KnifeTool.cpp KnifeTool.h
+    SlideTool.cpp SlideTool.h
     TargetWeldTool.cpp TargetWeldTool.h
-    ArrayTool.cpp ArrayTool.h
+    ArrayHandles.cpp ArrayHandles.h
     ClayTool.cpp
     ClayUi.cpp ClayUi.h
     ColorManagementUi.cpp ColorManagementUi.h
@@ -167,6 +174,7 @@ lila_module(lila_ui UI
     Tools.cpp Tools.h
     Outliner.cpp Outliner.h
     OutlinerFilter.cpp OutlinerFilter.h
+    OutlinerStates.cpp OutlinerStates.h
     TokenCompleter.cpp TokenCompleter.h
     WheelGuard.cpp WheelGuard.h
     SetsUi.cpp SetsUi.h
@@ -174,6 +182,8 @@ lila_module(lila_ui UI
     Presenter.cpp Presenter.h
     PreferencesDialog.cpp PreferencesDialog.h
     Telemetry.cpp Telemetry.h
+    GpuDriverCheck.cpp GpuDriverCheck.h
+    BasicRenderer.cpp BasicRenderer.h
     SupportBundle.cpp SupportBundle.h
     IssueReport.cpp IssueReport.h
     PerfTrace.cpp PerfTrace.h
@@ -191,8 +201,10 @@ lila_module(lila_ui UI
     StatusOutput.cpp StatusOutput.h OutputTail.h
     SampleScenes.cpp SampleScenes.h
     SceneDialogs.cpp SceneDialogs.h
+    SceneThumbs.cpp SceneThumbs.h
     SourceControlPanel.cpp SourceControlPanel.h
     TearOff.cpp TearOff.h TearOffLogic.h
+    MenuColumns.cpp MenuColumns.h
     Terminal.cpp Terminal.h
     TexLive.cpp TexLive.h
     MaterialBrowser.cpp MaterialBrowser.h MaterialThumbnails.cpp MaterialThumbnails.h
@@ -202,6 +214,7 @@ lila_module(lila_ui UI
     ToolColors.h ToolkitLayout.h UiCommands.h UiCommon.h ViewportToolMath.h
     UiTools.cpp
     UndoHistory.cpp UndoHistory.h
+    BringBack.cpp BringBack.h
     UnfrozenTransforms.cpp UnfrozenTransforms.h
     UvEditor.cpp UvEditorView.cpp UvEditorDraw.cpp UvEditorPick.cpp UvEditorEdit.cpp UvEditor.h UvEditorInternal.h
     UvTexturePaint.cpp UvTexturePaint.h
@@ -223,6 +236,8 @@ lila_module(lila_ui UI
     ViewOverlays.cpp ViewOverlays.h
     ViewportRenderers.cpp ViewportRenderers.h
     ViewportDisplay.cpp ViewportDisplay.h
+    InkStrokes.cpp InkStrokes.h
+    InkPanel.cpp InkPanel.h
     RandomColors.cpp
     ViewportHud.cpp ViewportHud.h
     LodDisplay.cpp LodDisplay.h
@@ -233,16 +248,24 @@ lila_module(lila_ui UI
     DisplayAids.cpp DisplayAids.h
     IconBars.cpp IconBars.h Arrange.h
     ToolBox.cpp ToolBox.h
+    Guide.cpp Guide.h GuideDrawer.cpp GuideDrawer.h BorderSweep.cpp BorderSweep.h
+    Apprentice.cpp Apprentice.h ApprenticePanels.cpp ApprenticePanels.h
     VertexPaintTool.cpp VertexPaintTool.h
     PaintSelect.cpp PaintSelect.h
     ViewportTool.cpp ViewportTool.h ViewportToast.cpp ViewportToast.h StepHistory.h SimPreview.cpp SimPreview.h
     ViewportWidget.cpp ViewportWidget.h ViewportWidgetDetail.h ViewportMeshes.cpp ViewportComponents.cpp ViewportViews.cpp ViewportInput.cpp
     CameraBookmarks.cpp CameraBookmarks.h
-    ChoiceTips.cpp ChoiceTips.h)
+    ChoiceTips.cpp ChoiceTips.h
+    QtLayoutState.cpp QtLayoutState.h
+    WindowFrame.cpp WindowFrame.h)
 
 set_target_properties(lila_ui PROPERTIES AUTOMOC ON)
 target_link_libraries(lila_ui PUBLIC lila_scene lila_io lila_python lila_mcp lila_render lila_editor lila_vcs Qt6::Widgets)
 target_link_libraries(lila_ui PUBLIC lila_term)
+target_link_libraries(lila_ui PRIVATE Qt6::WidgetsPrivate)
+if(WIN32)
+    target_link_libraries(lila_ui PRIVATE dxgi Qt6::GuiPrivate)
+endif()
 target_link_libraries(lila_ui PUBLIC lila_layouts)
 target_link_libraries(lila_ui PUBLIC lila_uv_cmds)
 target_link_libraries(lila_ui PUBLIC lila_gn)

@@ -10,6 +10,7 @@
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
 #include "ui/AgentCapture.h"
+#include "ui/AgentVariants.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -33,6 +34,7 @@ int main(int argc, char** argv)
     lila::mcp::registerBuiltins();
     lila::ui::capture::registerCommands();
     lila::ui::capture::registerMcpTools();
+    lila::ui::variants::registerMcpTools();
 
     doctest::Context ctx(argc, argv);
     int rc = ctx.run();

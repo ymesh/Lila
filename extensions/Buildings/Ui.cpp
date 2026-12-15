@@ -256,7 +256,7 @@ QWidget* buildingForm(scene::NodeId meshId)
 
     auto* enter = new QCheckBox(w);
     enter->setChecked(res.enterable);
-    enter->setToolTip("Rooms inside, generated from the building; off goes back to fake interiors behind the windows");
+    enter->setToolTip("Generate rooms inside the building. Off goes back to fake interiors behind the windows");
     QObject::connect(enter, &QCheckBox::clicked, w, [id](bool on) {
         runUi(on ? "buildingMakeEnterable" : "buildingMakeExterior", {{"args", {id}}});
         refreshSections();
@@ -479,7 +479,7 @@ void registerUi(ext::Context& ctx)
     add({.id = "buildings.exterior",
          .label = "Make Exterior",
          .run = [] { warnOnThrow([] { actions::runWithOptions("buildingMakeExterior", {{"building", currentBuilding().empty() ? selectedBuildings() : json(currentBuilding())}}); }); },
-         .doc = "Take a building's interior away again; its windows go back to fake interiors.",
+         .doc = "Take a building's interior away again. Its windows go back to fake interiors.",
          .python = "buildingMakeExterior('building:1a2b')",
          .command = "buildingMakeExterior",
          .icon = "door-exit",

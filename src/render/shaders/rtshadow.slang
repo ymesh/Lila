@@ -86,7 +86,7 @@ void shadowCS(uint3 id: SV_DispatchThreadID)
             // A light at a point stops just short of it, so its own glyph or bulb never shadows it.
             ray.TMax = point ? reach * 0.995 : reach;
             RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> q;
-            q.TraceRayInline(sceneAs, RAY_FLAG_NONE, 0xff, ray);
+            q.TraceRayInline(sceneAs, RAY_FLAG_NONE, 0x80, ray);
             q.Proceed();
             lit += q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
         }

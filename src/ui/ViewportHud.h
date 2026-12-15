@@ -110,6 +110,8 @@ struct Context
     double aoMs = 0.0;
     /** GPU time of the post passes that ran last frame (reflections, lens flares, depth of field, motion blur); 0 when off. */
     double reflectionMs = 0.0, flareMs = 0.0, dofMs = 0.0, motionBlurMs = 0.0;
+    /** Streamed textures resident and their memory, and texture level reads still running. */
+    uint64_t streamedTextures = 0, streamedBytes = 0, textureReads = 0;
     /**
      * What the view drew in place of what was asked for, with why (a fallback): label and value rows shown top right
      * whatever the HUD settings, so no fallback goes unseen.

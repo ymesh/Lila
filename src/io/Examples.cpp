@@ -141,7 +141,7 @@ void registerCommands()
             if (a.positional.size() != 1 || !a.positional[0].is_string())
                 throw CommandError("openExample: give one name");
             if (io::modified() && !a.get<bool>("force"))
-                throw CommandError("openExample: the scene has unsaved changes; save it or pass force=True");
+                throw CommandError("openExample: the scene has unsaved changes. Save it or pass force=True");
             const std::string& name = a.positional[0].get_ref<const std::string&>();
             const std::vector<Example> all = list();
             auto it = std::find_if(all.begin(), all.end(), [&](const Example& x) { return x.name == name; });

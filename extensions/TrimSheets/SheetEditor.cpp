@@ -496,7 +496,7 @@ QString kindTip(std::string_view kind)
     if (kind == "stripV")
         return "Strip V: tiles top to bottom";
     if (kind == "rect")
-        return "Rect: a panel; faces fit inside it without tiling";
+        return "Rect is a panel. Faces fit inside it without tiling";
     if (kind == "radial")
         return "Radial: round parts like caps, discs and rings";
     if (kind == "unique")
@@ -550,7 +550,7 @@ QWidget* makeEditor(QWidget* parent)
     auto* canvas = new SheetCanvas(w);
     canvas->setObjectName("trimSheetCanvas");
     v->addWidget(canvas, 1);
-    auto* hint = new QLabel("Click a trim to edit it, double-click to map the selection onto it. Drag a border to resize; "
+    auto* hint = new QLabel("Click a trim to edit it, double-click to map the selection onto it. Drag a border to resize, or "
                             "right-click to split or delete.", w);
     hint->setWordWrap(true);
     hint->setProperty("role", "hint");
@@ -589,7 +589,7 @@ QWidget* makeEditor(QWidget* parent)
     tags->setPlaceholderText("wall, edge, floor...");
     tags->setToolTip("Words to pick the trim by: Auto Trim and Texture's trim lists match them");
     auto* reserved = new QCheckBox("Skip", props);
-    reserved->setToolTip("Auto Trim never picks this trim; it goes only where you map it by hand");
+    reserved->setToolTip("Auto Trim never picks this trim. You map it by hand.");
     auto* size = new QLabel(props);
     form->addRow("Name", name);
     form->addRow("Size", size);
@@ -605,7 +605,7 @@ QWidget* makeEditor(QWidget* parent)
     auto* bake = new QPushButton("Bake", w);
     bake->setToolTip("Rebake the sheet's maps: the changed trims only, or all of them after a layout change");
     auto* detail = new QPushButton("Bake Selected as Detail", w);
-    detail->setToolTip("Bake the selected meshes into the sheet on top of its relief, kept for later bakes. Model them on the sheet's "
+    detail->setToolTip("Bake the selected meshes into the sheet on top of its relief. Later bakes include them too. Model them on the sheet's "
                        "high poly (Level > Trim Sheets > Show Sheet High/Low)");
     bakeRow->addWidget(bake, 1);
     bakeRow->addWidget(detail, 1);
@@ -628,7 +628,7 @@ QWidget* makeEditor(QWidget* parent)
         log::write(LogLevel::Warning, e.what());
     }
     auto* texture = new QPushButton("Apply", w);
-    texture->setToolTip("Replace the sheet's texturing with the smart material; every mesh using the sheet shows it");
+    texture->setToolTip("Replace the sheet's texturing with the smart material on every mesh using the sheet");
     auto* paint = new QPushButton("Paint", w);
     paint->setToolTip("Paint the sheet by hand on a flat preview plane");
     auto* materialRow = new QHBoxLayout();

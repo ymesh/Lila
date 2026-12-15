@@ -224,6 +224,54 @@ TEST_CASE("virtual texture: pages sample like the whole image")
     setMode("auto");
 }
 
+TEST_CASE("viewport: a default lit material draws the same with and without the parts of the shader its frame doesn't use")
+{
+    Renderer& r = Renderer::get();
+    if (!r.running() && !r.start())
+        return;
+    std::vector<uint8_t> color(64 * 64 * 4), orm(64 * 64 * 4);
+    for (size_t i = 0; i < 64 * 64; ++i)
+    {
+        const uint8_t x = uint8_t(i % 64 * 4), y = uint8_t(i / 64 * 4);
+        const uint8_t c[4] = {x, y, uint8_t(255 - x), 255}, o[4] = {uint8_t(128 + y / 2), x, uint8_t(y > 128 ? 255 : 0), 255};
+        std::copy(c, c + 4, &color[i * 4]);
+        std::copy(o, o + 4, &orm[i * 4]);
+    }
+    GpuImageRef colorMap = GpuImage::create({64, 64, TextureFormat::RGBA8, true, true, "plain color"}), ormMap = GpuImage::create({64, 64, TextureFormat::RGBA8, false, true, "plain orm"});
+    colorMap->update(0, 0, 64, 64, color);
+    ormMap->update(0, 0, 64, 64, orm);
+    for (const bool textured : {false, true})
+    {
+        Material m;
+        m.baseColor = {0.6f, 0.3f, 0.2f};
+        m.roughness = 0.35f;
+        m.metallic = 0.5f;
+        if (textured)
+        {
+            m.baseColorMap = colorMap->asTexture();
+            m.ormMap = ormMap->asTexture();
+            m.flags = MatBaseColorMap | MatRoughnessMap | MatMetallicMap | MatOcclusionMap;
+        }
+        FrameState plain = frame({{{-0.9f, -0.9f, 0.9f, 0.9f}, {0, 0, 1, 1}}}, m);
+        plain.lighting = FrameState::Lighting::Environment;
+        // A fog too thin to see takes the whole shader.
+        FrameState whole = plain;
+        whole.fog.on = true;
+        whole.fog.density = 1e-12f;
+        const std::vector<uint8_t> a = draw(plain, 128, 128), b = draw(whole, 128, 128);
+        REQUIRE(a.size() == b.size());
+        int worst = 0;
+        size_t lit = 0;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            worst = std::max(worst, std::abs(int(a[i]) - int(b[i])));
+            lit += i % 4 != 3 && a[i] > 20;
+        }
+        CHECK(worst <= 1);
+        CHECK(lit > a.size() / 4);
+    }
+}
+
 TEST_CASE("virtual texture: displacement preview gets a capped height copy of a paged set")
 {
     if (!gpuVt())
@@ -481,7 +529,8 @@ TEST_CASE("texture evaluation: painting re-evaluates only the region the stroke 
     const double computed = la["texelsComputed"].get<double>() - lb["texelsComputed"].get<double>();
     std::printf("[region] live stroke at 1K: %.0f texels computed of %d (%.1f%%)\n", computed, 1024 * 1024, 100.0 * computed / (1024.0 * 1024.0));
     CHECK(computed > 0.0);
-    CHECK(computed < 0.25 * 1024.0 * 1024.0);
+    // Of every pass over the whole tile, which is what before holds.
+    CHECK(computed < 0.15 * lb["texelsComputed"].get<double>());
 
     // What the region updates left is what a whole evaluation makes.
     GpuImageRef live = ui::texLive::channelImage("Panel", "baseColor");
@@ -562,7 +611,7 @@ TEST_CASE("texture evaluation: strokes far apart re-evaluate their own regions, 
     std::printf("[regions] two far strokes at 1K: %.0f texels computed of %d (%.1f%%)\n", computed, 1024 * 1024,
                 100.0 * computed / (1024.0 * 1024.0));
     CHECK(computed > 0.0);
-    CHECK(computed < 0.2 * 1024.0 * 1024.0);
+    CHECK(computed < 0.2 * lb["texelsComputed"].get<double>());
 
     // The regions, grown by the slope's taps, leave what a whole evaluation makes.
     GpuImageRef live = ui::texLive::channelImage("Panel", "normal");

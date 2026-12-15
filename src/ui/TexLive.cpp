@@ -9,11 +9,13 @@
 #include "render/PaintGpu.h"
 #include "render/Renderer.h"
 #include "render/TexEval.h"
+#include "render/TexImagePages.h"
 #include "render/VirtualTexture.h"
 #include "scene/Graph.h"
 #include "scene/Materials.h"
 #include "tex/Layers.h"
 #include "tex/Sequence.h"
+#include "tex/States.h"
 #include "tex/TextureSet.h"
 #include "ui/ViewportTool.h"
 
@@ -38,6 +40,7 @@ using render::GpuImage;
 using render::GpuImageRef;
 using render::TextureFormat;
 using render::texgpu::Evaluator;
+using render::texgpu::ImagePages;
 using render::texgpu::StoreTarget;
 
 struct TileState
@@ -60,6 +63,14 @@ struct TileState
     std::vector<std::map<std::string, GpuImageRef>> externals;
     /** External updates given without a new plan, per level, for texLiveStatus. */
     std::vector<std::atomic<uint64_t>> swaps;
+    /** Evaluates the images page by page; the levels above only stand in when the graph can't run that way (pagesOff). */
+    std::shared_ptr<ImagePages> pages;
+    std::atomic<bool> pagesOff{false};
+    /** Worker: the images the paged plan reads whole. */
+    std::map<std::string, GpuImageRef> wholeExternals;
+    std::atomic<uint64_t> pagePlans{0}, pageSwaps{0};
+
+    bool paged() const { return pages && !pagesOff; }
 };
 
 /**
@@ -112,6 +123,8 @@ struct LiveSet
     bool wantsHeight = false;
     /** The graph changes with time (an Image Sequence node, a keyed parameter): replanned on every time change. */
     bool animated = false;
+    /** Texture states' weights as last planned: a driver moving (a morph slider) replans without a time change. */
+    std::map<std::string, double> stateWeights;
 };
 
 struct Job
@@ -135,6 +148,9 @@ struct Entry
     std::shared_ptr<Evaluator> full;
     /** The full size's TileState::fullShown, null for a preview. */
     std::shared_ptr<std::atomic<bool>> shown;
+    /** A tile evaluated by pages instead of ev, with its UDIM and size. */
+    std::shared_ptr<ImagePages> pages;
+    int udim = 1001, width = 0, height = 0;
     std::chrono::steady_clock::time_point ran = std::chrono::steady_clock::now();
 };
 
@@ -149,6 +165,7 @@ int gPaintListener = 0;
 int gPrefListener = 0;
 events::SubscriptionId gShutdownSub = 0;
 events::SubscriptionId gTimeSub = 0;
+std::vector<events::SubscriptionId> gSceneSubs;
 
 // Worker.
 std::mutex gJobMutex;
@@ -191,6 +208,8 @@ double sliceBudgetMs()
 // Render task.
 std::mutex gTaskMutex;
 std::vector<Entry> gEntries;
+/** The virtual textures of live sets, for strokes to mark their pages from the render thread. */
+std::map<scene::NodeId, std::shared_ptr<render::vt::Texture>> gVirtual;
 bool gTaskQueued = false;
 uint64_t gSeq = 0;
 
@@ -219,6 +238,22 @@ std::vector<std::pair<int, int>> levelSizes(int w, int h, const std::vector<int>
         }
     out.emplace_back(w, h);
     return out;
+}
+
+/** Marks the pages of a tile that paint changes reach; whether there were any. */
+bool markPainted(TileState& tile, std::span<const render::paint::PaintChange> changes)
+{
+    bool any = false;
+    for (const render::paint::PaintChange& c : changes)
+    {
+        if (c.udim != tile.udim || c.width < 1 || c.height < 1)
+            continue;
+        any = true;
+        auto scaled = [](int v, int to, int from, bool up) { return int((int64_t(v) * to + (up ? from - 1 : 0)) / from); };
+        tile.pages->invalidate({scaled(c.texels[0], tile.width, c.width, false), scaled(c.texels[1], tile.height, c.height, false),
+                                scaled(c.texels[2], tile.width, c.width, true), scaled(c.texels[3], tile.height, c.height, true)});
+    }
+    return any;
 }
 
 /** The longest side of a virtual set's height copy for displacement preview, per tile. */
@@ -349,6 +384,57 @@ VirtualLayers virtualLayers(const tex::SetSettings& s)
     return out;
 }
 
+/** Brings regions of a plan's External buffers in for a page: painted pixels from the paint pages, mesh maps from the baker's images. */
+render::texgpu::RegionSource regionSource(scene::NodeId node, const std::string& bakeProject, int udim, std::vector<render::compute::Buffer>& temps)
+{
+    using render::texgpu::Region;
+    using render::texgpu::RegionFill;
+    render::texgpu::RegionSource out;
+    out.load = [node, bakeProject, udim, &temps](render::VulkanContext& vk, VkCommandBuffer cmd, const Region& region) {
+        std::string buffer, channel;
+        if (tex::paint::parseExternalName(region.name, &buffer, &channel))
+        {
+            const render::paint::PageView view = render::paint::pageView(node, buffer, channel, udim);
+            if (!view.table)
+                return false;
+            render::paint::recordGather(vk, cmd, view, region.levelWidth, region.levelHeight, region.rect, region.dst, region.stride, region.half);
+            return true;
+        }
+        if (GpuImageRef map = render::texgpu::meshMap(bakeProject, region.name, udim); map && render::texgpu::recordImageRegion(vk, cmd, map, region, temps))
+            return true;
+        const auto [u, v] = tex::udimOrigin(udim);
+        const float origin[2] = {float(u), float(v)};
+        render::texgpu::recordUvRegion(vk, cmd, origin, region);
+        return true;
+    };
+    out.fill = [node, udim](const Region& region) {
+        std::string buffer, channel;
+        if (!tex::paint::parseExternalName(region.name, &buffer, &channel))
+            return RegionFill::Texels;
+        const render::paint::PageView view = render::paint::pageView(node, buffer, channel, udim);
+        // Nothing painted covers nothing, but a mask of a buffer that doesn't exist yet hides nothing.
+        if (view.width < 1 && channel == tex::paint::kMaskChannel)
+            return RegionFill::One;
+        return view.paintedIn(region.rect, region.levelWidth, region.levelHeight) ? RegionFill::Texels : RegionFill::Zero;
+    };
+    return out;
+}
+
+/** The plan's External regions that lose nothing as halves: paint, and mesh maps stored in 16 bits or fewer. */
+std::set<std::string> halfRegions(const tex::Plan& plan, const std::string& bakeProject, int udim)
+{
+    std::set<std::string> out;
+    for (const tex::BufferDesc& b : plan.buffers)
+    {
+        if (b.kind != tex::BufferKind::External)
+            continue;
+        const GpuImageRef map = render::texgpu::meshMap(bakeProject, b.name, udim);
+        if (tex::paint::parseExternalName(b.name, nullptr, nullptr) || (map && map->format() != TextureFormat::R32F))
+            out.insert(b.name);
+    }
+    return out;
+}
+
 /**
  * Makes a texture set's virtual texture pages: per UDIM tile a pages plan (render::texgpu::Inputs::pages), evaluated
  * by a small pool of evaluators that move between tiles, painted pixels gathered straight from paint pages and mesh
@@ -442,21 +528,7 @@ public:
             if (pageJobs.empty())
                 continue;
             const int udim = s.udim;
-            const scene::NodeId node = mNode;
-            auto load = [&, udim, node](render::VulkanContext& v, VkCommandBuffer c, const std::string& name, int lw, int lh, const std::array<int, 4>& rect,
-                                        VkDeviceAddress dst, uint32_t stride) {
-                std::string buffer, channel;
-                if (tex::paint::parseExternalName(name, &buffer, &channel))
-                {
-                    const render::paint::PageView view = render::paint::pageView(node, buffer, channel, udim);
-                    if (!view.table)
-                        return false;
-                    render::paint::recordGather(v, c, view, lw, lh, rect, dst, stride);
-                    return true;
-                }
-                GpuImageRef map = render::texgpu::meshMap(bakeProject, name, udim);
-                return map && render::texgpu::recordImageRegion(v, c, map, lw, lh, rect, dst, stride, temps);
-            };
+            const render::texgpu::RegionSource load = regionSource(mNode, bakeProject, udim, temps);
             try
             {
                 const size_t n = s.ev->recordPages(vk, cmd, pageJobs, layers, load, temps);
@@ -556,6 +628,7 @@ std::string runVirtualJob(const Job& job)
         req.width = std::max(1, int(std::lround(w * s)));
         req.height = std::max(1, int(std::lround(h * s)));
         req.outputs = requests;
+        req.splitPaint = true;
         SetPages::TilePlan tp;
         tp.plan = tex::buildPlan(job.graph, req);
         if (!tp.plan.error.empty())
@@ -566,6 +639,7 @@ std::string runVirtualJob(const Job& job)
         tp.inputs.halfBuffers = true;
         tp.inputs.pages = true;
         tp.inputs.pageSize = render::vt::kSlotSize;
+        tp.inputs.halfRegions = halfRegions(tp.plan, job.settings.bakeProject, t.udim);
         // Externals read whole (warped or tiled) come in as images; the rest region by region per page.
         for (const std::string& name : render::texgpu::wholeExternals(tp.plan))
         {
@@ -603,7 +677,12 @@ void trimIdle(render::VulkanContext& vk)
     const auto now = std::chrono::steady_clock::now();
     const std::chrono::duration<double> keep(std::max(keepSeconds() - 0.5, 0.0));
     for (const Entry& e : list)
-        if (e.ev->idle() && (e.full ? e.full->idle() : now - e.ran >= keep))
+        if (e.pages)
+        {
+            if (now - e.ran >= keep)
+                e.pages->trim(vk, keep.count());
+        }
+        else if (e.ev->idle() && (e.full ? e.full->idle() : now - e.ran >= keep))
             e.ev->trim(vk);
 }
 
@@ -635,16 +714,33 @@ bool runSlice(render::VulkanContext& vk)
     }
     for (Entry& e : list)
     {
-        if (e.failed || e.ev->idle())
+        if (e.failed || (e.pages ? e.pages->idle() : e.ev->idle()))
             continue;
         {
             std::scoped_lock lock(gTaskMutex);
             for (Entry& g : gEntries)
-                if (g.ev == e.ev)
+                if (g.ev == e.ev && g.pages == e.pages)
                     g.ran = std::chrono::steady_clock::now();
         }
         try
         {
+            if (e.pages)
+            {
+                e.pages->step(vk, sliceBudgetMs());
+                if (e.pages->takeStored())
+                {
+                    if (e.pages->readsWhole())
+                        render::paint::livePagesLanded();
+                    render::Renderer::get().redraw();
+                    if (!e.shown->exchange(true))
+                        mainq::post([node = e.node] {
+                            if (auto it = gSets.find(node); it != gSets.end())
+                                it->second->ready = true;
+                            viewportTools::requestRedraw();
+                        });
+                }
+                return false;
+            }
             const bool finished = e.ev->step(vk, sliceBudgetMs());
             // A preview writes the tile's full-size images too, upsampled: the full size writes its texels back over
             // them, even when it has nothing of its own to redo there.
@@ -663,10 +759,19 @@ bool runSlice(render::VulkanContext& vk)
         catch (const std::exception& ex)
         {
             const std::string what = ex.what();
+            // Usually memory: other sets' idle evaluators give theirs back, and this one starts over.
+            if (e.pages && e.pages->recover(vk))
+            {
+                log::debug("texture set pages: {}, trying again", what);
+                for (const Entry& other : list)
+                    if (other.pages && other.pages != e.pages)
+                        other.pages->trim(vk, 1.0);
+                return false;
+            }
             {
                 std::scoped_lock lock(gTaskMutex);
                 for (Entry& g : gEntries)
-                    if (g.ev == e.ev)
+                    if (g.ev == e.ev && g.pages == e.pages)
                         g.failed = true;
             }
             mainq::post([node = e.node, what] {
@@ -682,7 +787,7 @@ bool runSlice(render::VulkanContext& vk)
     {
         std::scoped_lock lock(gTaskMutex);
         for (const Entry& e : gEntries)
-            if (!e.failed && !e.ev->idle())
+            if (!e.failed && !(e.pages ? e.pages->idle() : e.ev->idle()))
                 return false;
         gTaskQueued = false;
     }
@@ -737,6 +842,102 @@ std::vector<StoreTarget> storesFor(const TileState& t, const tex::SetSettings& s
     return out;
 }
 
+/** The most bytes a paged plan may keep whole on this GPU: one buffer's reach, and a share of its memory. */
+uint64_t wholeBudget()
+{
+    const render::Renderer::GpuInfo gpu = render::Renderer::get().gpuInfo();
+    uint64_t limit = gpu.vramBytes ? gpu.vramBytes / 4 : uint64_t(1) << 30;
+    if (const render::VulkanContext* vk = render::Renderer::get().context())
+        limit = std::min<uint64_t>(limit, vk->properties.limits.maxStorageBufferRange / 2);
+    return std::max<uint64_t>(limit, uint64_t(64) << 20);
+}
+
+/** Gives a tile's pages a job's graph. False when the graph can't run per page: the tile's levels evaluate it then. */
+bool runPaged(const Job& job, const std::shared_ptr<TileState>& tile, const std::vector<tex::OutputRequest>& requests, const std::string& key,
+              const std::vector<StoreTarget>& stores, std::string& err)
+{
+    auto externals = [&](const std::set<std::string>& names) {
+        std::map<std::string, GpuImageRef> out;
+        for (const std::string& name : names)
+            if (GpuImageRef paint = render::paint::externalImage(job.node, name, tile->udim))
+                out[name] = paint;
+            else if (GpuImageRef map = render::texgpu::meshMap(job.settings.bakeProject, name, tile->udim))
+                out[name] = map;
+        return out;
+    };
+    // Only the paint or the mesh maps moved: their pages are already marked, and what is read whole is swapped in place.
+    if (key == tile->plannedKey && tile->pagePlans > 0)
+    {
+        std::set<std::string> names;
+        for (const auto& [name, img] : tile->wholeExternals)
+            names.insert(name);
+        std::map<std::string, GpuImageRef> now = externals(names);
+        if (externalsSwap(tile->wholeExternals, now, tile->width, tile->height))
+        {
+            if (now != tile->wholeExternals)
+            {
+                tile->wholeExternals = now;
+                tile->pages->setExternals(std::move(now));
+                ++tile->pageSwaps;
+            }
+            ensureTask();
+            return true;
+        }
+    }
+    // What can't run per page is kept whole, at the tile's size while that fits and half of it, again and again, when not.
+    tex::Plan plan;
+    bool atSize = true;
+    for (int shift = 0;; ++shift)
+    {
+        tex::PlanRequest req;
+        req.width = std::max(tile->width >> shift, 1);
+        req.height = std::max(tile->height >> shift, 1);
+        req.outputs = requests;
+        req.splitPaint = true;
+        plan = tex::buildPlan(job.graph, req);
+        if (!plan.error.empty())
+        {
+            err = plan.error;
+            return true;
+        }
+        atSize = shift == 0;
+        if (render::texgpu::wholeBufferBytes(plan, atSize) <= wholeBudget() || std::max(req.width, req.height) <= 256)
+            break;
+    }
+    const auto [u, v] = tex::udimOrigin(tile->udim);
+    render::texgpu::Inputs in;
+    in.uvOffset[0] = float(u);
+    in.uvOffset[1] = float(v);
+    in.halfBuffers = true;
+    in.pagesAtPlanSize = atSize;
+    in.pageBytes = std::clamp<uint64_t>(render::Renderer::get().gpuInfo().vramBytes / 32, uint64_t(64) << 20, uint64_t(192) << 20);
+    in.keptBytes = std::clamp<uint64_t>(render::Renderer::get().gpuInfo().vramBytes / 16, uint64_t(192) << 20, uint64_t(384) << 20);
+    in.halfRegions = halfRegions(plan, job.settings.bakeProject, tile->udim);
+    in.gpuExternals = externals(render::texgpu::wholeExternals(plan, atSize));
+    std::map<std::string, GpuImageRef> whole = in.gpuExternals;
+    auto loader = [node = job.node, project = job.settings.bakeProject, udim = tile->udim](std::vector<render::compute::Buffer>& temps) {
+        return regionSource(node, project, udim, temps);
+    };
+    // The same graph again (another size for what is kept whole): the images already show it, so no coarse level over them.
+    const std::string why = tile->pages->setPlan(std::move(plan), std::move(in), stores, std::move(loader), key != tile->plannedKey);
+    if (!why.empty())
+    {
+        log::debug("texture set pages: {}", why);
+        return false;
+    }
+    tile->wholeExternals = std::move(whole);
+    tile->plannedKey = key;
+    ++tile->pagePlans;
+    {
+        std::scoped_lock lock(gTaskMutex);
+        for (Entry& e : gEntries)
+            if (e.pages && e.pages == tile->pages)
+                e.failed = false;
+    }
+    ensureTask();
+    return true;
+}
+
 /** Evaluates the whole-image tiles a job carries, for the channels settings lists. */
 std::string runTiles(const Job& job, const tex::SetSettings& settings)
 {
@@ -748,6 +949,18 @@ std::string runTiles(const Job& job, const tex::SetSettings& settings)
     {
         const std::vector<StoreTarget> stores = storesFor(*tile, settings);
         const auto [u, v] = tex::udimOrigin(tile->udim);
+        if (tile->paged())
+        {
+            std::string err;
+            if (runPaged(job, tile, requests, key, stores, err))
+            {
+                if (!err.empty())
+                    return err;
+                continue;
+            }
+            tile->pagesOff = true;
+            tile->plannedKey.clear();
+        }
         // Previews write the shown images upsampled, so over sharp ones they flash blurry. When only the inputs moved (a
         // stroke committed or undone, maps rebaked) the full size alone redoes what changed over images already sharp.
         const bool fullOnly = key == tile->plannedKey && tile->fullShown->load();
@@ -830,12 +1043,13 @@ void runWarm(const Job& job)
     if (requests.empty())
         return;
     for (const auto& tile : job.tiles)
-        for (const auto& [w, h] : tile->levelSizes)
+        for (const auto& [w, h] : tile->paged() ? std::vector<std::pair<int, int>>{{tile->width, tile->height}} : tile->levelSizes)
         {
             tex::PlanRequest req;
             req.width = w;
             req.height = h;
             req.outputs = requests;
+            req.splitPaint = true;
             const tex::Plan plan = tex::buildPlan(job.graph, req);
             if (!plan.error.empty())
                 return;
@@ -918,6 +1132,7 @@ void dropEntries(const LiveSet& s)
 {
     std::scoped_lock lock(gTaskMutex);
     std::erase_if(gEntries, [&](const Entry& e) { return e.node == s.node; });
+    gVirtual.erase(s.node);
 }
 
 render::TexturePtr textureOf(const Tiles& tiles, const std::function<GpuImageRef(const TileState&)>& pick)
@@ -961,6 +1176,10 @@ void rebuildVirtual(LiveSet& s)
     s.maps = {};
     s.virtualTexture.reset();
     s.pages.reset();
+    {
+        std::scoped_lock lock(gTaskMutex);
+        gVirtual.erase(s.node);
+    }
     if (layers.formats.empty())
         return;
     std::vector<render::vt::TileDesc> tiles;
@@ -973,6 +1192,8 @@ void rebuildVirtual(LiveSet& s)
     {
         s.pages = std::make_shared<SetPages>(s.node);
         s.virtualTexture = render::vt::Texture::create(s.name, layers.formats, tiles, s.pages);
+        std::scoped_lock lock(gTaskMutex);
+        gVirtual[s.node] = s.virtualTexture;
     }
     catch (const std::exception& e)
     {
@@ -1035,6 +1256,19 @@ bool addTiles(LiveSet& s, const std::vector<tex::Channel>& channels, bool orm, b
                                 .full = preview ? tile->levels.back() : nullptr,
                                 .shown = preview ? nullptr : tile->fullShown});
         }
+        if (PrefStore::get().value<bool>("general", "/texture/pagedImages", true))
+        {
+            tile->pages = std::make_shared<ImagePages>(tile->width, tile->height);
+            gEntries.push_back({.level = 0,
+                                .seq = gSeq++,
+                                .node = s.node,
+                                .ev = tile->levels.back(),
+                                .shown = std::make_shared<std::atomic<bool>>(false),
+                                .pages = tile->pages,
+                                .udim = tile->udim,
+                                .width = tile->width,
+                                .height = tile->height});
+        }
         std::stable_sort(gEntries.begin(), gEntries.end(), [](const Entry& a, const Entry& b) { return a.level < b.level; });
         s.tiles.push_back(std::move(tile));
     }
@@ -1078,7 +1312,11 @@ void rebuild(LiveSet& s)
     s.maps.metallic = s.settings.channel("metallic") != nullptr;
 }
 
-void replan(LiveSet& s)
+/**
+ * Plans a set's graph again. syncPaint brings its paint pages in line with the scene first; not from a paint listener,
+ * which hears of a stroke before the scene holds it.
+ */
+void replan(LiveSet& s, bool syncPaint = true)
 {
     scene::Graph& g = scene::Graph::current();
     scene::Node* n = g.node(s.node);
@@ -1094,6 +1332,7 @@ void replan(LiveSet& s)
         s.animated = tex::sequence::animated(job.graph);
         if (s.animated)
             tex::sequence::followTime(job.graph, g, *n, g.time());
+        s.stateWeights = tex::stateWeights(*n, tex::statesIn(job.graph));
     }
     catch (const std::exception& e)
     {
@@ -1111,11 +1350,22 @@ void replan(LiveSet& s)
     }
     job.tiles = s.tiles;
     job.pages = s.pages;
-    if (s.pages)
+    // A stroke being painted isn't in the scene yet: syncing would drop it.
+    if (render::paint::anyLive(s.node))
+        syncPaint = false;
+    if ((s.pages && !render::paint::anyLive(s.node)) || (syncPaint && std::ranges::any_of(s.tiles, [](const auto& t) { return t->paged(); })))
         try
         {
             // Pages gather painted pixels from paint pages, which nothing else may have asked for yet.
             render::paint::sync(g, *n);
+            // What changed before this plan is in it, or is redone with it.
+            if (!s.pages)
+            {
+                const std::vector<render::paint::PaintChange> changes = render::paint::takeChanges(s.node);
+                for (const auto& t : s.tiles)
+                    if (t->paged() && t->pagePlans > 0)
+                        markPainted(*t, changes);
+            }
         }
         catch (const std::exception& e)
         {
@@ -1173,6 +1423,36 @@ void dropSet(scene::NodeId id)
     gSets.erase(it);
 }
 
+bool gStatesQueued = false;
+
+/** After any value change: replans the live sets whose state weights moved, once per main queue turn. */
+void queueStateCheck()
+{
+    if (gStatesQueued || std::ranges::none_of(gSets, [](const auto& e) { return !e.second->stateWeights.empty(); }))
+        return;
+    gStatesQueued = true;
+    mainq::post([] {
+        gStatesQueued = false;
+        scene::Graph& g = scene::Graph::current();
+        std::vector<std::shared_ptr<LiveSet>> moved;
+        for (auto& [id, s] : gSets)
+        {
+            if (s->stateWeights.empty())
+                continue;
+            scene::Node* n = g.node(id);
+            if (!n)
+                continue;
+            std::vector<std::string> names;
+            for (const auto& [name, w] : s->stateWeights)
+                names.push_back(name);
+            if (tex::stateWeights(*n, names) != s->stateWeights)
+                moved.push_back(s);
+        }
+        for (auto& s : moved)
+            replan(*s);
+    });
+}
+
 void onChange(scene::Change c, scene::NodeId id)
 {
     scene::Graph& g = scene::Graph::current();
@@ -1212,7 +1492,10 @@ void onChange(scene::Change c, scene::NodeId id)
             if (auto it = gSets.find(id); it != gSets.end())
                 replan(*it->second);
         }
+        else
+            queueStateCheck();
         break;
+    case scene::Change::Connection: queueStateCheck(); break;
     default: break;
     }
 }
@@ -1232,6 +1515,8 @@ bool refreshPaint(LiveSet& s)
     const double budget = PrefStore::get().value<double>("general", "/texture/paintLivePixels", 16384.0 * 16384.0);
     for (const auto& tile : s.tiles)
     {
+        if (tile->paged())
+            continue;
         if (tile->levels.empty())
             return false;
         size_t pick = 0;
@@ -1360,10 +1645,16 @@ void install()
     if (!ops::find("texLiveStatus"))
         ops::registerCommand({
             .name = "texLiveStatus",
-            .doc = "The viewport's live texture sets: per set its material, warm-ups compiled ahead, tiles and evaluation levels (size, idle, plans, passes, compiles, GPU "
-                   "milliseconds) and the last error; idle is whether every set has finished its latest edit.",
+            .doc = "The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels "
+                   "(size, idle, plans, passes, compiles, GPU milliseconds, arenaBytes: the GPU buffer holding its passes' images). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's "
+                   "dabs took to reach the screen: batches, medianMs, p95Ms, maxMs.",
             .undoable = false,
-            .run = [](const Args&) -> nlohmann::json { return {{"idle", idle()}, {"sets", status()}}; },
+            .run = [](const Args&) -> nlohmann::json {
+                const render::paint::StrokeLatency l = render::paint::strokeLatency();
+                return {{"idle", idle()},
+                        {"sets", status()},
+                        {"stroke", {{"batches", l.batches}, {"medianMs", l.medianMs}, {"p95Ms", l.p95Ms}, {"maxMs", l.maxMs}}}};
+            },
         });
     gGraphListener = scene::Graph::current().addListener(onChange);
     gTimeSub = events::subscribe(events::Event::TimeChanged, [](const events::EventData&) {
@@ -1374,6 +1665,8 @@ void install()
         for (auto& s : sets)
             replan(*s);
     });
+    for (events::Event e : {events::Event::SceneNew, events::Event::SceneOpened})
+        gSceneSubs.push_back(events::subscribe(e, [](const events::EventData&) { render::texgpu::releaseCompiled(); }));
     // A new height copy size rebuilds the copies made at the old one.
     gPrefListener = PrefStore::get().onChanged([](const std::string& file) {
         if (file != "general")
@@ -1400,19 +1693,101 @@ void install()
         auto it = gSets.find(set);
         if (it == gSets.end())
             return;
+        const bool live = render::paint::anyLive(set);
+        const std::vector<render::paint::PaintChange> changes = render::paint::takeChanges(set);
         if (const auto& vt = it->second->virtualTexture)
         {
             // Pages over what the stroke changed are redone, and pinned while it lasts.
-            const bool live = render::paint::anyLive(set);
-            for (const auto& [udim, rect] : render::paint::takeChanges(set))
-                vt->invalidate(udim, rect, live);
+            for (const render::paint::PaintChange& c : changes)
+                vt->invalidate(c.udim, c.texels, live);
             if (!live)
                 vt->unpin();
+            // Its height copy for displacement, when one was asked for.
+            for (const auto& tile : it->second->tiles)
+                if (tile->paged() && markPainted(*tile, changes) && tile->pages->readsWhole())
+                    tile->pages->refreshExternals();
+            ensureTask();
             return;
         }
-        if (render::paint::anyLive(set) && refreshPaint(*it->second))
+        bool paged = !it->second->tiles.empty();
+        for (const auto& tile : it->second->tiles)
+        {
+            paged = paged && tile->paged() && tile->pagePlans > 0;
+            if (!tile->paged())
+                continue;
+            if (markPainted(*tile, changes) && tile->pages->readsWhole())
+                tile->pages->refreshExternals();
+        }
+        if (paged && live)
+        {
+            ensureTask();
             return;
-        replan(*it->second);
+        }
+        if (live && refreshPaint(*it->second))
+            return;
+        replan(*it->second, false);
+    });
+    render::paint::setLiveCompositor([](render::VulkanContext& vk, VkCommandBuffer cmd, scene::NodeId set, std::span<const render::paint::LivePages> tiles,
+                                        const std::set<std::string>& channels, std::vector<render::compute::Buffer>& temps) {
+        gPaintedAt.store(std::chrono::steady_clock::now().time_since_epoch().count());
+        std::vector<Entry> entries;
+        {
+            std::scoped_lock lock(gTaskMutex);
+            for (const Entry& e : gEntries)
+                if (e.pages && e.node == set && !e.failed)
+                    entries.push_back(e);
+        }
+        std::shared_ptr<render::vt::Texture> virt;
+        {
+            std::scoped_lock lock(gTaskMutex);
+            if (auto it = gVirtual.find(set); it != gVirtual.end())
+                virt = it->second;
+        }
+        if (virt)
+        {
+            // Its stream task makes the pages again right after this, at the levels the view samples.
+            for (const render::paint::LivePages& t : tiles)
+            {
+                const int pagesX = (t.width + tex::paint::kPageSize - 1) / tex::paint::kPageSize;
+                for (uint32_t p : t.pages)
+                {
+                    const int x = int(p) % pagesX * tex::paint::kPageSize, y = int(p) / pagesX * tex::paint::kPageSize;
+                    virt->invalidate(t.udim, {x, y, x + tex::paint::kPageSize, y + tex::paint::kPageSize}, true);
+                }
+            }
+            // A height copy for displacement hears of it from the main thread.
+            return entries.empty() ? render::paint::LiveShown::Soon : render::paint::LiveShown::No;
+        }
+        bool all = true, any = false, soon = false;
+        for (const render::paint::LivePages& t : tiles)
+        {
+            auto e = std::ranges::find_if(entries, [&](const Entry& x) { return x.udim == t.udim && x.width == t.width && x.height == t.height; });
+            if (e == entries.end())
+            {
+                all = false;
+                continue;
+            }
+            // Pages that didn't fit this frame follow in the next batches and the task's slices.
+            if (!e->pages->recordNow(vk, cmd, t.pages, channels, temps))
+                ensureTask();
+            any = true;
+            // What reads the paint whole runs after this, then the pages again, the stroke's first.
+            if (e->pages->readsWhole())
+            {
+                e->pages->refreshExternals();
+                ensureTask();
+                soon = true;
+            }
+        }
+        if (any)
+            render::Renderer::get().redraw();
+        return !all ? render::paint::LiveShown::No : soon ? render::paint::LiveShown::Soon : render::paint::LiveShown::Now;
+    },
+    [](scene::NodeId set, double gpuMs) {
+        std::scoped_lock lock(gTaskMutex);
+        for (const Entry& e : gEntries)
+            if (e.pages && e.node == set)
+                e.pages->liveTook(gpuMs);
     });
     gShutdownSub = events::subscribe(events::Event::Shutdown, [](const events::EventData&) { shutdown(); });
     render::vt::setRedraw([] { viewportTools::requestRedraw(); });
@@ -1423,12 +1798,15 @@ void shutdown()
     if (!gInstalled)
         return;
     gInstalled = false;
+    render::paint::setLiveCompositor({});
     scene::Graph::current().removeListener(gGraphListener);
     render::texgpu::removeMeshMapListener(gMeshListener);
     render::paint::removeChangeListener(gPaintListener);
     PrefStore::get().removeOnChanged(gPrefListener);
     events::unsubscribe(gShutdownSub);
     events::unsubscribe(gTimeSub);
+    for (events::SubscriptionId id : std::exchange(gSceneSubs, {}))
+        events::unsubscribe(id);
     {
         std::scoped_lock lock(gJobMutex);
         gJobQuit = true;
@@ -1440,6 +1818,7 @@ void shutdown()
     {
         std::scoped_lock lock(gTaskMutex);
         gEntries.clear();
+        gVirtual.clear();
     }
     gSets.clear();
     gIndex.clear();
@@ -1482,7 +1861,7 @@ bool idle()
     }
     std::scoped_lock lock(gTaskMutex);
     for (const Entry& e : gEntries)
-        if (!e.failed && !e.ev->idle())
+        if (!e.failed && !(e.pages ? e.pages->idle() : e.ev->idle()))
             return false;
     return true;
 }
@@ -1519,7 +1898,29 @@ json status()
         for (const auto& t : s->tiles)
         {
             json levels = json::array();
-            for (size_t l = 0; l < t->levels.size(); ++l)
+            if (t->paged())
+            {
+                const ImagePages::PageStats ps = t->pages->stats();
+                const render::texgpu::Stats& st = ps.eval;
+                levels.push_back({{"width", t->width},
+                                  {"height", t->height},
+                                  {"idle", t->pages->idle()},
+                                  {"plans", t->pagePlans.load()},
+                                  {"swaps", t->pageSwaps.load()},
+                                  {"failed", std::ranges::any_of(entries, [&](const Entry& e) { return e.pages == t->pages && e.failed; })},
+                                  {"passesDirty", st.passesDirty},
+                                  {"passesCarried", st.passesCarried},
+                                  {"passesRun", st.passesRun},
+                                  {"compiled", st.compiled},
+                                  {"pipelinesCreated", st.pipelinesCreated},
+                                  {"gpuMs", st.gpuMs},
+                                  {"texelsLoaded", st.texelsLoaded},
+                                  {"texelsComputed", st.texelsComputed},
+                                  {"texelsStored", st.texelsStored},
+                                  {"arenaBytes", st.arenaBytes},
+                                  {"pages", {{"made", ps.pages}, {"live", ps.live}, {"stale", ps.stale}, {"msPerPage", ps.msPerPage}, {"msPerLivePage", ps.msPerLivePage}}}});
+            }
+            for (size_t l = t->paged() ? t->levels.size() : 0; l < t->levels.size(); ++l)
             {
                 const render::texgpu::Stats st = t->levels[l]->stats();
                 bool failed = false;
@@ -1539,7 +1940,8 @@ json status()
                                   {"gpuMs", st.gpuMs},
                                   {"texelsLoaded", st.texelsLoaded},
                                   {"texelsComputed", st.texelsComputed},
-                                  {"texelsStored", st.texelsStored}});
+                                  {"texelsStored", st.texelsStored},
+                                  {"arenaBytes", st.arenaBytes}});
             }
             tiles.push_back({{"udim", t->udim}, {"levels", levels}});
         }

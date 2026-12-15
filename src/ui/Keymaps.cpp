@@ -170,7 +170,7 @@ void rename(const std::string& from, const std::string& to)
 {
     checkName(to);
     if (from == kDefaultName)
-        throw std::invalid_argument("Default can't be renamed; make a new keymap from it instead");
+        throw std::invalid_argument("Default can't be renamed. Make a new keymap from it instead");
     if (!exists(from))
         throw std::invalid_argument("no keymap named '" + from + "'");
     if (exists(to))
@@ -332,7 +332,7 @@ void registerCommands()
         .name = "exportKeymap",
         .doc = "Write a keymap to a .lilakeys file to share. Returns the file.",
         .positionalDoc = "file",
-        .flags = {{"name", "n", T::String, nullptr, "The keymap; the current one when not given."}},
+        .flags = {{"name", "n", T::String, nullptr, "The keymap. Default is the current one."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             return guarded([&] {

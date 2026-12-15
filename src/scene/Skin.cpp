@@ -72,18 +72,27 @@ DataPtr SkinWeights::fromJson(const json& j)
 
 WeightTable WeightTable::from(const SkinWeights* w, size_t pointCount)
 {
+    LILA_ZONE();
+
     WeightTable t;
     t.points.resize(pointCount);
     if (!w)
         return t;
     const bool flags = w->automatic.size() == w->weights.size() && !w->automatic.empty();
-    for (size_t p = 0; p < std::min<size_t>(pointCount, w->pointCount()); ++p)
-        for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+    if (flags)
+        t.automatic.resize(pointCount);
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, std::min<size_t>(pointCount, w->pointCount()), 1024), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t p = r.begin(); p != r.end(); ++p)
         {
-            t.points[p].push_back({w->influences[k], w->weights[k]});
-            if (flags && w->automatic[k])
-                t.markAutomatic(p, w->influences[k]);
+            t.points[p].reserve(w->offsets[p + 1] - w->offsets[p]);
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+            {
+                t.points[p].push_back({w->influences[k], w->weights[k]});
+                if (flags && w->automatic[k] && !t.isAutomatic(p, w->influences[k]))
+                    t.automatic[p].push_back(w->influences[k]);
+            }
         }
+    });
     return t;
 }
 
@@ -107,6 +116,60 @@ std::shared_ptr<const SkinWeights> WeightTable::pack() const
         w->offsets.push_back(uint32_t(w->influences.size()));
     }
     if (anyAutomatic)
+        w->automatic = std::move(flags);
+    return w;
+}
+
+std::shared_ptr<const SkinWeights> WeightTable::repack(const SkinWeights& prev, std::vector<uint32_t> dirty) const
+{
+    LILA_ZONE();
+
+    if (prev.pointCount() != points.size() || prev.influences.size() != prev.weights.size() ||
+        (!prev.automatic.empty() && prev.automatic.size() != prev.weights.size()))
+        return pack();
+    std::sort(dirty.begin(), dirty.end());
+    dirty.erase(std::unique(dirty.begin(), dirty.end()), dirty.end());
+    while (!dirty.empty() && dirty.back() >= points.size())
+        dirty.pop_back();
+
+    auto w = std::make_shared<SkinWeights>();
+    const size_t extra = dirty.size() * 8;
+    w->offsets.resize(points.size() + 1);
+    w->influences.reserve(prev.influences.size() + extra);
+    w->weights.reserve(prev.weights.size() + extra);
+    std::vector<uint8_t> flags;
+    flags.reserve(prev.weights.size() + extra);
+    w->offsets[0] = 0;
+    auto copyRun = [&](uint32_t from, uint32_t to) {
+        if (from >= to)
+            return;
+        const uint32_t a = prev.offsets[from], b = prev.offsets[to];
+        const int64_t shift = int64_t(w->influences.size()) - int64_t(a);
+        w->influences.insert(w->influences.end(), prev.influences.begin() + a, prev.influences.begin() + b);
+        w->weights.insert(w->weights.end(), prev.weights.begin() + a, prev.weights.begin() + b);
+        if (prev.automatic.empty())
+            flags.resize(flags.size() + (b - a), 0);
+        else
+            flags.insert(flags.end(), prev.automatic.begin() + a, prev.automatic.begin() + b);
+        for (uint32_t p = from; p < to; ++p)
+            w->offsets[p + 1] = uint32_t(int64_t(prev.offsets[p + 1]) + shift);
+    };
+    uint32_t next = 0;
+    for (uint32_t d : dirty)
+    {
+        copyRun(next, d);
+        for (const Entry& e : points[d])
+            if (e.second > 0.0f)
+            {
+                w->influences.push_back(e.first);
+                w->weights.push_back(e.second);
+                flags.push_back(uint8_t(isAutomatic(d, e.first)));
+            }
+        w->offsets[d + 1] = uint32_t(w->influences.size());
+        next = d + 1;
+    }
+    copyRun(next, uint32_t(points.size()));
+    if (std::find(flags.begin(), flags.end(), uint8_t(1)) != flags.end())
         w->automatic = std::move(flags);
     return w;
 }
@@ -207,6 +270,24 @@ void WeightTable::markPointAuthored(size_t p)
 {
     if (p < automatic.size())
         automatic[p].clear();
+}
+
+size_t WeightTable::changedPoints(const WeightTable& other, float tolerance) const
+{
+    size_t changed = 0;
+    for (size_t p = 0; p < std::max(points.size(), other.points.size()); ++p)
+    {
+        auto differs = [&](const WeightTable& a, const WeightTable& b) {
+            if (p >= a.points.size())
+                return false;
+            for (const Entry& e : a.points[p])
+                if (std::abs(e.second - b.get(p, e.first)) > tolerance)
+                    return true;
+            return false;
+        };
+        changed += differs(*this, other) || differs(other, *this);
+    }
+    return changed;
 }
 
 bool WeightTable::pointAutomatic(size_t p) const
@@ -352,7 +433,7 @@ void SkinClusterNode::compute(const EvalContext&)
     if (olderOut && olderOut.use_count() == 1 && outSource.lock() == in)
         out = std::make_shared<geo::Mesh>(std::move(*olderOut));
     else
-        out = std::make_shared<geo::Mesh>(*in);
+        out = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
     if (outSource.lock() != in)
         lastOut.reset();
     olderOut = std::move(lastOut);
@@ -458,6 +539,10 @@ void SkinClusterNode::compute(const EvalContext&)
 
 namespace skin
 {
+bool ctrlPaintsOneMinus() { return PrefStore::get().value<std::string>("general", kCtrlPaintPref, "zero") == "oneMinus"; }
+
+float ctrlPaintTarget(float value) { return ctrlPaintsOneMinus() ? 1.0f - std::clamp(value, 0.0f, 1.0f) : invertedTarget(value); }
+
 namespace
 {
 std::map<std::string, WeightHost, std::less<>>& hosts()
@@ -619,6 +704,113 @@ void setWeights(Graph& g, NodeId skin, const WeightTable& t)
     g.setValue({skin, h ? h->weights : int(SkinClusterNode::kWeights), -1}, DataPtr(t.pack()));
 }
 
+namespace
+{
+const SkinWeights* storedWeights(Graph& g, NodeId skin)
+{
+    const WeightHost* h = weightHost(g, skin);
+    return dynamic_cast<const SkinWeights*>(std::get<DataPtr>(g.storedValue({skin, h ? h->weights : int(SkinClusterNode::kWeights), -1})).get());
+}
+} // namespace
+
+WeightTable rows(Graph& g, NodeId skin, std::span<const uint32_t> points)
+{
+    const SkinWeights* w = storedWeights(g, skin);
+    const WeightHost* h = weightHost(g, skin);
+    if (!w && h && h->seed)
+    {
+        // Weights not stored yet: the host's seed is the whole table.
+        WeightTable all = h->seed(g, skin), out;
+        out.points.resize(points.size());
+        for (size_t i = 0; i < points.size(); ++i)
+            if (points[i] < all.points.size())
+            {
+                out.points[i] = all.points[points[i]];
+                for (const WeightTable::Entry& e : out.points[i])
+                    if (all.isAutomatic(points[i], e.first))
+                        out.markAutomatic(i, e.first);
+            }
+        return out;
+    }
+    WeightTable out;
+    out.points.resize(points.size());
+    if (!w)
+        return out;
+    const bool flags = w->automatic.size() == w->weights.size() && !w->automatic.empty();
+    for (size_t i = 0; i < points.size(); ++i)
+        if (const uint32_t p = points[i]; p < w->pointCount())
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+            {
+                out.points[i].push_back({w->influences[k], w->weights[k]});
+                if (flags && w->automatic[k])
+                    out.markAutomatic(i, w->influences[k]);
+            }
+    return out;
+}
+
+void setRows(Graph& g, NodeId skin, std::span<const uint32_t> points, const WeightTable& edited)
+{
+    const SkinWeights* w = storedWeights(g, skin);
+    if (!w)
+    {
+        WeightTable t = table(g, skin);
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            if (points[i] >= t.points.size())
+                t.points.resize(points[i] + 1);
+            t.points[points[i]] = edited.points[i];
+            for (const WeightTable::Entry& e : edited.points[i])
+                edited.isAutomatic(i, e.first) ? t.markAutomatic(points[i], e.first) : t.markAuthored(points[i], e.first);
+        }
+        setWeights(g, skin, t);
+        return;
+    }
+    std::unordered_map<uint32_t, size_t> at;
+    uint32_t count = w->pointCount();
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        at[points[i]] = i;
+        count = std::max(count, points[i] + 1);
+    }
+    const bool oldFlags = w->automatic.size() == w->weights.size() && !w->automatic.empty();
+    auto out = std::make_shared<SkinWeights>();
+    out->offsets.reserve(size_t(count) + 1);
+    out->influences.reserve(w->influences.size() + points.size() * 4);
+    out->weights.reserve(w->weights.size() + points.size() * 4);
+    std::vector<uint8_t> flags;
+    flags.reserve(out->weights.capacity());
+    bool anyAutomatic = false;
+    for (uint32_t p = 0; p < count; ++p)
+    {
+        if (auto it = at.find(p); it != at.end())
+        {
+            for (const WeightTable::Entry& e : edited.points[it->second])
+                if (e.second > 0.0f)
+                {
+                    out->influences.push_back(e.first);
+                    out->weights.push_back(e.second);
+                    const bool a = edited.isAutomatic(it->second, e.first);
+                    flags.push_back(uint8_t(a));
+                    anyAutomatic |= a;
+                }
+        }
+        else if (p < w->pointCount())
+            for (uint32_t k = w->offsets[p]; k < w->offsets[p + 1]; ++k)
+            {
+                out->influences.push_back(w->influences[k]);
+                out->weights.push_back(w->weights[k]);
+                const bool a = oldFlags && w->automatic[k];
+                flags.push_back(uint8_t(a));
+                anyAutomatic |= a;
+            }
+        out->offsets.push_back(uint32_t(out->influences.size()));
+    }
+    if (anyAutomatic)
+        out->automatic = std::move(flags);
+    const WeightHost* h = weightHost(g, skin);
+    g.setValue({skin, h ? h->weights : int(SkinClusterNode::kWeights), -1}, DataPtr(std::move(out)));
+}
+
 uint32_t addInfluence(Graph& g, NodeId skin, NodeId joint)
 {
     std::vector<Influence> infs = influences(g, skin);
@@ -691,7 +883,7 @@ PaintOutcome paintPoint(WeightTable& t, size_t p, PaintMode mode, bool invert, f
     switch (mode)
     {
     case PaintMode::Add: want = invert ? old - value * a : old + value * a; break;
-    case PaintMode::Replace: want = old + (value - old) * a; break;
+    case PaintMode::Replace: want = old + ((invert ? invertedTarget(value) : value) - old) * a; break;
     case PaintMode::Scale: want = old * (1.0f - a * (1.0f - value)); break;
     case PaintMode::Smooth: break;
     }
@@ -1232,7 +1424,7 @@ int influenceCap(int requested)
     int ceiling = PrefStore::get().value<int>("general", "/rig/maxInfluences", 8);
     if (ceiling > 0 && requested > ceiling)
     {
-        log::warn("maxInfluences {} is above the scene limit {} (pref rig/maxInfluences); using {}", requested, ceiling, ceiling);
+        log::warn("maxInfluences {} is above the scene limit {} (pref rig/maxInfluences), so {} is used", requested, ceiling, ceiling);
         return ceiling;
     }
     return std::max(1, requested);
@@ -1290,7 +1482,7 @@ void registerSkinCommandsImpl()
         .name = "skinCluster",
         .doc = "Bind a mesh to joints. Give the joints and the mesh in any order (or select them). With "
                "bindTo=\"hierarchy\" every joint below the given ones is an influence too. Weights start from "
-               "closest-bone distance; method=\"heatmap\" also ignores bones hidden behind the surface and smooths. "
+               "closest-bone distance. method=\"heatmap\" also ignores bones hidden behind the surface and smooths. "
                "Returns the skinCluster.",
         .positionalDoc = "joints..., mesh",
         .flags = {
@@ -1383,12 +1575,12 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "skinPercent",
-        .doc = "Set exact weights: transformValue=[[joint, weight], ...] on the given (or selected) vertices; the "
+        .doc = "Set exact weights: transformValue=[[joint, weight], ...] on the given (or selected) vertices. The "
                "other unlocked influences rescale to fill the rest. Without transformValue returns "
                "[{point, weights: {joint: w}}].",
         .positionalDoc = "mesh",
         .flags = {
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices."},
             {"transformValue", "tv", T::Any, nullptr, "[[joint, weight], ...] or {joint: weight}"},
             {"normalize", "nrm", T::Bool, true, "Rescale the other influences so each point sums to 1."},
         },
@@ -1466,7 +1658,7 @@ void registerSkinCommandsImpl()
     ops::registerCommand({
         .name = "copySkinWeights",
         .doc = "Copy weights from one skinned mesh to another by closest surface point (or point id). Influences match "
-               "by joint name; missing ones are added to the destination.",
+               "by joint name, and missing ones are added to the destination.",
         .positionalDoc = "source, destination",
         .flags = {{"surfaceAssociation", "sa", T::String, "closestPoint", "closestPoint | pointIndex"}},
         .run = [](const Args& a) -> json {
@@ -1615,7 +1807,7 @@ void registerSkinCommandsImpl()
         .name = "normalizeWeights",
         .doc = "Make each point's weights sum to 1 (locked influences keep their values). Defaults to every point.",
         .positionalDoc = "mesh",
-        .flags = {{"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."}},
+        .flags = {{"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -1626,12 +1818,18 @@ void registerSkinCommandsImpl()
             NodeId skin = skin::resolve(g, objs.back(), "normalizeWeights");
             skin::WeightEdit edit(g, skin);
             WeightTable& t = edit.table();
+            const WeightTable before = t;
             for (uint32_t p : pointsArg(a, g, skin, true))
                 if (p < t.points.size())
                     t.normalize(p, edit.locked());
+            const size_t changed = t.changedPoints(before);
             edit.commit();
             skin::reportAutomatic(g);
-            return nullptr;
+            if (changed)
+                log::info("normalizeWeights: {} vertices normalized", changed);
+            else
+                log::warn("normalizeWeights: nothing to do, every vertex's weights already sum to 1");
+            return changed;
         },
     });
 
@@ -1641,7 +1839,7 @@ void registerSkinCommandsImpl()
         .positionalDoc = "mesh",
         .flags = {
             {"threshold", "t", T::Float, 0.01, "Smallest weight kept.", {}, {}, 0.0, 1.0},
-            {"vertices", "v", T::List, nullptr, "Point ids; defaults to the selected vertices, else all."},
+            {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1654,12 +1852,19 @@ void registerSkinCommandsImpl()
             skin::WeightEdit edit(g, skin);
             WeightTable& t = edit.table();
             float threshold = a.get<float>("threshold");
+            const WeightTable before = t;
             for (uint32_t p : pointsArg(a, g, skin, true))
                 if (p < t.points.size())
                     t.prune(p, edit.maxInfluences(), threshold, edit.locked());
+            const size_t changed = t.changedPoints(before);
             edit.commit();
             skin::reportAutomatic(g);
-            return nullptr;
+            if (changed)
+                log::info("pruneWeights: {} vertices pruned", changed);
+            else
+                log::warn("pruneWeights: nothing to do, no weight is below {} and no vertex has more than {} influences", threshold,
+                          edit.maxInfluences());
+            return changed;
         },
     });
 
@@ -1724,7 +1929,7 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "unbindSkin",
-        .doc = "Remove a mesh's skinCluster and its influence links; the mesh returns to its bind shape.",
+        .doc = "Remove a mesh's skinCluster and its influence links. The mesh returns to its bind shape.",
         .positionalDoc = "mesh",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1745,7 +1950,7 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "addInfluence",
-        .doc = "Add joints to a skinCluster with zero weight; their current pose becomes their bind pose.",
+        .doc = "Add joints to a skinCluster with zero weight. Their current pose becomes their bind pose.",
         .positionalDoc = "mesh, joints...",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1770,7 +1975,7 @@ void registerSkinCommandsImpl()
 
     ops::registerCommand({
         .name = "removeInfluence",
-        .doc = "Remove joints from a skinCluster; their weight goes to the remaining influences.",
+        .doc = "Remove joints from a skinCluster. Their weight goes to the remaining influences.",
         .positionalDoc = "mesh, joints...",
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1894,7 +2099,7 @@ void registerSkinTypes()
     NodeType sc;
     sc.name = "skinCluster";
     sc.icon = "topology-star";
-    sc.doc = "Deforms the mesh by its bound joints, each point following its joint weights. Made by Bind Skin; paint the "
+    sc.doc = "Deforms the mesh by its bound joints, each point following its joint weights. Made by Bind Skin. Paint the "
              "weights to shape how it bends.";
     sc.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
@@ -1904,8 +2109,8 @@ void registerSkinTypes()
          .doc = "Blend between the bind shape (0) and the skinned shape (1).", .minValue = 0.0, .maxValue = 1.0},
         {.name = "skinningMethod", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
          .enumNames = {"linear", "dualQuaternion", "centresOfRotation", "directDeltaMush"},
-         .doc = "Unreal skins linearly; dual quaternion keeps volume at twists; centres of rotation keeps volume without dual "
-                "quaternion bulges; direct delta mush smooths like a delta mush in one pass. The last three export as linear "
+         .doc = "Unreal skins linearly. Dual quaternion keeps volume at twists. Centres of rotation keeps volume without dual "
+ "quaternion bulges. Direct delta mush smooths like a delta mush in one pass. The last three export as linear "
                 "weights fitted to them (bakeSkinWeights)."},
         {.name = "normalizeWeights", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
          .doc = "Divide by each point's weight sum when skinning."},
@@ -1919,7 +2124,7 @@ void registerSkinTypes()
          .doc = "The last skinInfluence link."},
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
         {.name = "ddmIterations", .type = PlugType::Int, .defaultValue = int64_t(20), .flags = AttrInput | AttrStorable,
-         .doc = "Direct delta mush: smoothing passes; more spreads the smoothing further.", .minValue = 0.0},
+         .doc = "Direct delta mush smoothing passes. More spreads the smoothing further.", .minValue = 0.0},
         {.name = "ddmSmoothStep", .type = PlugType::Float, .defaultValue = 0.5, .flags = AttrInput | AttrStorable,
          .doc = "Direct delta mush: how far each pass moves toward the neighbours, 0 to 1.", .minValue = 0.0, .maxValue = 1.0},
         {.name = "corSigma", .type = PlugType::Float, .defaultValue = 0.1, .flags = AttrInput | AttrStorable,

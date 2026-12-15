@@ -342,8 +342,8 @@ void registerTypes()
     NodeType t;
     t.name = "extrudeModifier";
     t.icon = "stack-2";
-    t.doc = "Extrudes faces, or grows strips off edges, kept live: the faces or edges selected when it was added follow later "
-            "edits under it, and its thickness and offset stay adjustable. Without a selection it extrudes every face.";
+    t.doc = "Extrudes faces, or grows strips off edges, as a live modifier. The faces or edges selected when it was added follow later "
+            "edits under it, and you can still adjust its thickness and offset. Without a selection it extrudes every face.";
     t.ownAttrs = {
         {.name = "inMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden},
         param("enabled", PlugType::Bool, true, "Turn the modifier off without removing it."),
@@ -351,13 +351,13 @@ void registerTypes()
          .doc = "Apply the modifier when exporting."},
         param("thickness", PlugType::Float, 10.0, "Distance along the normals, cm."),
         param("offset", PlugType::Float, 0.0,
-              "Faces: inward distance of the extruded border, cm; negative grows them. Edges: outward distance from their faces, cm."),
+              "For faces, inward distance of the extruded border, cm. Negative grows them. For edges, outward distance from their faces, cm."),
         param("individual", PlugType::Bool, false, "Extrude each face separately instead of connected faces as regions."),
         param("keepBack", PlugType::Bool, true, "Where the faces only border open edges, as a whole open shell, keep a copy facing back at the base."),
         {.name = "components", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "The faces or edges to extrude."},
         {.name = "meshMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrStorable | AttrHidden,
-         .doc = "The mesh's world matrix when the modifier was added; thickness and offset are world distances under it."},
+         .doc = "The mesh's world matrix when the modifier was added. Thickness and offset are world distances under it."},
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},
         {.name = "lostComponents", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrOutput,
          .doc = "Faces or edges no longer found on the input mesh."},

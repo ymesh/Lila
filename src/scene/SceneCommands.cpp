@@ -16,6 +16,8 @@
 #include "scene/Light.h"
 #include "scene/LightingChannels.h"
 #include "scene/Components.h"
+#include "scene/ContactCheck.h"
+#include "scene/Targets.h"
 #include "scene/ComponentValues.h"
 #include "scene/Deformers.h"
 #include "scene/Diagnostics.h"
@@ -25,6 +27,7 @@
 #include "scene/Duplicate.h"
 #include "scene/Instancing.h"
 #include "scene/DisplayLayers.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/Ghosts.h"
 #include "scene/Graph.h"
 #include "scene/LodGroup.h"
@@ -39,12 +42,14 @@
 #include "scene/Picker.h"
 #include "scene/Poses.h"
 #include "scene/PostProcess.h"
+#include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
 #include "scene/FloatPrecision.h"
 #include "scene/ColorManagement.h"
 #include "scene/Relocate.h"
 #include "scene/Georef.h"
 #include "pointcloud/PointCloudNode.h"
+#include "splat/SplatNode.h"
 #include "ifc/IfcImport.h"
 #include "tiles/Tiles3d.h"
 #include "slots/Slots.h"
@@ -239,6 +244,7 @@ void registerTransformCommands();
 void registerMeshEditCommands();
 void registerConformCommands();
 void registerTransferCommands();
+void registerProxyNormalsCommands();
 void registerBooleanCommands();
 void registerSmartJoinCommands();
 void registerObjectCommands();
@@ -255,7 +261,10 @@ void registerCommands()
     registerMeshEditCommands();
     registerConformCommands();
     registerComponentQueryCommands();
+    contacts::registerCommands();
+    targets::registerCommands();
     registerTransferCommands();
+    registerProxyNormalsCommands();
     registerBooleanCommands();
     registerSmartJoinCommands();
     registerBatchRenameCommands();
@@ -278,6 +287,7 @@ void registerCommands()
     registerCameraCommands();
     registerLightCommands();
     postProcess::registerCommands();
+    ink::registerCommands();
     skyAtmosphere::registerCommands();
     floatPrecision::registerCommands();
     colorManagement::registerCommands();
@@ -302,11 +312,13 @@ void registerCommands()
     data::registerCommands();
     textureFolders::registerCommands();
     displayLayers::registerCommands();
+    objectDisplay::registerCommands();
     objectSets::registerCommands();
     turntable::registerCommands();
     relocate::registerCommands();
     georef::registerCommands();
     pointcloud::registerCommands();
+    splat::registerCommands();
     ifc::registerCommands();
     tiles::registerCommands();
     slots::registerAll();
@@ -319,9 +331,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "namingConvention",
-        .doc = "Naming rules for this workspace (.lila/naming.json). Query with no flags; check lists violations; fix "
-               "renames them, whether or not enforcement is on. check and fix cover the given objects and everything under "
-               "them, or the whole scene; referenced nodes keep their names.",
+        .doc = "Naming rules for this workspace (.lila/naming.json). Query with no flags. check lists violations and fix "
+               "renames them, even when enforcement is off. check and fix cover the given objects and their descendants, "
+               "or the whole scene. Referenced nodes keep their names.",
         .positionalDoc = "[objects]",
         .flags = {
             {"enable", "e", T::Bool, nullptr, "Turn enforcement on or off for the workspace (user prefs if none open)."},
@@ -393,7 +405,7 @@ void registerCommands()
         .doc = "Create a node of the given type. Returns its path (the name, unless another node shares it).",
         .positionalDoc = "type",
         .flags = {
-            {"name", "n", T::String, nullptr, "Name; made unique among its siblings."},
+            {"name", "n", T::String, nullptr, "Name, made unique among its siblings."},
             nodeFlag({"parent", "p", T::String, nullptr, "Parent transform."}, "transform"),
             {"skipSelect", "ss", T::Bool, false, "Don't select the new node."},
         },
@@ -408,17 +420,22 @@ void registerCommands()
         .name = "spaceLocator",
         .doc = "Create a locator. Returns its path.",
         .flags = {
-            {"name", "n", T::String, nullptr, "Name; made unique among its siblings."},
+            {"name", "n", T::String, nullptr, "Name, made unique among its siblings."},
             {"position", "p", T::Vec3, nullptr, "World position."},
+            {"normal", "nr", T::Vec3, nullptr, "Turns the locator's up axis to this direction."},
             {"skipSelect", "ss", T::Bool, false, "Don't select the new locator."},
         },
         .run = [](const Args& a) -> json {
             Args c = a;
             c.flags.erase("position");
+            c.flags.erase("normal");
             json name = create("locator", c);
-            if (a.has("position"))
-                Graph::current().setValue(Graph::current().plug(name.get<std::string>() + ".translate"),
-                                 glm::dvec3(a.flags["position"][0], a.flags["position"][1], a.flags["position"][2]));
+            auto vec = [&](const char* f) { return glm::dvec3(a.flags[f][0], a.flags[f][1], a.flags[f][2]); };
+            Graph& g = Graph::current();
+            if (a.has("normal"))
+                placePrimitive(g, g.find(name.get<std::string>())->id(), a.has("position") ? vec("position") : glm::dvec3(0.0), vec("normal"));
+            else if (a.has("position"))
+                g.setValue(g.plug(name.get<std::string>() + ".translate"), vec("position"));
             return name;
         },
     });
@@ -468,7 +485,7 @@ void registerCommands()
                 for (NodeId d : doomed)
                     if (Graph::current().node(d)->referenceId())
                         throw CommandError("delete: '" + Graph::current().path(d) +
-                                           "' comes from a reference; remove or unload the reference instead");
+                                           "' comes from a reference. Remove or unload the reference instead");
             }
             Graph& g = Graph::current();
             std::vector<WalkGhost> ghosts;
@@ -516,7 +533,7 @@ void registerCommands()
         .name = "parent",
         .doc = "parent(child..., parent), or parent(child..., world=True). Keeps world transforms unless relative=True. "
                "chain=True parents each object under the next one, in order: (a, b, c) puts a under b and b under c. "
-               "index=N places the objects, in order, at position N among the parent's children (0 is first), which "
+               "Use index=N to place the objects, in order, at position N among the parent's children (0 is first), which "
                "also reorders objects already under that parent. Leaves the moved objects selected.",
         .positionalDoc = "objects... parent",
         .flags = {
@@ -596,7 +613,7 @@ void registerCommands()
             if (!lockOnly && (Graph::current().attr(p).flags & AttrArray) && p.element < 0)
             {
                 if (!a.positional[1].is_array())
-                    throw CommandError("setAttr: " + Graph::current().plugName(p) + " is an array; give a list of its values");
+                    throw CommandError("setAttr: " + Graph::current().plugName(p) + " is an array. Give a list of its values");
                 std::vector<PlugValue> values;
                 for (const json& v : a.positional[1])
                     values.push_back(guarded([&] { return fromJson(Graph::current().attr(p), v); }));
@@ -623,8 +640,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "getAttr",
-        .doc = "Value of 'node.attr'; a whole array gives its elements' values in index order. lock=True returns whether it is locked "
-               "instead; multiIndices=True an array's element indices.",
+        .doc = "Value of 'node.attr'. A whole array gives its elements' values in index order. lock=True returns whether it is locked "
+               "instead, and multiIndices=True an array's element indices.",
         .positionalDoc = "plug",
         .flags = {{"lock", "l", T::Bool, false, "Return the lock state instead of the value."},
                   {"multiIndices", "mi", T::Bool, false, "Return an array's element indices, ascending."}},
@@ -691,9 +708,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "addAttr",
-        .doc = "Add an attribute to objects (Maya's addAttr): attributeType for a single value or, with multi, an array of them; "
-               "dataType for strings and arrays (stringArray, doubleArray, Int32Array, vectorArray). attributeType='compound' "
-               "groups the attributes then added with parent=; a multi compound gives each element every child, "
+        .doc = "Add an attribute to objects (Maya's addAttr). Use attributeType for a single value or, with multi, an array of them. "
+               "Use dataType for strings and arrays (stringArray, doubleArray, Int32Array, vectorArray). attributeType='compound' "
+               "groups the attributes then added with parent=. A multi compound gives each element every child, as in "
                "node.targets[2].weight. Compounds nest one level. Saved with the scene. Returns the new plugs.",
         .positionalDoc = "objects",
         .flags = {
@@ -713,6 +730,7 @@ void registerCommands()
             {"enumName", "en", T::String, nullptr, "Enum labels, 'low:medium:high'."},
             {"keyable", "k", T::Bool, false, "Show it in the channel box, where it can be keyed."},
             {"hidden", "h", T::Bool, false, "Hide it from editors."},
+            {"output", "", T::Bool, false, "An output the node's code sets, read-only in editors. Only node types that compute added outputs take one, such as pythonExpression."},
             {"usedAsColor", "uac", T::Bool, false, "A double3 holding a colour: editors show a swatch."},
             {"usedAsFilename", "uaf", T::Bool, false, "A string holding a file path: editors offer a file browser."},
             {"category", "", T::String, nullptr, "A heading the Attribute Editor groups it under."},
@@ -790,6 +808,8 @@ void registerCommands()
                 def.flags |= AttrKeyable;
             if (a.get<bool>("hidden"))
                 def.flags |= AttrHidden;
+            if (a.get<bool>("output"))
+                def.flags |= AttrOutput;
             if (a.get<bool>("usedAsColor"))
                 def.flags |= AttrColor;
             if (a.get<bool>("usedAsFilename"))
@@ -903,7 +923,7 @@ void registerCommands()
         .positionalDoc = "object",
         .flags = {
             {"keyable", "k", T::Bool, false, "Only keyable attributes."},
-            {"locked", "l", T::Bool, false, "Only locked plugs; a Vec3 lists each locked component (translateX)."},
+            {"locked", "l", T::Bool, false, "Only locked plugs. A Vec3 lists each locked component (translateX)."},
             {"userDefined", "ud", T::Bool, false, "Only attributes added with addAttr."},
         },
         .undoable = false,
@@ -979,12 +999,13 @@ void registerCommands()
             {"add", "add", T::Bool, false, ""},
             {"deselect", "d", T::Bool, false, ""},
             {"toggle", "tgl", T::Bool, false, ""},
-            {"clear", "cl", T::Bool, false, "Select nothing."},
+            {"clear", "cl", T::Bool, false, "Select nothing: objects and components."},
         },
         .run = [](const Args& a) -> json {
             if (a.get<bool>("clear"))
             {
                 Graph::current().select({});
+                components::clear();
                 return nullptr;
             }
             std::vector<std::string> names;
@@ -999,6 +1020,9 @@ void registerCommands()
                               : a.get<bool>("toggle") ? SelectMode::Toggle
                                                      : SelectMode::Replace;
             Graph::current().select(idsOf(names), mode);
+            // Replacing the selection with nothing selects nothing at all, components included.
+            if (names.empty() && mode == SelectMode::Replace)
+                components::clear();
             return nullptr;
         },
     });
@@ -1006,7 +1030,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "pickWalk",
         .doc = "Walk the selection through the hierarchy like the arrow keys: up to the parent, down to the first child, "
-               "left/right to the previous/next sibling (wrapping). Right after a delete, with nothing selected since, it walks from "
+               "left/right to the previous/next sibling (wrapping). Right after a delete, until you select something, it walks from "
                "where the deleted objects were.",
         .flags = {{"direction", "", T::String, "down", "up, down, left or right."}},
         .run = [](const Args& a) -> json {
@@ -1123,7 +1147,7 @@ void registerCommands()
         .doc = "Query or set the transform of objects, in local or world space.\n\n"
                "Sets every flag given on each object, or with query=True returns one value of the first object: pass the flag "
                "to read as True. Values are local to the parent unless worldSpace is on.",
-        .positionalDoc = "Transforms to edit or query; the selection when none are given.",
+        .positionalDoc = "Transforms to edit or query. Defaults to the selection.",
         .flags = {
             {"query", "q", T::Bool, false, "Return a value of the first object instead of setting. Pick it by passing one of translation, rotation, scale or matrix as True.", {},
              "xform(\"cube1\", query=True, translation=True)"},
@@ -1135,7 +1159,7 @@ void registerCommands()
              "xform(\"cube1\", rotation=(0, 45, 0))"},
             {"scale", "s", T::Any, nullptr, "Scale as (x, y, z) to set, or True to read it with query.", {},
              "xform(\"cube1\", scale=(2, 2, 2))"},
-            {"matrix", "m", T::Any, nullptr, "The whole transform as 16 floats, column-major, to set; or True to read it with query.", {},
+            {"matrix", "m", T::Any, nullptr, "The whole transform as 16 floats, column-major, to set. Give True to read it with query.", {},
              "xform(\"cube1\", query=True, worldSpace=True, matrix=True)"},
         },
         .run = [](const Args& a) -> json {

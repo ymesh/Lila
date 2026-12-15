@@ -94,7 +94,7 @@ QWidget* stagePanel(NodeId id)
     v->setContentsMargins(0, 0, 0, 0);
     if (info.is_null())
     {
-        v->addWidget(wrapped("The stage could not be opened; see the log.", w));
+        v->addWidget(wrapped("The stage could not be opened. See the log.", w));
         return w;
     }
     const json& edit = info["editLayer"];
@@ -134,7 +134,7 @@ QWidget* stagePanel(NodeId id)
     {
         const std::string file = layer.get<std::string>();
         auto* remove = new QPushButton("Remove", w);
-        remove->setToolTip("Take the layer out of the stage; the file stays.");
+        remove->setToolTip("Take the layer out of the stage. The file isn't deleted.");
         QObject::connect(remove, &QPushButton::clicked, w, [stage, file] { runCommand("usdStageRemoveLayer", {{"args", {file, stage}}}); });
         auto* label = new QLabel(qs(std::filesystem::path(file).filename().string()), w);
         label->setToolTip(qs(file));

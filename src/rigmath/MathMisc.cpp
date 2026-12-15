@@ -69,7 +69,7 @@ void addMisc(Library& lib)
         selectOverload<Col>(f);
     }
     {
-        auto& f = lib.fn("switchOnInt", "select", "The option whose index is selection; defaultValue when there is none.");
+        auto& f = lib.fn("switchOnInt", "select", "The option whose index is selection, or defaultValue when there is none.");
         switchOverload<double>(f, "Float");
         switchOverload<I>(f, "Int");
         switchOverload<bool>(f, "Bool");
@@ -130,7 +130,7 @@ void addMisc(Library& lib)
     over(lib.fn("randomBoolFromStream", "noise", "A random bool, fixed by the stream (seed)."), "stream", "result", [](I s) { return unit(s) < 0.5; });
     over(lib.fn("randomUnitVectorFromStream", "noise", "A random direction, uniform over the sphere, fixed by the stream (seed)."), "stream", "result",
          [](I s) { return unitVector(s); });
-    over(lib.fn("randomRotatorFromStream", "noise", "A random rotation, fixed by the stream (seed); with roll off, X is random and Y stays level."),
+    over(lib.fn("randomRotatorFromStream", "noise", "A random rotation, fixed by the stream (seed). With roll off, X is random and Y stays level."),
          "roll=true stream", "result", [](bool roll, I s) {
              const Quat q = Quat::findBetweenNormals(math::Vector(1, 0, 0), math::Vector(unitVector(s)));
              if (!roll)
@@ -142,9 +142,9 @@ void addMisc(Library& lib)
              }
              return Rot::of(Quat(math::Vector(unitVector(s)), unit(s, 3) * 2.0 * math::kPi) * q);
          });
-    over(lib.fn("perlinNoise1D", "noise", "Smooth gradient noise in -1..1 along value; seed picks an unrelated pattern."), "value seed", "result",
+    over(lib.fn("perlinNoise1D", "noise", "Smooth gradient noise in -1..1 along value. The seed picks an unrelated pattern."), "value seed", "result",
          [](double v, I s) { return noise(D3(v, 0.5, 0.25), s); });
-    over(lib.fn("perlinNoise3D", "noise", "Smooth gradient noise in -1..1 over space; seed picks an unrelated pattern."), "value seed", "result",
+    over(lib.fn("perlinNoise3D", "noise", "Smooth gradient noise in -1..1 over space. The seed picks an unrelated pattern."), "value seed", "result",
          [](D3 v, I s) { return noise(v, s); });
     over(lib.fn("noiseFloat", "noise",
                 "Control Rig's noise: gradient noise at value * frequency, drifting by speed * time, mapped onto minimum..maximum. Wire the "

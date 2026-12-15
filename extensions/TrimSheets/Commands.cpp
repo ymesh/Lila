@@ -66,7 +66,7 @@ std::vector<std::string> presetIds()
     return out;
 }
 
-FlagDef sheetFlag() { return {"sheet", "sh", AT::String, nullptr, "The .lilatrim file; the current sheet (trimSheetCurrent) when not given."}; }
+FlagDef sheetFlag() { return {"sheet", "sh", AT::String, nullptr, "The .lilatrim file. Default is the current sheet (trimSheetCurrent)."}; }
 FlagDef uvSetFlag() { return {"uvSet", "", AT::String, "uv0", "UV set to write."}; }
 
 /** The sheet= flag, else the first positional (when the command takes the sheet there), else the current sheet. */
@@ -80,7 +80,7 @@ std::filesystem::path loadedPath(const Args& a, const char* cmd, std::string_vie
     else
         p = currentSheet();
     if (p.empty())
-        throw CommandError(std::string(cmd) + ": no sheet; give sheet= or make one with trimSheetCreate");
+        throw CommandError(std::string(cmd) + ": no sheet. Give sheet= or make one with trimSheetCreate");
     // Relative paths are as scenes store them: against the workspace, then the scene's folder.
     const std::filesystem::path f = paths::resolvePath(p);
     if (!std::filesystem::exists(f))
@@ -107,7 +107,7 @@ int trimIndex(const Sheet& s, const json& v, const char* cmd)
     {
         const int i = v.get<int>();
         if (i < 0 || size_t(i) >= s.trims.size())
-            throw CommandError(std::format("{}: the sheet has {} trims, no trim {}", cmd, s.trims.size(), i));
+            throw CommandError(std::format("{}: the sheet has {} trims and doesn't have trim {}", cmd, s.trims.size(), i));
         return i;
     }
     if (v.is_string())
@@ -205,7 +205,7 @@ void tagFaces(geo::Mesh& m, std::span<const geo::Index> faces, int trim, const S
         scene::materials::assign(m, slot, ids);
 }
 
-FlagDef paletteFlag() { return {"palette", "pal", AT::String, nullptr, "Palette the faces use (trimPaletteList); each face keeps its palette when not given."}; }
+FlagDef paletteFlag() { return {"palette", "pal", AT::String, nullptr, "Palette the faces use (trimPaletteList). When not given, each face keeps its palette."}; }
 
 /** The palette= flag checked against the sheet: nullopt when not given, "" for the default palette. */
 std::optional<std::string> paletteArg(const Sheet& s, const Args& a, const char* cmd)
@@ -365,7 +365,7 @@ std::vector<FlagDef> hotspotFlags()
             uvSetFlag(),
             {"splitAngle", "sa", AT::Float, 30.0, "Faces meeting sharper than this, degrees, become separate islands; 0 keeps the seams.", {}, {}, 0.0, 180.0},
             {"orient", "o", AT::String, "worldUp", "worldUp (up runs up the trim), longestU or asIs.", {"worldUp", "longestU", "asIs"}},
-            {"tag", "tg", AT::String, "", "Only trims with this tag (edge, radial, flat or your own); unique and flat trims need one."},
+            {"tag", "tg", AT::String, "", "Only trims with this tag (edge, radial, flat or your own). Unique and flat trims need one."},
             {"seed", "s", AT::Int, int64_t(0), "Variation seed: offsets along strips, picks among equal trims."},
             {"cycle", "c", AT::Int, int64_t(0), "Take the n-th best trim instead of the best: run again with cycle+1 to try the next."},
             {"randomOffset", "ro", AT::Bool, true, "Slide islands along tiling strips so repeats don't line up."},
@@ -424,8 +424,8 @@ std::vector<geo::Mesh> highMeshes(const Sheet& s, const std::filesystem::path& f
     ro.splitObjects = false;
     const geo::ObjReadResult r = std::filesystem::exists(saved) ? geo::readObjFile(saved.string(), ro) : geo::ObjReadResult{};
     if (r.objects.empty())
-        throw CommandError(std::string(cmd) + ": the sheet's high meshes (" + missing.front() + "...) aren't in the scene and none were saved; "
-                           "open the scene that has them, or trimSheetBake(high=[]) to bake without them");
+        throw CommandError(std::string(cmd) + ": the sheet's high meshes (" + missing.front() + "...) aren't in the scene and none were saved. "
+                           "Open the scene that has them, or use trimSheetBake(high=[]) to bake without them");
     out.clear();
     for (const geo::ObjObject& o : r.objects)
         out.push_back(o.mesh);
@@ -499,7 +499,7 @@ json bakeLayerGraph()
             {"nodes",
              {{{"name", "GroupInput"}, {"type", "GroupInput"}, {"position", {-400, 0}}},
               {{"name", "Normal"}, {"type", "trimSheetNormal"}, {"position", {-200, 0}}},
-              {{"name", "AO"}, {"type", "meshAo"}, {"position", {-200, 150}}},
+              {{"name", "AO"}, {"type", "meshAo"}, {"position", {-200, 300}}},
               {{"name", "GroupOutput"}, {"type", "GroupOutput"}, {"position", {200, 0}}}}},
             {"links", {{"Normal", "out", "GroupOutput", "normal"}, {"AO", "out", "GroupOutput", "ao"}}}};
 }
@@ -1050,14 +1050,14 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetCreate",
-        .doc = "Make a trim sheet and bake it: the layout and every trim's profile go in a .lilatrim file, the generated high is "
-               "baked onto a flat plane into normal, AO, curvature, height and cavity maps plus an exact trim ID map, and a Lila "
-               "material M_<name> shows them. Without a preset the sheet is blank (width x height, no trims, or full-width raised "
-               "strips of the heights in strips=); add trims with trimSheetEdit(add=...). An existing file is kept (its settings "
+        .doc = "Make a trim sheet and bake it. The layout and every trim's profile go in a .lilatrim file. The generated high is "
+               "baked onto a flat plane into normal, AO, curvature, height and cavity maps plus an exact trim ID map. A Lila "
+               "material M_<name> shows them. Without a preset the sheet is blank (width x height), or has full-width raised "
+               "strips of the heights in strips=. Add trims with trimSheetEdit(add=...). An existing file is kept (its settings "
                "may have been changed) and only baked when its textures are missing, so calling this again is cheap. Presets: " +
                presetChoices() + ". The new sheet becomes current. Returns the sheet summary (trims with world sizes, textures, "
                "warnings) and the bake result.",
-        .flags = {{"preset", "p", AT::String, "blank", "Layout and profiles to start from; blank starts empty.",
+        .flags = {{"preset", "p", AT::String, "blank", "Layout and profiles to start from. blank starts empty.",
                    [] {
                        std::vector<std::string> ids = presetIds();
                        ids.insert(ids.begin(), "blank");
@@ -1066,8 +1066,8 @@ void registerCommands(ext::Context& ctx)
                   {"height", "h", AT::Int, int64_t(0), "Texture height of a blank sheet, px (0: square).", {}, {}, 0.0, 16384.0},
                   {"strips", "st", AT::List, nullptr, "Blank sheet: full-width raised strips of these heights, px, top to bottom."},
                   {"width", "w", AT::Int, int64_t(0), "Texture width, px (0: the preset's, 2048 for a blank sheet).", {}, {}, 0.0, 16384.0},
-                  {"file", "f", AT::String, nullptr, "Where to save; default <workspace>/TrimSheets/<name>.lilatrim."},
-                  {"name", "n", AT::String, nullptr, "Sheet name (texture prefix); default the preset's, T_<Preset>."},
+                  {"file", "f", AT::String, nullptr, "Where to save. Default is <workspace>/TrimSheets/<name>.lilatrim."},
+                  {"name", "n", AT::String, nullptr, "Sheet name (texture prefix). Default is the preset's, T_<Preset>."},
                   {"pxPerM", "", AT::Float, nullptr, "Texels per metre: sets every trim's world size.", {}, {}, 1.0},
                   {"bake", "b", AT::Bool, true, "Bake when the textures are missing."},
                   {"overwrite", "", AT::Bool, false, "Replace an existing file with the preset."},
@@ -1133,7 +1133,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetCurrent",
-        .doc = "The current trim sheet, which trim tools use when no sheet= is given; give a .lilatrim to make it current.",
+        .doc = "The current trim sheet, which trim tools use when no sheet= is given. Give a .lilatrim to make it current.",
         .positionalDoc = "sheet to make current (optional)",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1148,9 +1148,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetInfo",
-        .doc = "What a trim sheet holds: size, texels per metre, world size, each trim (index, name, kind, pixel rect, uv rect, world "
-               "size in cm, tags, profile), which textures are baked, and layout warnings (overlaps, borders off the mip grid, "
-               "mixed bevel widths).",
+        .doc = "Describes a trim sheet: its size, texels per metre, world size and which textures are baked. Lists each trim (index, "
+               "name, kind, pixel rect, uv rect, world size in cm, tags, profile) and layout warnings (overlaps, borders off the "
+               "mip grid, mixed bevel widths).",
         .positionalDoc = "sheet (default the current one)",
         .flags = {sheetFlag()},
         .undoable = false,
@@ -1164,10 +1164,10 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "trimSheetEdit",
         .doc = "Change a trim sheet and save it. values= merges into the trim given by trim= (index or name), or into the sheet "
-               "itself without trim=: e.g. {'profile': {'style': 'groove', 'bevelPx': 6}}, {'tags': ['edge']}, {'pxPerM': 1024}. "
+               "itself without trim=. For example {'profile': {'style': 'groove', 'bevelPx': 6}}, {'tags': ['edge']} or {'pxPerM': 1024}. "
                "add= appends a trim ({'name', 'min': [x, y], 'max': [x, y], 'kind', 'profile'}) and remove= deletes one. Profile "
-               "styles: flat, raised, recessed, doubleBevel, step, halfPipe, groove, ribs, rivets, bolts, vents, tread, planks. "
-               "Kinds: stripU, stripV, rect, radial, unique, flat. Rebake afterwards (trimSheetBake, trims= for just the changed "
+               "styles are flat, raised, recessed, doubleBevel, step, halfPipe, groove, ribs, rivets, bolts, vents, tread, planks and bricks. "
+               "Kinds are stripU, stripV, rect, radial, unique and flat. Rebake afterwards (trimSheetBake, trims= for just the changed "
                "ones). Returns the sheet summary.",
         .flags = {sheetFlag(),
                   {"trim", "t", AT::Any, nullptr, "Trim index or name to change."},
@@ -1274,17 +1274,17 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetBake",
-        .doc = "Bake a trim sheet: its generated high onto the flat low, tiling strips wrapped so the textures tile, maps per the "
-               "sheet's maps list, into its texture folder as T_<name>_<map>.png, plus an exact trim ID map. trims= rebakes just "
+        .doc = "Bake a trim sheet's generated high onto the flat low. Tiling strips are wrapped so the textures tile. The maps in the "
+               "sheet's maps list go in its texture folder as T_<name>_<map>.png, plus an exact trim ID map. trims= rebakes just "
                "those trims into the existing textures (after trimSheetEdit). Updates the Lila material M_<name>. Returns the "
                "Baker's result, the files, seamError (0 is seamless across the U wrap) and seconds.",
         .positionalDoc = "sheet (default the current one)",
         .flags = {sheetFlag(),
-                  {"trims", "t", AT::List, nullptr, "Trim indices or names to rebake; all when not given."},
+                  {"trims", "t", AT::List, nullptr, "Trim indices or names to rebake. Default is all."},
                   {"backend", "", AT::String, "auto", "auto, gpu or cpu.", {"auto", "gpu", "cpu"}},
                   {"high", "hi", AT::List, nullptr,
-                   "Scene meshes to bake as extra high poly detail, laid on the sheet as trimSheetGenerate shows it; remembered by the "
-                   "sheet for later bakes. An empty list goes back to the generated relief alone."},
+                   "Scene meshes to bake as extra high poly detail. Place them on the sheet as trimSheetGenerate shows it. The sheet "
+                   "remembers them for later bakes. An empty list goes back to the generated relief alone."},
                   {"highReplaces", "hr", AT::Bool, nullptr, "The high meshes are the whole high poly, instead of adding to the generated one."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1311,10 +1311,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetImport",
-        .doc = "Make a trim sheet from another tool's layout: a Valve .rect (needs width and height), an SVG of rects, an ID map "
-               "image (one trim per flat colour), ZenUV trims (its JSON, as Arcbrush copies it, or a ZenUV trim preset .py, read "
-               "and never run; or that JSON pasted as text=), or a mesh's uv islands (source is a mesh name). Full-width rows "
-               "become tiling strips, the rest hotspot rectangles, all with a raised bevel profile to change with trimSheetEdit. "
+        .doc = "Make a trim sheet from another tool's layout. It reads a Valve .rect (needs width and height), an SVG of rects, an ID "
+               "map image (one trim per flat colour) or a mesh's uv islands (source is a mesh name). It also reads ZenUV trims as "
+               "JSON (as Arcbrush copies it), a ZenUV trim preset .py (read and never run), or that JSON pasted as text=. Full-width rows "
+               "become tiling strips and the rest hotspot rectangles, all with a raised bevel profile to change with trimSheetEdit. "
                "Saves to file= (default beside the source, or the sheet folder for text) and makes it current. Returns the sheet "
                "summary.",
         .positionalDoc = "source file or mesh",
@@ -1322,7 +1322,7 @@ void registerCommands(ext::Context& ctx)
                   {"text", "t", AT::String, nullptr, "ZenUV trim JSON instead of a source, such as Arcbrush's copied trim data."},
                   {"width", "w", AT::Int, int64_t(2048), "Sheet width, px, for .rect and mesh sources.", {}, {}, 16.0, 16384.0},
                   {"height", "h", AT::Int, int64_t(2048), "Sheet height, px, for .rect and mesh sources.", {}, {}, 16.0, 16384.0},
-                  {"name", "n", AT::String, nullptr, "Sheet name; default T_<source name>."},
+                  {"name", "n", AT::String, nullptr, "Sheet name. Default is T_<source name>."},
                   {"pxPerM", "", AT::Float, 512.0, "Texels per metre.", {}, {}, 1.0}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1398,7 +1398,7 @@ void registerCommands(ext::Context& ctx)
         .positionalDoc = "sheet (default the current one)",
         .flags = {sheetFlag(),
                   {"format", "fmt", AT::String, "rect", "rect, svg, idmap or json.", {"rect", "svg", "idmap", "json"}},
-                  {"file", "f", AT::String, nullptr, "Output file; default beside the sheet."}},
+                  {"file", "f", AT::String, nullptr, "Output file. Default is beside the sheet."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const std::filesystem::path f = loadedPath(a, "trimSheetExport");
@@ -1421,10 +1421,10 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimApply",
-        .doc = "Map the selected faces (whole selected meshes in object mode) onto one trim: each island is split by angle, "
+        .doc = "Map the selected faces (whole selected meshes in object mode) onto one trim. Each island is split by angle, "
                "rectified, turned to suit the trim and fitted to it (stretched to a strip's height, or fitted inside a "
-               "rectangle). Along a strip, a run spans a whole number of sheet widths, so copies laid end to "
-               "end tile, and runs on round corners. Faces get the sheet's material and remember their trim (face int 'trim', index + 1). "
+               "rectangle). Along a strip, a run spans a whole number of sheet widths, so copies placed one after "
+               "another tile. Runs continue round corners. Faces get the sheet's material and remember their trim (face int 'trim', index + 1). "
                "Returns per mesh the islands placed.",
         .flags = [] {
             std::vector<FlagDef> f = {sheetFlag(),
@@ -1436,7 +1436,7 @@ void registerCommands(ext::Context& ctx)
                                       {"seed", "s", AT::Int, int64_t(0), "Offset along strips."},
                                       paletteFlag(),
                                       {"randomOffset", "ro", AT::Bool, false,
-                                       "Slide islands to a random place along tiling strips; off starts each run on the sheet's edge and spans whole sheets, so copies tile."}};
+                                       "Slide islands to a random place along tiling strips. Off starts each run on the sheet's edge and spans whole sheets, so copies tile."}};
             return f;
         }(),
         .run = [](const Args& a) -> json {
@@ -1481,11 +1481,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimAuto",
-        .doc = "Hotspot the selected faces (whole selected meshes in object mode) onto a trim sheet in one go: islands split by "
-               "angle and rectified, measured in world size from 3D, matched to the trim whose shape and size fit best (strips "
-               "for long islands, rectangles for panels, round trims for discs), then placed with seeded variation. Same seed, "
-               "same result; cycle=n takes the n-th best match. showError paints a colour set trimError (green good, yellow loose, "
-               "red poor or unmatched). Faces get the sheet's material and remember their trim. Returns per mesh: islands, "
+        .doc = "Hotspot the selected faces (whole selected meshes in object mode) onto a trim sheet in one go. Islands are split by "
+               "angle, rectified and measured in world size from 3D. Each is matched to the trim whose shape and size fit best (strips "
+               "for long islands, rectangles for panels, round trims for discs), then placed with seeded variation. The same seed "
+               "gives the same result. cycle=n takes the n-th best match. showError paints a colour set trimError (green good, yellow loose, "
+               "red poor or unmatched). Faces get the sheet's material and remember their trim. Returns per mesh islands, "
                "matched, poor, failed, and each island's trim and size error.",
         .flags = [] {
             std::vector<FlagDef> f = hotspotFlags();
@@ -1546,7 +1546,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimLive",
-        .doc = "Keep the selected meshes trimmed while they change: adds a trimHotspot modifier to each one's stack, which "
+        .doc = "Keep the selected meshes trimmed while they change. Adds a trimHotspot modifier to each one's stack. It "
                "hotspots the mesh under it onto the sheet whenever that mesh changes (a blockout edited, a generator's "
                "parameters, a modifier lower down) and when the sheet's layout is edited. Same matching and variation as "
                "trimAuto. Remove it, or apply the stack, to freeze the mapping. Returns {mesh: modifier}.",
@@ -1604,7 +1604,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "Move the selected faces' islands to the next trim up or down the sheet (Insomniac's shift UVs): strips step to the "
                "neighbouring strip, rectangles to the neighbouring rectangle, keeping how each island was turned. Faces must "
                "have been mapped by trimApply or trimAuto. Returns per mesh how many islands moved and where.",
-        .flags = {sheetFlag(), uvSetFlag(), {"steps", "n", AT::Int, int64_t(1), "Trims to move; negative goes up the sheet.", {}, {}, -64.0, 64.0}},
+        .flags = {sheetFlag(), uvSetFlag(), {"steps", "n", AT::Int, int64_t(1), "Trims to move. Negative goes up the sheet.", {}, {}, -64.0, 64.0}},
         .run = [](const Args& a) -> json {
             const std::filesystem::path f = loadedPath(a, "trimShift");
             const Sheet s = loadOr(f, "trimShift");
@@ -1618,7 +1618,7 @@ void registerCommands(ext::Context& ctx)
                 const std::vector<geo::Index> faces = facesOrAll(m, ids);
                 std::span<const int32_t> attr = std::as_const(m).faceAttrs().get<int32_t>(kFaceTrim);
                 if (attr.empty())
-                    throw CommandError("trimShift: these faces are not mapped to a trim; use trimApply or trimAuto first");
+                    throw CommandError("trimShift: these faces are not mapped to a trim. Use trimApply or trimAuto first");
                 std::map<int, std::vector<geo::Index>> byTrim;
                 for (geo::Index fc : faces)
                     if (attr[fc] > 0 && size_t(attr[fc]) <= s.trims.size())
@@ -1655,17 +1655,17 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimCheck",
-        .doc = "Check trim-mapped meshes against their sheets, island by island: texel density (px per metre) against the sheet's "
-               "or targetPxPerM, the trim each maps to and how far it runs outside it, orientation (quarter turns from world up, "
-               "skew, mirroring the trim doesn't allow), stretch, trims crossed (a sheet seam through the island), the mip its "
-               "trim stays clean to, the trim's smallest feature in screen px at distance= for a screenHeight= display "
-               "(readability), and neighbours showing the same trim at the same offset (repetition). Checks the selected meshes, "
+        .doc = "Check trim-mapped meshes against their sheets, island by island. It checks texel density (px per metre) against the "
+               "sheet's or targetPxPerM, the trim each maps to and how far it runs outside it, and stretch. It checks orientation "
+               "(quarter turns from world up, skew, mirroring the trim doesn't allow), trims crossed (a sheet seam through the island) "
+               "and the mip its trim stays clean to. Readability is the trim's smallest feature in screen px at distance= for a "
+               "screenHeight= display. Repetition is neighbours showing the same trim at the same offset. Checks the selected meshes, "
                "or every mesh mapped onto a sheet when none is selected. showIssues paints a colour set trimCheck on the selected "
                "meshes (red issues, green clean). Returns per mesh {sheet, islands, withIssues, ok, pxPerM {min, max}, issues "
-               "{kind: islands}, details} plus totals; details lists the islands with issues (all=True lists every one).",
+               "{kind: islands}, details} plus totals. details lists the islands with issues (all=True lists every one).",
         .flags = {sheetFlag(),
                   uvSetFlag(),
-                  {"targetPxPerM", "tpm", AT::Float, nullptr, "Texel density islands should have; the sheet's when not given.", {}, {}, 0.001},
+                  {"targetPxPerM", "tpm", AT::Float, nullptr, "Texel density islands should have. Default is the sheet's.", {}, {}, 0.001},
                   {"densityTolerance", "dt", AT::Float, 0.25, "Allowed density error in doublings (0.25 is about 19%).", {}, {}, 0.0, 4.0},
                   {"maxStretch", "ms", AT::Float, 0.1, "Allowed stretch: larger uv scale over smaller, minus one.", {}, {}, 0.0, 10.0},
                   {"maxSkew", "mk", AT::Float, 3.0, "Allowed skew off a quarter turn, degrees.", {}, {}, 0.0, 45.0},
@@ -1702,7 +1702,7 @@ void registerCommands(ext::Context& ctx)
                     if (Node* n = g.node(id); n && n->type().isA("mesh") && !sheetOf(*n).empty())
                         targets.push_back(id);
             if (targets.empty())
-                throw CommandError("trimCheck: no meshes mapped onto a trim sheet; select some or map them with trimApply or trimAuto");
+                throw CommandError("trimCheck: no meshes mapped onto a trim sheet. Select some or map them with trimApply or trimAuto");
 
             std::map<std::filesystem::path, Sheet> sheets;
             auto sheetFor = [&](const Node& n) -> std::pair<std::filesystem::path, const Sheet*> {
@@ -1726,7 +1726,7 @@ void registerCommands(ext::Context& ctx)
                 const auto [f, sheet] = sheetFor(n);
                 if (!sheet)
                 {
-                    meshes[n.path()] = {{"error", "no trim sheet; map it or give sheet="}};
+                    meshes[n.path()] = {{"error", "no trim sheet. Map it or give sheet="}};
                     continue;
                 }
                 CheckOptions mo = o;
@@ -1766,9 +1766,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimEdges",
-        .doc = "Trim the selected edges with a bevel strip: each edge gets a one-segment chamfer of width= cm, the chamfer faces are "
-               "hotspotted onto the sheet's edge-tagged trims (long side along U, so the bevel's crest runs along the chamfer), and "
-               "the meshes get face-weighted normals so their big faces stay flat. Returns the bevel, the trim result and the "
+        .doc = "Trim the selected edges with a bevel strip. Each edge gets a one-segment chamfer of width= cm. The chamfer faces are "
+               "hotspotted onto the sheet's edge-tagged trims (long side along U, so the bevel's crest runs along the chamfer). "
+               "The meshes get face-weighted normals so their big faces stay flat. Returns the bevel, the trim result and the "
                "chamfer faces.",
         .flags = {sheetFlag(),
                   uvSetFlag(),
@@ -1800,8 +1800,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetTest",
-        .doc = "Put a test blockout in the scene, <name>_Test, and auto trim it onto the sheet: a wall with a skirting, a beam, steps, a "
-               "pillar and a slab, sized like a real level, so you see how the sheet reads before mapping your own meshes. Replaces "
+        .doc = "Put a test blockout in the scene, <name>_Test, and auto trim it onto the sheet. It has a wall with a skirting, a beam, steps, a "
+               "pillar and a slab. They are sized like a real level. Use it to see how the sheet reads before mapping your own meshes. Replaces "
                "an earlier one. Returns trimAuto's result.",
         .positionalDoc = "sheet (default the current one)",
         .flags = {sheetFlag(), {"seed", "s", AT::Int, int64_t(0), "Variation seed for the auto trim."}},
@@ -1821,15 +1821,15 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimAlongCurve",
-        .doc = "Lay a trim along curves: a strip of quads following each curve, width= cm across, on a tiling trim that repeats along U "
-               "at the sheet's density (so it never stretches; loops repeat it a whole number of times), with head and tail caps from "
+        .doc = "Lay a trim along curves as a strip of quads following each curve. It is width= cm across on a tiling trim that repeats along U "
+               "at the sheet's density, so it never stretches. Loops repeat it a whole number of times. Head and tail caps come from "
                "the sheet's cap-tagged trim. Flat strips lie on the ground (kerbs, floor edging, road lines), wall strips stand up "
                "(skirting, cornices, trim bands). Makes <curve>_Trim meshes with the sheet's material. Returns [{curve, mesh, trim, "
                "cap, length}].",
         .positionalDoc = "curves (default the selected ones)",
         .flags = {sheetFlag(),
-                  {"trim", "t", AT::Any, nullptr, "Trim index, name or tag; the strip whose world height is closest to width= when not given."},
-                  {"width", "w", AT::Float, nullptr, "Strip width, cm; the trim's world height when not given.", {}, {}, 0.01},
+                  {"trim", "t", AT::Any, nullptr, "Trim index, name or tag. Default is the strip whose world height is closest to width=."},
+                  {"width", "w", AT::Float, nullptr, "Strip width, cm. Default is the trim's world height.", {}, {}, 0.01},
                   {"orient", "o", AT::String, "flat", "flat (lies on the ground) or wall (stands up).", {"flat", "wall"}},
                   {"offset", "of", AT::Float, 0.0, "Lift along the strip's normal, cm."},
                   {"caps", "cp", AT::Bool, true, "Cap the ends with the sheet's cap-tagged trim when it has one."},
@@ -1908,12 +1908,12 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimDecal",
-        .doc = "Trim decals over the selected edges: a strip wrapping each run of edges, half its width on each face beside them, "
-               "floating offset= cm off the surface and mapped onto an edge trim with its crest on the edge, as <mesh>_Decal with "
-               "the sheet's material. cut=True carves it into the mesh instead (Trim Cut): a groove depth= cm deep whose floor and "
-               "walls carry the trim. Returns [{mesh, decal or cut, chains, trim}].",
+        .doc = "Make trim decals over the selected edges. A strip wraps each run of edges, half its width on each face beside them, "
+               "floating offset= cm off the surface. It is mapped onto an edge trim with its crest on the edge, as <mesh>_Decal with "
+               "the sheet's material. cut=True carves it into the mesh instead (Trim Cut). It cuts a groove depth= cm deep and maps "
+               "its floor and walls onto the trim. Returns [{mesh, decal or cut, chains, trim}].",
         .flags = {sheetFlag(),
-                  {"trim", "t", AT::Any, nullptr, "Trim index, name or tag; the edge-tagged strip closest to width= when not given."},
+                  {"trim", "t", AT::Any, nullptr, "Trim index, name or tag. Default is the edge-tagged strip closest to width=."},
                   {"width", "w", AT::Float, 2.0, "Strip width across the edge, cm.", {}, {}, 0.01},
                   {"offset", "of", AT::Float, 0.05, "Float off the surface, cm, so the decal doesn't fight it.", {}, {}, 0.0},
                   {"cut", "c", AT::Bool, false, "Carve the strip into the mesh as a groove instead of floating it."},
@@ -1982,17 +1982,17 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "trimSheetTexture",
         .doc = "Texture a trim sheet with a smart material. The sheet's bake becomes the mesh maps of its texture set TS_<name>, so "
-               "edge wear, cavity dirt and chips land on the bevels, and the set paints M_<name> live on every mesh using the sheet. "
+               "edge wear, cavity dirt and chips go on the bevels. The set paints M_<name> live, for every mesh using the sheet. "
                "The first call makes the set with a Sheet Bake layer (the baked normal and AO) and bakes the sheet if it has no "
-               "textures; each call adds the smart material on top, kept to trims= (indices, names or tags) by Trim Mask masks when "
-               "given. palette= textures that palette's own set TS_<name>_<palette> (painting M_<name>_<palette>) over the same bake. "
+               "textures. Each call adds the smart material on top. With trims= (indices, names or tags), Trim Mask masks limit it to "
+               "those trims. palette= textures that palette's own set TS_<name>_<palette> (painting M_<name>_<palette>) over the same bake. "
                "Returns {set, project, layer, material, palette, trims, maps}.",
         .positionalDoc = "sheet (default the current one)",
         .flags = {sheetFlag(),
-                  {"palette", "pal", AT::String, nullptr, "Palette to texture (trimPaletteList); the sheet's default palette when not given."},
-                  {"material", "m", AT::String, nullptr, "Smart material name or .lilasmart; the palette's (else the sheet's) own when not given."},
+                  {"palette", "pal", AT::String, nullptr, "Palette to texture (trimPaletteList). Default is the sheet's default palette."},
+                  {"material", "m", AT::String, nullptr, "Smart material name or .lilasmart. Default is the palette's own, else the sheet's."},
                   {"trims", "t", AT::Any, nullptr, "Only on these trims: an index, name or tag, or a list of them."},
-                  {"name", "n", AT::String, nullptr, "Layer name; the smart material's when not given."},
+                  {"name", "n", AT::String, nullptr, "Layer name. Default is the smart material's."},
                   {"replace", "r", AT::Bool, false, "First remove every layer but Sheet Bake, so the sheet starts over."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -2068,11 +2068,11 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "trimSheetPaint",
         .doc = "Get a trim sheet ready to paint by hand: its texture set (as trimSheetTexture makes it) and a flat <name>_Sheet plane "
-               "with the sheet's material, selected, for the texture paint tool or the UV editor. Strokes land on the sheet's shared "
+               "with the sheet's material, selected, for the texture paint tool or the UV editor. Strokes paint the sheet's shared "
                "texels, so every mesh using the sheet shows them. palette= paints that palette's set on a <name>_<palette>_Sheet "
                "plane. Returns {set, plane}.",
         .positionalDoc = "sheet (default the current one)",
-        .flags = {sheetFlag(), {"palette", "pal", AT::String, nullptr, "Palette to paint; the default palette when not given."}},
+        .flags = {sheetFlag(), {"palette", "pal", AT::String, nullptr, "Palette to paint. Uses the default palette when not given."}},
         .run = [](const Args& a) -> json {
             const std::filesystem::path f = loadedPath(a, "trimSheetPaint");
             const Sheet s = loadOr(f, "trimSheetPaint");
@@ -2115,16 +2115,16 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimPaletteAdd",
-        .doc = "Add a palette to a trim sheet: another material family on the same layout and baked maps, e.g. rusted iron and "
-               "painted steel on one industrial sheet, or sandstone and basalt on one stone sheet. It gets the Lila material "
-               "M_<sheet>_<name>; texture it with trimSheetTexture(palette=...), map faces to it with palette= on trimApply, "
-               "trimAuto or trimPaletteAssign, and trimSheetSend makes MI_<sheet>_<name> for it in Unreal. scalars, vectors and "
+        .doc = "Add a palette to a trim sheet. A palette is another material family on the same layout and baked maps, e.g. rusted "
+               "iron and painted steel on one industrial sheet, or sandstone and basalt on one stone sheet. It gets the Lila material "
+               "M_<sheet>_<name>. Texture it with trimSheetTexture(palette=...) and map faces to it with palette= on trimApply, "
+               "trimAuto or trimPaletteAssign. trimSheetSend makes MI_<sheet>_<name> for it in Unreal. scalars, vectors and "
                "switches are MF_LilaTrim parameters for that instance (Tint, EdgeTint, BaseRoughness, Metallic, EdgeWear, "
                "UseDetail...). Returns the palette list.",
         .positionalDoc = "palette name",
         .flags = {sheetFlag(),
                   {"name", "n", AT::String, nullptr, "Palette name: letters, digits and underscores."},
-                  {"material", "m", AT::String, nullptr, "Smart material its texture set starts from; the sheet's when not given."},
+                  {"material", "m", AT::String, nullptr, "Smart material its texture set starts from. Default is the sheet's."},
                   {"copyFrom", "cf", AT::String, nullptr, "Palette whose material and parameters to start from (Default is the sheet's)."},
                   {"scalars", "", AT::Any, nullptr, "{parameter: number} for its Unreal instance."},
                   {"vectors", "", AT::Any, nullptr, "{parameter: [r, g, b]} for its Unreal instance."},
@@ -2205,8 +2205,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimPaletteRemove",
-        .doc = "Remove a palette from a trim sheet. Its Lila material and texture set stay in the scene; meshes with faces still on "
-               "it are listed in stillUsedBy, to move with trimPaletteAssign(palette='Default', fromPalette=...). Returns {palettes, "
+        .doc = "Remove a palette from a trim sheet. Its Lila material and texture set stay in the scene. Meshes with faces still on "
+               "it are listed in stillUsedBy. Move them with trimPaletteAssign(palette='Default', fromPalette=...). Returns {palettes, "
                "stillUsedBy}.",
         .positionalDoc = "palette name",
         .flags = {sheetFlag(), {"name", "n", AT::String, nullptr, "Palette to remove."}},
@@ -2275,18 +2275,18 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimSheetSend",
-        .doc = "Send a trim sheet to Unreal, in any order with its meshes: the meshes using the sheet are mapped (new ones under "
-               "<folder>/<name>/Meshes/SM_<mesh>) and sent first, the baked textures go to <folder>/<name>/Textures, the trim master "
-               "M_LilaTrim is generated (or rebuilt with regenerateMaster), each palette becomes an instance (MI_<name> for the "
-               "default, MI_<name>_<palette> for the others) with the shared maps plus that palette's painted maps and parameters, "
-               "and every mesh gets its palettes' instances on the matching slots. meshes='mapped' sends no meshes and fails "
+        .doc = "Send a trim sheet to Unreal, in any order with its meshes. The meshes using the sheet are mapped (new ones under "
+               "<folder>/<name>/Meshes/SM_<mesh>) and sent first. The baked textures go to <folder>/<name>/Textures, and the trim master "
+               "M_LilaTrim is generated (or rebuilt with regenerateMaster). Each palette becomes an instance (MI_<name> for the "
+               "default, MI_<name>_<palette> for the others) with the shared maps plus that palette's painted maps and parameters. "
+               "Every mesh gets its palettes' instances on the matching slots. meshes='mapped' sends no meshes and fails "
                "listing the ones Unreal doesn't have. Returns {instances, assigned, meshes: {sent, newlyMapped}, missing, "
-               "textures, materials, errors}; wait=False queues it; dryRun=True returns the plan without connecting.",
+               "textures, materials, errors}. wait=False queues it. dryRun=True returns the plan without connecting.",
         .positionalDoc = "sheet (default the current one)",
         .flags = {sheetFlag(),
-                  {"folder", "f", AT::String, "/Game/Lila/Trims", "Content folder; the sheet's assets go in <folder>/<name>."},
+                  {"folder", "f", AT::String, "/Game/Lila/Trims", "Content folder. The sheet's assets go in <folder>/<name>."},
                   {"regenerateMaster", "", AT::Bool, false, "Rebuild M_LilaTrim's graph from this version of Lila, discarding edits to it."},
-                  {"meshes", "me", AT::String, "send", "send: map and send the sheet's meshes first; mapped: only assign to meshes already in Unreal.",
+                  {"meshes", "me", AT::String, "send", "send: map and send the sheet's meshes first. mapped: only assign to meshes already in Unreal.",
                    {"send", "mapped"}},
                   {"wait", "w", AT::Bool, true, "Block until Unreal has imported everything."},
                   {"dryRun", "", AT::Bool, false, "Return the plan (textures, instances, meshes) without connecting to Unreal."}},
@@ -2298,7 +2298,7 @@ void registerCommands(ext::Context& ctx)
             const Sheet s = loadOr(f, "trimSheetSend");
             std::ifstream rec(bakeRecord(s, f));
             if (!rec)
-                throw CommandError("trimSheetSend: " + s.name + " is not baked yet; run trimSheetBake");
+                throw CommandError("trimSheetSend: " + s.name + " is not baked yet. Run trimSheetBake");
             json baked;
             rec >> baked;
             const bool dryRun = a.get<bool>("dryRun", false);
@@ -2354,7 +2354,7 @@ void registerCommands(ext::Context& ctx)
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("trimMaterials")) == features.end())
-                throw CommandError("trimSheetSend: the LilaLink plugin in this editor is too old for trim sheets; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("trimSheetSend: the LilaLink plugin in this editor is too old for trim sheets. Update it with File > Install LilaLink in Project...");
             if (meshMode == "send")
             {
                 for (const json& m : toMap)
@@ -2425,11 +2425,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimDecalCreate",
-        .doc = "Make a unique decal for what trims can't carry: an inscription, a key border, damage, or relief from your own meshes "
-               "(high=), baked at its true size into normal, AO and height maps plus an opacity mask (where the relief stands off "
-               "the flat surround, faded at the edges) and a base colour. The decal is a .lilatrim holding one trim (decal: true), "
-               "so trimSheetEdit, trimSheetBake, trimSheetTexture and trimSheetPaint work on it: texture it with a smart material or "
-               "paint it by hand. Place it with trimDecalPlace; trimDecalSend makes Unreal deferred decals of the placements. "
+        .doc = "Make a unique decal for detail trims can't show, such as an inscription, a key border, damage or relief from your "
+               "meshes (high=). It is baked at its true size into normal, AO and height maps plus an opacity mask (where the relief "
+               "stands off the flat surround, faded at the edges) and a base colour. The decal is a .lilatrim with one trim (decal: true), "
+               "so trimSheetEdit, trimSheetBake, trimSheetTexture and trimSheetPaint work on it. Texture it with a smart material or "
+               "paint it by hand. Place it with trimDecalPlace. trimDecalSend makes Unreal deferred decals of the placements. "
                "Returns the decal's summary and its bake.",
         .positionalDoc = "decal name",
         .flags = {{"name", "n", AT::String, nullptr, "Decal name: letters, digits and underscores."},
@@ -2438,11 +2438,11 @@ void registerCommands(ext::Context& ctx)
                   {"style", "st", AT::String, nullptr, "A profile style instead of the kind's (glyphs, meander, chipped, fluting...)."},
                   {"width", "w", AT::Float, 200.0, "World width, cm.", {}, {}, 0.1},
                   {"height", "h", AT::Float, 50.0, "World height, cm.", {}, {}, 0.1},
-                  {"resolution", "r", AT::Int, int64_t(1024), "Texture width, px; the height follows the aspect.", {}, {}, 16.0, 8192.0},
-                  {"depth", "d", AT::Float, nullptr, "Relief depth, cm; the kind's when not given.", {}, {}, 0.001},
+                  {"resolution", "r", AT::Int, int64_t(1024), "Texture width, px. The height follows the aspect.", {}, {}, 16.0, 8192.0},
+                  {"depth", "d", AT::Float, nullptr, "Relief depth, cm. Default is the kind's.", {}, {}, 0.001},
                   {"seed", "s", AT::Int, int64_t(0), "Pattern seed: other glyphs, other damage."},
-                  {"high", "hi", AT::List, nullptr, "Scene meshes baked as the decal's relief, laid on it as trimSheetGenerate shows a sheet."},
-                  {"file", "f", AT::String, nullptr, "Where to save; default <workspace>/TrimSheets/Decals/<name>.lilatrim."},
+                  {"high", "hi", AT::List, nullptr, "Scene meshes baked as the decal's relief. Place them on it as trimSheetGenerate shows a sheet."},
+                  {"file", "f", AT::String, nullptr, "Where to save. Default is <workspace>/TrimSheets/Decals/<name>.lilatrim."},
                   {"overwrite", "", AT::Bool, false, "Replace an existing decal file."},
                   {"bake", "b", AT::Bool, true, "Bake it now."},
                   {"backend", "", AT::String, "auto", "Bake backend: auto, gpu or cpu.", {"auto", "gpu", "cpu"}}},
@@ -2462,7 +2462,7 @@ void registerCommands(ext::Context& ctx)
             if (f.extension().empty())
                 f += kExtension;
             if (std::filesystem::exists(f) && !a.get<bool>("overwrite", false))
-                throw CommandError("trimDecalCreate: " + f.generic_string() + " exists; edit it with trimSheetEdit or pass overwrite=True");
+                throw CommandError("trimDecalCreate: " + f.generic_string() + " exists. Edit it with trimSheetEdit or pass overwrite=True");
 
             Sheet s;
             s.decal = true;
@@ -2520,15 +2520,15 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimDecalPlace",
-        .doc = "Place a unique decal (trimDecalCreate) in the scene: a quad of the decal's world size centred at position, facing "
-               "normal with its top toward up, floating offset cm off the surface, with the decal's translucent material so it "
-               "previews in the viewport. Move, turn and scale it like any mesh; trimDecalSend sends it to Unreal as a deferred "
+        .doc = "Place a unique decal (trimDecalCreate) in the scene. It is a quad of the decal's world size centred at position, facing "
+               "normal with its top toward up, floating offset cm off the surface. It has the decal's translucent material so it "
+               "previews in the viewport. Move, turn and scale it like any mesh. trimDecalSend sends it to Unreal as a deferred "
                "decal projecting depth cm into the surface. Returns the node.",
         .positionalDoc = "decal file or name",
         .flags = {{"decal", "dc", AT::String, nullptr, "The decal's .lilatrim, or its name under <workspace>/TrimSheets/Decals."},
-                  {"position", "p", AT::List, nullptr, "Centre, cm; the origin when not given."},
+                  {"position", "p", AT::List, nullptr, "Centre, cm. Default is the origin."},
                   {"normal", "nm", AT::List, nullptr, "The way it faces; +Y (a floor) when not given."},
-                  {"up", "u", AT::List, nullptr, "The way its top points; world up, or -Z for a floor, when not given."},
+                  {"up", "u", AT::List, nullptr, "The way its top points. Default is world up, or -Z for a floor."},
                   {"depth", "d", AT::Float, 20.0, "How far the Unreal decal projects into the surface, cm.", {}, {}, 0.1},
                   {"offset", "of", AT::Float, 0.05, "Lift off the surface in Lila's viewport, cm.", {}, {}, 0.0},
                   {"name", "n", AT::String, nullptr, "Node name; DC_<decal> when not given."}},
@@ -2536,7 +2536,7 @@ void registerCommands(ext::Context& ctx)
             const std::filesystem::path f = decalPath(a, "trimDecalPlace");
             const Sheet s = loadOr(f, "trimDecalPlace");
             if (!s.decal)
-                throw CommandError("trimDecalPlace: " + f.generic_string() + " is a trim sheet, not a decal; make one with trimDecalCreate");
+                throw CommandError("trimDecalPlace: " + f.generic_string() + " is a trim sheet, not a decal. Make one with trimDecalCreate");
             auto vec3 = [&](const char* flag, glm::dvec3 fallback) {
                 if (!a.has(flag))
                     return fallback;
@@ -2583,13 +2583,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "trimDecalSend",
-        .doc = "Send placed unique decals to Unreal as deferred decals: each decal's maps (its painted texture set's base colour "
-               "and normal when it has one, else the baked ones, and its opacity mask) go to <folder>/Textures, the decal "
-               "master M_LilaDecal on MF_LilaDecal is generated (or rebuilt with regenerateMaster), each decal gets an instance "
-               "MI_<decal>Decal, and each placement becomes a decal actor at the quad's place, size and facing, projecting its "
+        .doc = "Send placed unique decals to Unreal as deferred decals. Each decal's maps (its painted texture set's base colour "
+               "and normal when it has one, else the baked ones, and its opacity mask) go to <folder>/Textures. The decal "
+               "master M_LilaDecal on MF_LilaDecal is generated (or rebuilt with regenerateMaster). Each decal gets an instance "
+               "MI_<decal>Decal. Each placement becomes a decal actor at the quad's place, size and facing that projects its "
                "decalDepth into the surface. Sending again moves the same actors. Mesh decals (meshes whose trimDecalMesh names a "
                "sheet, such as Weathering's edge decal strips) are sent as static meshes (<folder>/Meshes/SM_<mesh> unless already "
-               "mapped) with the sheet's instance on their slot, rendering as Unreal mesh decals. Returns what Unreal made; "
+               "mapped) with the sheet's instance on their slot, rendering as Unreal mesh decals. Returns what Unreal made. "
                "dryRun=True returns the plan without connecting.",
         .positionalDoc = "decal nodes or mesh decals (default every placed decal and mesh decal)",
         .flags = {{"folder", "f", AT::String, "/Game/Lila/Decals", "Content folder for the textures and instances."},
@@ -2615,7 +2615,7 @@ void registerCommands(ext::Context& ctx)
                     if (Node* n = g.node(id); n && n->type().isA("mesh") && (!decalOf(*n).empty() || !meshDecalOf(*n).empty()))
                         nodes.push_back(id);
             if (nodes.empty())
-                throw CommandError("trimDecalSend: no decals placed; use trimDecalPlace");
+                throw CommandError("trimDecalSend: no decals placed. Use trimDecalPlace");
 
             const std::string root = a.get<std::string>("folder", "/Game/Lila/Decals");
             json textures = json::array(), decals = json::array(), meshDecals = json::array(), toMap = json::array();
@@ -2636,7 +2636,7 @@ void registerCommands(ext::Context& ctx)
                 {
                     std::ifstream rec(bakeRecord(s, f));
                     if (!rec)
-                        throw CommandError("trimDecalSend: " + s.name + " is not baked yet; run trimSheetBake(sheet=...)");
+                        throw CommandError("trimDecalSend: " + s.name + " is not baked yet. Run trimSheetBake(sheet=...)");
                     json baked;
                     rec >> baked;
                     auto asset = [&](const json& o) {
@@ -2722,11 +2722,11 @@ void registerCommands(ext::Context& ctx)
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("trimDecals")) == features.end())
-                throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for decals; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for decals. Update it with File > Install LilaLink in Project...");
             if (!meshDecals.empty())
             {
                 if (std::ranges::find(features, json("meshDecals")) == features.end())
-                    throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for mesh decals; rebuild it from Lila's ue/LilaLink");
+                    throw CommandError("trimDecalSend: the LilaLink plugin in this editor is too old for mesh decals. Update it with File > Install LilaLink in Project...");
                 for (const json& m : toMap)
                     ops::execute("unrealMap", {{"args", {m["node"]}}, {"contentPath", m["contentPath"]}, {"kind", "static"}});
                 // Queued on the link's worker ahead of the decal job, so the meshes exist when their slots are set.

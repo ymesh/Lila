@@ -1,0 +1,14 @@
+{
+    "id": "Plume",
+    "name": "Plume",
+    "version": "1.0.0",
+    "vendor": "Lila",
+    "description": "Smoke, fire and explosions simulated in the viewport, on the GPU or CPU: emitters, colliders and forces in a domain, VDB sequences and flipbooks out, and to Unreal through LilaLink.",
+    "sdk": "1.0",
+    "entry": {
+        "windows": "Plume.dll",
+        "linux": "Plume.so",
+        "macos": "Plume.dylib"
+    },
+    "enabledByDefault": true
+}

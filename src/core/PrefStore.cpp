@@ -1,5 +1,7 @@
 #include "core/PrefStore.h"
+#include "core/Aliases.h"
 
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/MainQueue.h"
 #include "core/Paths.h"
@@ -281,9 +283,9 @@ struct PrefStore::Impl
         return true;
     }
 
-    void notify(const std::string& file)
+    void notify(const std::string& file, std::string key = {})
     {
-        mainq::post("prefs change listeners", [this, file] {
+        mainq::post("prefs change listeners", [this, file, key = std::move(key)] {
             std::map<int, ChangeFn> copy;
             {
                 std::scoped_lock lock(mutex);
@@ -291,6 +293,8 @@ struct PrefStore::Impl
             }
             for (auto& [id, fn] : copy)
                 fn(file);
+            if (events::hasSubscribers(events::Event::PrefChanged))
+                events::send({.type = events::Event::PrefChanged, .name = file, .key = key});
         });
     }
 
@@ -503,6 +507,15 @@ json PrefStore::value(std::string_view file, std::string_view key, const json& f
     if (auto it = m->memo.find(memoKey); it != m->memo.end())
         return it->second.is_discarded() ? fallback : it->second;
     json found = valueUncached(file, key);
+    // A renamed pref: the user's value may still be stored under its old key.
+    if (found.is_discarded())
+        for (const std::string& old : aliases::oldNamesOf("pref", std::string(file) + ":" + std::string(key)))
+            if (const size_t colon = old.find(':'); colon != std::string::npos)
+            {
+                found = valueUncached(std::string_view(old).substr(0, colon), std::string_view(old).substr(colon + 1));
+                if (!found.is_discarded())
+                    break;
+            }
     auto& slot = m->memo[std::move(memoKey)];
     slot = std::move(found);
     return slot.is_discarded() ? fallback : slot;
@@ -715,7 +728,7 @@ void PrefStore::set(std::string_view file, std::string_view key, json value, Pre
         d.dirtyAt = Clock::now();
     }
     m->cv.notify_all();
-    m->notify(std::string(file));
+    m->notify(std::string(file), std::string(key));
 }
 
 void PrefStore::remove(std::string_view file, std::string_view key, PrefScope scope)
@@ -733,7 +746,7 @@ void PrefStore::remove(std::string_view file, std::string_view key, PrefScope sc
         d.dirtyAt = Clock::now();
     }
     m->cv.notify_all();
-    m->notify(std::string(file));
+    m->notify(std::string(file), std::string(key));
 }
 
 json PrefStore::userDoc(std::string_view file) const

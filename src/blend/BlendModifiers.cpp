@@ -5,6 +5,7 @@
 #include "geo/Mesh.h"
 #include "ops/Command.h"
 #include "scene/MeshNodes.h"
+#include "scene/Modifiers.h"
 #include "vcs/Process.h"
 
 #include <algorithm>
@@ -287,7 +288,6 @@ void Importer::buildModifiers()
         if (!opts.modifiers)
             continue;
 
-        const std::string meshPath = g.node(job.mesh)->path();
         const auto base = g.node(job.mesh) ? g.storedValue({job.mesh, scene::MeshNode::kInMesh, -1}) : scene::PlugValue();
         const geo::Mesh* baseMesh = nullptr;
         if (const auto* mp = std::get_if<scene::MeshPtr>(&base))
@@ -309,9 +309,8 @@ void Importer::buildModifiers()
             {
                 try
                 {
-                    const json made = ops::execute("addModifier", {{"args", {meshPath}}, {"kind", kind}, {"params", params}});
-                    if (made.is_string())
-                        r.modifiers.push_back(made.get<std::string>());
+                    const NodeId made = scene::modifiers::add(g, job.mesh, kind, params);
+                    r.modifiers.push_back(g.node(made)->path());
                 }
                 catch (const std::exception& e)
                 {
@@ -341,7 +340,7 @@ void Importer::evaluateWithBlender()
     const fs::path blender = findBlender(opts.blenderPath);
     if (blender.empty())
     {
-        r.warnings.push_back("Evaluate with Blender: no Blender found; set blenderPath");
+        r.warnings.push_back("Evaluate with Blender: no Blender found. Set blenderPath");
         return;
     }
     std::error_code ec;

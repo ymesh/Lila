@@ -49,7 +49,7 @@ std::vector<AttrDef> stripUvAttrs(const StripUv& d, bool caps, const std::string
                    .enumNames = {"around", "along"},
                    .doc = "around: U around the profile, V along the path. along: U along the path, V around it (a trim strip)."};
     layout.category = category;
-    std::vector<AttrDef> out = {layout, uvRangeAttr("texelDensity", d.perCm, "UV units per cm along the path; 0 fits each part to the rectangle.", category)};
+    std::vector<AttrDef> out = {layout, uvRangeAttr("texelDensity", d.perCm, "UV units per cm along the path. 0 fits each part to the rectangle.", category)};
     out.back().minValue = 0.0;
     for (AttrDef& a : uvRectAttrs("", d.rect, "the swept surface's UVs", category))
         out.push_back(std::move(a));

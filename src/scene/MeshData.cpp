@@ -5,6 +5,7 @@
 #include "core/UninitVector.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
+#include "scene/HudStats.h"
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -157,6 +158,28 @@ geo::AttrType typeFromName(const std::string& s)
 }
 } // namespace
 
+namespace
+{
+/** Bounds and counts, read without the arrays: paging culls and sizes a mesh still on disk by them. */
+void addSummary(const geo::Mesh& mesh, json& out)
+{
+    if (const geo::Bounds b = mesh.bounds(); b.valid())
+        out["bounds"] = {b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z};
+    size_t tris = 0;
+    for (geo::Index f = 0; f < mesh.faceCapacity(); ++f)
+        if (mesh.faceValid(f))
+            tris += size_t(std::max<geo::Index>(mesh.faceSize(f), 2) - 2);
+    out["counts"] = {size_t(mesh.numFaces()), size_t(mesh.numPoints()), size_t(mesh.numEdges()), tris};
+    // UVs per set, as the HUD counts them (corners at a point sharing a UV count once).
+    json uvs = json::object();
+    for (size_t i = 0; i < mesh.cornerAttrs().layerCount(); ++i)
+        if (const geo::Attribute& a = mesh.cornerAttrs().layer(i); a.type() == geo::AttrType::Float2)
+            uvs[a.name()] = hud::countUvs(mesh, a.name());
+    if (!uvs.empty())
+        out["uvCounts"] = std::move(uvs);
+}
+} // namespace
+
 json meshToJson(const geo::Mesh& mesh)
 {
     LILA_ZONE();
@@ -219,6 +242,7 @@ json meshToJson(const geo::Mesh& mesh)
         out["materials"] = mesh.materialNames();
     if (const geo::ColorSetInfo& cs = mesh.colorSetInfo(); !cs.current.empty() || !cs.half.empty())
         out["colorSets"] = {{"current", cs.current}, {"half", cs.half}};
+    addSummary(mesh, out);
     return out;
 }
 
@@ -431,6 +455,7 @@ json meshToJsonPacked(const geo::Mesh& mesh)
         out["materials"] = mesh.materialNames();
     if (const geo::ColorSetInfo& cs = mesh.colorSetInfo(); !cs.current.empty() || !cs.half.empty())
         out["colorSets"] = {{"current", cs.current}, {"half", cs.half}};
+    addSummary(mesh, out);
     return out;
 }
 

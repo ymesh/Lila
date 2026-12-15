@@ -196,7 +196,7 @@ ChordCaptureDialog::ChordCaptureDialog(json target, std::string context, QWidget
     mMode->addItem("Key + Right Click", int(hotkeys::Slot::Rmb));
     mMode->setToolTip("Press runs on key down (on key up instead when the key also has a hold or a click).\n"
                       "Hold runs after holding past the hold delay. Release runs on key up.\n"
-                      "Key + Click runs when that mouse button goes down while the key is held; the key's own\n"
+                      "Key + Click runs when that mouse button goes down while the key is held. The key's own\n"
                       "press and release then don't run.");
     mMode->setCurrentIndex(std::max(0, mMode->findData(int(slot))));
     form->addRow("Mode", mMode);

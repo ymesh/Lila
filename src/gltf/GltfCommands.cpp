@@ -68,31 +68,32 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "importGltf",
-        .doc = "Import a glTF 2.0 file (.gltf with its .bin and images, embedded data URIs, or binary .glb): the default scene's nodes as "
-               "transforms, joints, meshes and cameras, converted from glTF's Y-up metres to the scene's axes and cm.\n\n"
-               "Each mesh becomes one Lila mesh, its primitives becoming material slots, with normals (hard edges where they split), "
-               "tangents, every UV set (flipped to Lila's V-up) and every vertex color set; vertices split for seams weld back into "
-               "points. Skins become skinClusters on joints with every JOINTS_n/WEIGHTS_n influence and the inverse bind matrices; a "
+        .doc = "Import a glTF 2.0 file (.gltf with its .bin and images, embedded data URIs, or binary .glb). The default scene's nodes come "
+               "in as transforms, joints, meshes and cameras. Units and axes convert from glTF's Y-up metres to the scene's axes and cm.\n\n"
+               "Each mesh becomes one Lila mesh and its primitives become material slots. It has normals (hard edges where they split), "
+               "tangents, every UV set (flipped to Lila's V-up) and every vertex color set. Vertices split for seams weld back into "
+               "points. Skins become skinClusters on joints with every JOINTS_n/WEIGHTS_n influence and the inverse bind matrices. A "
                "joint's rest rotation goes into its jointOrient. Morph targets become a morph with their names and default weights. "
-               "Animation channels become curves: LINEAR and STEP keys exactly, CUBICSPLINE with its tangents (rotations sampled every "
-               "frame); with several animations each becomes a take, the first active. Cameras keep their field of view and clipping.\n\n"
-               "Materials become material nodes: base color and alpha mode, metallic and roughness (packed into an ORM map, written "
-               "as a new image when the file's layout differs), occlusion, emissive with KHR_materials_emissive_strength, normal map "
-               "(kept OpenGL style), double sided, KHR_materials_ior/specular as specular, KHR_texture_transform baked into the UVs, "
-               "KHR_materials_unlit as the unlit shading model, and each texture's sampler as its map's wrap and filter. Embedded "
+               "Animation channels become curves. LINEAR and STEP keys come in exactly, CUBICSPLINE with its tangents (rotations sampled "
+               "every frame). With several animations each becomes a take, the first active. Cameras keep their field of view and clipping.\n\n"
+               "Materials become material nodes with base color, alpha mode, metallic and roughness. The last two are packed into an ORM "
+               "map, written as a new image when the file's layout differs. Occlusion, emissive with KHR_materials_emissive_strength, "
+               "normal map (kept OpenGL style) and double sided come in too. KHR_materials_ior/specular becomes specular, "
+               "KHR_texture_transform is baked into the UVs and KHR_materials_unlit becomes the unlit shading model. "
+               "Each texture's sampler becomes its map's wrap and filter. Embedded "
                "and converted images are written to textureDir. "
                "KHR_mesh_quantization, sparse accessors, EXT_meshopt_compression and KHR_draco_mesh_compression are decoded (a Draco "
                "primitive that fails to decode falls back to its uncompressed data when the file has it). KHR_lights_punctual "
                "lights come in as lights, intensity in candela or lux.\n\n"
-               "Returns the new node names, or with report=True a dict of nodes, roots, joints, skinClusters, cameras, lights, morphs, "
-               "materials, images, takes, take, fps, start, end, curves, skipped, warnings and errors.",
+               "Returns the new node names. With report=True it returns a dict with nodes, roots, joints, skinClusters, cameras, lights, "
+               "morphs, materials, images, takes, take, fps, start, end, curves, skipped, warnings and errors.",
         .positionalDoc = "path",
         .flags = {nodeFlag({"parent", "p", T::String, nullptr, "Parent the imported roots under this node."}, "transform"),
                   {"skins", "", T::Bool, true, "Rebuild skins as joints and skinClusters with their weights and bind matrices."},
                   {"animation", "anim", T::Bool, true, "Import the animations as curves."},
-                  {"take", "", T::String, "", "Import only this animation, by name or index; every animation by default."},
+                  {"take", "", T::String, "", "Import only this animation, by name or index. Default is every animation."},
                   {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the (first) animation."},
-                  {"materials", "", T::Bool, true, "Create material nodes; off keeps only the slot names on the faces."},
+                  {"materials", "", T::Bool, true, "Create material nodes. Off keeps only the slot names on the faces."},
                   {"textureDir", "", T::String, "", "Folder for embedded and converted images; <file folder>/<file name>_textures by default."},
                   {"report", "", T::Bool, false, "Return the import report instead of just the names."},
                   {"select", "", T::Bool, true, "Select the imported roots."}},
@@ -141,42 +142,43 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "exportGltf",
-        .doc = "Export the evaluated meshes, skeletons and cameras to glTF 2.0: binary .glb, or JSON .gltf with a .bin and image files "
+        .doc = "Export the evaluated meshes, skeletons and cameras to glTF 2.0 as binary .glb, or JSON .gltf with a .bin and image files "
                "next to it (or everything embedded as data URIs). Objects default to the selection (or the whole scene with "
                "selectionOnly=False). Axes become glTF's Y up with the model facing +Z, lengths metres (see units).\n\n"
-               "Meshes go out triangulated as the viewport splits them, one primitive per material slot, with normals, MikkTSpace "
+               "Meshes go out triangulated as the viewport splits them, one primitive per material slot. They have normals, MikkTSpace "
                "tangents, every UV set (flipped to glTF's V-down) and every color set. Skinned meshes go out in their bind pose with "
-               "JOINTS_n/WEIGHTS_n sets (four influences each, up to maxInfluences) and inverse bind matrices; morph targets with "
+               "JOINTS_n/WEIGHTS_n sets (four influences each, up to maxInfluences) and inverse bind matrices. Morph targets have "
                "position and normal deltas (sparse where few points move), names in extras.targetNames and their weights. Each "
-               "take becomes one animation (takes=, or the current animation over start/end): sampled every frame and thinned "
-               "where interpolation reproduces the samples, translate and scale curves written as their own keys with "
-               "bakeAnimation=False. Cameras keep their field of view, aspect and clipping.\n\n"
-               "Materials go out metallic-roughness: base color and opacity, ORM maps shared as glTF's metallic-roughness and "
-               "occlusion textures (other layouts and separate maps repacked), DirectX normal maps green-flipped to OpenGL, "
-               "emissive with KHR_materials_emissive_strength above 1, specular through KHR_materials_specular, alpha mode, "
-               "cutoff and double sided; unlit materials as KHR_materials_unlit with their base color. Each map's wrap and filter "
+               "take becomes one animation (takes=, or the current animation over start/end). It is sampled every frame and thinned "
+               "where interpolation reproduces the samples. With bakeAnimation=False, translate and scale curves are written as their "
+               "own keys. Cameras keep their field of view, aspect and clipping.\n\n"
+               "Materials go out metallic-roughness with base color, opacity, alpha mode, cutoff and double sided. ORM maps are shared as "
+               "glTF's metallic-roughness and occlusion textures, and other layouts and separate maps are repacked. DirectX normal maps "
+               "are green-flipped to OpenGL. Emissive uses KHR_materials_emissive_strength above 1 and specular goes through "
+               "KHR_materials_specular. Unlit materials go out as KHR_materials_unlit with their base color. Each map's wrap and filter "
                "go in its texture's sampler (black borders clamp). Textures that aren't PNG or JPEG are converted to PNG.\n\n"
-               "draco=True compresses every primitive with KHR_draco_mesh_compression (then required to read the file), quantized "
-               "per the dracoBits flags: positions, normals, UVs, colors and generic attributes (tangents, skin weights; joint "
-               "indices stay exact). Morph targets stay uncompressed accessors, as the extension requires, with the points "
+               "draco=True compresses every primitive with KHR_draco_mesh_compression (then required to read the file). The "
+               "dracoBits flags set how positions, normals, UVs, colors and generic attributes (tangents, skin weights) are quantized. "
+               "Joint indices are not quantized. Morph targets stay uncompressed accessors, as the extension requires, with the points "
                "encoded in order so they still line up. Returns the path.",
         .positionalDoc = "path objects...",
-        .flags = {{"binary", "", T::Bool, nullptr, "Write binary .glb; by default from the extension."},
-                  {"embedImages", "", T::Bool, nullptr, "Put images inside the file (default for .glb); off writes them next to it."},
+        .flags = {{"binary", "", T::Bool, nullptr, "Write binary .glb. The default comes from the extension."},
+                  {"embedImages", "", T::Bool, nullptr, "Put images inside the file (default for .glb). Off writes them next to it."},
                   {"embedBuffers", "", T::Bool, false, ".gltf only: put the geometry inside the file as a data URI instead of a .bin."},
-                  {"textures", "", T::Bool, true, "Write texture maps; off writes material factors only."},
-                  {"copyTextures", "", T::Bool, true, "Unembedded images: copy textures next to the file; off references them where they are."},
+                  {"textures", "", T::Bool, true, "Write texture maps. Off writes material factors only."},
+                  {"copyTextures", "", T::Bool, true, "For unembedded images, copy textures next to the file. Off references them where they are."},
                   {"kind", "k", T::String, "auto",
-                   "auto | static | skeletal | animation | sequence. auto writes everything (meshes, skins, morph targets, cameras, "
-                   "animation), static only meshes and transforms (no animation, allows worldSpace), animation the skeleton and its "
-                   "animation, sequence cameras and transforms. auto picks sequence when only cameras are given."},
+                   "auto | static | skeletal | animation | sequence. auto writes everything (meshes, skins, morph "
+                   "targets, cameras, animation), static only meshes and transforms (no animation, allows worldSpace), "
+                   "animation the skeleton and its animation, sequence cameras and transforms. auto picks sequence when "
+                   "only cameras are given."},
                   {"maxInfluences", "mi", T::Int, 8, "Skin influences per vertex, heaviest kept and renormalised (4 for one JOINTS_0 set).", {}, {}, 0.0},
                   {"animation", "anim", T::Bool, true, "Write animation."},
                   {"bakeAnimation", "bake", T::Bool, true, "Sample every frame; False writes plain translate and scale curves as their own keys."},
                   {"deformOnly", "do", T::Bool, true, "Skip non-deform joints (IK helpers and rig-only joints)."},
-                  {"start", "st", T::Float, nullptr, "First frame; the playback start by default."},
-                  {"end", "et", T::Float, nullptr, "Last frame; the playback end by default."},
-                  {"take", "", T::String, "", "Animation name; the active take's, else Take 001."},
+                  {"start", "st", T::Float, nullptr, "First frame. Default is the playback start."},
+                  {"end", "et", T::Float, nullptr, "Last frame. Default is the playback end."},
+                  {"take", "", T::String, "", "Animation name. Default is the active take's, else Take 001."},
                   {"takes", "", T::Any, nullptr, "Scene takes to write, one glTF animation each: 'all' or a list of names."},
                   {"tangents", "", T::Bool, true, "Write MikkTSpace tangents from uv0."},
                   {"normals", "", T::Bool, true, "Write normals (and morph target normal deltas)."},

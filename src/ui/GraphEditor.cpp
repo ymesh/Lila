@@ -238,7 +238,7 @@ GraphEditor::GraphEditor(QWidget* parent) : QWidget(parent)
     mTween->setRange(-100, 100);
     mTween->setFixedWidth(110);
     mTween->setFocusPolicy(Qt::NoFocus);
-    mTween->setToolTip("Tween\nDrag to blend the selected keys; springs back to the middle on release");
+    mTween->setToolTip("Tween\nDrag to blend the selected keys. Springs back to the middle on release");
     connect(mTween, &QSlider::sliderPressed, this, [this] { mView->beginTween(anim::BlendMode(mTweenMode->currentIndex())); });
     connect(mTween, &QSlider::valueChanged, this, [this](int v) { mView->setTween(v / 100.0); });
     connect(mTween, &QSlider::sliderReleased, this, [this] {
@@ -894,7 +894,7 @@ void GraphEditor::editKeyField(bool time)
         case '=':
             if (!allSame)
             {
-                log::warn("Frame: the selected keys are at different frames; use += or -= to shift them");
+                log::warn("Frame: the selected keys are at different frames. Use += or -= to shift them");
                 refreshKeyFields();
                 return;
             }

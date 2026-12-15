@@ -625,7 +625,7 @@ OpResult PerforceProvider::shelve(const std::string& changelist, const std::vect
     LILA_ZONE();
 
     if (!isNumber(changelist))
-        throw VcsError("Perforce: shelving needs a numbered changelist; create one and move the files into it first");
+        throw VcsError("Perforce: shelving needs a numbered changelist. Create one and move the files into it first");
     std::vector<std::string> args{"shelve", "-f", "-c", changelist};
     for (const fs::path& f : files)
         args.push_back(fileArg(f));

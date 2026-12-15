@@ -6,6 +6,7 @@
 #include "scene/ObjectSets.h"
 #include "ui/Actions.h"
 #include "ui/Deletion.h"
+#include "ui/FixedRowLayout.h"
 #include "ui/Hotkeys.h"
 #include "ui/Icons.h"
 #include "ui/Panels.h"
@@ -13,7 +14,6 @@
 #include "ui/UiCommon.h"
 
 #include <QApplication>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -67,9 +67,9 @@ QuickSelectSetsPanel::QuickSelectSetsPanel(QWidget* parent) : QWidget(parent)
     v->setContentsMargins(2, 2, 2, 2);
     v->setSpacing(2);
 
-    auto* bar = new QHBoxLayout;
+    // Labels drop to their icons when the panel is narrower than the row.
+    auto* bar = new FixedRowLayout(0, 2);
     bar->setContentsMargins(0, 0, 0, 0);
-    bar->setSpacing(2);
     auto add = [&](const char* iconName, const QString& tip, auto fn, const QString& text = {}) {
         QToolButton* b = toolButton(this, iconName, tip, text);
         connect(b, &QToolButton::clicked, this, fn);
@@ -102,7 +102,7 @@ QuickSelectSetsPanel::QuickSelectSetsPanel(QWidget* parent) : QWidget(parent)
         if (std::string set = currentSet(); !set.empty())
             sets::run("removeFromSet", {{"args", {set}}});
     }, "Remove");
-    bar->addStretch(1);
+    bar->addStretch();
     mAllSets = add("filter", "<b>All Sets</b><br>List every object set, not only quick select sets.", [this] { refresh(); }, "All Sets");
     mAllSets->setCheckable(true);
     bar->addSpacing(10);
@@ -290,7 +290,7 @@ void registerActions(QWidget* dialogParent)
                   .python = "lila.ops.createSet(name=\"pickMe\", quickSelect=True)"});
     actions::add({.id = "window.quickSelectSets", .label = "Quick Select Sets", .category = "Windows",
                   .run = [] { panels::toggle(kQuickSelectSetsDock); },
-                  .doc = "Lists the quick select sets: click one to select its members; create, edit, rename or delete them.",
+                  .doc = "Lists the quick select sets. Click one to select its members. You can also create, edit, rename or delete them.",
                   .python = "lila.ui.run_action(\"window.quickSelectSets\")"});
 }
 

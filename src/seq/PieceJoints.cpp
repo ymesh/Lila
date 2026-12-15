@@ -53,7 +53,7 @@ PieceJointsResult bakePiecesToJoints(Graph& g, NodeId mesh, const SequenceOption
         throw std::invalid_argument("no frames to sample");
     for (const geo::Mesh& m : frames)
         if (m.numPoints() != frames.front().numPoints())
-            throw std::invalid_argument("the point count changes between frames; pieces must stay whole");
+            throw std::invalid_argument("the point count changes between frames, but pieces must stay whole");
 
     const RigidPieces pieces = findRigidPieces({frames.front()});
     std::vector<std::span<const glm::dvec3>> spans;

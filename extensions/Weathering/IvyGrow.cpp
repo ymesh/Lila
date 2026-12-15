@@ -1230,7 +1230,7 @@ Result grow(const geo::Mesh& surfaceMesh, std::span<const D3> seedsIn, std::span
         geo::colors::setData(out, kWindSet, true);
     }
     if (r.leaves > 150000)
-        r.warnings.push_back("over 150000 leaves; lower the leaf density for a lighter mesh");
+        r.warnings.push_back("over 150000 leaves. Lower the leaf density for a lighter mesh");
     return r;
 }
 } // namespace weathering::ivy

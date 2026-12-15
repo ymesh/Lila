@@ -971,13 +971,13 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "savePose",
-        .doc = "Store the current pose of the selected nodes (and everything under them) in the pose library, keyed by "
+        .doc = "Store the current pose of the selected nodes (and all their children) in the pose library, keyed by "
                "node name without namespace, rotations as quaternions. The character is the selection's root joint (or "
                "the given one). bind, ref and test are each character's reserved poses. Returns the pose's summary.",
         .positionalDoc = "name",
         .flags = {
             {"tier", "ti", T::String, "scene", "scene (saved in the scene file), workspace (.lila/poses) or user.", {"scene", "workspace", "user"}},
-            {"character", "ch", T::String, nullptr, "The library group; defaults to the selection's character."},
+            {"character", "ch", T::String, nullptr, "The library group. Defaults to the selection's character."},
             nodeFlag({"nodes", "n", T::List, nullptr, "Nodes to save instead of the selection."}, "transform"),
             {"hierarchy", "hi", T::Bool, true, "Include everything under the nodes."},
             {"channels", "c", T::List, nullptr, "Only these channels: translate, rotate, scale or attr names."},
@@ -1030,7 +1030,7 @@ void registerCommands()
                "rig doesn't have are skipped and reported. Returns {nodes, channels, missing, locked}.",
         .positionalDoc = "name",
         .flags = {
-            {"character", "ch", T::String, nullptr, "The library group; defaults to the selection's character."},
+            {"character", "ch", T::String, nullptr, "The library group. Defaults to the selection's character."},
             {"tier", "ti", T::String, nullptr, "Only look in this tier.", tierChoices},
             nodeFlag({"nodes", "n", T::List, nullptr, "Nodes picking the character instead of the selection."}, "transform"),
             {"weight", "w", T::Float, 1.0, "0 keeps the current pose, 1 applies the stored one.", {}, {}, 0.0, 1.0},
@@ -1038,7 +1038,7 @@ void registerCommands()
             {"mirrorAxis", "ma", T::String, "x", "Axis the mirror plane faces.", {"x", "y", "z"}},
             {"channels", "c", T::List, nullptr, "Only these channels: translate, rotate, scale or attr names."},
             {"aliases", "al", T::Any, nullptr, "Extra names per pose node: {poseName: [name, ...]}."},
-            {"namespace", "ns", T::String, nullptr, "Preferred namespace; defaults to the character's."},
+            {"namespace", "ns", T::String, nullptr, "Preferred namespace. Defaults to the character's."},
             {"onlySelected", "os", T::Bool, false, "Only the selected nodes, not the whole character."},
         },
         .run = [](const Args& a) -> json {
@@ -1067,7 +1067,7 @@ void registerCommands()
         .positionalDoc = "name",
         .flags = {
             {"newName", "nn", T::String, nullptr, "Name of the mirrored copy."},
-            {"character", "ch", T::String, nullptr, "The library group; defaults to the selection's character."},
+            {"character", "ch", T::String, nullptr, "The library group. Defaults to the selection's character."},
             {"tier", "ti", T::String, nullptr, "Where the source is looked up and the copy saved (template copies go to scene).", tierChoices},
             nodeFlag({"nodes", "n", T::List, nullptr, "Nodes picking the character instead of the selection."}, "transform"),
             {"mirrorAxis", "ma", T::String, "x", "Axis the mirror plane faces.", {"x", "y", "z"}},
@@ -1143,10 +1143,10 @@ void registerCommands()
     ops::registerCommand({
         .name = "deletePose",
         .doc = "Delete a library pose from its tier (the first tier holding it unless tier is given). Reserved poses "
-               "(bind, ref, test) need force. Scene poses come back with undo; file poses don't.",
+               "(bind, ref, test) need force. Undo restores scene poses but not file poses.",
         .positionalDoc = "name",
         .flags = {
-            {"character", "ch", T::String, nullptr, "The library group; defaults to the selection's character."},
+            {"character", "ch", T::String, nullptr, "The library group. Defaults to the selection's character."},
             {"tier", "ti", T::String, nullptr, "The tier to delete from.", {"scene", "workspace", "user"}},
             {"force", "f", T::Bool, false, "Allow deleting a reserved pose."},
         },
@@ -1155,7 +1155,7 @@ void registerCommands()
             std::string character = characterFor(a, graph().selection());
             Entry e = requirePose(character, name, tierFlag(a, "deletePose"), "deletePose");
             if (isReserved(name) && !a.get<bool>("force"))
-                throw CommandError("deletePose: '" + name + "' is a reserved pose; pass force to delete it");
+                throw CommandError("deletePose: '" + name + "' is a reserved pose. Pass force to delete it");
             if (e.tier == Tier::Template)
                 throw CommandError("deletePose: template poses are read only");
             if (!remove(e.pose.character, name, e.tier))
@@ -1169,8 +1169,8 @@ void registerCommands()
         .doc = "Rename a library pose within its tier. Reserved names (bind, ref, test) can't be renamed to or from.",
         .positionalDoc = "name newName",
         .flags = {
-            {"character", "ch", T::String, nullptr, "The library group; defaults to the selection's character."},
-            {"tier", "ti", T::String, nullptr, "The tier holding it; defaults to the first that does.", {"scene", "workspace", "user"}},
+            {"character", "ch", T::String, nullptr, "The library group. Defaults to the selection's character."},
+            {"tier", "ti", T::String, nullptr, "The tier it is in. Defaults to the first that has it.", {"scene", "workspace", "user"}},
         },
         .run = [](const Args& a) -> json {
             std::string from = requireName(a, 0, "renamePose");

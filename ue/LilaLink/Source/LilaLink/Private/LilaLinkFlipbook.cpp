@@ -51,8 +51,8 @@ void BuildFlipbook(UMaterialFunction* Function)
 	UMaterialExpression* Columns = G.ScalarInput(TEXT("Columns"), 4.0f, TEXT("Flipbook"), TEXT("Frames per row of the sheet."));
 	UMaterialExpression* Rows = G.ScalarInput(TEXT("Rows"), 4.0f, TEXT("Flipbook"), TEXT("Rows of the sheet."));
 	UMaterialExpression* Frames = G.ScalarInput(TEXT("Frames"), 0.0f, TEXT("Flipbook"),
-		TEXT("Frames that play; 0 plays every cell (Columns x Rows). Lower it when the last row isn't full."));
-	UMaterialExpression* Fps = G.ScalarInput(TEXT("FPS"), 30.0f, TEXT("Flipbook"), TEXT("Frames per second; negative plays backwards."));
+		TEXT("Frames that play. 0 plays every cell (Columns x Rows). Lower it when the last row isn't full."));
+	UMaterialExpression* Fps = G.ScalarInput(TEXT("FPS"), 30.0f, TEXT("Flipbook"), TEXT("Frames per second. Negative plays backwards."));
 	UMaterialExpression* Offset = G.ScalarInput(TEXT("FrameOffset"), 0.0f, TEXT("Flipbook"), TEXT("Frames into the flipbook at time 0."));
 	UMaterialExpression* After = G.ScalarInput(TEXT("AfterEnd"), 0.0f, TEXT("Flipbook"), TEXT("0 loops, 1 holds the end frame, 2 plays back and forth."));
 	UMaterialExpression* Blend = G.ScalarInput(TEXT("Blend"), 0.0f, TEXT("Flipbook"),

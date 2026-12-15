@@ -4,7 +4,7 @@
   "type": "heightBlend",
   "label": "Height Blend",
   "category": "Filter",
-  "doc": "Lays one material's height over another's: the top shows where it stands higher, so sand fills the gaps between stones. Offset raises the top; Contrast sharpens the edge. Mask limits where the top can show.",
+  "doc": "Lays one material's height over another's: the top shows where it stands higher, so sand fills the gaps between stones. Offset raises the top. Contrast sharpens the edge. Mask limits where the top can show.",
   "keywords": [
     "height blend",
     "height lerp",

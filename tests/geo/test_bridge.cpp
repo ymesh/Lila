@@ -297,6 +297,43 @@ TEST_CASE("bridge: a sliver between two curves meeting at both ends leaves no lo
     }
 }
 
+TEST_CASE("bridge: a four-sided hole with a blunt corner fills with one quad")
+{
+    Mesh plane = makePlane({30.0, 30.0, 3, 3});
+    const Gap g = cut(std::move(plane), [](const glm::dvec3& c) { return glm::length(c) < 1.0; },
+                      [](const glm::dvec3& mid) { return glm::length(mid) < 8.0; });
+    REQUIRE(g.border.size() == 4);
+    // The outline in the x-z plane, with a 30 degree turn at the third point.
+    const glm::dvec3 outline[4] = {{-5.0, 0.0, -5.0}, {5.0, 0.0, -7.6}, {2.8, 0.0, 6.5}, {-3.1, 0.0, 13.7}};
+    Mesh shaped = g.mesh;
+    for (Index p = 0; p < shaped.pointCapacity(); ++p)
+        if (shaped.pointValid(p))
+        {
+            const glm::dvec3 q = shaped.position(p);
+            if (std::abs(q.x) < 6.0 && std::abs(q.z) < 6.0)
+                shaped.setPosition(p, outline[q.z < 0.0 ? (q.x < 0.0 ? 0 : 1) : (q.x > 0.0 ? 2 : 3)]);
+        }
+    // Skip 4 selects the whole border; the others leave one edge of it out.
+    for (size_t skip = 0; skip <= 4; ++skip)
+        for (int divisions : {-1, 0})
+        {
+            CAPTURE(skip);
+            CAPTURE(divisions);
+            Mesh m = shaped;
+            std::vector<Index> edges = g.border;
+            if (skip < 4)
+                edges.erase(edges.begin() + std::ptrdiff_t(skip));
+            BridgeOptions o;
+            o.divisions = divisions;
+            const BridgeResult r = bridge(m, edges, o);
+            REQUIRE(r.faces.size() == 1);
+            CHECK(r.triangles == 0);
+            CHECK(m.faceSize(r.faces[0]) == 4);
+            for (Index e : g.border)
+                CHECK(m.edgeFaceCount(e) == 2);
+        }
+}
+
 TEST_CASE("bridge: loops of different lengths join with quads")
 {
     for (auto [a, b, tris] : {std::tuple{12, 16, 0}, std::tuple{12, 18, 0}, std::tuple{12, 13, 1}, std::tuple{8, 16, 0}})

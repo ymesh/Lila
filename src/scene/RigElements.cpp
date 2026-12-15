@@ -338,8 +338,8 @@ void registerTypesImpl()
     NodeType foot{.name = kReverseFootType,
                   .base = transform,
                   .dag = true,
-                  .doc = "A reverse foot: the control sits on the sole and drives the leg's IK goal, rolling the foot over heel, "
-                         "ball and toe, twisting on the ball and banking over the sole's edges.",
+                  .doc = "A reverse foot. The control is at the sole and drives the leg's IK goal. It rolls the foot over heel, "
+                         "ball and toe, twists it on the ball and banks it over the sole's edges.",
                   .icon = "shoe",
                   .create = [] { return std::make_unique<ReverseFootNode>(); }};
     foot.ownAttrs = {
@@ -348,7 +348,7 @@ void registerTypesImpl()
         text("toe", "The toe joint."),
         text("chain", "The IK chain the foot drives."),
         text("align", "The node turning the ankle with the foot.", hidden),
-        number("roll", 0.0, "Negative rocks back on the heel; positive lifts the heel onto the ball, then onto the toe.", key),
+        number("roll", 0.0, "Negative rocks back on the heel. Positive lifts the heel onto the ball, then onto the toe.", key),
         number("twist", 0.0, "Swivel on the ball, degrees.", key),
         number("bank", 0.0, "Tip onto the outer (positive) or inner (negative) edge, degrees.", key),
         number("poleAngle", 0.0, "Roll of the leg's bend plane, degrees.", key),
@@ -364,7 +364,7 @@ void registerTypesImpl()
         vector3("ballOrient", glm::dvec3(0.0), "The ball joint's jointOrient at setup.", hidden),
         vector3("ballAxis", glm::dvec3(0.0), "The ball joint's rotateAxis at setup.", hidden),
         whole("ballRotateOrder", 0, "The ball joint's rotate order at setup.", hidden, 0.0, 5.0),
-        number("ikWeight", 1.0, "The chain's IK weight; the ball follows the foot as much.", hidden, 0.0, 1.0),
+        number("ikWeight", 1.0, "The chain's IK weight. The ball follows the foot as much.", hidden, 0.0, 1.0),
         outVec("ankleTarget", "Where the IK goal goes, world space."),
         outMatrix("ankleMatrix", "The posed ankle, world space."),
         outVec("ballRotate", "The ball joint's solved rotate."),
@@ -429,7 +429,7 @@ void registerTypesImpl()
         vector3("sourceAxis", glm::dvec3(1.0, 0.0, 0.0), "The twist axis in the source's frame.", hidden),
         matrix("restLocal", "The twist joint's local rotation at setup.", hidden),
         vector3("drivenAxis", glm::dvec3(1.0, 0.0, 0.0), "The bone axis in the twist joint's frame.", hidden),
-        number("weight", 0.5, "Share of the source's twist; negative counters it.", key),
+        number("weight", 0.5, "Share of the source's twist. Negative counters it.", key),
         vector3("jointOrient", glm::dvec3(0.0), "The twist joint's jointOrient.", hidden),
         vector3("rotateAxis", glm::dvec3(0.0), "The twist joint's rotateAxis.", hidden),
         whole("rotateOrder", 0, "The twist joint's rotate order.", hidden, 0.0, 5.0),

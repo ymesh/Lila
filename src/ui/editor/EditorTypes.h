@@ -67,6 +67,8 @@ struct CompletionEntry
     QString label;
     QString detail;
     QString documentation;
+    /** A keyword argument's choices or first doc sentence, drawn after its type (the detail). */
+    QString summary;
     QString insertText;
     QString sortText;
     CompletionKind kind = CompletionKind::Text;

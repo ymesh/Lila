@@ -68,7 +68,7 @@ json checkRemix(const RemixSpec& spec, const RemixResult& r)
         folded = f.folded;
         minJacobian = f.minJacobian;
         for (size_t i = 0; i < f.where.size() && i < 16; ++i)
-            add("fold", "", f.where[i], "the warp folds the land over itself here; move the pins or regions apart or raise warp.maxSteps");
+            add("fold", "", f.where[i], "the warp folds the land over itself here. Move the pins or regions apart or raise warp.maxSteps");
         if (f.folded > int(f.where.size()))
             counts["fold"] = f.folded;
     }

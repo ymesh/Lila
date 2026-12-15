@@ -100,7 +100,7 @@ UnfrozenTransformsPanel::UnfrozenTransformsPanel(QWidget* parent) : QWidget(pare
     mScope = new QComboBox(this);
     mScope->addItems({"Selection", "Selection hierarchies", "Scene"});
     mScope->setCurrentIndex(kHierarchies);
-    mScope->setToolTip("Selection: the objects loaded. Hierarchies: those and everything under them. Scene: every mesh, curve and group.");
+    mScope->setToolTip("Selection is the objects loaded. Hierarchies adds their children. Scene is every mesh, curve and group.");
     mLoad = new QPushButton("Load Selection", this);
     mLoad->setToolTip("Check the current selection from now on");
     form->addRow("Check", row({mScope, mLoad}));
@@ -386,8 +386,8 @@ void registerUnfrozenTransformsPanel()
                           if (sPanel)
                               sPanel->loadSelection();
                       },
-                  .doc = "Lists the selected objects and everything under them (or with nothing selected, every mesh, curve and group) whose translate, "
-                         "rotate or scale is not identity. Filter by channel and by rotate step; click rows to select them.",
+                  .doc = "Lists the selected objects and their hierarchies (or with nothing selected, every mesh, curve and group) whose translate, "
+                         "rotate or scale is not identity. Filter by channel and by rotate step. Click rows to select them.",
                   .python = "unfrozenTransforms()"});
 }
 } // namespace lila::ui

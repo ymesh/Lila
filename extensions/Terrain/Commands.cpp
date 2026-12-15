@@ -290,7 +290,7 @@ json worldJson(const glm::dvec3& p) { return json::array({p.x, p.y, p.z}); }
 std::vector<FlagDef> withAnalysisFlags(std::vector<FlagDef> flags)
 {
     flags.push_back({"riverArea", "ra", T::Float, 250000.0, "Drainage area, m2, past which water is a river.", {}, {}, 1.0});
-    flags.push_back({"seaLevel", "sea", T::Float, nullptr, "Sea level along the up axis, cm; ground below it joined to the edge is sea. Default no sea."});
+    flags.push_back({"seaLevel", "sea", T::Float, nullptr, "Sea level along the up axis, cm. Ground below it joined to the edge is sea. Default no sea."});
     flags.push_back({"floodReturn", "fr", T::String, "rare", "Flood size for floodRisk: frequent, rare or extreme.", {"frequent", "rare", "extreme"}});
     return flags;
 }
@@ -350,7 +350,7 @@ constexpr Exposed kInputs[] = {
     {"ridged", "float", "Shape", 0, 1, "Noise", "ridged", "0 rolling hills, 1 sharp ridges."},
     {"warp", "float", "Shape", 0, 2, "Noise", "warp", "Bends shapes so they don't line up."},
     {"seed", "int", "Shape", 0, 0, "Noise", "seed", "Another seed gives other shapes."},
-    {"erosion", "int", "Erosion", 0, 300, "Erode", "iterations", "Erosion steps: rivers carve valleys; 0 is off, more is older."},
+    {"erosion", "int", "Erosion", 0, 300, "Erode", "iterations", "Erosion steps: rivers carve valleys. 0 is off, more is older."},
     {"erosionStrength", "float", "Erosion", 0, 0.005, "Erode", "strength", "How fast rivers cut."},
     {"uplift", "float", "Erosion", 0, 100, "Erode", "uplift", "Rise per step, cm, building ranges as they wear."},
     {"talusAngle", "float", "Erosion", 5, 60, "Erode", "talusAngle", "Slopes steeper than this shed scree, degrees."},
@@ -623,13 +623,13 @@ std::vector<FlagDef> stampFlags(bool region)
     std::vector<FlagDef> flags = {
         {"footprint", "fp", T::List, nullptr, "Polygon [[x, z] or [x, y, z], ...] in world space (x, y on a Z-up scene)."},
         nodeFlag({"object", "obj", T::String, nullptr, "A mesh (its faces seen from above) or closed curve the stamp follows live."}, "mesh|curve"),
-        {"id", "id", T::String, "", "Stable id; stamping an id again replaces that stamp. Empty makes one."},
-        {"layer", "ly", T::String, "Stamps", "Stamp layer (a Terrain Stamps node after erosion); the city uses City."},
-        {"mode", "m", T::String, "flatten", region ? "flatten, carve, raise, blend, or dredge (lowered by depth)." : "flatten, carve, raise, blend, plinth (no grading, a raised base), terraced (steps along the slope) or stilts (no grading, piles).",
+        {"id", "id", T::String, "", "Stable id. Stamping an id again replaces that stamp. Empty makes one."},
+        {"layer", "ly", T::String, "Stamps", "Stamp layer (a Terrain Stamps node after erosion). The city uses City."},
+        {"mode", "m", T::String, "flatten", region ? "flatten, carve, raise, blend, or dredge (lowered by depth)." : "flatten, carve, raise, blend, plinth (no grading, a raised base), terraced (steps along the slope) stilts (no grading, piles) or mask (no grading, only its masks).",
          region ? std::vector<std::string>{"flatten", "carve", "raise", "blend", "dredge"} : stampModeNames()},
-        {"level", "lv", T::String, "", "Target height from the ground under it: mean, min, max, median, or object (the source's lowest point). Default mean; max for plinth and stilts.",
+        {"level", "lv", T::String, "", "Target height from the ground under it: mean, min, max, median, or object (the source's lowest point). Default mean, or max for plinth and stilts.",
          {"", "mean", "min", "max", "median", "object"}},
-        {"height", "h", T::Float, nullptr, "Target height along the scene's up axis, cm; overrides level."},
+        {"height", "h", T::Float, nullptr, "Target height along the scene's up axis, cm. Overrides level."},
         {"offset", "of", T::Float, 0.0, "Added to the target height, cm."},
         {"falloff", "fo", T::Float, 500.0, "Skirt width back to the ground, cm.", {}, {}, 0.0},
         {"skirtGrade", "sg", T::Float, 0.0, "Steepest the skirt may fall, percent: the falloff widens up to four times to keep to it. 0 keeps it as given.", {}, {}, 0.0},
@@ -640,7 +640,7 @@ std::vector<FlagDef> stampFlags(bool region)
     if (region)
     {
         flags.push_back({"grade", "gr", T::Float, 0.0, "Fall across it, percent, toward direction."});
-        flags.push_back({"direction", "dir", T::List, nullptr, "Downhill [x, z] (x, y on Z-up); default the ground's own fall."});
+        flags.push_back({"direction", "dir", T::List, nullptr, "Downhill [x, z] (x, y on Z-up). Defaults to the ground's own fall."});
         flags.push_back({"edge", "ed", T::String, "slope", "slope (blend over falloff), wall (sheer edge, reported as walls) or steps.", stampEdgeNames()});
         flags.push_back({"stepHeight", "sh", T::Float, 150.0, "Steps edge: riser height, cm.", {}, {}, 1.0});
         flags.push_back({"depth", "dp", T::Float, 200.0, "Dredge: how far it lowers the ground, cm.", {}, {}, 0.0});
@@ -849,14 +849,14 @@ void registerStampCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainStampPad",
-        .doc = "Stamp a building pad into a terrain: flatten (cut and fill to one level), carve (cut only), raise (fill only), "
-               "blend, terraced (steps down the slope), plinth (no grading: the building gets a raised base) or stilts (no "
-               "grading: piles).\n\n"
-               "The footprint is a polygon or follows a mesh (its faces seen from above) or closed curve, live: moving that object "
-               "moves the pad. A skirt of falloff cm blends back to the ground. Stamps sit in a layer after erosion, so erosion "
-               "never re-cuts them; stamping the same id again replaces it, and the coverage goes into masks (cityFootprint by "
-               "default). Returns padHeight, ground min/max/mean, cut and fill (cm3 and m3), area, plinthDepth, terraced levels, "
-               "retaining walls where pad and ground part, piles for stilts and plinths, and the terrain revision.",
+        .doc = "Stamp a building pad into a terrain. Modes are flatten (cut and fill to one level), carve (cut only), raise (fill "
+               "only), blend, terraced (steps down the slope), plinth (ungraded, the building gets a raised base), stilts "
+               "(ungraded, on piles) or mask (ungraded, only writes its masks).\n\n"
+               "The footprint is a polygon or follows a mesh (its faces seen from above) or closed curve live, so moving that "
+               "object moves the pad. A skirt of falloff cm blends back to the ground. Stamps are in a layer after erosion, so "
+               "erosion never re-cuts them. Stamping the same id again replaces it, and the coverage goes into masks (cityFootprint "
+               "by default). Returns padHeight, ground min/max/mean, cut and fill (cm3 and m3), and area. Also returns plinthDepth, "
+               "terraced levels, retaining walls where pad and ground part, piles for stilts and plinths, and the terrain revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = stampFlags(false),
         .run = [](const Args& a) -> json { return runStamp(a, false, "terrainStampPad"); },
@@ -866,9 +866,9 @@ void registerStampCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainStampRegion",
-        .doc = "Stamp a plaza, park or yard into a terrain: graded to a level (or falling at grade percent toward direction), "
+        .doc = "Stamp a plaza, park or yard into a terrain. It is graded to a level (or falls at grade percent toward direction), "
                "with a slope skirt, a sheer wall edge (reported as walls) or steps. Footprint, layers, ids, masks and the result "
-               "are as terrainStampPad's; masks such as paved or gardens tell materials and scatter what it is.",
+               "are the same as terrainStampPad's. Masks such as paved or gardens tell materials and scatter what it is.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = stampFlags(true),
         .run = [](const Args& a) -> json { return runStamp(a, true, "terrainStampRegion"); },
@@ -970,16 +970,16 @@ void registerStampCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainSculpt",
-        .doc = "Sculpt a terrain by command: raise, lower, smooth, flatten, noise, ramp, terrace, stamp, erode, uplift, relax or "
-               "mask, in dabs at points=, along a path= polyline or along a curve object, each dab radius cm wide with a smooth "
+        .doc = "Sculpt a terrain by command with raise, lower, smooth, flatten, noise, ramp, terrace, stamp, erode, uplift, relax or "
+               "mask. Dabs go at points=, along a path= polyline or along a curve object. Each dab is radius cm wide with a smooth "
                "falloff (or falloff=, alpha=), weighted per point by pressure= and mirrored by mirror=.\n\n"
-               "Raise, lower, noise and stamp move the ground by strength cm at the centre; the rest go strength (0 to 1) of the "
+               "Raise, lower, noise and stamp move the ground by strength cm at the centre. The rest go strength (0 to 1) of the "
                "way. Flatten levels to height (along the up axis), the plane under the stroke (plane=True) or the mean under it. "
                "Ramp runs from the first point to the last. Terrace steps every step cm. Stamp lays a library shape or image. "
-               "Erode runs erosion under the brush; uplift paints the uplift mask Erode Terrain lifts by (base stage); relax "
-               "evens out bumps; mask paints any mask toward value. stage='base' sculpts before "
-               "erosion, which then shapes it; stage='final' after erosion, before the stamps. Strokes are kept in a Terrain "
-               "Sculpt node and replay on every evaluation, so they save with the scene and undo like any edit. clear=True drops "
+               "Erode runs erosion under the brush. Uplift paints the uplift mask Erode Terrain lifts by (base stage). Relax "
+               "evens out bumps. Mask paints any mask toward value. With stage='base' you sculpt before erosion, which then "
+               "shapes it, and with stage='final' after erosion, before the stamps. Strokes are stored in a Terrain Sculpt node "
+               "and replay on every evaluation, so they save with the scene and undo like any edit. clear=True drops "
                "the stage's strokes. Returns the stroke count, height range and revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"op", "o", T::String, "raise", "The brush.", sculptOpNames()},
@@ -989,14 +989,14 @@ void registerStampCommands(ext::Context& ctx)
                   {"radius", "r", T::Float, 2000.0, "Dab radius, cm.", {}, {}, 1.0},
                   {"strength", "s", T::Float, 100.0, "cm for raise, lower and noise; 0 to 1 for smooth and flatten."},
                   {"spacing", "sp", T::Float, 0.0, "Between dabs along a path, cm; 0 is a quarter of the radius.", {}, {}, 0.0},
-                  {"height", "h", T::Float, nullptr, "Flatten: target height along the up axis, cm; default the mean under the stroke."},
+                  {"height", "h", T::Float, nullptr, "Flatten: target height along the up axis, cm. Defaults to the mean under the stroke."},
                   {"noiseSize", "ns", T::Float, 1000.0, "Noise: feature size, cm.", {}, {}, 1.0},
                   {"seed", "sd", T::Int, int64_t(0), "Noise: seed."},
                   {"pressure", "pr", T::List, nullptr, "Weight per point, 0 to 1 (pen pressure)."},
                   {"falloff", "fo", T::String, nullptr, "Brush falloff shape: smooth, sphere, root, sharp, linear, constant, bell, or a soft select preset."},
                   {"mirror", "mi", T::String, nullptr, "Mirror across the terrain's centre along its own x, z or both.", {"off", "x", "z", "xz"}},
                   {"plane", "pl", T::Bool, nullptr, "Flatten: level to the plane fitted under the stroke."},
-                  {"endHeight", "eh", T::Float, nullptr, "Ramp: height at the last point along the up axis, cm; default the ground there (height= sets the first)."},
+                  {"endHeight", "eh", T::Float, nullptr, "Ramp: height at the last point along the up axis, cm. Defaults to the ground there (height= sets the first)."},
                   {"step", "stp", T::Float, nullptr, "Terrace: step height, cm (default 1000).", {}, {}, 1.0},
                   {"sharpness", "sh", T::Float, nullptr, "Terrace: 0 soft to 1 sheer risers (default 0.8).", {}, {}, 0.0, 1.0},
                   {"stamp", "stm", T::String, nullptr, "Stamp: a library stamp (peak, crater, dune, rocks, mesa, ridge, volcano) or an image file."},
@@ -1103,10 +1103,10 @@ void registerStampCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCostField",
-        .doc = "How expensive the ground is to build a route across: 1 + slope weight per 10 degrees + water weight where rivers "
-               "(flow mask past waterFlow) or lakes run + weight x mask for any mask named in weights (cityFootprint, rock, ...). "
-               "Returns min, max and mean, the revision and, with resolution, the grid itself (rows along stepX, advancing by "
-               "stepZ from origin, on the ground plane); file= writes it as a float EXR.",
+        .doc = "How expensive the ground is to build a route across. The cost is 1 + slope weight per 10 degrees + water weight "
+               "where there are rivers (flow mask past waterFlow) or lakes + weight x mask for any mask named in weights "
+               "(cityFootprint, rock, ...). Returns min, max and mean, the revision and, with resolution, the grid itself (rows "
+               "along stepX, advancing by stepZ from origin, on the ground plane). file= writes it as a float EXR.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"weights", "w", T::Any, json::object(), "{slope: 1, water: 20, waterFlow: 0.75, <mask>: weight}."},
                   {"resolution", "r", T::Int, int64_t(0), "Return the grid with this many samples along the longer side; 0 leaves it out.", {}, {}, 0.0, 4097.0},
@@ -1165,9 +1165,9 @@ void registerStampCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainRoute",
         .doc = "The cheapest way from start to end over the terrain's cost field (see terrainCostField), never steeper than "
-               "maxGrade percent where any way allows: switchbacks appear by themselves on steep ground. Returns the points on "
-               "the surface (world space), length, cost, the steepest grade along it, withinGrade (false when nothing kept "
-               "within maxGrade and the gentlest way was taken) and the revision; curve=True also makes a poly curve along it, and "
+               "maxGrade percent where any way allows, so steep ground gets switchbacks. Returns the points on the surface (world "
+               "space), length, cost, the steepest grade along it, withinGrade (false when no way was within maxGrade and the "
+               "gentlest was taken) and the revision. With curve=True it also makes a poly curve along it, and "
                "road='road' (or path, track, rail, runway) lays a road along it in one call, returned as road.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"start", "s", T::List, nullptr, "[x, z] or [x, y, z]."},
@@ -1242,13 +1242,13 @@ std::vector<FlagDef> lineFlags(bool waterfront)
     std::vector<FlagDef> flags = {
         {"path", "pa", T::List, nullptr, "The line [[x, z] or [x, y, z], ...] in world space (x, y on a Z-up scene)."},
         nodeFlag({"object", "obj", T::String, nullptr, "A curve the feature follows live."}, "curve"),
-        {"id", "id", T::String, "", "Stable id; the same id again replaces it. Empty makes one."},
-        {"layer", "ly", T::String, "Stamps", "Stamp layer; the city uses City."},
+        {"id", "id", T::String, "", "Stable id. The same id again replaces it. Empty makes one."},
+        {"layer", "ly", T::String, "Stamps", "Stamp layer. The city uses City."},
         {"width", "w", T::Float, 600.0, "Width across the line, cm.", {}, {}, 1.0},
         {"falloff", "fo", T::Float, 300.0, "Skirt back to the ground, cm.", {}, {}, 0.0},
         {"height", "h", T::Float, nullptr, "Level along the up axis, cm: quay top, canal water level, bridge deck."},
         {"offset", "of", T::Float, 0.0, "Added to the level, cm."},
-        {"masks", "mk", T::List, nullptr, "Masks its coverage is written to; each kind has its own default."},
+        {"masks", "mk", T::List, nullptr, "Masks its coverage is written to. Each kind has its own default."},
         {"maskValue", "mv", T::Float, 1.0, "Mask value on it.", {}, {}, 0.0, 1.0}};
     if (waterfront)
     {
@@ -1265,7 +1265,7 @@ std::vector<FlagDef> lineFlags(bool waterfront)
                          {"street", "canal", "moat", "bridge", "culvert", "tunnel"}});
         flags.push_back({"depth", "dp", T::Float, 200.0, "Canal and moat: depth below the water, cm.", {}, {}, 0.0});
         flags.push_back({"maxGrade", "mg", T::Float, 8.0, "Street: steepest grade, percent.", {}, {}, 0.0});
-        flags.push_back({"clearance", "cl", T::Float, 500.0, "Bridge: deck height over the ground below; street: how far above the ground it bridges.", {}, {}, 0.0});
+        flags.push_back({"clearance", "cl", T::Float, 500.0, "Bridge: deck height over the ground below. street: how far above the ground it bridges.", {}, {}, 0.0});
     }
     return flags;
 }
@@ -1363,12 +1363,12 @@ void registerContractCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainBatch",
-        .doc = "Run many stamp and road edits as one: calls is a list of {command, flags} for terrainStampPad, terrainStampRegion, "
-               "terrainStampQuay, terrainAddFeature, terrainAddRoad and terrainAddRoundabout, each with its flags as that command "
-               "takes them (args included). The terrain's group is written once at the end and evaluated once on the next read, "
-               "so hundreds of edits cost about one. Each call returns its id and layer only; read the results afterwards with "
+        .doc = "Run many stamp and road edits as one. calls is a list of {command, flags}, each with its flags as that command takes "
+               "them (args included). Commands can be terrainStampPad, terrainStampRegion, terrainStampQuay, terrainAddFeature, "
+               "terrainAddRoad and terrainAddRoundabout. The terrain's group is written once at the end and evaluated once on the next read, "
+               "so hundreds of edits cost about one. Each call returns its id and layer only. Read the results afterwards with "
                "terrainStamps or terrainRoads. Returns ran, results (null for a call that failed) and errors ({index, command, "
-               "error}); the calls that worked still apply.",
+               "error}). The calls that worked still apply.",
         .flags = {{"calls", "c", T::List, json::array(), "[{command, flags}, ...]."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1411,11 +1411,11 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainStampQuay",
-        .doc = "Build a waterfront along a line: quay (a vertical bank, the land side levelled, the water side dredged by depth), "
-               "levee (a raised bank rise cm above the ground), embankment (raised on the land side only) or seawall (land side "
-               "raised to rise above the highest ground along it, sheer to the water). side names the land side of travel. Lives "
-               "in a stamp layer like terrainStampPad, follows a curve with object=, and returns cut and fill, the centreline "
-               "and the revision.",
+        .doc = "Build a waterfront along a line. A quay is a vertical bank with the land side levelled and the water side dredged by "
+               "depth. A levee is a bank raised rise cm above the ground, and an embankment is raised on the land side only. A "
+               "seawall has its land side raised to rise above the highest ground along it, sheer to the water. side names the "
+               "land side of travel. It is stored in a stamp layer like terrainStampPad and follows a curve with object=. Returns "
+               "cut and fill, the centreline and the revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = lineFlags(true),
         .run = [](const Args& a) -> json { return runStamp(a, false, "terrainStampQuay", a.get<std::string>("kind", "quay")); },
@@ -1424,12 +1424,12 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainAddFeature",
-        .doc = "Add a line feature to a terrain. street: graded along its length to maxGrade, levelled across width with a skirt; "
-               "where it would sit far above the ground it becomes a bridge span and far below a tunnel span, left ungraded, and "
-               "small streams it crosses are returned as culverts. canal and moat: carved depth below their water level (height=, "
-               "else the lowest ground along them), added to terrainWaterInfo. bridge: a deck from end to end (or at height=), "
-               "the ground cut to clearance below it. culvert and tunnel: registered (masks culvert, tunnel) for the water graph "
-               "and exporters. Returns the centreline, maxGrade, spans, culverts, cut and fill, and the revision.",
+        .doc = "Add a line feature to a terrain. A street is graded along its length to maxGrade and levelled across width with a "
+               "skirt. Where it would be far above the ground it becomes a bridge span and far below a tunnel span, left ungraded, "
+               "and small streams it crosses are returned as culverts. A canal or moat is carved depth below its water level "
+               "(height=, else the lowest ground along it) and added to terrainWaterInfo. A bridge is a deck between its two ends "
+               "(or at height=), with the ground cut to clearance below it. A culvert or tunnel is registered (masks culvert, "
+               "tunnel) for the water graph and exporters. Returns the centreline, maxGrade, spans, culverts, cut and fill, and the revision.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = lineFlags(false),
         .run = [](const Args& a) -> json { return runStamp(a, false, "terrainAddFeature", a.get<std::string>("kind", "street")); },
@@ -1439,8 +1439,8 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainField",
-        .doc = "An analysis field over the whole terrain: its min, max and mean, and with resolution= the grid itself (as "
-               "terrainCostField returns it); file= writes it as a float EXR. Fields: height, slope (deg), aspect (deg from north, "
+        .doc = "An analysis field over the terrain. Returns its min, max and mean, and with resolution= the grid itself (as "
+               "terrainCostField returns it). file= writes it as a float EXR. Fields: height, slope (deg), aspect (deg from north, "
                "-Z), curvature, roughness, flow, flowDir, basinId, streamOrder, wet, hand (height above the drainage, cm), "
                "floodRisk (0 to 1), distanceToWater (cm, negative in water), nearestWaterId (river id, lakes 100000 + id), "
                "waterDepth, rockHardness, soilDepth, excavationCost, slopeClass (0 flat <5%, 1 gentle, 2 terraced, 3 steep, 4 "
@@ -1486,9 +1486,9 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainProfile",
-        .doc = "A profile along a path every step cm: distance, height, the terrain's slope (deg), grade along the path and "
-               "cross-slope across it (percent), any fields= read there, and the water it crosses (rivers with their id, width "
-               "and water level; lakes and sea).",
+        .doc = "A profile along a path every step cm. Returns distance, height, the terrain's slope (deg), and the grade along the "
+               "path and cross-slope across it (percent). Also returns any fields= read there and the water it crosses (lakes, "
+               "sea, and rivers with their id, width and water level).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withAnalysisFlags({{"path", "pa", T::List, nullptr, "Polyline [[x, z] or [x, y, z], ...]."},
                                     {"step", "st", T::Float, 0.0, "Spacing, cm; 0 is the cell size.", {}, {}, 0.0},
@@ -1567,9 +1567,9 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainRegionStats",
-        .doc = "Statistics of fields over a footprint polygon: min, max, mean and the 10th, 50th and 90th percentiles of each "
-               "field (height by default, also slope, floodRisk, buildability, any mask), the area in m2 and the revision. A "
-               "building's foundation depth is height max - min plus a margin.",
+        .doc = "Statistics of fields over a footprint polygon. Returns the min, max, mean and 10th, 50th and 90th percentiles of "
+               "each field, the area in m2 and the revision. Fields are height by default, or slope, floodRisk, buildability or "
+               "any mask. A building's foundation depth is height max - min plus a margin.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withAnalysisFlags({{"polygon", "pg", T::List, nullptr, "Footprint [[x, z] or [x, y, z], ...]."},
                                     {"fields", "fl", T::List, json::array({"height", "slope"}), "Fields to summarise."}}),
@@ -1603,12 +1603,12 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainWaterInfo",
-        .doc = "All the water as one graph. rivers: reaches downstream-ordered with points (position, width, depth, bedHeight, "
-               "waterLevel, flowSpeed, discharge, bankHeightL/R, bankTypeL/R: low, steep, cliff or gravelBar, floodplainWidthL/R), "
-               "streamOrder, navigable, downstream, tributaries and mouth. lakes and sea: waterLevel, shoreline, depth, outlet, "
-               "inlets, shore segments (beach, cliff, marsh, rocky) and harbourSites. Plus springs, wetlands, fords, bridgeSites "
-               "(scored), confluences, rapids and waterfalls, and the canals, moats, culverts and bridges added as features. "
-               "World space, cm; discharge m3/s.",
+        .doc = "Returns all the water as one graph. Rivers have downstream-ordered reaches with streamOrder, navigable, downstream, "
+               "tributaries, mouth and points (position, width, depth, bedHeight, waterLevel, flowSpeed, discharge, "
+               "bankHeightL/R, bankTypeL/R (low, steep, cliff or gravelBar), floodplainWidthL/R). Lakes and sea have waterLevel, "
+               "shoreline, depth, outlet, inlets, shore segments (beach, cliff, marsh, rocky) and harbourSites. The graph also has "
+               "springs, wetlands, fords, bridgeSites (scored), confluences, rapids and waterfalls. The canals, moats, culverts and "
+               "bridges added as features are in it too. Values are in world space and cm, with discharge in m3/s.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withAnalysisFlags({}),
         .undoable = false,
@@ -1651,9 +1651,9 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainBuildable",
-        .doc = "Polygons of contiguous buildable land: no steeper than maxSlope degrees, buildable (not water, cliff or unstable "
-               "talus) and, with avoidFlood, under floodTolerance flood risk. Each has its outline, holes, area (m2), centroid, "
-               "mean slope, height and buildability; largest first.",
+        .doc = "Returns polygons of contiguous buildable land, largest first. The land is no steeper than maxSlope degrees, "
+               "buildable (not water, cliff or unstable talus) and, with avoidFlood, under floodTolerance flood risk. Each has its "
+               "outline, holes, area (m2), centroid, and mean slope, height and buildability.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withAnalysisFlags({{"minArea", "ma", T::Float, 2000.0, "Smallest region, m2.", {}, {}, 0.0},
                                     {"maxSlope", "ms", T::Float, 15.0, "Steepest ground, degrees.", {}, {}, 0.0, 90.0},
@@ -1673,9 +1673,9 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainSites",
-        .doc = "Scored places for a kind of site, best first: townCentre (flat, buildable, near water and a river crossing, out of "
-               "flood), harbour (sheltered, deep inshore, flat land behind, a river mouth), bridge and ford (from the rivers), mill "
-               "(waterfalls and rapids), castle (prominent and defensible), temple (prominent and seen from afar), farmland "
+        .doc = "Scored places for a kind of site, best first. Kinds are townCentre (flat, buildable, near water and a river crossing, "
+               "out of flood), harbour (sheltered, deep inshore, flat land behind, a river mouth), bridge and ford (from the "
+               "rivers) and mill (waterfalls and rapids). The others are castle (prominent and defensible), temple (prominent and seen from afar), farmland "
                "(gentle, wet, deep soil) or quarry (exposed hard rock). Each has its position and score.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withAnalysisFlags({{"kind", "k", T::String, "townCentre", "Kind of site.", siteKinds()},
@@ -1703,7 +1703,7 @@ void registerContractCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainContours",
         .doc = "Contour lines every interval cm of height, from base, optionally only inside region (a polygon). Returns levels "
-               "with their lines as world-space point lists; closed lines end where they start.",
+               "with their lines as world-space point lists. Closed lines end where they start.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"interval", "i", T::Float, 1000.0, "Height between contours, cm.", {}, {}, 1.0},
                   {"base", "b", T::Float, 0.0, "A height every contour is a whole number of intervals from."},
@@ -1765,8 +1765,8 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainContourStreets",
-        .doc = "A hillside street layout inside region: streets along contours spacing cm apart, and cross streets every "
-               "crossSpacing cm joining them; a cross street steeper than maxGrade percent is returned as stairs, or as a "
+        .doc = "A hillside street layout inside region. It has streets along contours spacing cm apart and cross streets every "
+               "crossSpacing cm joining them. A cross street steeper than maxGrade percent is returned as stairs, or as a "
                "switchback when allowSwitchbacks. Returns streets (kind contour, cross, stairs or switchback, with points and "
                "grade) for terrainAddFeature.",
         .positionalDoc = "terrain mesh or its modifier",
@@ -1919,15 +1919,17 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainCheck",
-        .doc = "What is wrong with a terrain and what sits on it: pads moving more than cutFillLimit m3, streets steeper than "
-               "maxGrade, pads, regions and buildings in flood (risk over floodTolerance) with no levee, embankment or seawall "
-               "near, buildings over water, buildings floating (the ground under their footprint lower than their base by more "
-               "than floatTolerance cm anywhere), stamps and streets across a river with no bridge or culvert, and canals that "
-               "reach no water, volume splits whose seams crack (seamTolerance cm), whose holes no mesh fills, or with places no "
-               "mesh covers, roads (terrainAddRoad) steeper or more banked than their design or over water with no bridge or culvert, "
-               "rivers rising downstream, lakes below their rim with no outlet or above it with no dam, cliff pieces floating above the "
-               "ground (floatingCliff), cracks where a cliff meets the terrain (cliffCrack) and cliff tiles over triangleBudget in a "
-               "World Partition cell (tileOverBudget), and waterCheck's channel, lane and air corridor issues. Returns ok and the issues, each with its type, what it is about, where and a message.",
+        .doc = "Finds what is wrong with a terrain and what is on it. It reports pads moving more than cutFillLimit m3 and streets "
+               "steeper than maxGrade. It reports pads, regions and buildings in flood (risk over floodTolerance) with no levee, "
+               "embankment or seawall near. Buildings are reported when they are over water or floating (the ground under their "
+               "footprint lower than their base by more than floatTolerance cm anywhere). So are stamps and streets across a river "
+               "with no bridge or culvert, and canals that reach no water. Volume splits are reported when their seams crack "
+               "(seamTolerance cm), or when they have holes no mesh fills or places no mesh covers. Roads (terrainAddRoad) are reported "
+               "when steeper or more banked than their design, or over water with no bridge or culvert. Water problems are rivers "
+               "rising downstream, and lakes below their rim with no outlet or above it with no dam. Cliff problems are pieces "
+               "floating above the ground (floatingCliff), cracks where a cliff meets the terrain (cliffCrack) and cliff tiles over "
+               "triangleBudget in a World Partition cell (tileOverBudget). It also includes waterCheck's channel, lane and air "
+               "corridor issues. Returns ok and the issues, each with its type, what it is about, where and a message.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = withAnalysisFlags({nodeFlag({"buildings", "b", T::List, json::array(), "Meshes standing on the terrain to check."}, "mesh"),
                                     {"cutFillLimit", "cf", T::Float, 500.0, "Largest cut plus fill per pad, m3.", {}, {}, 0.0},
@@ -1980,6 +1982,9 @@ void registerContractCommands(ext::Context& ctx)
             };
             for (const StampEntry& e : stamps)
             {
+                // A mask stamp only marks ground: nothing is built or graded there to judge.
+                if (e.stamp.mode == StampMode::Mask)
+                    continue;
                 const json j = stampJson(f, e.stamp, e.result, e.layer);
                 const json at = j["center"];
                 const std::string about = e.layer + "/" + e.stamp.id;
@@ -2137,8 +2142,8 @@ void registerContractCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainDirtyRegions",
-        .doc = "What changed on a terrain since a revision another terrain command returned: rectangles on the ground plane "
-               "(min and max) where heights or masks differ, so a city re-plans only the blocks they touch. known is false when "
+        .doc = "What changed on a terrain since a revision another terrain command returned. Returns rectangles on the ground "
+               "plane (min and max) where heights or masks differ, so a city re-plans only the blocks they touch. known is false when "
                "that revision is too old to compare (treat everything as changed).",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"since", "s", T::String, "", "The revision to compare with."}, {"tile", "t", T::Int, int64_t(64), "Tile size, samples.", {}, {}, 4.0, 1024.0}},
@@ -2214,7 +2219,7 @@ void registerCommands(ext::Context& ctx)
                "and every terrain command works in those axes. Returns the mesh, modifier, group and terrainInfo's stats.",
         .flags = {{"size", "sz", T::List, json::array({100000.0, 100000.0}), "[width, depth] on the ground plane, cm."},
                   {"resolution", "r", T::Int, int64_t(513), "Samples along the longer side.", {}, {}, 2.0, 16385.0},
-                  {"center", "c", T::Vec3, json::array({0.0, 0.0, 0.0}), "Centre; its up coordinate is the base height."},
+                  {"center", "c", T::Vec3, json::array({0.0, 0.0, 0.0}), "Centre. Its up coordinate is the base height."},
                   {"flat", "f", T::Bool, false, "Level ground, no noise."},
                   {"amplitude", "a", T::Float, np.amplitude, "Height of the tallest features, cm.", {}, {}, 0.0},
                   {"featureSize", "fs", T::Float, np.featureSize, "Size of the largest features, cm.", {}, {}, 0.0},
@@ -2309,8 +2314,8 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainSample",
         .doc = "Heights under points, or a profile along a path.\n\n"
-               "points= reads each point; path= walks the polyline every step cm and adds the distance along it and the grade "
-               "(rise over run, percent) from the previous sample. Each sample has its ground coordinates (x and z; x and y on a "
+               "points= reads each point. path= walks the polyline every step cm and adds the distance along it and the grade "
+               "(rise over run, percent) from the previous sample. Each sample has its ground coordinates (x and z, or x and y on a "
                "Z-up scene), height along the up axis, position, normal, slope (degrees), inside, and the masks named by masks=. "
                "World space, cm, for terrains in any placement.",
         .positionalDoc = "terrain mesh or its modifier",
@@ -2355,7 +2360,7 @@ void registerCommands(ext::Context& ctx)
                 const double total = at.back();
                 const size_t count = size_t(std::ceil(total / step - 1e-9)) + 1;
                 if (count > 1000000)
-                    throw CommandError("terrainSample: over a million samples; use a larger step");
+                    throw CommandError("terrainSample: over a million samples. Use a larger step");
                 double prevHeight = 0.0, prevAlong = 0.0;
                 size_t seg = 1;
                 for (size_t i = 0; i < count; ++i)
@@ -2387,7 +2392,7 @@ void registerCommands(ext::Context& ctx)
         .doc = "A plain mesh copy of the terrain as it is now, in world space: quads facing up, every step-th sample, uv set 0 over "
                "the whole terrain, masks as point attributes. The terrain is left alone. Returns the new mesh, its point and face counts.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"step", "st", T::Int, int64_t(1), "Keep every step-th sample.", {}, {}, 1.0, 1024.0}, {"name", "n", T::String, "", "Name; defaults to <terrain>_mesh."}},
+        .flags = {{"step", "st", T::Int, int64_t(1), "Keep every step-th sample.", {}, {}, 1.0, 1024.0}, {"name", "n", T::String, "", "Name. Defaults to <terrain>_mesh."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -2415,13 +2420,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainBake",
-        .doc = "Collapse a terrain's node graph into a file: the heightfield, masks and placement are written to a .lilahf next to "
-               "the scene (<scene>_terrain/, else the workspace's terrain/ folder), and the terrain's group is replaced by a Read "
-               "Heightfield node loading it, its path stored relative to the workspace (else the scene). Stamps and sculpt strokes "
+        .doc = "Collapse a terrain's node graph into a file. The heightfield, masks and placement are written to a .lilahf next to "
+               "the scene (<scene>_terrain/, else the workspace's terrain/ folder). The terrain's group is replaced by a Read "
+               "Heightfield node that loads it, with its path stored relative to the workspace (else the scene). Stamps and sculpt strokes "
                "are baked in with the rest. Edits made afterwards start from the baked result. Returns the file, the stored path "
                "and terrainInfo's stats.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"file", "f", T::String, "", "Where to write; defaults as above."}},
+        .flags = {{"file", "f", T::String, "", "Where to write. Defaults as above."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
 
@@ -2468,24 +2473,23 @@ void registerCommands(ext::Context& ctx)
         .name = "terrainExport",
         .doc = "Write a terrain to files for an engine or another tool.\n\n"
                "target='unreal' resamples to a landscape size Unreal accepts and writes <name>.r16 (16-bit heights laid out for "
-               "Landscape import), <name>.png, one 8-bit <name>_<layer>.raw weightmap per paint layer and <name>.json with the "
-               "section size, sections per component, component counts, actor location, rotation and scale (Unreal axes, cm) to "
-               "import it with, and the layers (mask, layer name, file); the holes mask goes to <name>_visibility.raw instead. "
-               "target='files' writes <name>.exr (heights in cm), "
-               "<name>.png and <name>.r16 (16-bit over the height range), a PNG per mask and <name>.json; a rotated terrain (or "
-               "any on a Z-up scene) is written in its own space with its world matrix; tileSize= tiles it (_x<N>_y<M>, one height range "
-               "shared by all) and splats=True packs the masks into RGBA PNGs. target='unity' writes edge-matched 2^n+1 RAW tiles, "
-               "splatmaps and LilaTerrainImporter.cs; target='godot' writes Terrain3D regions (EXR heights, layer weights) and a "
-               "GDScript importer, or glTF tiles with mode='mesh'; target='mesh' writes LOD'd, seam-safe mesh tiles with collision "
+               "Landscape import), <name>.png, one 8-bit <name>_<layer>.raw weightmap per paint layer and <name>.json. The json has "
+               "the layers (mask, layer name, file) and what to import with: section size, sections per component, component "
+               "counts, actor location, rotation and scale (Unreal axes, cm). The holes mask goes to <name>_visibility.raw instead. "
+               "With target='files' it writes <name>.exr (heights in cm), <name>.png and <name>.r16 (16-bit over the height range), a PNG per mask and <name>.json. A rotated terrain (or "
+               "any on a Z-up scene) is written in its own space with its world matrix. With tileSize= it is tiled (_x<N>_y<M>, one "
+               "height range shared by all) and splats=True packs the masks into RGBA PNGs. With target='unity' it writes edge-matched "
+               "2^n+1 RAW tiles, splatmaps and LilaTerrainImporter.cs. With target='godot' it writes Terrain3D regions (EXR heights, layer "
+               "weights) and a GDScript importer, or glTF tiles with mode='mesh'. With target='mesh' it writes LOD'd, seam-safe mesh tiles with collision "
                "as FBX, glTF or USD. Volume pieces (see terrainSplit) are written as <name>_<piece>.fbx with their LODs, in world "
                "space about each piece's centre, listed under volume. Returns the settings and files.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = engineExportFlags({{"target", "t", T::String, "unreal", "unreal or files.", {"unreal", "files"}},
-                  {"folder", "f", T::String, "", "Output folder; defaults to the bake folder's export/."},
-                  {"name", "n", T::String, "", "File name stem; defaults to the terrain's name."},
+                  {"folder", "f", T::String, "", "Output folder. Defaults to the bake folder's export/."},
+                  {"name", "n", T::String, "", "File name stem. Defaults to the terrain's name."},
                   {"pad", "p", T::Bool, false, "unreal: keep the cell size and grow the landscape past the terrain, instead of resampling."},
                   {"minScaleZ", "sz", T::Float, 1.0, "unreal: smallest Z scale (100 is Unreal's default).", {}, {}, 0.01},
-                  {"layers", "ly", T::Any, nullptr, "unreal: masks to send as paint layers, a list, or {mask: layer name}; default every mask."}}),
+                  {"layers", "ly", T::Any, nullptr, "unreal: masks to send as paint layers, a list, or {mask: layer name}. Defaults to every mask."}}),
         .undoable = false,
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -2555,14 +2559,14 @@ void registerCommands(ext::Context& ctx)
         .doc = "Send a terrain to the connected Unreal editor as a Landscape, or update the one it sent before.\n\n"
                "Writes the terrain as terrainExport(target='unreal') does, into the link's cache, then has LilaLink build a landscape "
                "of that size and layout at the matching place and scale. Lila's heights go to an edit layer named Lila, so sculpting "
-               "and splines on other layers in Unreal survive later sends; a terrain whose size or layout changed is rebuilt. "
+               "and splines on other layers in Unreal are kept by later sends. A terrain whose size or layout changed is rebuilt. "
                "The landscape takes the terrain's rotation, and Z-up scenes map straight across.\n\n"
                "Masks go as paint layers (weightmaps on the Lila edit layer), each with a layer info asset next to the landscape's "
                "material. Without material=, LilaLink generates one on MF_LilaLandscapeLayer (a function to drop into your own "
-               "landscape materials, one call per layer) sampling each layer; with material=, that material is used and needs the "
+               "landscape materials, one call per layer) sampling each layer. With material=, that material is used and needs the "
                "same layer names. Material layers (terrainMaterialRules) go as weight-blended paint layers named after the layer "
-               "(Grass, Rock) and, without material=, get a generated material built on MF_LilaTerrainLayer (one call per layer, "
-               "with the layer's colour, tile size and roughness); rvt=True adds a runtime virtual texture and its volume so "
+               "(Grass, Rock). Without material=, they get a generated material built on MF_LilaTerrainLayer (one call per layer, "
+               "with the layer's colour, tile size and roughness). Setting rvt=True adds a runtime virtual texture and its volume so "
                "meshes can blend into the ground. gridSize sets the World Partition grid in a partitioned level. Landscapes over "
                "8193 x 8193 vertices (or regions='on') are written region by region. kind='meshTerrain' sends it as UE 5.8's "
                "experimental Mesh Terrain instead (LilaLinkMeshTerrain plugin). Roads laid with terrainAddRoad go along as "
@@ -2571,14 +2575,14 @@ void registerCommands(ext::Context& ctx)
                "belong, and its holes onto the landscape's visibility layer. Returns the landscape, its layers, the volume "
                "pieces, the export settings and terrainMaterial (what was made for the material layers).",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = engineSendFlags({{"material", "m", T::String, "", "Landscape material asset path, such as /Game/Terrain/M_Landscape; empty uses the generated one."},
+        .flags = engineSendFlags({{"material", "m", T::String, "", "Landscape material asset path, such as /Game/Terrain/M_Landscape. Empty uses the generated one."},
                   {"makeMaterial", "mm", T::Bool, true, "Without material=, generate a landscape material for the layers."},
-                  {"layers", "ly", T::Any, nullptr, "Masks to send as paint layers, a list, or {mask: layer name}; default every mask."},
+                  {"layers", "ly", T::Any, nullptr, "Masks to send as paint layers, a list, or {mask: layer name}. Defaults to every mask."},
                   {"gridSize", "g", T::Int, int64_t(0), "World Partition grid size in components; 0 leaves it.", {}, {}, 0.0},
                   {"pad", "p", T::Bool, false, "Keep the cell size and grow the landscape past the terrain, instead of resampling."},
                   {"water", "wa", T::Bool, true, "Send the terrain's rivers, lakes and sea as spline and locator actors too (terrainSendWaterToUnreal)."},
                   {"roads", "rd", T::Bool, true, "Also send the terrain's roads as landscape splines."},
-                  {"volumeMaterial", "vm", T::String, "", "Material for the volume pieces; empty generates one on MF_LilaTerrainVolume."},
+                  {"volumeMaterial", "vm", T::String, "", "Material for the volume pieces. Empty generates one on MF_LilaTerrainVolume."},
                   {"rvt", "rvt", T::Bool, false, "Material layers: also write a runtime virtual texture, so meshes can blend into the ground."},
                   {"cliffs", "cl", T::Bool, false, "Also send the terrain's cliffs as World Partition tiles (terrainSendCliffs)."},
                   {"cliffFlags", "clf", T::Any, nullptr, "terrainSendCliffs flags for cliffs=True, such as {'cellSize': 12800, 'hlodLayer': ...}."},
@@ -2607,7 +2611,7 @@ void registerCommands(ext::Context& ctx)
             std::shared_ptr<link::RpcClient> client = link::Link::get().client();
             const json features = link::Link::get().status().value("features", json::array());
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json("landscape")) == features.end())
-                throw CommandError("terrainSendToUnreal: the LilaLink plugin in Unreal predates landscapes; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("terrainSendToUnreal: the LilaLink plugin in Unreal predates landscapes. Update it with File > Install LilaLink in Project...");
 
             const std::string name = identifier(f.mesh ? f.mesh->name() : std::string("Terrain"));
             json settings, params, surface;
@@ -2636,7 +2640,7 @@ void registerCommands(ext::Context& ctx)
             out["settings"] = settings;
             // Before the volume, which puts the holes' visibility mask into the landscape's material.
             if (out.value("unchanged", false))
-                log::info("terrainSendToUnreal: {} unchanged since the last send; heights, layers and material left as they are", name);
+                log::info("terrainSendToUnreal: {} unchanged since the last send, so heights, layers and material were left as they are", name);
             else if (!surface.is_null())
                 out["terrainMaterial"] = sendSurfaceMaterial(client, surface, timeoutMs);
             try
@@ -2713,11 +2717,11 @@ void registerCommands(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "terrainErode",
-        .doc = "Erode a terrain made by terrainCreate: rivers carve drainage-consistent valleys, slopes over the talus angle shed "
-               "scree, and the masks flow, wear, deposit and lakes appear for materials and scatter. Sets the terrain's erosion "
+        .doc = "Erode a terrain made by terrainCreate. Rivers carve drainage-consistent valleys and slopes over the talus angle shed "
+               "scree. It writes the masks flow, wear, deposit and lakes for materials and scatter. Sets the terrain's erosion "
                "inputs (iterations is age: 50 to 150 looks natural) and returns terrainInfo's stats.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"iterations", "i", T::Int, nullptr, "Erosion steps; 0 turns it off. Default 80; with preset= or age= only the preset changes.", {}, {}, 0.0, 10000.0},
+        .flags = {{"iterations", "i", T::Int, nullptr, "Erosion steps. 0 turns it off. Default 80. With preset= or age= only the preset changes.", {}, {}, 0.0, 10000.0},
                   {"strength", "s", T::Float, nullptr, "How fast rivers cut.", {}, {}, 0.0},
                   {"uplift", "u", T::Float, nullptr, "Rise per step, cm."},
                   {"talusAngle", "ta", T::Float, nullptr, "Slopes steeper than this shed scree, degrees.", {}, {}, 1.0, 89.0},
@@ -2737,12 +2741,12 @@ void registerCommands(ext::Context& ctx)
                 return erodePresetCommand(names[0], a);
             const Found f = findTerrain(g, names[0], "terrainErode");
             if (f.modifier->type().attrIndex("erosion") < 0)
-                throw CommandError("terrainErode: " + f.modifier->path() + " has no erosion inputs; add an Erode Terrain node to its group");
+                throw CommandError("terrainErode: " + f.modifier->path() + " has no erosion inputs. Add an Erode Terrain node to its group");
             if (a.has("device"))
             {
                 const std::string device = a.get<std::string>("device", "cpu");
                 if (device == "gpu" && !gpuErosionAvailable())
-                    throw CommandError("terrainErode: no GPU here (it needs Lila's renderer running); use device='cpu' or 'auto'");
+                    throw CommandError("terrainErode: no GPU here (it needs Lila's renderer running). Use device='cpu' or 'auto'");
                 TerrainGroup t = terrainGroup(g, f, "terrainErode");
                 bool set = false;
                 for (gn::GNode& n : t.group.nodes)
@@ -2771,12 +2775,12 @@ void registerCommands(ext::Context& ctx)
         .name = "terrainImport",
         .doc = "Make a terrain from a file. Elevation data (GeoTIFF DEM tiles, SRTM .hgt, .asc, .xyz, Terrarium .png with "
                "mode='elevation') is read at its real size, heights in cm from sea level, north toward -Z. A painted image is "
-               "read by mode: guide (default) keeps its big shapes and erodes in natural detail, height is literal, uplift grows "
-               "ranges where it is bright, mask puts it in a mask on flat ground; it spans size along X.\n\n"
+               "read by mode and spans size along X. Guide (default) keeps its big shapes and erodes in natural detail, height is "
+               "literal, uplift grows ranges where it is bright, and mask puts it in a mask on flat ground.\n\n"
                "The file and erosion settings become inputs on the modifier, like terrainCreate's, so terrainErode and setAttr "
                "work on it. Returns the mesh, modifier, group and terrainInfo's stats.",
-        .positionalDoc = "file; relative paths are under the workspace",
-        .flags = {{"mode", "m", T::String, "", "elevation, guide, height, uplift, mask or sketch (colour strokes); empty picks elevation for DEM files, else guide."},
+        .positionalDoc = "file (relative paths are under the workspace)",
+        .flags = {{"mode", "m", T::String, "", "elevation, guide, height, uplift, mask or sketch (colour strokes). Empty picks elevation for DEM files, else guide."},
                   {"size", "sz", T::Float, 100000.0, "Images: width along X, cm.", {}, {}, 0.0},
                   {"low", "lo", T::Float, 0.0, "Images: height of black, cm."},
                   {"high", "hi", T::Float, 50000.0, "Images: height of white, cm."},

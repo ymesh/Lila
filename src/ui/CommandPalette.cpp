@@ -6,6 +6,7 @@
 #include "python/Python.h"
 #include "ui/Actions.h"
 #include "ui/CommandHistory.h"
+#include "ui/editor/FlagText.h"
 #include "ui/Hotkeys.h"
 #include "ui/OutlinerFilter.h"
 #include "ui/Theme.h"
@@ -39,6 +40,7 @@ constexpr const char* kPrefs = "commandPalette";
 constexpr int kHistoryCap = 200;
 constexpr int kMaxResults = 8;
 constexpr int kDetailRole = Qt::UserRole + 1;
+constexpr int kTypeRole = Qt::UserRole + 2;
 
 CommandHistory& history()
 {
@@ -104,15 +106,12 @@ struct PaletteResult
     int score = 0;
     bool bound = false; // has a hotkey
     QString insert;     // an argument row: what replaces the argument being typed
+    QString type;       // an argument row: the flag's type, bounds and default
 };
 
-/** A doc string's first sentence. */
 QString firstSentence(const std::string& doc)
 {
-    QString s = QString::fromStdString(doc);
-    if (int end = s.indexOf(". "); end > 0)
-        s.truncate(end + 1);
-    return s;
+    return flagText::firstSentence(QString::fromStdString(doc));
 }
 
 /** Calls, assignments, literals and statements are Python, not a search. */
@@ -236,6 +235,16 @@ const FlagDef* activeFlag(const CallContext& call)
     return nullptr;
 }
 
+/**
+ * A value typed without a name, like `"persp"` or `12`, in a command that takes only named arguments. A bare word
+ * still counts as a name being typed.
+ */
+bool unnamedValue(const CallContext& call)
+{
+    const QString typed = call.arg.trimmed();
+    return call.command->positionalDoc.empty() && !typed.isEmpty() && !typed.contains('=') && !(typed[0].isLetter() || typed[0] == '_');
+}
+
 /** The call's signature with the current argument underlined, and that argument's doc (the command's without one). */
 QString callHint(const CallContext& call)
 {
@@ -250,35 +259,78 @@ QString callHint(const CallContext& call)
         const QString name = QString::fromStdString(f.name);
         args << (&f == active ? QString("<b><u>%1</u></b>").arg(name.toHtmlEscaped()) : dimmed(name));
     }
-    const QString doc = active ? QString::fromStdString(active->doc) : firstSentence(call.command->doc);
+    const QString doc = active                ? QString::fromStdString(active->doc)
+                        : unnamedValue(call) ? QStringLiteral("Arguments are named. Pick one below, or type its name and = before the value.")
+                                             : firstSentence(call.command->doc);
     return QString("<b>%1</b>(%2)<br>%3").arg(QString::fromStdString(call.command->name).toHtmlEscaped(), args.join(", "), dimmed(doc));
 }
 
 /**
  * The flags whose names start with the argument being typed, in the command's order, leaving out ones the call already
- * gives; none once the argument has a value.
+ * gives; none once the argument has a value. A value typed without a name, in a command that takes only named
+ * arguments, gets the flags it could belong to: those with a matching choice first (score 1, picked by Enter), then the
+ * rest with the value kept after their name.
  */
 std::vector<PaletteResult> flagRows(const CallContext& call, const QString& before)
 {
     std::vector<PaletteResult> out;
     const QString typed = call.arg.trimmed();
-    if (typed.contains('=') || (!typed.isEmpty() && !(typed[0].isLetter() || typed[0] == '_')))
+    const bool unnamed = unnamedValue(call);
+    if (typed.contains('=') || (!unnamed && !typed.isEmpty() && !(typed[0].isLetter() || typed[0] == '_')))
         return out;
     static const QRegularExpression given(R"(([A-Za-z_]\w*)\s*=(?!=))");
     QStringList used;
     for (auto it = given.globalMatch(before.left(call.argStart)); it.hasNext();)
         used << it.next().captured(1);
+    std::vector<const FlagDef*> open;
     for (const FlagDef& f : call.command->flags)
+        if (!used.contains(QString::fromStdString(f.name)) && (f.shortName.empty() || !used.contains(QString::fromStdString(f.shortName))))
+            open.push_back(&f);
+
+    // `"pers` or a bare `pers` both look for a choice starting with pers.
+    QString value = typed;
+    if (!value.isEmpty() && (value[0] == '"' || value[0] == '\''))
+        value = value.mid(1);
+    if (value.endsWith('"') || value.endsWith('\''))
+        value.chop(1);
+    // A bare word that starts a flag's name is that name, not a value.
+    const bool namesFlag = std::any_of(open.begin(), open.end(), [&typed](const FlagDef* f) {
+        return QString::fromStdString(f->name).startsWith(typed, Qt::CaseInsensitive) || QString::fromStdString(f->shortName) == typed;
+    });
+    const bool lookForChoice = unnamed ? (typed[0] == '"' || typed[0] == '\'') : (!typed.isEmpty() && !namesFlag);
+    if (lookForChoice && !value.isEmpty())
+        for (const FlagDef* f : open)
+            for (const std::string& choice : f->choices)
+            {
+                const QString c = QString::fromStdString(choice);
+                if (!c.startsWith(value, Qt::CaseInsensitive))
+                    continue;
+                const QString text = QString::fromStdString(f->name) + "=\"" + c + "\"";
+                out.push_back({{}, {}, text, firstSentence(f->doc), 1, false, text, flagText::spec(*f)});
+            }
+
+    // A quoted value goes to text flags, a number to number flags; the paths flag first, since a path is the usual text.
+    const bool quoted = unnamed && (typed[0] == '"' || typed[0] == '\'');
+    auto fits = [quoted](const FlagDef* f) {
+        using T = ArgType;
+        return f->type == T::Any || (quoted ? (f->type == T::String || f->type == T::List) : f->type != T::String && f->type != T::Bool);
+    };
+    if (quoted)
+        std::stable_partition(open.begin(), open.end(), [](const FlagDef* f) { return f->name == "path"; });
+    for (const FlagDef* f : open)
     {
-        const QString name = QString::fromStdString(f.name);
-        if (used.contains(name) || (!f.shortName.empty() && used.contains(QString::fromStdString(f.shortName))))
-            continue;
-        if (!name.startsWith(typed, Qt::CaseInsensitive) && QString::fromStdString(f.shortName) != typed)
-            continue;
-        out.push_back({{}, {}, name + "=", firstSentence(f.doc), 0, false, name + "="});
-        if (out.size() == size_t(kMaxResults))
+        if (out.size() >= size_t(kMaxResults))
             break;
+        const QString name = QString::fromStdString(f->name);
+        if (unnamed && !fits(f))
+            continue;
+        if (unnamed)
+            out.push_back({{}, {}, name + "=" + typed, flagText::summary(*f), 0, false, name + "=" + typed, flagText::spec(*f)});
+        else if (name.startsWith(typed, Qt::CaseInsensitive) || QString::fromStdString(f->shortName) == typed)
+            out.push_back({{}, {}, name + "=", flagText::summary(*f), 0, false, name + "=", flagText::spec(*f)});
     }
+    if (out.size() > size_t(kMaxResults))
+        out.resize(size_t(kMaxResults));
     return out;
 }
 
@@ -286,6 +338,13 @@ class ResultDelegate : public QStyledItemDelegate
 {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+
+    /** Argument rows draw in columns: name, type, description, sized to these texts. None draws the detail at the right. */
+    void setColumns(QStringList names, QStringList types)
+    {
+        mNames = std::move(names);
+        mTypes = std::move(types);
+    }
 
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
@@ -300,16 +359,47 @@ public:
         p->save();
         p->setFont(opt.font);
         const QFontMetrics fm = p->fontMetrics();
+        const int gap = fm.horizontalAdvance("    ");
+        const QString detailText = index.data(kDetailRole).toString();
+        if (!mNames.isEmpty())
+        {
+            // Natural widths, capped so a long name or bound never pushes the description out.
+            int nameW = 0;
+            int typeW = 0;
+            for (const QString& n : mNames)
+                nameW = std::max(nameW, fm.horizontalAdvance(n));
+            for (const QString& t : mTypes)
+                typeW = std::max(typeW, fm.horizontalAdvance(t));
+            // A pixel of slack: elision measures in fractions and would cut the longest text at its exact width.
+            nameW = std::min(nameW + 1, r.width() * 2 / 5);
+            typeW = typeW > 0 ? std::min(typeW + 1, r.width() / 4) : 0;
+            QRect cell = r;
+            cell.setWidth(nameW);
+            p->setPen(themeColor("brightText"));
+            p->drawText(cell, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(title, Qt::ElideRight, cell.width()));
+            cell.moveLeft(cell.left() + nameW + gap);
+            cell.setWidth(typeW);
+            p->setPen(themeColor("dimText"));
+            p->drawText(cell, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(index.data(kTypeRole).toString(), Qt::ElideRight, typeW));
+            cell.moveLeft(cell.left() + (typeW > 0 ? typeW + gap : 0));
+            cell.setRight(r.right());
+            p->drawText(cell, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(detailText, Qt::ElideRight, std::max(0, cell.width())));
+            p->restore();
+            return;
+        }
         const QString name = fm.elidedText(title, Qt::ElideRight, r.width());
         const int nameW = fm.horizontalAdvance(name);
         p->setPen(themeColor("brightText"));
         p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, name);
-        const int gap = fm.horizontalAdvance("    ");
-        const QString detail = fm.elidedText(index.data(kDetailRole).toString(), Qt::ElideRight, std::max(0, r.width() - nameW - gap));
+        const QString detail = fm.elidedText(detailText, Qt::ElideRight, std::max(0, r.width() - nameW - gap));
         p->setPen(themeColor("dimText"));
         p->drawText(r, Qt::AlignVCenter | Qt::AlignRight, detail);
         p->restore();
     }
+
+private:
+    QStringList mNames;
+    QStringList mTypes;
 };
 
 class PaletteBox : public QFrame
@@ -320,6 +410,8 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setFrameShape(QFrame::StyledPanel);
         auto* lay = new QVBoxLayout(this);
+        // place() sizes the window; a layout minimum lags a hidden list by an event and would keep the old height.
+        lay->setSizeConstraint(QLayout::SetNoConstraint);
         lay->setContentsMargins(4, 4, 4, 4);
         lay->setSpacing(4);
         mResults = new QListWidget(this);
@@ -327,7 +419,8 @@ public:
         mResults->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         mResults->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         mResults->setUniformItemSizes(true);
-        mResults->setItemDelegate(new ResultDelegate(mResults));
+        mDelegate = new ResultDelegate(mResults);
+        mResults->setItemDelegate(mDelegate);
         mResults->hide();
         connect(mResults, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
             mResults->setCurrentItem(it);
@@ -471,13 +564,31 @@ private:
         {
             auto* item = new QListWidgetItem(it->title, mResults);
             item->setData(kDetailRole, it->detail);
+            item->setData(kTypeRole, it->type);
             item->setToolTip(it->detail);
         }
+        setColumns(call.has_value());
         mResults->setVisible(!mFound.empty());
         // Flags offered right after `(` or `, ` wait for Up or Down, so Enter there still runs the call.
-        const bool pick = !mFound.empty() && !(call && call->arg.trimmed().isEmpty());
+        // A value typed without a name picks only a flag whose choice it matches.
+        const bool pick = !mFound.empty() && !(call && call->arg.trimmed().isEmpty()) &&
+                          !(call && unnamedValue(*call) && mFound.front().score == 0);
         mResults->setCurrentRow(pick ? mResults->count() - 1 : -1);
         place();
+    }
+
+    /** Argument rows line up their names, types and descriptions; search results keep the detail at the right. */
+    void setColumns(bool arguments)
+    {
+        QStringList names;
+        QStringList types;
+        if (arguments)
+            for (const PaletteResult& r : mFound)
+            {
+                names << r.title;
+                types << r.type;
+            }
+        mDelegate->setColumns(names, types);
     }
 
     void runCurrent()
@@ -595,6 +706,7 @@ private:
 
     CodeEditor* mEdit = nullptr;
     QListWidget* mResults = nullptr;
+    ResultDelegate* mDelegate = nullptr;
     QLabel* mHint = nullptr;
     std::vector<PaletteResult> mFound;
     int mLine = 0;
@@ -635,9 +747,9 @@ void registerActions(QWidget* over)
                           toggle(window);
                   },
                   .doc = "Type to find any action or command and press Enter to run it, or type Python and press Enter to run "
-                         "it like the script editor does. Tab on a command starts its call; inside the call the palette lists "
+                         "it like the script editor does. Tab on a command starts its call. Inside the call the palette lists "
                          "its arguments and Tab fills one in. Shift+Enter always runs the text as Python. Opens on the last "
-                         "line, or on the text left unrun when it was dismissed; Up and Down walk the history.",
+                         "line, or on the text left unrun when it was dismissed. Up and Down walk the history.",
                   .python = "lila.ui.run_action(\"window.commandPalette\")"});
 }
 } // namespace lila::ui::commandPalette

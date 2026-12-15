@@ -152,7 +152,7 @@ std::vector<Baked> bake(Graph& g, NodeId crowd, const Args& a, const char* cmd, 
     if (!v)
         throw CommandError(std::string(cmd) + ": " + sim::info(g, crowd).error);
     if (v->characters.empty())
-        throw CommandError(std::string(cmd) + ": the crowd has no characters; set them with crowdCharacters");
+        throw CommandError(std::string(cmd) + ": the crowd has no characters. Set them with crowdCharacters");
     const Range r = rangeArg(a, *v);
     const std::vector<size_t> agents = agentsArg(a, v->runtime->setup().agents.size(), cmd);
     {
@@ -230,7 +230,7 @@ std::vector<Baked> bake(Graph& g, NodeId crowd, const Args& a, const char* cmd, 
     report["device"] = v->runtime->stats().device;
     if (totalCycle > 0)
         report["warning"] = std::to_string(totalCycle) + " baked frames came from gait cycles (agents far from the focus or past the "
-                                                         "generated budget); set detail to generated for generated motion throughout";
+                                                         "generated budget). Set detail to generated for generated motion throughout";
     return out;
 }
 
@@ -351,7 +351,7 @@ json sendMass(Graph& g, NodeId c, const Args& a)
         lanes.push_back(lane);
     }
     if (lanes.empty())
-        throw CommandError(std::string(cmd) + ": mass=True needs the crowd's network (a settlement's sidewalks or curves); set it in the crowd's network");
+        throw CommandError(std::string(cmd) + ": mass=True needs the crowd's network (a settlement's sidewalks or curves). Set it in the crowd's network");
 
     std::vector<MassGroup> groups(su.groups.size());
     for (size_t k = 0; k < su.groups.size(); ++k)
@@ -391,7 +391,7 @@ json sendMass(Graph& g, NodeId c, const Args& a)
             total += m.agents;
         }
     if (groupsOut.empty())
-        throw CommandError(std::string(cmd) + ": mass=True sends the groups that walk the network; spawn one with crowdSpawn on the network first");
+        throw CommandError(std::string(cmd) + ": mass=True sends the groups that walk the network. Spawn one with crowdSpawn on the network first");
 
     const int count = int(a.get<int64_t>("count", total));
     json characters = json::array();
@@ -423,7 +423,7 @@ json sendMass(Graph& g, NodeId c, const Args& a)
     {
         const std::string error = r.value("error", r.dump());
         if (error.find("setMassCrowd") != std::string::npos && error.find("nknown") != std::string::npos)
-            throw CommandError(std::string(cmd) + ": enable the LilaLinkCrowd plugin in the Unreal project (Lila's ue/LilaLinkCrowd); it brings "
+            throw CommandError(std::string(cmd) + ": enable the LilaLinkCrowd plugin in the Unreal project (Lila's ue/LilaLinkCrowd). It adds "
                                                   "MassCrowd, MassAI, StateTree and ZoneGraph");
         throw CommandError(std::string(cmd) + ": Unreal could not make the Mass crowd: " + error);
     }
@@ -458,7 +458,7 @@ void registerBake(ext::Context& ctx)
     using T = ArgType;
     ctx.registerCommand({
         .name = "crowdCharacters",
-        .doc = "Set the characters a crowd's agents wear (skinned characters' root nodes); each is characterised for motion when "
+        .doc = "Set the characters a crowd's agents wear (skinned characters' root nodes). Each is characterised for motion when "
                "it isn't yet. Agents keep their character index, so the order matters. Returns how each one draws.",
         .positionalDoc = "the crowd",
         .flags = {nodeFlag({"characters", "c", T::List, nullptr, "Character root nodes, in order."}, "node")},
@@ -511,10 +511,10 @@ void registerBake(ext::Context& ctx)
                "that came from gait cycles rather than generated motion.",
         .positionalDoc = "the crowd",
         .flags = {
-            {"agents", "a", T::List, nullptr, "Agent indices to bake; default every agent."},
-            {"start", "st", T::Int, nullptr, "First frame; default the later of the crowd's start and the playback start."},
-            {"end", "et", T::Int, nullptr, "Last frame; default the playback end."},
-            {"group", "g", T::String, nullptr, "Name of the group the copies go under; default <crowd>_baked."},
+            {"agents", "a", T::List, nullptr, "Agent indices to bake. Defaults to every agent."},
+            {"start", "st", T::Int, nullptr, "First frame. Defaults to the later of the crowd's start and the playback start."},
+            {"end", "et", T::Int, nullptr, "Last frame. Defaults to the playback end."},
+            {"group", "g", T::String, nullptr, "Name of the group the copies go under. Defaults to <crowd>_baked."},
             {"plantFeet", "pf", T::Bool, true, "Hold feet still where the motion has contact."},
             {"lockFeet", "lf", T::Bool, true, "Key the foot lock of the characters' IK chains where feet are planted."},
         },
@@ -537,7 +537,7 @@ void registerBake(ext::Context& ctx)
             {"path", "p", T::String, nullptr, "Folder (one file per agent) or file (combined)."},
             {"format", "fm", T::String, "fbx", "fbx or gltf (.glb).", {"fbx", "gltf"}},
             {"combined", "cb", T::Bool, false, "Every agent in one file at path, each node named with its agent's prefix so names stay unique."},
-            {"agents", "a", T::List, nullptr, "Agent indices; default every agent."},
+            {"agents", "a", T::List, nullptr, "Agent indices. Defaults to every agent."},
             {"start", "st", T::Int, nullptr, "First frame."},
             {"end", "et", T::Int, nullptr, "Last frame."},
             {"keep", "k", T::Bool, true, "Keep the baked characters in the scene afterwards."},
@@ -601,30 +601,30 @@ void registerBake(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "crowdSendToUnreal",
-        .doc = "Send a crowd to the connected Unreal editor as a Level Sequence: each character's skeletal mesh is imported once, each "
-               "agent's baked animation becomes its own animation asset on that skeleton, and the sequence holds one skeletal mesh "
-               "actor per agent playing it, placed in the open level. With mass=True it goes as a live Mass crowd instead: the "
-               "network's sidewalks and crossings become ZoneGraph lanes, and the groups walking them a StateTree, Mass entity "
-               "config and spawner each, so Unreal simulates them (needs the LilaLinkCrowd plugin).",
+        .doc = "Send a crowd to the connected Unreal editor as a Level Sequence. Each character's skeletal mesh is imported once, and each "
+               "agent's baked animation becomes an animation asset on that skeleton. The sequence has one skeletal mesh actor per "
+               "agent playing it, and the actors are placed in the open level. With mass=True it goes as a live Mass crowd instead. "
+               "The network's sidewalks and crossings become ZoneGraph lanes, and each group walking them becomes a StateTree, Mass "
+               "entity config and spawner, so Unreal simulates them (needs the LilaLinkCrowd plugin).",
         .positionalDoc = "the crowd",
         .flags = {
             {"folder", "fo", T::String, "/Game/Crowds", "Content folder for the meshes, animations and the sequence."},
-            {"sequence", "sq", T::String, nullptr, "Level Sequence name; default LS_<crowd>."},
-            {"agents", "a", T::List, nullptr, "Agent indices; default every agent."},
+            {"sequence", "sq", T::String, nullptr, "Level Sequence name. Defaults to LS_<crowd>."},
+            {"agents", "a", T::List, nullptr, "Agent indices. Defaults to every agent."},
             {"start", "st", T::Int, nullptr, "First frame."},
             {"end", "et", T::Int, nullptr, "Last frame."},
             {"keep", "k", T::Bool, false, "Keep the baked characters in the scene afterwards."},
             {"mass", "ms", T::Bool, false, "Send a live Mass crowd on the network's lanes instead of a baked sequence."},
-            {"count", "n", T::Int, nullptr, "mass: agents to spawn; default as many as walk the network in Lila.", {}, {}, 0.0, 100000.0},
-            {"density", "dn", T::Float, nullptr, "mass: spawn spacing as agents per 100 m of walking lane; default from count.", {}, {}, 0.01},
+            {"count", "n", T::Int, nullptr, "mass: agents to spawn. Defaults to as many as walk the network in Lila.", {}, {}, 0.0, 100000.0},
+            {"density", "dn", T::Float, nullptr, "mass: spawn spacing as agents per 100 m of walking lane. By default it comes from count.", {}, {}, 0.01},
             {"crossings", "cx", T::Bool, true, "mass: include the crossings, so agents cross the roads there."},
             {"characters", "chs", T::Bool, true, "mass: agents show as the crowd's characters, walking, near the camera."},
             {"actorDistance", "ad", T::Float, 5000.0, "mass: within this many cm of the camera agents show as their characters.", {}, {}, 0.0},
             {"visibleDistance", "vd", T::Float, 15000.0, "mass: past this many cm agents aren't drawn (they still walk).", {}, {}, 0.0},
             {"maxActors", "mxa", T::Int, 200, "mass: at most this many agents show as characters at once.", {}, {}, 0.0},
-            {"phaseSeconds", "ps", T::Float, 20.0, "mass: seconds each signal phase lasts; crossings at signals open in the phase that walks them.", {}, {}, 1.0},
+            {"phaseSeconds", "ps", T::Float, 20.0, "mass: seconds each signal phase lasts. Crossings at signals open in the phase that walks them.", {}, {}, 1.0},
             {"clearSeconds", "cs", T::Float, 4.0, "mass: seconds at the end of a walk phase when no one starts across.", {}, {}, 0.0},
-            {"mesh", "me", T::String, "/Engine/BasicShapes/Cylinder.Cylinder", "mass: static mesh each agent shows as; empty for none."},
+            {"mesh", "me", T::String, "/Engine/BasicShapes/Cylinder.Cylinder", "mass: static mesh each agent shows as. Leave empty for none."},
             {"dryRun", "dr", T::Bool, false, "mass: return what would be sent without sending."},
         },
         .undoable = false,

@@ -103,6 +103,8 @@ Ids change after every topology edit, so select by where components are:
 - `box=[[minX, minY, minZ], [maxX, maxY, maxZ]]` in world space, `None` for an open side.
 - `extreme="+y"` with `count`: the components furthest that way (the top face, the front-most row).
 - `direction=(0, 1, 0)`: edges running that way (vertical edges, whose ring takes a horizontal loop).
+- `outline=True` (edges): the other predicates pick faces and you get the edges around them. `normal=(0, 1, 0), angle=5, outline=True` is the rim of the top, ready for `polyBevel`.
+- `sharp=30` (edges): edges whose faces meet at more than 30 degrees, the hard edges to bevel or crease.
 - `near=(x, y, z)` with `radius` or `count`; `border=True` for open borders; `shell=i` for one connected part (0 is the largest); `fromSelection=True` narrows the current selection.
 
 `findComponents` returns ids; `selectComponentsWhere` selects them (`add=True` to add) and switches to that component mode. `componentInfo(mesh, kind="face", ids=[...], fields=["center", "normal", "area"])` measures (default: the selected components). `ops.meshCheck(mesh)["box"]` is the quickest way to an extent.

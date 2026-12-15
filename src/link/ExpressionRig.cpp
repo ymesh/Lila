@@ -175,7 +175,7 @@ NodeId skeletalRoot(Graph& g, const Args& a, json& mapping, const std::string& c
         if (m.value("kind", "") == "skeletal")
         {
             if (found != kNoNode)
-                throw CommandError(cmd + ": several skeletal mappings; give the node");
+                throw CommandError(cmd + ": there are several skeletal mappings, so give the node");
             Node* n = g.find(m.value("node", ""));
             if (n)
             {
@@ -348,7 +348,7 @@ std::shared_ptr<RpcClient> unrealClient(const std::string& cmd, const char* feat
     if (!client)
         throw CommandError(cmd + ": not connected to Unreal");
     if (const json features = Link::get().status().value("features", json::array()); std::ranges::find(features, json(feature)) == features.end())
-        throw CommandError(cmd + ": the LilaLink plugin in Unreal predates " + what + "; rebuild it from Lila's ue/LilaLink");
+        throw CommandError(cmd + ": the LilaLink plugin in Unreal predates " + what + "; update it with File > Install LilaLink in Project...");
     return client;
 }
 
@@ -384,7 +384,7 @@ void registerExpressionRigCommands()
         .name = "unrealExpressionRig",
         .doc = "Build a Control Rig in Unreal that runs the character's expressions live: one Lila Expression node each, "
                "evaluating exactly as Lila does. Targets are bone channels, morph target weights (as curves) or attributes under "
-               "the root (as curves named node_attr); inputs that aren't bones, morph weights or time become float controls. "
+               "the root (as curves named node_attr). Inputs that aren't bones, morph weights or time become float controls. "
                "Expressions that run as Python stay in Lila. Morph targets with in-betweens, a path or a response curve get a node "
                "per exported shape that turns the target's weight curve into the shape's (morphShapes), so the curve named "
                "after the target drives it as in Lila. Returns {rig, animBlueprint, expressions, morphShapes, skipped, controls, "
@@ -411,7 +411,7 @@ void registerExpressionRigCommands()
             if (mesh.empty() && mapping.is_object())
                 mesh = mapping.value("contentPath", "");
             if (mesh.empty())
-                throw CommandError("unrealExpressionRig: " + g.node(root)->name() + " has no skeletal mapping; give skeletalMesh");
+                throw CommandError("unrealExpressionRig: " + g.node(root)->name() + " has no skeletal mapping, so give skeletalMesh");
             std::string rigPath = a.get<std::string>("rig", "");
             if (rigPath.empty())
             {
@@ -533,10 +533,10 @@ void registerExpressionRigCommands()
 
     ops::registerCommand({
         .name = "unrealMorphPaths",
-        .doc = "Keep the character's morph paths on its skeletal mesh in Unreal for the Lila Morph Paths anim node: each morph target "
-               "with in-betweens, a path or a response curve, as its exported shapes' weights against the curve named after the "
-               "target. With postProcess, a mesh with no post-process Anim Blueprint gets ABP_<name>_MorphPaths running the node, "
-               "so the curves drive the shapes wherever the mesh plays; otherwise add a Lila Morph Paths node to your Anim "
+        .doc = "Keep the character's morph paths on its skeletal mesh in Unreal for the Lila Morph Paths anim node. Each morph target "
+               "with in-betweens, a path or a response curve is kept as its exported shapes' weights against the curve named after "
+               "the target. With postProcess, a mesh with no post-process Anim Blueprint gets ABP_<name>_MorphPaths running the node, "
+               "so the curves drive the shapes wherever the mesh plays. Otherwise add a Lila Morph Paths node to your Anim "
                "Blueprint. Use this or unrealExpressionRig's morph shapes, not both. Returns {skeletalMesh, paths, animBlueprint, "
                "warnings}.",
         .positionalDoc = "root",
@@ -554,7 +554,7 @@ void registerExpressionRigCommands()
             if (mesh.empty() && mapping.is_object())
                 mesh = mapping.value("contentPath", "");
             if (mesh.empty())
-                throw CommandError("unrealMorphPaths: " + g.node(root)->name() + " has no skeletal mapping; give skeletalMesh");
+                throw CommandError("unrealMorphPaths: " + g.node(root)->name() + " has no skeletal mapping, so give skeletalMesh");
 
             RigBuild rig{g};
             rig.root = root;
@@ -569,7 +569,7 @@ void registerExpressionRigCommands()
             }
             if (paths.empty())
                 throw CommandError("unrealMorphPaths: no morph target under " + g.node(root)->name() +
-                                   " has in-betweens, a path or a response curve; plain targets need no node");
+                                   " has in-betweens, a path or a response curve. Plain targets need no node");
             json payload = {{"skeletalMesh", mesh}, {"paths", paths}, {"postProcess", a.get<bool>("postProcess")}};
             json out = {{"skeletalMesh", mesh}, {"paths", paths.size()}, {"warnings", json::array()}};
             if (a.get<bool>("dryRun"))

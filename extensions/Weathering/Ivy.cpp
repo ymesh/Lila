@@ -243,7 +243,7 @@ private:
         {
             const std::vector<D3> gs = ivy::groundSeeds(surface, count, seed);
             if (gs.empty())
-                warnings.push_back("no steep faces meet the ground; give seeds or a mask");
+                warnings.push_back("no steep faces meet the ground. Give seeds or a mask");
             seeds.insert(seeds.end(), gs.begin(), gs.end());
         }
 
@@ -266,7 +266,7 @@ private:
                         p.profilePoints.push_back({q[0].get<double>(), q[1].get<double>()});
             if (p.profilePoints.size() < 3)
             {
-                warnings.push_back("the custom stem profile has fewer than three points; stems are round");
+                warnings.push_back("the custom stem profile has fewer than three points, so stems are round");
                 p.profile = ivy::Profile::Round;
             }
         }
@@ -331,8 +331,8 @@ bool registerNode(ext::Context& ctx)
     NodeType t;
     t.name = kIvyNodeType;
     t.icon = "plant-2";
-    t.doc = "Ivy: grows climbing plants over its host meshes from seed points, a painted mask, the ground contact or brush strokes, "
-            "with leaves and flowers from your pieces. Rebuilds when a host changes; the same seed gives the same ivy.";
+    t.doc = "Grows climbing plants over its host meshes from seed points, a painted mask, the ground contact or brush strokes, "
+            "with leaves and flowers from your pieces. Rebuilds when a host changes. The same seed gives the same ivy.";
     t.ownAttrs = {
         hidden("surface", PlugType::Mesh, MeshPtr(), AttrArray, "The hosts' meshes the ivy grows on."),
         hidden("surfaceMatrix", PlugType::Matrix, glm::dmat4(1.0), AttrArray, "The hosts' world matrices."),
@@ -398,8 +398,8 @@ void registerGeometryNode(ext::Context& ctx)
         .type = kIvyGeometryNode,
         .label = "Ivy",
         .category = "Procedural",
-        .doc = "Grows ivy (or vines, roots, moss) over a surface from seed points or along curves: climbs, branches, hangs over "
-               "ledges, and carries leaves and flowers. Without seeds it starts where the surface meets the ground. Built on Space "
+        .doc = "Grows ivy (or vines, roots, moss) over a surface from seed points or along curves. It climbs, branches, hangs over "
+               "ledges and has leaves and flowers. Without seeds it starts where the surface meets the ground. Built on Space "
                "Colonization.",
         .props = {{.id = "style", .options = kStyles, .defaultValue = "realistic", .doc = "The built-in leaf shape when no leaves are given."},
                   {.id = "profile", .options = {"round", "ribbon"}, .defaultValue = "round", .doc = "Stem cross-section."},
@@ -570,10 +570,10 @@ std::vector<FlagDef> tuningFlags()
         f("flowerDensity", "fd", T::Float, "Flowers per metre of stem.", 0.0),
         f("flowerSize", "fs", T::Float, "Flower size, cm.", 0.0),
         piecesFlag("leaves", "lv",
-                   "Leaf pieces: meshes, groups, sets, library ids, tag:<word> or {piece, weight}. Laid out like a Foliage leaf card "
-                   "(along +Z from the stem end, face +Y) and fitted by their bounds. Default: library assets tagged weathering and "
+                   "Leaf pieces as meshes, groups, sets, library ids, tag:<word> or {piece, weight}. Laid out like a Foliage leaf card "
+                   "(along +Z from the stem end, face +Y) and fitted by their bounds. Default is library assets tagged weathering and "
                    "the plant's leaf role (ivy-leaf, vine-leaf, moss-tuft)."),
-        piecesFlag("flowers", "fl", "Flower pieces, as leaves; default the ivy-flower role. Used when flowerDensity is above 0."),
+        piecesFlag("flowers", "fl", "Flower pieces, given like leaves. Default is the ivy-flower role. Used when flowerDensity is above 0."),
         piecesFlag("stems", "st", "Stem segment pieces laid along the strands (along +Z) instead of a swept profile."),
     };
     return flags;
@@ -604,7 +604,7 @@ json profileFromCurve(Graph& g, const std::string& name)
 {
     Node* n = g.find(name);
     if (!n)
-        throw CommandError("ivy: profile is round, ribbon or a curve; no node named '" + name + "'");
+        throw CommandError("ivy: profile is round, ribbon or a curve, and there is no node named '" + name + "'");
     if (!n->type().isA("curve"))
         throw CommandError("ivy: the profile " + n->path() + " is not a curve");
     g.evaluate();
@@ -827,11 +827,11 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "ivy",
-        .doc = "Grow ivy over meshes: strands climb from seed points, a painted mask, brush strokes or where the meshes meet the "
-               "ground; they branch, follow the surface into crevices and round edges, hang over ledges and droop from overhangs, "
-               "and carry leaves and flowers from your pieces (library assets tagged weathering and ivy-leaf, vine-leaf, "
-               "moss-tuft or ivy-flower until you give your own). Any growing plant: plant=vine, roots, moss or tendril.\n\n"
-               "Live: one ivy node per call, fed by the hosts' meshes and transforms, so the ivy regrows when a host is edited, "
+        .doc = "Grow ivy over meshes. Strands climb from seed points, a painted mask, brush strokes or where the meshes meet the "
+               "ground. They branch, follow the surface into crevices and round edges, hang over ledges and droop from overhangs. "
+               "Leaves and flowers come from your pieces (library assets tagged weathering and ivy-leaf, vine-leaf, "
+               "moss-tuft or ivy-flower until you give your own). Set plant=vine, roots, moss or tendril for other plants.\n\n"
+               "Each call makes one live ivy node fed by the hosts' meshes and transforms. The ivy regrows when a host is edited, "
                "deterministically for its seed. Change it afterwards with setAttr on the node (length, gravity, smoothness...). "
                "Returns {group, ivy: [meshes], nodes: [ivy nodes], strands, leaves, warnings}.",
         .positionalDoc = "host meshes (default the selection)",
@@ -1008,7 +1008,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "ivyInfo",
-        .doc = "An ivy's state: its mesh, hosts, plant, strand, leaf and flower counts, the longest growth (cm), seeds, strokes and "
+        .doc = "Reports an ivy's mesh, hosts, plant, strand, leaf and flower counts, longest growth (cm), seeds, strokes and "
                "warnings.",
         .positionalDoc = "ivy node or its mesh",
         .undoable = false,
@@ -1026,13 +1026,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "ivySend",
-        .doc = "Send an ivy to Unreal's open level as its own static mesh (stems, leaf and flower cards) with the foliage material: "
-               "M_LilaIvy on MF_LilaFoliageWind, which sways leaves and hanging strands by the mesh's wind colours (R sway, G phase, "
+        .doc = "Send an ivy to Unreal's open level as its own static mesh (stems, leaf and flower cards) with the foliage material "
+               "M_LilaIvy. It uses MF_LilaFoliageWind, which sways leaves and hanging strands by the mesh's wind colours (R sway, G phase, "
                "B leaf). Drop MF_LilaFoliageWind into your own foliage materials' World Position Offset to use your own. "
                "Returns {mesh, contentPath, materials, warnings}.",
         .positionalDoc = "ivy node or its mesh",
         .flags = {{"contentPath", "cp", T::String, nullptr, "The static mesh asset, like /Game/Weathering/SM_WallIvy (default /Game/LilaLink/Ivy/SM_<mesh>)."},
-                  {"nanite", "na", T::Bool, false, "Build Nanite data (Nanite foliage on UE 5.7+)."},
+                  {"nanite", "na", T::Bool, false, "Build Nanite data (Nanite foliage on UE 5.8)."},
                   {"material", "mt", T::String, "generate", "generate (M_LilaIvy instances on every slot), none (keep the import's), or a parent material to instance."},
                   {"windStrength", "ws", T::Float, 1.0, "Wind sway on the generated instances, 0 for none.", {}, {}, 0.0}},
         .undoable = false,
@@ -1104,7 +1104,7 @@ void registerCommands(ext::Context& ctx)
             {
                 const json features = link::Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json("ivyMaterials")) == features.end())
-                    warnings.push_back("the LilaLink plugin in this editor is too old for ivy materials; rebuild it from Lila's ue/LilaLink, "
+                    warnings.push_back("the LilaLink plugin in this editor is too old for ivy materials. Update it with File > Install LilaLink in Project..., "
                                        "or send with material='none'");
                 else
                 {
@@ -1115,7 +1115,7 @@ void registerCommands(ext::Context& ctx)
                         const json in = link::materialInputs(g, slot);
                         // A slot with no Lila material gets a plant colour; one with a material sends its colour and map.
                         glm::dvec3 tint = slot == ivy::kStemSlot ? glm::dvec3(0.22, 0.15, 0.09)
-                                                                 : (slot == ivy::kFlowerSlot ? glm::dvec3(0.9, 0.85, 0.6) : glm::dvec3(0.12, 0.26, 0.05));
+                                                                 : (slot == ivy::kFlowerSlot ? glm::dvec3(0.9, 0.85, 0.6) : glm::dvec3(0.1, 0.15, 0.06));
                         if (in.contains("baseColor") && in["baseColor"].is_array() && in["baseColor"].size() >= 3)
                             tint = {in["baseColor"][0].get<double>(), in["baseColor"][1].get<double>(), in["baseColor"][2].get<double>()};
                         json inst = {{"name", "MI_" + mesh->name() + "_" + slot},

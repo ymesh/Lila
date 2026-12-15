@@ -19,12 +19,16 @@ LILA_FOUNDATION_API int64_t unixSeconds(fs::file_time_type t);
 
 /** %APPDATA%/Lila, ~/.config/Lila, ~/Library/Application Support/Lila. Created on first call. */
 LILA_FOUNDATION_API fs::path userConfigDir();
+/** Machine-local caches that can be rebuilt: %LOCALAPPDATA%/Lila/cache, ~/.cache/Lila, ~/Library/Caches/Lila (LILA_CONFIG_DIR/cache when set). */
+LILA_FOUNDATION_API fs::path userCacheDir();
 
 LILA_FOUNDATION_API fs::path executableDir();
 
 /** Read-only app data: resources/ and python/. Source tree in dev builds, next to the exe when installed. */
 LILA_FOUNDATION_API fs::path resourcesDir();
 LILA_FOUNDATION_API fs::path pythonDir();
+/** The Unreal plugins' source (LilaLink and its companions), installed beside the exe as ue/. */
+LILA_FOUNDATION_API fs::path ueDir();
 
 LILA_FOUNDATION_API fs::path fromUtf8(std::string_view utf8);
 /** Generic (forward slash) UTF-8 form. */

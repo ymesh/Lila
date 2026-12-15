@@ -66,6 +66,8 @@ LILA_UI_API Registry<AttrFilter>& filters();
 
 /** Scrolls open editors to the issue's attribute or component once they show its object (select it after). */
 LILA_UI_API void revealIssue(uint64_t id);
+/** Rebuilds open editors, for sections whose presence depends on state outside the shown node. */
+LILA_UI_API void rebuildAll();
 } // namespace attributeEditor
 
 /** Every attribute of the lead selected node, grouped by the type that declares it. Edits go through setAttr. */
@@ -79,6 +81,7 @@ public:
 
     /** Scrolls to the widget showing the issue's attribute or component; false when none does. */
     bool reveal(uint64_t issue);
+    void requestRebuild();
 
 private:
     void scheduleRefresh();
@@ -109,6 +112,10 @@ private:
     bool eventFilter(QObject* watched, QEvent* event) override;
     /** The node's issues above its sections, each one a link to where it points. */
     QWidget* issueList();
+    /** What of the node's issues shows outside the Issues list: issues on attributes and components, in full. */
+    std::string issueShape() const;
+    /** Rewrites just the Issues list when only it changed; false when the editor has to rebuild. */
+    bool refreshIssueList();
     /** The nodes edits go to: the shown one, or with Alt held every selected one (lead first). */
     std::vector<scene::NodeId> targets() const;
     /** The node the editor shows: the pinned one, a focused related node, else the lead. */
@@ -196,6 +203,10 @@ private:
     int mIssueListener = 0;
     /** The shown node had issues at the last rebuild, so a change to them rebuilds. */
     bool mHadIssues = false;
+    /** The Issues list as the last rebuild made it, and issueShape() then. */
+    QWidget* mIssueList = nullptr;
+    std::string mIssueShape;
+    bool mIssuesChanged = false;
     /** Rows by attribute name and sections by lowercased component, for reveal. */
     std::map<std::string, QWidget*> mAttrWidgets, mComponentWidgets;
     bool mQueued = false;

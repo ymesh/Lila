@@ -1451,7 +1451,7 @@ bool readLookFields(const GraphDocument& doc, const LookChain& chain, const Scal
                     // A coil's radius by the strands' widths at each point (times coilWidths), as
                     // the strands it takes carry them.
                     if (!in || in->widths().size() != in->pointCount()) {
-                        *why = in ? doc.nameOf(id) + ": the strands carry no widths" : std::string("not evaluated");
+                        *why = in ? doc.nameOf(id) + ": the strands have no widths" : std::string("not evaluated");
                         return false;
                     }
                     v[0].mode = FieldValues::kPerPoint;

@@ -11,7 +11,10 @@
 #include "io/Recovery.h"
 #include "link/UnrealLink.h"
 #include "ops/Command.h"
+#include "ops/Undo.h"
+#include "render/DriverGuard.h"
 #include "render/Renderer.h"
+#include "ui/SceneDialogs.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
@@ -27,6 +30,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QScreen>
+#include <QSessionManager>
 #include <QSysInfo>
 #include <QTimeZone>
 #include <QTimer>
@@ -40,6 +44,13 @@
 #include <fstream>
 #include <memory>
 #include <thread>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace lila::telemetry
 {
@@ -96,6 +107,26 @@ void writeJson(const fs::path& file, const json& j)
         out << j.dump();
     }
     renameRetrying(tmp, file);
+}
+/** A test instance or a build of uncommitted code, not someone using Lila. */
+bool testRun()
+{
+    return QGuiApplication::platformName() == "offscreen" || envSet("LILA_CRASH_NO_UI") ||
+           std::string_view(version::buildId()).find("dirty") != std::string_view::npos;
+}
+
+int64_t msSinceProcessStart()
+{
+#ifdef _WIN32
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
+        return 0;
+    const ULARGE_INTEGER t{{created.dwLowDateTime, created.dwHighDateTime}};
+    // FILETIME counts 100 ns ticks from 1601.
+    return io::recovery::nowMs() - (int64_t(t.QuadPart / 10000) - 11644473600000LL);
+#else
+    return 0;
+#endif
 }
 } // namespace
 
@@ -234,7 +265,15 @@ json Session::toJson() const
             {"otherCommands", otherCommands},
             {"sources", sources},
             {"unrealCalls", unrealCalls},
-            {"unrealVersions", unrealVersions}};
+            {"unrealVersions", unrealVersions},
+            {"gpuDriver", gpuDriver},
+            {"pathTracer", pathTracer},
+            {"version", version},
+            {"gpu", gpu},
+            {"channel", channel},
+            {"ended", ended},
+            {"first", first},
+            {"timings", timings}};
 }
 
 Session Session::fromJson(const json& j)
@@ -252,6 +291,14 @@ Session Session::fromJson(const json& j)
     s.sources = j.value("sources", std::map<std::string, int>{});
     s.unrealCalls = j.value("unrealCalls", 0);
     s.unrealVersions = j.value("unrealVersions", std::vector<std::string>{});
+    s.gpuDriver = j.value("gpuDriver", std::string());
+    s.pathTracer = j.value("pathTracer", std::string());
+    s.version = j.value("version", std::string());
+    s.gpu = j.value("gpu", std::string());
+    s.channel = j.value("channel", std::string());
+    s.ended = j.value("ended", std::string());
+    s.first = j.value("first", false);
+    s.timings = j.value("timings", std::map<std::string, int64_t>{});
     return s;
 }
 
@@ -264,6 +311,11 @@ void countCommand(Session& s, std::string_view name, bool builtIn, std::string_v
     ++s.sources[std::string(source)];
 }
 
+void markTiming(Session& s, std::string_view name, int64_t value)
+{
+    s.timings.emplace(std::string(name), std::max<int64_t>(0, value));
+}
+
 json makeEvent(std::string_view name, const std::string& distinctId, int64_t timeMs, json properties)
 {
     properties["$lib"] = "lila";
@@ -274,18 +326,45 @@ json makeEvent(std::string_view name, const std::string& distinctId, int64_t tim
     return {{"event", name}, {"uuid", newUuid()}, {"distinct_id", distinctId}, {"timestamp", isoTime(timeMs)}, {"properties", std::move(properties)}};
 }
 
-json sessionEndEvent(const Session& s, const std::string& distinctId, bool crashed)
+std::string staleEnd(const Session& s)
+{
+    if (!s.ended.empty())
+        return s.ended;
+#ifdef _WIN32
+    return "interrupted";
+#else
+    // No watchdog here to tell a crash from a kill.
+    return "crash";
+#endif
+}
+
+json sessionEndEvent(const Session& s, const std::string& distinctId, std::string_view ended)
 {
     json props = {{"session", s.id},
                   {"duration_s", std::max<int64_t>(0, (s.updatedMs - s.startedMs) / 1000)},
                   {"active_minutes", s.activeMinutes},
-                  {"crashed", crashed},
+                  {"crashed", ended == "crash"},
+                  {"ended", ended},
+                  {"first_session", s.first},
+                  {"gpu", s.gpu},
+                  {"channel", s.channel},
                   {"commands", s.commands},
                   {"other_commands", s.otherCommands},
                   {"command_sources", s.sources},
                   {"unreal_calls", s.unrealCalls},
-                  {"unreal_versions", s.unrealVersions}};
-    return makeEvent("session_end", distinctId, s.updatedMs, std::move(props));
+                  {"unreal_versions", s.unrealVersions},
+                  {"gpu_driver", s.gpuDriver},
+                  {"path_tracer", s.pathTracer}};
+    for (const auto& [name, value] : s.timings)
+        props[name] = value;
+    if (testRun())
+        props["$set"] = {{"$internal_or_test_user", true}};
+    json e = makeEvent("session_end", distinctId, s.updatedMs, std::move(props));
+    if (!s.version.empty())
+        e["properties"]["version"] = s.version;
+    if (const QUuid session(QString::fromStdString(s.id)); !session.isNull())
+        e["uuid"] = QUuid::createUuidV5(session, QByteArrayLiteral("session_end")).toString(QUuid::WithoutBraces).toStdString();
+    return e;
 }
 
 json Store::queue() const
@@ -368,6 +447,9 @@ std::vector<Session> Store::takeStaleSessions(int64_t selfPid, const std::functi
         Session s = Session::fromJson(readJson(it->path()));
         if (s.pid != selfPid && alive(s.pid, s.startedMs))
             continue;
+        const json pending = readJson(mDir / crash::upload::kCrashEventsDir / it->path().filename());
+        if (pending.is_object() && pending.value(crash::upload::kCrashSeen, false))
+            s.ended = "crash";
         std::error_code rm;
         fs::remove(it->path(), rm);
         fs::remove(mDir / crash::upload::kCrashEventsDir / it->path().filename(), rm);
@@ -392,11 +474,21 @@ bool builtInCommand(std::string_view name)
     return def && !def->scripted && (def->owner.empty() || def->owner == "lila");
 }
 
+std::string daysSinceInstall()
+{
+    const int64_t installedAt = PrefStore::get().value<int64_t>("general", kInstalledAtPref, QDateTime::currentSecsSinceEpoch());
+    return daysBucket((QDateTime::currentSecsSinceEpoch() - installedAt) / 86400);
+}
+
 json sessionStartProperties(const Session& s)
 {
     render::Renderer::GpuInfo gpu = render::Renderer::get().gpuInfo();
-    int64_t installedAt = PrefStore::get().value<int64_t>("general", kInstalledAtPref, QDateTime::currentSecsSinceEpoch());
+    const bool showWelcome = PrefStore::get().value<bool>("general", ui::kShowWelcomePref, true);
+    json set = {{"show_welcome", showWelcome}};
+    if (testRun())
+        set["$internal_or_test_user"] = true;
     return {{"session", s.id},
+            {"first_session", s.first},
             {"build", version::buildId()},
             {"os", QSysInfo::prettyProductName().toStdString()},
             {"cpu_arch", QSysInfo::currentCpuArchitecture().toStdString()},
@@ -406,9 +498,11 @@ json sessionStartProperties(const Session& s)
             {"ram_gb", memoryBucket(double(physicalMemoryBytes()) / double(1ull << 30))},
             {"displays", int(QGuiApplication::screens().size())},
             {"locale", QLocale::system().name().toStdString()},
-            {"channel", installChannel(paths::executableDir())},
-            {"days_since_install", daysBucket((QDateTime::currentSecsSinceEpoch() - installedAt) / 86400)},
-            {"extensions", int(extensions::ExtensionManager::get().loaded().size())}};
+            {"channel", s.channel},
+            {"days_since_install", daysSinceInstall()},
+            {"extensions", int(extensions::ExtensionManager::get().loaded().size())},
+            {"show_welcome", showWelcome},
+            {"$set", set}};
 }
 
 /** Marks the minute active on any keyboard, mouse, wheel or tablet input. */
@@ -442,6 +536,8 @@ struct State
 {
     std::unique_ptr<Store> store;
     bool running = false; // a session is being counted
+    bool firstSession = false;
+    int64_t windowMs = 0; // 0 until the window shows
     Session session;
     QPointer<ActivityFilter> activity;
     QPointer<QTimer> minute;
@@ -510,12 +606,35 @@ void flush()
     });
 }
 
+void sampleRenderer(Session& s)
+{
+    s.gpu = render::Renderer::get().gpuInfo().name;
+    s.gpuDriver = render::driverGuard::driver();
+    s.pathTracer = render::driverGuard::outcome(render::kPathTracerGuard);
+}
+
 /** The session file for the next start, and the crashed session_end for the watchdog if Lila dies first. */
 void saveSession()
 {
     State& st = state();
+    sampleRenderer(st.session);
     st.store->writeSession(st.session);
-    st.store->writeCrashEvent(st.session.pid, endpoint(), sessionEndEvent(st.session, installId(), true));
+    st.store->writeCrashEvent(st.session.pid, endpoint(), sessionEndEvent(st.session, installId(), "crash"));
+}
+
+Session newSession()
+{
+    State& st = state();
+    Session s;
+    s.id = newUuid();
+    s.pid = io::recovery::currentPid();
+    s.startedMs = s.updatedMs = io::recovery::nowMs();
+    s.version = version::number();
+    s.channel = installChannel(paths::executableDir());
+    s.first = st.firstSession;
+    if (st.windowMs > 0)
+        markTiming(s, "window_ms", st.windowMs);
+    return s;
 }
 
 void tickMinute()
@@ -527,6 +646,8 @@ void tickMinute()
     if (st.activity && now - st.activity->lastInputMs < 60 * 1000)
         ++st.session.activeMinutes;
     st.session.updatedMs = now;
+    // Still running a minute on: the shutdown was called off.
+    st.session.ended.clear();
     saveSession();
 }
 
@@ -536,10 +657,7 @@ void beginSession()
     if (st.running || !st.store)
         return;
     st.running = true;
-    st.session = Session{};
-    st.session.id = newUuid();
-    st.session.pid = io::recovery::currentPid();
-    st.session.startedMs = st.session.updatedMs = io::recovery::nowMs();
+    st.session = newSession();
     saveSession();
     // GPU details are filled once the renderer has picked a device.
     QTimer::singleShot(kFirstFlushDelayMs, qApp, [] {
@@ -562,8 +680,23 @@ void endSession(bool keepEvents)
     if (keepEvents)
     {
         st.session.updatedMs = io::recovery::nowMs();
-        st.store->enqueue(sessionEndEvent(st.session, installId(), false));
+        sampleRenderer(st.session);
+        st.store->enqueue(sessionEndEvent(st.session, installId(), st.session.ended.empty() ? "exit" : st.session.ended));
     }
+}
+
+/** The first change to the scene and the first save by the person at the keyboard. */
+void markFirsts(Session& s, std::string_view command)
+{
+    const int64_t seconds = (io::recovery::nowMs() - s.startedMs) / 1000;
+    if (command == "saveScene")
+        markTiming(s, "first_save_s", seconds);
+    if (s.timings.contains("first_edit_s") || !UndoStack::get().canUndo())
+        return;
+    const std::vector<UndoStack::Step> steps = UndoStack::get().steps();
+    const size_t done = UndoStack::get().undoCount();
+    if (std::any_of(steps.begin(), steps.begin() + std::ptrdiff_t(done), [](const UndoStack::Step& step) { return !step.selectionOnly; }))
+        markTiming(s, "first_edit_s", seconds);
 }
 
 /** What the crash watchdog reads when Lila dies (see CrashUpload.h). */
@@ -600,20 +733,57 @@ void followPref()
 }
 } // namespace
 
+void windowShown()
+{
+    State& st = state();
+    if (st.windowMs > 0)
+        return;
+    st.windowMs = msSinceProcessStart();
+    if (st.running && st.windowMs > 0)
+        markTiming(st.session, "window_ms", st.windowMs);
+}
+
+void welcomeTurnedOff()
+{
+    State& st = state();
+    if (!st.running)
+        return;
+    st.store->enqueue(makeEvent("welcome_disabled", installId(), io::recovery::nowMs(),
+                                {{"days_since_install", daysSinceInstall()}, {"$set", {{"show_welcome", false}}}}));
+}
+
+void lessonEvent(std::string_view name, json properties)
+{
+    State& st = state();
+    if (!st.running)
+        return;
+    properties["days_since_install"] = daysSinceInstall();
+    st.store->enqueue(makeEvent(name, installId(), io::recovery::nowMs(), std::move(properties)));
+}
+
 void start()
 {
     State& st = state();
     if (st.store)
         return;
     st.store = std::make_unique<Store>(PrefStore::get().userDir() / "telemetry");
+    st.firstSession = PrefStore::get().value("general", kInstalledAtPref).is_null();
 
-    std::vector<Session> crashed = st.store->takeStaleSessions(io::recovery::currentPid(), io::recovery::processAlive);
+    std::vector<Session> stale = st.store->takeStaleSessions(io::recovery::currentPid(), io::recovery::processAlive);
     if (enabled())
-        for (const Session& s : crashed)
-            st.store->enqueue(sessionEndEvent(s, installId(), true));
+        for (const Session& s : stale)
+            st.store->enqueue(sessionEndEvent(s, installId(), staleEnd(s)));
 
     st.activity = new ActivityFilter(qApp);
     qApp->installEventFilter(st.activity);
+    QObject::connect(qGuiApp, &QGuiApplication::commitDataRequest, st.activity, [](QSessionManager&) {
+        State& s = state();
+        if (!s.running)
+            return;
+        s.session.ended = "shutdown";
+        s.session.updatedMs = io::recovery::nowMs();
+        saveSession();
+    }, Qt::DirectConnection);
     st.minute = new QTimer(qApp);
     QObject::connect(st.minute, &QTimer::timeout, qApp, [] { tickMinute(); });
     st.minute->start(60 * 1000);
@@ -626,6 +796,8 @@ void start()
         if (!s.running || !e.done)
             return;
         countCommand(s.session, e.name, builtInCommand(e.name), source(e.source));
+        if (e.ok && !ops::agentCalling())
+            markFirsts(s.session, e.name);
         if (!e.ok || !e.name.starts_with("unreal"))
             return;
         ++s.session.unrealCalls;
@@ -703,7 +875,16 @@ void showPending(QWidget* parent)
     {
         Session preview = st.session;
         preview.updatedMs = io::recovery::nowMs();
-        shown["this session, when Lila closes"] = sessionEndEvent(preview, installId(), false);
+        sampleRenderer(preview);
+        shown["this session, when Lila closes"] = sessionEndEvent(preview, installId(), "exit");
+    }
+    else if (PrefStore::get().value("general", ui::kTelemetryUsagePref).is_null() && !optedOutByEnvironment())
+    {
+        Session preview = newSession();
+        sampleRenderer(preview);
+        shown["note"] = "Nothing is collected until you finish setup.";
+        shown["after setup"] = makeEvent("session_start", installId(), preview.startedMs, sessionStartProperties(preview));
+        shown["when Lila closes"] = sessionEndEvent(preview, installId(), "exit");
     }
     else
     {

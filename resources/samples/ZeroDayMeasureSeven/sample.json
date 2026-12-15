@@ -1,6 +1,7 @@
 {
     "name": "Zero-Day: Measure Seven",
     "description": "Beeple's Zero-Day, Measure Seven with coloured lights: 1.3 million triangles and 11,000 emissive triangles. Shares the Measure One download.",
+    "category": "scenes",
     "url": "https://developer.nvidia.com/downloads/beeple",
     "archive": "ZeroDay",
     "size": 1137877895,

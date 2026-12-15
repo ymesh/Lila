@@ -114,7 +114,7 @@ SetRef findSet(const std::string& name, const std::string& cmd, bool create, con
     if (all.size() == 1)
         return readSet(*g.node(all[0]), cmd);
     if (all.size() > 1)
-        throw CommandError(cmd + ": several zone sets; name one");
+        throw CommandError(cmd + ": there are several zone sets, so name one");
     if (!create)
         throw CommandError(cmd + ": no zone set in the scene (make one with zoneCreate or zoneLayer)");
     Node* n = g.createNode(*scene::types::find(kSetType), a ? a->get<std::string>("setName", "Zones") : "Zones");
@@ -216,7 +216,7 @@ std::string newName(const SetRef& r, const ZoneSpec& s, const Layer& l, const st
             }
     }
     else
-        *note = "fictionalName is not in this Lila (naming cultures come with OSM places); numbered names used";
+        *note = "fictionalName is not in this Lila (naming cultures come with OSM places), so numbered names were used";
     *source = "numbered";
     for (int k = int(l.zones.size()) + (l.zone(zoneId) ? 0 : 1);; ++k)
         if (std::string n = singular(l.label) + " " + std::to_string(k); !taken.count(n))
@@ -252,7 +252,7 @@ Layer& layerFor(ZoneSpec& s, const Args& a, const std::string& cmd, bool* create
     const std::string ty = type.empty() ? id : type;
     const LayerType* t = s.type(ty);
     if (!t)
-        throw CommandError(cmd + ": no layer '" + id + "' and '" + ty + "' is not a layer type (zoneTypes lists them; give type=)");
+        throw CommandError(cmd + ": no layer '" + id + "' and '" + ty + "' is not a layer type (zoneTypes lists them, give type=)");
     Layer l = makeLayer(*t, sanitizeId(id));
     l.priority = int(s.layers.size());
     s.layers.push_back(std::move(l));
@@ -533,7 +533,7 @@ fs::path outputFolder(const std::string& name, json& out)
     if (!root.empty())
         return root / "openworld" / "zones" / name;
     const fs::path tmp = fs::temp_directory_path() / "lila_zones" / name;
-    out["notes"].push_back("no workspace open; files went to " + paths::toUtf8(tmp));
+    out["notes"].push_back("no workspace is open, so files went to " + paths::toUtf8(tmp));
     return tmp;
 }
 
@@ -815,15 +815,15 @@ void registerZoneCommands(ext::Context& ctx)
                           .base = transform,
                           .dag = true,
                           .doc = "A zone set: the gameplay layer of an open-world map. Typed layers (districts, jurisdictions, territory, spawn "
-                                 "sets, densities, wanted response, interiors, missions, user types) of zones over the world XZ plane, "
-                                 "drawn over the ground. Edit with the zone commands; the node's own transform does not move the zones.",
+                                 "sets, densities, wanted response, interiors, missions, user types) of zones over the world XZ plane. They are "
+                                 "drawn over the ground. Edit with the zone commands. The node's own transform does not move the zones.",
                           .icon = "map-2",
                           .create = transform->create};
         t.ownAttrs = {
             {.name = kSpecAttr, .type = scene::PlugType::String, .defaultValue = std::string(), .flags = scene::AttrInput | scene::AttrStorable | scene::AttrHidden,
-             .doc = "The zones as JSON (lila://schema/zones); zoneSpec reads and writes it."},
+             .doc = "The zones as JSON (lila://schema/zones). zoneSpec reads and writes it."},
             {.name = kGroundAttr, .type = scene::PlugType::String, .defaultValue = std::string(), .flags = scene::AttrInput | scene::AttrStorable,
-             .doc = "Terrain the zones drape over and whose extent is the default play area; empty lays them at height 0."},
+             .doc = "Terrain the zones drape over. Its extent is the default play area. When empty, zones are laid at height 0."},
             {.name = kOverlayAttr, .type = scene::PlugType::Bool, .defaultValue = true, .flags = scene::AttrInput | scene::AttrStorable,
              .doc = "Draw the zones over the viewport."},
             {.name = kOpacityAttr, .type = scene::PlugType::Float, .defaultValue = kDefaultFillOpacity, .flags = scene::AttrInput | scene::AttrStorable,
@@ -844,8 +844,8 @@ void registerZoneCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "zoneTypes",
         .doc = "The zone layer types: built in (district, police, military, territory, pedSpawn, vehicleSpawn, boatSpawn, aircraftSpawn, "
-               "traffic, pedestrians, wanted, interiors, missions) and the set's own. define= adds or replaces a type of the set "
-               "({id, label, density, exclusive, mustCover, defaults, nameKind, color, doc}); remove= drops one no layer uses. "
+               "traffic, pedestrians, wanted, interiors, missions) and the set's own. Use define= to add or replace a type of the set "
+               "({id, label, density, exclusive, mustCover, defaults, nameKind, color, doc}). Use remove= to drop one no layer uses. "
                "Returns every type with its defaults.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
@@ -911,13 +911,13 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneLayer",
-        .doc = "Add or edit a zone layer: id, type, label, priority (higher draws on top and wins Unreal volume priority), exclusive "
-               "(zones may not overlap), mustCover (zones must cover the play area), visible, density, color, defaults (attributes "
-               "every zone starts with) and the Unreal data layer. Makes the zone set when there is none. remove=True deletes the "
+        .doc = "Add or edit a zone layer. A higher priority draws on top and wins Unreal volume priority. In an exclusive layer "
+               "zones may not overlap, and in a mustCover one they must cover the play area. defaults are the attributes every zone "
+               "starts with. Makes the zone set when there is none. remove=True deletes the "
                "layer and its zones. Returns the layer.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
-                  {"layer", "l", T::String, nullptr, "Layer id; default the type's id."},
+                  {"layer", "l", T::String, nullptr, "Layer id. Defaults to the type's id."},
                   {"type", "t", T::String, nullptr, "Layer type for a new layer (zoneTypes).", typeIds()},
                   {"label", "lb", T::String, nullptr, "Display label."},
                   {"priority", "p", T::Int, nullptr, "Layer priority."},
@@ -927,7 +927,7 @@ void registerZoneCommands(ext::Context& ctx)
                   {"density", "dn", T::Bool, nullptr, "Painted weight scales the values instead of counting from half up."},
                   {"color", "c", T::List, nullptr, "Layer colour [r, g, b] 0 to 1 (density layers draw in it)."},
                   {"defaults", "df", T::Any, nullptr, "Attributes every zone of the layer starts with (replaces the layer's)."},
-                  {"dataLayer", "dl", T::String, nullptr, "Unreal data layer name; empty for the label."},
+                  {"dataLayer", "dl", T::String, nullptr, "Unreal data layer name. Leave empty for the label."},
                   {"remove", "rm", T::Bool, false, "Delete the layer and its zones."},
                   {"setName", "sn", T::String, "Zones", "Name of a new zone set."},
                   nodeFlag({"ground", "g", T::String, nullptr, "Terrain a new zone set drapes over (default the only terrain)."}, "mesh")},
@@ -984,23 +984,23 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneCreate",
-        .doc = "Add a zone, or update one by id: its region from polygon=, polygons= (with holes=), closed curves, or a circle, its "
-               "name (generated from the set's naming culture when not given), priority within the layer and typed attributes "
-               "(checked against the layer's defaults; null removes one). The layer is made from type= when missing, the zone set "
-               "when there is none. Returns the zone.",
+        .doc = "Add a zone, or update one by id. Its region comes from polygon=, polygons= (with holes=), closed curves or a circle. "
+               "The name is generated from the set's naming culture when not given. Priority applies within the layer. Attributes "
+               "are checked against the layer's defaults, and null removes one. The layer is made from type= when missing, and the "
+               "zone set when there is none. Returns the zone.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
-                  {"layer", "l", T::String, nullptr, "Layer id; made from type= when missing."},
+                  {"layer", "l", T::String, nullptr, "Layer id. Made from type= when missing."},
                   {"type", "t", T::String, nullptr, "Layer type when the layer is new (zoneTypes).", typeIds()},
-                  {"id", "i", T::String, nullptr, "Zone id; the same id updates the zone. Default <layer>_<n>."},
-                  {"name", "n", T::String, nullptr, "Zone name; default a fictional one from the naming culture."},
+                  {"id", "i", T::String, nullptr, "Zone id. The same id updates the zone. Default <layer>_<n>."},
+                  {"name", "n", T::String, nullptr, "Zone name. Defaults to a fictional one from the naming culture."},
                   {"polygon", "pg", T::List, nullptr, "Outline [[x, z], ...] or [[x, y, z], ...], cm, world space."},
                   {"polygons", "pgs", T::List, nullptr, "Several outlines."},
                   {"holes", "hl", T::List, nullptr, "Holes cut from the outlines."},
                   nodeFlag({"curve", "cv", T::Any, nullptr, "Closed curve(s) to outline it: a name or a list."}, "curve"),
                   {"circle", "ci", T::List, nullptr, "A circle [x, z, radius] (mission markers, small spawns)."},
-                  {"priority", "p", T::Int, nullptr, "Priority within the layer; higher wins."},
-                  {"attrs", "at", T::Any, nullptr, "Attributes, merged; null removes one."},
+                  {"priority", "p", T::Int, nullptr, "Priority within the layer. Higher wins."},
+                  {"attrs", "at", T::Any, nullptr, "Attributes to merge. Null removes one."},
                   {"setName", "sn", T::String, "Zones", "Name of a new zone set."},
                   nodeFlag({"ground", "g", T::String, nullptr, "Terrain a new zone set drapes over (default the only terrain)."}, "mesh")},
         .run = [](const Args& a) -> json {
@@ -1035,15 +1035,15 @@ void registerZoneCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "zonePaint",
         .doc = "Paint a zone's mask along points: dabs of radius cm a quarter radius apart, each moving the mask toward value by "
-               "strength, softened toward the edge. erase=True lowers it to nothing. Region layers count a cell from half up; "
+               "strength, softened toward the edge. erase=True lowers it to nothing. Region layers count a cell from half up, and "
                "density layers scale the zone's density by the painted value. The zone (and layer, and set) is made when missing. "
                "One call is one undo step. Returns the zone and how many cells changed.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
-                  {"layer", "l", T::String, nullptr, "Layer id; made from type= when missing."},
+                  {"layer", "l", T::String, nullptr, "Layer id. Made from type= when missing."},
                   {"type", "t", T::String, nullptr, "Layer type when the layer is new.", typeIds()},
-                  {"zone", "z", T::String, nullptr, "Zone id; made when missing (default <layer>_<n>)."},
-                  {"name", "n", T::String, nullptr, "Name of a new zone; default a fictional one."},
+                  {"zone", "z", T::String, nullptr, "Zone id. Made when missing (default <layer>_<n>)."},
+                  {"name", "n", T::String, nullptr, "Name of a new zone. Defaults to a fictional one."},
                   {"points", "pt", T::List, nullptr, "Stroke points [[x, z], ...] or [[x, y, z], ...], world cm."},
                   {"radius", "r", T::Float, 2000.0, "Brush radius, cm.", {}, {}, 1.0},
                   {"value", "v", T::Float, 1.0, "Value painted toward, 0 to 1 (density layers: the weight).", {}, {}, 0.0, 1.0},
@@ -1093,15 +1093,15 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneEdit",
-        .doc = "Change a zone: name, priority, attributes (merged, null removes; replaceAttrs=True starts from none), or move it to "
-               "another layer with layerTo=. Returns the zone.",
+        .doc = "Change a zone's name, priority or attributes, or move it to another layer with layerTo=. Attributes are merged and "
+               "null removes one, but replaceAttrs=True starts from none. Returns the zone.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
                   {"layer", "l", T::String, nullptr, "The zone's layer."},
                   {"zone", "z", T::String, nullptr, "The zone's id."},
-                  {"name", "n", T::String, nullptr, "New name; empty generates one."},
+                  {"name", "n", T::String, nullptr, "New name. Leave empty to generate one."},
                   {"priority", "p", T::Int, nullptr, "Priority within the layer."},
-                  {"attrs", "at", T::Any, nullptr, "Attributes to merge; null removes one."},
+                  {"attrs", "at", T::Any, nullptr, "Attributes to merge. Null removes one."},
                   {"replaceAttrs", "ra", T::Bool, false, "Replace the attributes instead of merging."},
                   {"layerTo", "lt", T::String, nullptr, "Move the zone to this layer."}},
         .run = [](const Args& a) -> json {
@@ -1159,7 +1159,7 @@ void registerZoneCommands(ext::Context& ctx)
         .name = "zoneDelete",
         .doc = "Delete a zone (layer= and zone=), or a whole layer with its zones (layer= alone). Returns what went.",
         .positionalDoc = "zone set",
-        .flags = {setFlag(), {"layer", "l", T::String, nullptr, "Layer id."}, {"zone", "z", T::String, nullptr, "Zone id; omit to delete the layer."}},
+        .flags = {setFlag(), {"layer", "l", T::String, nullptr, "Layer id."}, {"zone", "z", T::String, nullptr, "Zone id. Omit to delete the layer."}},
         .run = [](const Args& a) -> json {
             const char* cmd = "zoneDelete";
             SetRef r = findSet(setName(a), cmd, false);
@@ -1188,8 +1188,9 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneQuery",
-        .doc = "Every layer's value at a point: the winning zone (highest priority, then the later one), its name, attributes with the "
-               "layer's defaults filled in, its painted weight, the density for density layers, and every zone holding the point. "
+        .doc = "Every layer's value at a point. The winning zone is the one with the highest priority, then the later one. Returns its "
+               "name, painted weight and attributes with the layer's defaults filled in. Density layers return their density. "
+               "Every zone the point falls in is listed too. "
                "Changes nothing.",
         .positionalDoc = "zone set",
         .flags = {setFlag(), {"point", "pt", T::List, nullptr, "World point [x, z] or [x, y, z], cm."}, {"layer", "l", T::String, nullptr, "Only this layer."}},
@@ -1217,8 +1218,8 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneList",
-        .doc = "The zone set: its ground, play area, naming culture, mask cell, and every layer with its counts, area and (unless "
-               "zones=False) its zones. Changes nothing.",
+        .doc = "The zone set's ground and play area, with its naming culture and mask cell. Every layer is listed with its counts and "
+               "area, and with its zones unless zones=False. Changes nothing.",
         .positionalDoc = "zone set",
         .flags = {setFlag(), {"layer", "l", T::String, nullptr, "Only this layer."}, {"zones", "zn", T::Bool, true, "List each layer's zones."}},
         .undoable = false,
@@ -1254,7 +1255,7 @@ void registerZoneCommands(ext::Context& ctx)
         .flags = {setFlag(),
                   {"spec", "sp", T::Any, nullptr, "A whole spec to replace the set's (a dict or JSON text)."},
                   {"culture", "cu", T::String, nullptr, "Naming culture of generated names."},
-                  {"maskCell", "mc", T::Float, nullptr, "Mask cell size, cm; only while nothing is painted.", {}, {}, 1.0},
+                  {"maskCell", "mc", T::Float, nullptr, "Mask cell size, cm. Can only be set while nothing is painted.", {}, {}, 1.0},
                   {"setName", "sn", T::String, "Zones", "Name of a new zone set."},
                   nodeFlag({"ground", "g", T::String, nullptr, "Terrain a new zone set drapes over."}, "mesh")},
         .run = [](const Args& a) -> json {
@@ -1282,7 +1283,7 @@ void registerZoneCommands(ext::Context& ctx)
                 for (const Layer& l : r.spec.layers)
                     for (const Zone& z : l.zones)
                         if (z.hasMask())
-                            throw CommandError(std::string(cmd) + ": zone '" + z.id + "' is painted; maskCell changes only while nothing is");
+                            throw CommandError(std::string(cmd) + ": zone '" + z.id + "' is painted, and maskCell can only change while nothing is");
                 r.spec.maskCell = a.get<double>("maskCell");
             }
             if (writes)
@@ -1324,7 +1325,7 @@ void registerZoneCommands(ext::Context& ctx)
         .name = "zoneFromDistricts",
         .doc = "Zones from a Settlement's districts (the quarters between main roads, with their culture names): one zone per "
                "district, id d<district id>, named as the settlement names it, into layer= (default districts, type district). "
-               "Zones from an earlier run of the same settlement are replaced; others stay. Returns the zones.",
+               "Zones from an earlier run of the same settlement are replaced. Others are left alone. Returns the zones.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
                   nodeFlag({"settlement", "st", T::String, nullptr, "The settlement mesh (default the selected one)."}, "mesh"),
@@ -1386,7 +1387,7 @@ void registerZoneCommands(ext::Context& ctx)
             {
                 if (!d.contains("outline") || d["outline"].size() < 3)
                 {
-                    out["notes"].push_back("district " + d["id"].dump() + " has no outline (an older Settlement); skipped");
+                    out["notes"].push_back("district " + d["id"].dump() + " has no outline (an older Settlement), so it was skipped");
                     continue;
                 }
                 Zone z;
@@ -1422,16 +1423,142 @@ void registerZoneCommands(ext::Context& ctx)
     });
 
     ctx.registerCommand({
+        .name = "zoneFromSites",
+        .doc = "Make zones from site kits. Each site gets one zone with the site's outline and name, in layer= (default sites, type "
+               "sites). If a site already has a zone in the layer, only the outline moves and its name and attributes are kept. "
+               "Zones whose site is gone are dropped. attrsByKind gives new zones attributes per site kind. After that, siteEdit "
+               "moves a site's zones and siteRemove drops them. Returns the zones made, moved and dropped.",
+        .positionalDoc = "zone set",
+        .flags = {setFlag(),
+                  {"sites", "si", T::List, nullptr, "Site ids (default every site)."},
+                  {"layer", "l", T::String, "sites", "Layer id."},
+                  {"type", "t", T::String, "sites", "Layer type when the layer is new.", typeIds()},
+                  {"attrs", "at", T::Any, nullptr, "Attributes every new zone gets."},
+                  {"attrsByKind", "ak", T::Any, nullptr, "Attributes new zones get by site kind: {kind: {name: value}}."},
+                  {"linkedOnly", "lo", T::Bool, false, "Only move or drop zones already made from these sites, in every zone set. No new zones are made."},
+                  {"setName", "sn", T::String, "Zones", "Name of a new zone set."},
+                  nodeFlag({"ground", "g", T::String, nullptr, "Terrain a new zone set drapes over."}, "mesh")},
+        .run = [](const Args& a) -> json {
+            LILA_ZONE();
+            const char* cmd = "zoneFromSites";
+            if (!ops::find("siteList"))
+                throw CommandError(std::string(cmd) + ": the site kits are not loaded");
+            std::set<std::string> only;
+            for (const json& s : a.flags.value("sites", json::array()))
+                only.insert(s.is_string() ? s.get<std::string>() : s.dump());
+            struct SiteZone
+            {
+                std::string kind, name;
+                Polygon ring;
+            };
+            std::map<std::string, SiteZone> sites;
+            for (const json& s : ops::execute("siteList", json::object()))
+            {
+                const std::string id = s.value("id", std::string());
+                if ((!only.empty() && !only.contains(id)) || !s.contains("outline"))
+                    continue;
+                SiteZone z{s.value("kind", std::string()), s.value("name", std::string()), {}};
+                for (const json& p : s["outline"])
+                    z.ring.push_back(planeOf({p[0].get<double>(), 0.0, p[1].get<double>()}));
+                sites[id] = std::move(z);
+            }
+            auto siteOf = [](const Zone& z) {
+                return z.source.is_object() && z.source.value("kind", std::string()) == "site" ? z.source.value("site", std::string()) : std::string();
+            };
+            json moved = json::array(), dropped = json::array(), made = json::array();
+            // Moves or drops this layer's site zones; true when anything changed.
+            auto follow = [&](Layer& l) {
+                bool changed = false;
+                for (Zone& z : l.zones)
+                {
+                    const std::string id = siteOf(z);
+                    if (id.empty() || (!only.empty() && !only.contains(id)))
+                        continue;
+                    if (auto it = sites.find(id); it != sites.end() && (z.polygons.size() != 1 || z.polygons[0] != it->second.ring))
+                    {
+                        z.polygons = {it->second.ring};
+                        moved.push_back(z.id);
+                        changed = true;
+                    }
+                }
+                const size_t before = l.zones.size();
+                std::erase_if(l.zones, [&](const Zone& z) {
+                    const std::string id = siteOf(z);
+                    const bool gone = !id.empty() && (only.empty() || only.contains(id)) && !sites.contains(id);
+                    if (gone)
+                        dropped.push_back(z.id);
+                    return gone;
+                });
+                return changed || l.zones.size() != before;
+            };
+
+            if (a.get<bool>("linkedOnly", false))
+            {
+                for (scene::NodeId setId : zoneSets())
+                {
+                    SetRef r = readSet(*Graph::current().node(setId), cmd);
+                    bool changed = false;
+                    for (Layer& l : r.spec.layers)
+                        changed = follow(l) || changed;
+                    if (changed)
+                        store(r, r.spec);
+                }
+                return {{"moved", moved}, {"dropped", dropped}, {"zones", made}};
+            }
+
+            SetRef r = findSet(setName(a), cmd, true, &a);
+            json out = setHeader(r);
+            bool layerMade = false;
+            Layer& l = layerFor(r.spec, a, cmd, &layerMade, "sites");
+            follow(l);
+            std::set<std::string> linked;
+            for (const Zone& z : l.zones)
+                linked.insert(siteOf(z));
+            const json byKind = a.flags.value("attrsByKind", json::object());
+            for (const auto& [id, s] : sites)
+            {
+                if (linked.contains(id))
+                    continue;
+                Zone z;
+                z.id = sanitizeId(id);
+                for (int n = 2; l.zone(z.id); ++n)
+                    z.id = sanitizeId(id) + "_" + std::to_string(n);
+                z.polygons = {s.ring};
+                z.name = s.name;
+                z.nameSource = "site";
+                z.source = {{"kind", "site"}, {"site", id}, {"siteKind", s.kind}};
+                z.attrs = {{"site", id}, {"siteKind", s.kind}};
+                if (a.has("attrs"))
+                    mergeAttrs(l, z, a.flags["attrs"], cmd);
+                if (byKind.is_object() && byKind.contains(s.kind))
+                    mergeAttrs(l, z, byKind[s.kind], cmd);
+                if (z.name.empty())
+                    nameZone(r, r.spec, l, z, a, out);
+                l.zones.push_back(std::move(z));
+                made.push_back(zoneJson(l, l.zones.back()));
+            }
+            store(r, r.spec);
+            out["layer"] = l.id;
+            out["layerCreated"] = layerMade;
+            out["zones"] = made;
+            out["moved"] = moved;
+            out["dropped"] = dropped;
+            return out;
+        },
+        .examples = {"zoneFromSites()", "zoneFromSites(layer='raids', attrsByKind={'junkyard': {'faction': 'car thieves'}})"},
+    });
+
+    ctx.registerCommand({
         .name = "zoneFromTerrain",
         .doc = "Zones from a terrain's masks: one painted zone per mask (biomes=True takes every biome_<name> mask), id the mask's "
-               "name, copied onto the zone grid. Region layers keep cells at or over threshold; density layers keep the mask's "
+               "name, copied onto the zone grid. Region layers keep cells at or over threshold, and density layers keep the mask's "
                "values as weights. Zones from an earlier run on the same masks are replaced. Returns the zones.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
                   nodeFlag({"terrain", "tr", T::String, nullptr, "The terrain (default the set's ground)."}, "mesh"),
                   {"masks", "m", T::List, nullptr, "Mask names (terrainInfo lists them)."},
                   {"biomes", "b", T::Bool, false, "Every biome_ mask (terrainBiomes makes them)."},
-                  {"layer", "l", T::String, nullptr, "Layer id; made from type= when missing."},
+                  {"layer", "l", T::String, nullptr, "Layer id. Made from type= when missing."},
                   {"type", "t", T::String, nullptr, "Layer type when the layer is new.", typeIds()},
                   {"threshold", "th", T::Float, 0.5, "Region layers: mask value from which a cell is in.", {}, {}, 0.0, 1.0},
                   {"attrs", "at", T::Any, nullptr, "Attributes every new zone gets."},
@@ -1494,7 +1621,7 @@ void registerZoneCommands(ext::Context& ctx)
                     }
                 if (z.mask.empty())
                 {
-                    out["notes"].push_back("mask '" + name + "' is empty at this threshold; no zone made");
+                    out["notes"].push_back("mask '" + name + "' is empty at this threshold, so no zone was made");
                     continue;
                 }
                 z.source = {{"kind", "terrain"}, {"terrain", gr.mesh}, {"mask", name}};
@@ -1627,9 +1754,9 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneCheck",
-        .doc = "Check the zones: gaps where a must-cover layer (districts, police by default) leaves the play area uncovered, overlaps "
-               "where an exclusive layer's zones share ground, zones with no region, zones with no name. Sampled on a grid of cell "
-               "cm (default about 512 across); regions smaller than minCells samples are ignored. report=True lists the issues in "
+        .doc = "Check the zones for gaps where a must-cover layer (districts, police by default) leaves the play area uncovered and "
+               "overlaps where an exclusive layer's zones share ground. It also finds zones with no region or no name. Sampled on a "
+               "grid of cell cm (default about 512 across). Regions smaller than minCells samples are ignored. report=True lists the issues in "
                "the Validation panel on the zone set. Returns ok, the issues (kind, layer, zones, where, area) and counts.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
@@ -1659,12 +1786,12 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneExport",
-        .doc = "Write the zones for any engine: <name>_zones.json (format lila.zones: layers, zones with polygons, holes, attributes "
-               "with defaults filled in, mask outlines and mask image references) and one 8-bit PNG per painted zone "
-               "(<name>_<layer>_<zone>.png, row 0 at the lowest Z, value 255 full). zoneImport reads it back. Default folder: the "
-               "workspace's openworld/zones/<name>. Returns the files.",
+        .doc = "Write the zones for any engine. The file <name>_zones.json (format lila.zones) has the layers and the zones with "
+               "polygons, holes, attributes with defaults filled in, mask outlines and mask image references. Each painted zone also "
+               "gets an 8-bit PNG (<name>_<layer>_<zone>.png, row 0 at the lowest Z, value 255 full). Use zoneImport to read it "
+               "back. The default folder is the workspace's openworld/zones/<name>. Returns the files.",
         .positionalDoc = "zone set",
-        .flags = {setFlag(), {"folder", "f", T::String, nullptr, "Output folder."}, {"name", "n", T::String, nullptr, "File name stem; default the set's name."}},
+        .flags = {setFlag(), {"folder", "f", T::String, nullptr, "Output folder."}, {"name", "n", T::String, nullptr, "File name stem. Defaults to the set's name."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1783,10 +1910,10 @@ void registerZoneCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "zoneSendToUnreal",
-        .doc = "Send the zones to Unreal through LilaLink: a ALilaZoneVolume per zone (brush from the zone's outline, extruded from "
-               "below the ground to height above it, with its layer, name, priority and attributes), one ULilaZoneData asset with "
-               "every layer, zone and painted mask for point queries at runtime, and a World Partition data layer per layer "
-               "(dataLayer name). Zones of an earlier send that are gone are removed. Returns what Unreal made.",
+        .doc = "Send the zones to Unreal through LilaLink. Each zone becomes an ALilaZoneVolume with its layer, name, priority and "
+               "attributes. Its brush is the zone's outline, extruded from below the ground to height above it. One ULilaZoneData "
+               "asset has every layer, zone and painted mask for point queries at runtime. Each layer gets a World Partition data "
+               "layer (dataLayer name). Zones of an earlier send that are gone are removed. Returns what Unreal made.",
         .positionalDoc = "zone set",
         .flags = {setFlag(),
                   {"height", "h", T::Float, 50000.0, "Volume top above the highest ground under the zone, cm.", {}, {}, 0.0},
@@ -1819,13 +1946,13 @@ void registerZoneCommands(ext::Context& ctx)
             std::shared_ptr<link::RpcClient> client = link::Link::get().client();
             const json features = link::Link::get().status().value("features", json::array());
             if (!client || !features.is_array() || std::find(features.begin(), features.end(), json("zones")) == features.end())
-                throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates zones; rebuild it from Lila's ue/LilaLink");
+                throw CommandError(std::string(cmd) + ": the LilaLink plugin in Unreal predates zones. Update it with File > Install LilaLink in Project...");
             link::RpcResult res = client->call("setZones", params, int(std::clamp(a.get<double>("timeout", 120.0), 1.0, 3600.0) * 1000.0));
             if (!res.ok)
                 throw CommandError(std::string(cmd) + ": " + res.error);
             json out = {{"set", r.path}, {"id", params["id"]}, {"label", params["label"]}, {"asset", params["asset"]}, {"unreal", res.result}};
             if (!gr.valid())
-                out["notes"] = {"the zone set has no ground; volumes span heights around 0"};
+                out["notes"] = {"the zone set has no ground, so volumes span heights around 0"};
             return out;
         },
         .examples = {"zoneSendToUnreal(height=80000)"},

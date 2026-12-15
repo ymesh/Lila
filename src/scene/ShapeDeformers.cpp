@@ -552,7 +552,7 @@ public:
         {
             const ShapeRest& rest = restOf(*this, in->pointCapacity());
             std::vector<float> t = deform::tension(*in, rest.points, in->positions());
-            auto out = std::make_shared<geo::Mesh>(*in);
+            auto out = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
             const double envelope = as<double>(kEnvelope), scale = num("scale");
             const std::vector<float> weight = deformWeights::effective(*this, *in);
             std::vector<glm::vec4> colours(t.size());
@@ -833,7 +833,7 @@ std::shared_ptr<PointGroups> groupsOf(const DeformerNode& d, const char* attr)
 NodeId addRegionHandle(Graph& graph, DeformerNode& d, NodeId mesh, const std::vector<uint32_t>& pts, const char* cmd)
 {
     if (pts.empty())
-        throw CommandError(std::string(cmd) + ": the handle has no points; select vertices or give points=");
+        throw CommandError(std::string(cmd) + ": the handle has no points. Select vertices or give points=");
     MeshPtr in = inputOf(graph, d);
     const glm::dmat4 geom = d.as<glm::dmat4>(d.attr("geomMatrix"));
     glm::dvec3 c(0.0);
@@ -1015,13 +1015,13 @@ struct CageCache
 std::vector<AttrDef> cageParams()
 {
     return {enumAttr("coordinates", 0, {"meanValue", "green", "somigliana", "harmonic"},
-                     "Mean value: smooth, fine for any closed cage. Green: shape preserving (conformal), the detail keeps its "
-                     "proportions as the cage stretches. Somigliana: elastic, with poissonRatio and bulge for volume. Harmonic: "
+                     "Mean value is smooth and fine for any closed cage. Green is shape preserving (conformal), so the detail keeps "
+                     "its proportions as the cage stretches. Somigliana is elastic, with poissonRatio and bulge for volume. Harmonic "
                      "stays local in concave cages (a hand's fingers), for points inside the cage."),
             stored("resolution", PlugType::Int, int64_t(40), "Harmonic: grid cells across the cage's longest side, 8 to 128.", 8.0, 128.0),
             stored("poissonRatio", PlugType::Float, 0.3, "Somigliana: how incompressible the inside is, 0 to 0.49.", 0.0, 0.49),
             keyable("bulge", PlugType::Float, 0.0,
-                    "Somigliana: 0 follows the cage's own stretch; toward 1 a cage face that shrinks pushes outward, keeping volume.")};
+                    "Somigliana: 0 follows the cage's own stretch. Toward 1 a cage face that shrinks pushes outward, keeping volume.")};
 }
 
 bool cageUsesCoordinates(const DeformerNode& cage)
@@ -1283,7 +1283,7 @@ void registerShapeTypes()
           keyable("radius", PlugType::Float, 10.0, "Size of the brush, cm: the region that moves almost rigidly with the handle.", 0.0),
           keyable("poissonRatio", PlugType::Float, 0.4, "0 squashes freely, 0.5 keeps volume (grabbing bulges the sides). Below 0.5.", -0.99, 0.5),
           enumAttr("falloff", 0, {"single", "biScale", "triScale"},
-                   "Single fades slowly (1/r) like real rubber; bi- and tri-scale fade much faster, for local edits.", true),
+                   "Single fades slowly (1/r) like real rubber. Bi- and tri-scale fade much faster, for local edits.", true),
           keyable("grab", PlugType::Float, 1.0, "How much of the handle's move applies."),
           keyable("twist", PlugType::Float, 1.0, "How much of the handle's rotation applies."),
           keyable("scale", PlugType::Float, 1.0, "How much of the handle's uniform scale applies."),
@@ -1303,15 +1303,15 @@ void registerShapeTypes()
                       "bends while keeping its local shape, rotating detail with it.",
                       handleParams(true), [] { return std::make_unique<HandleDeformNode>(deform::HandleSolver::Mode::Arap); }});
     registerDeformer({"laplacianDeform", "hand-move",
-                      "Laplacian handle deformation: handle regions follow their locators, anchors stay, and the surface between "
-                      "moves smoothly, keeping its detail. Faster than arap; detail translates rather than rotates.",
+                      "Laplacian handle deformation. Handle regions follow their locators, anchors stay, and the surface between "
+                      "moves smoothly, keeping its detail. Faster than arap, but detail translates and doesn't rotate.",
                       handleParams(false), [] { return std::make_unique<HandleDeformNode>(deform::HandleSolver::Mode::Laplacian); }});
 
     registerDeformer({"bbw", "point",
                       "Point handles blended with bounded biharmonic weights: smooth, local, always between 0 and 1. Move, rotate "
                       "and scale the handles.",
                       {geomMatrixAttr(), handlesAttr(),
-                       stored("handleRadius", PlugType::Float, 0.0, "Points this close to a handle (cm) move fully with it; 0 is just the nearest. Used when binding.", 0.0),
+                       stored("handleRadius", PlugType::Float, 0.0, "Points this close to a handle (cm) move fully with it. 0 is just the nearest. Used when binding.", 0.0),
                        hiddenStored("binding", PlugType::Data, DataPtr(), "Each point's weight per handle.")},
                       [] { return std::make_unique<BbwNode>(); }});
 
@@ -1335,7 +1335,7 @@ void registerShapeTypes()
                       "Pulls the mesh toward a sphere, a cylinder (around the handle's Y) or a box centred on its handle.",
                       {handleMatrixAttr(), geomMatrixAttr(),
                        enumAttr("shape", 0, {"sphere", "cylinder", "box"}, "The shape points are pulled toward."),
-                       keyable("factor", PlugType::Float, 1.0, "0 leaves the mesh, 1 puts it on the shape; beyond pushes past."),
+                       keyable("factor", PlugType::Float, 1.0, "0 leaves the mesh, 1 puts it on the shape. Beyond pushes past."),
                        keyable("radius", PlugType::Float, 0.0, "Size of the shape, handle units; 0 uses the mesh's mean size.", 0.0)},
                       [] { return std::make_unique<CastNode>(); }});
 
@@ -1372,15 +1372,15 @@ void registerShapeTypes()
                       "Measures stretch and compression against the shape at binding, without moving points: writes a 'tension' "
                       "point attribute (positive stretched) and a colour set (red stretch, green compression) for wrinkle masks.",
                       {keyable("scale", PlugType::Float, 4.0, "Colour gain: strain times scale is full colour.", 0.0),
-                       stored("colorSet", PlugType::String, std::string("tension"), "Colour set written; empty writes none."),
+                       stored("colorSet", PlugType::String, std::string("tension"), "Colour set written. Empty writes none."),
                        stored("wrinkleColorSet", PlugType::String, std::string("wrinkle"),
-                              "Colour set of compression along uv0's U (red) and V (green), 0 to 1 at scale, for wrinkle maps; "
-                              "empty writes none."),
+                              "Colour set of compression along uv0's U (red) and V (green), 0 to 1 at scale, for wrinkle maps. "
+                              "Empty writes none."),
                        restAttr(),
                        stored("stretchCurve", PlugType::String, std::string(),
-                              "Unreal material curve that carries outStretch in skeletal and animation exports; empty for none."),
+                              "Unreal material curve outStretch is written to in skeletal and animation exports. Empty for none."),
                        stored("compressCurve", PlugType::String, std::string(),
-                              "Unreal material curve that carries outCompress in skeletal and animation exports; empty for none."),
+                              "Unreal material curve outCompress is written to in skeletal and animation exports. Empty for none."),
                        output("outStretch", PlugType::Float, 0.0,
                               "Mean stretch over the weighted points, 0 to 1 (strain times scale, clamped): a wrinkle mask's strength."),
                        output("outCompress", PlugType::Float, 0.0, "Mean compression over the weighted points, 0 to 1.")},
@@ -1467,10 +1467,10 @@ void registerShapeCommands()
         };
     };
     const std::vector<FlagDef> handleFlags = {
-        {"handles", "", T::List, nullptr, "One entry per handle: its points as ids, components (\"Body.vtx[0:9]\") or set names. "
-                                          "Default: the selected components as one handle."},
+        {"handles", "", T::List, nullptr, "One entry per handle, with its points as ids, components (\"Body.vtx[0:9]\") or set names. "
+                                          "Defaults to the selected components as one handle."},
         {"points", "", T::List, nullptr, "The points of a single handle, as handles= takes them."},
-        {"anchors", "", T::List, nullptr, "Points that stay put, as handles= takes them."},
+        {"anchors", "", T::List, nullptr, "Points that don't move, as handles= takes them."},
         {"name", "", T::String, nullptr, "Name for the deformer."}};
     std::vector<FlagDef> arapFlags = handleFlags;
     arapFlags.push_back({"iterations", "", T::Int, nullptr, "Rigidity passes (default 8).", {}, {}, 0.0, 200.0});
@@ -1494,11 +1494,11 @@ void registerShapeCommands()
 
     ops::registerCommand({
         .name = "addDeformHandle",
-        .doc = "Add a handle to an arap or laplacianDeform deformer (or a mesh's topmost one) for the given or selected points; "
-               "or, on a bbw deformer, link a transform as a new point handle and rebind. Returns the handle.",
+        .doc = "Add a handle to an arap or laplacianDeform deformer (or a mesh's topmost one) for the given or selected points. "
+               "On a bbw deformer, link a transform as a new point handle and rebind. Returns the handle.",
         .positionalDoc = "deformer or mesh",
         .flags = {{"points", "", T::List, nullptr, "The handle's points: ids, components or set names. Default: the selected components."},
-                  {"handle", "", T::String, nullptr, "bbw: an existing transform to use as the handle. Default: a new locator at position=."},
+                  {"handle", "", T::String, nullptr, "bbw: an existing transform to use as the handle. Defaults to a new locator at position=."},
                   {"position", "", T::Vec3, nullptr, "bbw: where the new handle goes, world."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
@@ -1632,8 +1632,8 @@ void registerShapeCommands()
 
     ops::registerCommand({
         .name = "bbwSkinWeights",
-        .doc = "Compute a skinCluster's weights as bounded biharmonic weights: each joint holds the points around the middle "
-               "of its bone, and the weights blend smoothly between, kept to maxInfluences per point.",
+        .doc = "Compute a skinCluster's weights as bounded biharmonic weights. Each joint holds the points around the middle "
+               "of its bone, and the weights blend smoothly between, limited to maxInfluences per point.",
         .positionalDoc = "skinCluster or mesh",
         .flags = {{"maxInfluences", "", T::Int, nullptr, "Influences kept per point. Default: the skinCluster's maxInfluences.", {}, {}, 1.0}},
         .run = [](const Args& a) -> json {
@@ -1752,7 +1752,7 @@ void registerShapeCommands()
                "attribute and a colour set, for wrinkle maps. Returns the deformers.",
         .positionalDoc = "meshes",
         .flags = {{"scale", "", T::Float, 4.0, "Colour gain: strain times scale is full colour.", {}, {}, 0.0},
-                  {"colorSet", "", T::String, "tension", "Colour set to write; empty for none."},
+                  {"colorSet", "", T::String, "tension", "Colour set to write. Empty for none."},
                   nameFlag},
         .run = simple("tension", "tension", "Tension",
                       [](Graph& graph, DeformerNode& d, const Args& a) {

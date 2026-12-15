@@ -11,6 +11,8 @@
 #include "scene/Modifiers.h"
 #include "vcolor/Paint.h"
 #include "vcolor/VertexColors.h"
+#include "core/ImageIO.h"
+#include "geo/Attribute.h"
 
 #include <doctest/doctest.h>
 
@@ -301,6 +303,80 @@ TEST_CASE("vertexColorMasks packs a 0/1 mask per object and per material")
     for (Index c = 0; c < m->cornerCapacity(); ++c)
         if (m->cornerValid(c))
             CHECK(v[c] == (m->cornerFace(c) == 0 ? glm::vec4(0, 1, 0, 1) : glm::vec4(1, 0, 0, 1)));
+}
+
+TEST_CASE("vertexColorFromMaterial bakes material constants and textures")
+{
+    run("newScene");
+    std::string box = mesh("polyCube", "Box");
+    run("createMaterial", {{"args", {"M_Red"}}, {"baseColor", {1.0, 0.0, 0.0}}, {"roughness", 0.25}});
+    run("assignMaterial", {{"args", {"M_Red", box}}, {"faces", {0}}});
+    json r = run("vertexColorFromMaterial", {{"args", {box}}, {"colorSet", "Bake"}});
+    CHECK(r["sets"][0] == "Bake");
+    auto m = outMesh(box);
+    auto v = geo::colors::values(*m, "Bake");
+    for (Index c = 0; c < m->cornerCapacity(); ++c)
+        if (m->cornerValid(c) && m->cornerFace(c) == 0)
+            CHECK(v[c] == glm::vec4(1, 0, 0, 1));
+        else if (m->cornerValid(c))
+            CHECK(v[c].g > 0.1f);
+    run("vertexColorFromMaterial", {{"args", {box}}, {"colorSet", "Bake"}, {"map", "roughness"}, {"channels", "a"}});
+    m = outMesh(box);
+    v = geo::colors::values(*m, "Bake");
+    for (Index c = 0; c < m->cornerCapacity(); ++c)
+        if (m->cornerValid(c) && m->cornerFace(c) == 0)
+            CHECK(v[c] == glm::vec4(1, 0, 0, 0.25f));
+
+    // Left half of U black, right half white, read linear so the values come back exact.
+    const std::filesystem::path png = std::filesystem::temp_directory_path() / "lila_vcolor_material_half.png";
+    std::vector<float> px(64 * 64 * 4, 1.0f);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 32; ++x)
+            for (int k = 0; k < 3; ++k)
+                px[(size_t(y) * 64 + x) * 4 + k] = 0.0f;
+    image::writePng(png, 64, 64, px, 8);
+    std::string plane = mesh("polyPlane", "Plane", {{"subdivisionsX", 2}, {"subdivisionsZ", 2}});
+    run("createMaterial", {{"args", {"M_Half"}}});
+    run("setAttr", {{"args", {"M_Half.baseColorMap", png.generic_string()}}});
+    run("setAttr", {{"args", {"M_Half.baseColorMapColorSpace", "linear"}}});
+    run("assignMaterial", {{"args", {"M_Half", plane}}});
+
+    run("vertexColorFromMaterial", {{"args", {plane}}, {"colorSet", "Faces"}, {"split", "faces"}});
+    run("vertexColorFromMaterial", {{"args", {plane}}, {"colorSet", "Shared"}, {"split", "none"}});
+    m = outMesh(plane);
+    auto uv = m->cornerAttrs().get<glm::vec2>(geo::attr::uvName(0));
+    auto faces = geo::colors::values(*m, "Faces");
+    auto shared = geo::colors::values(*m, "Shared");
+    for (Index c = 0; c < m->cornerCapacity(); ++c)
+    {
+        if (!m->cornerValid(c))
+            continue;
+        float faceU = 0.0f;
+        const auto fc = m->faceCorners(m->cornerFace(c));
+        for (Index k : fc)
+            faceU += uv[k].x / float(fc.size());
+        CHECK(faces[c].r == doctest::Approx(faceU < 0.5f ? 0.0f : 1.0f).epsilon(0.01));
+        const float expected = std::abs(uv[c].x - 0.5f) < 1e-3f ? 0.5f : uv[c].x < 0.5f ? 0.0f : 1.0f;
+        CHECK(shared[c].r == doctest::Approx(expected).epsilon(0.01));
+    }
+    std::filesystem::remove(png);
+}
+
+TEST_CASE("vertexColorGrade applies levels then curves, RGB before each channel")
+{
+    run("newScene");
+    std::string box = mesh("polyCube", "Box");
+    run("polyColorSet", {{"args", {box}}, {"create", true}, {"colorSet", "Grade"}, {"fill", {0.5, 0.5, 0.5, 0.25}}});
+    run("vertexColorGrade", {{"args", {box}},
+                             {"rgb", {{"levels", {0.0, 1.0, 2.0, 0.0, 1.0}}}},
+                             {"r", {{"curve", {{0.0, 0.0}, {1.0, 0.5}}}}},
+                             {"a", {{"levels", {0.0, 0.5, 1.0, 0.0, 1.0}}}}});
+    const float lifted = std::sqrt(0.5f);
+    CHECK(allCorners(*outMesh(box), "Grade", {lifted * 0.5f, lifted, lifted, 0.5f}, 1e-3f));
+    run("undo");
+    CHECK(allCorners(*outMesh(box), "Grade", {0.5f, 0.5f, 0.5f, 0.25f}));
+    CHECK(vcolor::toneCurve({}, 0.3f) == doctest::Approx(0.3f));
+    CHECK(vcolor::toneCurve({{0.0f, 0.2f}, {1.0f, 0.2f}}, 0.7f) == doctest::Approx(0.2f));
 }
 
 TEST_CASE("fill, gradient, adjust, blur and bake commands")

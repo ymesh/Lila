@@ -124,11 +124,36 @@ Style Style::fromJson(const json& j, std::string* error)
     read(m, "corner", s.corner);
     read(m, "drainpipes", s.drainpipes);
     read(m, "sign", s.signKind);
+    read(m, "bladeSigns", s.bladeSigns);
+    read(m, "externalStairs", s.externalStairs);
+    read(m, "noren", s.noren);
+    read(m, "doorClutter", s.doorClutter);
+    read(m, "wallLamps", s.wallLamps);
+    read(m, "doorCanopies", s.doorCanopies);
+    read(m, "laundry", s.laundry);
+    read(m, "solarHeaters", s.solarHeaters);
+    read(m, "gutters", s.gutters);
+    read(m, "boardedWindows", s.boardedWindows);
+    read(m, "gasMeters", s.gasMeters);
+    read(m, "dishes", s.dishes);
+    read(m, "shopPhones", s.shopPhones);
+    read(m, "atms", s.atms);
+    read(m, "footClutter", s.footClutter);
+    read(m, "conditionBias", s.conditionBias);
+    read(m, "gardens", s.gardens);
+    read(m, "ivy", s.ivy);
     const json r = j.value("roof", json::object());
     read(r, "kind", s.roof);
+    read(r, "kinds", s.roofKinds);
     read(r, "material", s.roofMaterial);
     read(r, "parapet", s.parapet);
     read(r, "overhang", s.overhang);
+    read(r, "eaveCurve", s.eaveCurve);
+    read(r, "thickness", s.roofThickness);
+    read(r, "eaveSpan", s.eaveSpan);
+    read(r, "antennas", s.antennas);
+    read(r, "railings", s.railings);
+    read(r, "ridgeEnds", s.ridgeEnds);
     read(r, "pitch", s.pitch);
     read(r, "waterTanks", s.waterTanks);
     read(r, "clutter", s.clutter);
@@ -143,6 +168,9 @@ Style Style::fromJson(const json& j, std::string* error)
     read(e, "columns", s.columns);
     read(e, "domes", s.domes);
     read(e, "perimeterWall", s.perimeterWall);
+    read(e, "walledShare", s.walledShare);
+    read(e, "perimeterKinds", s.perimeterKinds);
+    read(e, "parking", s.parking);
     read(e, "gate", s.gate);
     read(e, "pool", s.pool);
     read(e, "bellTowers", s.bellTowers);
@@ -197,11 +225,15 @@ json Style::toJson() const
                         {"shutters", shutters}, {"awnings", awnings}};
     j["modules"] = {{"balconies", balconies}, {"balconyKind", balconyKind}, {"grilles", grilles}, {"acUnits", acUnits},
                     {"pilasters", pilasters}, {"cornice", cornice}, {"bands", bands}, {"corner", corner}, {"drainpipes", drainpipes},
-                    {"sign", signKind}};
-    j["roof"] = {{"kind", roof}, {"material", roofMaterial}, {"parapet", parapet}, {"overhang", overhang}, {"pitch", pitch},
+                    {"sign", signKind}, {"bladeSigns", bladeSigns}, {"externalStairs", externalStairs},
+                    {"noren", noren}, {"doorClutter", doorClutter}, {"wallLamps", wallLamps}, {"doorCanopies", doorCanopies}, {"laundry", laundry}, {"solarHeaters", solarHeaters}, {"gutters", gutters}, {"boardedWindows", boardedWindows}, {"gasMeters", gasMeters}, {"dishes", dishes},
+                    {"shopPhones", shopPhones}, {"atms", atms}, {"footClutter", footClutter}, {"conditionBias", conditionBias}, {"gardens", gardens}, {"ivy", ivy}};
+    j["roof"] = {{"kind", roof}, {"kinds", roofKinds}, {"material", roofMaterial}, {"parapet", parapet}, {"overhang", overhang}, {"pitch", pitch}, {"eaveCurve", eaveCurve}, {"thickness", roofThickness}, {"eaveSpan", eaveSpan},
+                 {"antennas", antennas}, {"railings", railings}, {"ridgeEnds", ridgeEnds},
                  {"waterTanks", waterTanks}, {"clutter", clutter}, {"rebar", rebar}};
     j["massing"] = {{"podium", podium}, {"towerInset", towerInset}, {"stepEvery", stepEvery}, {"stepInset", stepInset}, {"wallThickness", wallThickness}};
-    j["extras"] = {{"columns", columns}, {"domes", domes}, {"perimeterWall", perimeterWall}, {"gate", gate}, {"pool", pool},
+    j["extras"] = {{"columns", columns},   {"domes", domes}, {"perimeterWall", perimeterWall}, {"walledShare", walledShare},
+                   {"perimeterKinds", perimeterKinds}, {"parking", parking}, {"gate", gate}, {"pool", pool},
                    {"bellTowers", bellTowers}, {"enterable", enterable}};
     j["palette"] = {{"render", hexes(renders)}, {"trim", hexes(trims)}, {"roof", hexes(roofs)}, {"base", hexes(bases)}, {"dirt", {dirt.x, dirt.y}}};
     if (!moduleTones.empty())
@@ -325,6 +357,7 @@ json Spec::toJson() const
               {"style", style},
               {"styleFrom", styleFrom},
               {"name", name},
+              {"household", household},
               {"corner", corner},
               {"landmark", landmark},
               {"era", era},
@@ -336,8 +369,12 @@ json Spec::toJson() const
               {"setbackSide", setbackSide}};
     if (!cornerGround.empty())
         j["cornerGround"] = cornerGround;
+    if (!patch.empty())
+        j["groundPatch"] = {{"origin", {patchOrigin.x, patchOrigin.y}}, {"cell", patchCell}, {"w", patchW}, {"h", patchH}, {"cm", patch}};
     if (!clearance.empty())
         j["clearance"] = clearance;
+    if (!neighbourTop.empty())
+        j["neighbourTop"] = neighbourTop;
     for (auto [k, v] : {std::pair{"colour", &colour}, std::pair{"roofColour", &roofColour}, std::pair{"material", &material},
                         std::pair{"roofMaterial", &roofMaterial}, std::pair{"osmId", &osmId}})
         if (!v->empty())
@@ -357,6 +394,7 @@ Spec Spec::fromJson(const json& j)
     s.footprint = ringOf(j.value("footprint", json::array()));
     read(j, "sides", s.sides);
     read(j, "clearance", s.clearance);
+    read(j, "neighbourTop", s.neighbourTop);
     for (const json& h : j.value("holes", json::array()))
         s.holes.push_back(ringOf(h));
     for (const json& t : j.value("tiers", json::array()))
@@ -364,6 +402,18 @@ Spec Spec::fromJson(const json& j)
     read(j, "ground", s.ground);
     s.highGround = j.value("highGround", s.ground);
     read(j, "cornerGround", s.cornerGround);
+    if (const json gp = j.value("groundPatch", json()); gp.is_object())
+    {
+        const json o = gp.value("origin", json::array());
+        if (o.is_array() && o.size() == 2)
+            s.patchOrigin = {o[0].get<double>(), o[1].get<double>()};
+        s.patchCell = gp.value("cell", 0.0);
+        s.patchW = gp.value("w", 0);
+        s.patchH = gp.value("h", 0);
+        read(gp, "cm", s.patch);
+        if (s.patchCell <= 0.0 || s.patchW < 2 || s.patchH < 2 || s.patch.size() != size_t(s.patchW) * size_t(s.patchH))
+            s.patch.clear();
+    }
     read(j, "top", s.top);
     read(j, "roofHeight", s.roofHeight);
     read(j, "floors", s.floors);
@@ -375,7 +425,7 @@ Spec Spec::fromJson(const json& j)
     s.entrances = ringOf(j.value("entrances", json::array()));
     for (auto [k, v] : {std::pair{"program", &s.program}, std::pair{"use", &s.use}, std::pair{"groundUse", &s.groundUse},
                         std::pair{"style", &s.style}, std::pair{"styleFrom", &s.styleFrom}, std::pair{"name", &s.name},
-                        std::pair{"corner", &s.corner}, std::pair{"landmark", &s.landmark}, std::pair{"era", &s.era},
+                        std::pair{"household", &s.household}, std::pair{"corner", &s.corner}, std::pair{"landmark", &s.landmark}, std::pair{"era", &s.era},
                         std::pair{"colour", &s.colour}, std::pair{"roofColour", &s.roofColour}, std::pair{"material", &s.material},
                         std::pair{"roofMaterial", &s.roofMaterial}, std::pair{"osmId", &s.osmId}})
         read(j, k, *v);
@@ -485,6 +535,17 @@ Spec Spec::fromEnvelope(const json& env, const std::string& settlement)
 
 double Spec::groundAt(Vec2 p) const
 {
+    if (!patch.empty())
+    {
+        const double fx = (p.x - patchOrigin.x) / patchCell, fz = (p.y - patchOrigin.y) / patchCell;
+        if (fx >= 0.0 && fz >= 0.0 && fx <= patchW - 1 && fz <= patchH - 1)
+        {
+            const int x0 = std::min(int(fx), patchW - 2), z0 = std::min(int(fz), patchH - 2);
+            const double tx = fx - x0, tz = fz - z0;
+            auto at = [&](int x, int z) { return double(patch[size_t(z) * size_t(patchW) + size_t(x)]); };
+            return (at(x0, z0) * (1 - tx) + at(x0 + 1, z0) * tx) * (1 - tz) + (at(x0, z0 + 1) * (1 - tx) + at(x0 + 1, z0 + 1) * tx) * tz;
+        }
+    }
     if (cornerGround.size() != footprint.size() || footprint.size() < 3)
         return ground;
     // Inverse distance over the sampled corners: smooth, exact at each corner.
@@ -521,11 +582,25 @@ double Spec::steppedLevel(Vec2 p, double plinth, double floor0) const
     return std::clamp(stepped, lo + 5.0, std::max(floor0, lo + 5.0));
 }
 
+// Condition ---------------------------------------------------------------------------------------------------------------
+
+double conditionOf(const Spec& s, const Edits& e, const Style& st)
+{
+    if (e.condition)
+        return std::clamp(*e.condition, 0.0, 1.0);
+    const double byWealth = s.wealth <= 0 ? 0.62 : s.wealth == 1 ? 0.33 : 0.1;
+    const double byEra = s.era == "medieval" || s.era == "early" ? 0.12 : s.era == "industrial" ? 0.08 : s.era == "future" ? -0.1 : 0.0;
+    const double spread = (unitRandom(s.key, 0xC0DE) - 0.5) * 0.24;
+    return std::clamp(byWealth + byEra + st.conditionBias + spread, 0.0, 1.0);
+}
+
+const char* conditionBand(double condition) { return condition < 0.2 ? "new" : condition < 0.5 ? "lived" : "rundown"; }
+
 // Edits -------------------------------------------------------------------------------------------------------------------
 
 bool Edits::empty() const
 {
-    return style.empty() && !floors && !seed && !bayWidth && !floorHeight && !roof && !enterable && palette.empty() && bays.empty() &&
+    return style.empty() && !floors && !seed && !bayWidth && !floorHeight && !roof && !enterable && !condition && palette.empty() && bays.empty() &&
            toggles.empty() && facadeBays.empty() && (!interior.is_object() || interior.empty());
 }
 
@@ -546,6 +621,8 @@ json Edits::toJson() const
         j["roof"] = *roof;
     if (enterable)
         j["enterable"] = *enterable;
+    if (condition)
+        j["condition"] = *condition;
     if (!palette.empty())
         j["palette"] = palette;
     if (!bays.empty())
@@ -577,6 +654,8 @@ Edits Edits::fromJson(const json& j)
         e.roof = j["roof"].get<std::string>();
     if (j.contains("enterable") && j["enterable"].is_boolean())
         e.enterable = j["enterable"].get<bool>();
+    if (j.contains("condition") && j["condition"].is_number())
+        e.condition = std::clamp(j["condition"].get<double>(), 0.0, 1.0);
     if (j.contains("palette") && j["palette"].is_object())
         e.palette = j["palette"];
     read(j, "bays", e.bays);

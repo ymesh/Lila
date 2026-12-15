@@ -156,6 +156,27 @@ TEST_CASE("knife: closed path around a cube and edge loop plan")
     CHECK(c2.numPoints() == 12);
 }
 
+TEST_CASE("knife: equal distance loop keeps one distance on every ring edge")
+{
+    // Two rows: the edges across X at z -50 and 0 are 100 long, the one at z 50 is pulled in to 50.
+    Mesh m = makePlane({100, 100, 1, 2});
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p) && m.position(p).z > 49.0)
+            m.positions()[p].x *= 0.5;
+    const Index e = edgeAt(m, {0, 0, 0});
+    const bool fromEnd = m.position(m.edgePoint(e, 0)).x > 0.0;
+    const Index before = m.pointCapacity();
+    CHECK(knifeApply(m, knifeLoopPlanAtDistance(m, e, 20.0, fromEnd)).size() == 2);
+    CHECK(isValid(m));
+    std::vector<glm::dvec3> made;
+    for (Index p = before; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p))
+            made.push_back(m.position(p));
+    REQUIRE(made.size() == 3);
+    for (const glm::dvec3& p : made)
+        CHECK(p.x == doctest::Approx(p.z > 49.0 ? -5.0 : -30.0));
+}
+
 TEST_CASE("knife: symmetry cuts the mirror side too and keeps on-plane cuts single")
 {
     Mesh m = makePlane({100, 100, 4, 1});

@@ -27,7 +27,7 @@
       "default": 16,
       "min": 1,
       "softMax": 128,
-      "doc": "Cells across; each holds Per Cell strands."
+      "doc": "Cells across. Each holds Per Cell strands."
     },
     {
       "id": "perCell",

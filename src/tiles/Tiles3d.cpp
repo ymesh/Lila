@@ -578,7 +578,7 @@ json import3dTiles(const Args& a)
     if (!geo)
     {
         if (!where || glm::length(*where) < 1e6 || !a.get<bool>("georeference", true))
-            throw CommandError("import3dTiles: the scene has no georeference and the tileset's place on the Earth is unknown; set one "
+            throw CommandError("import3dTiles: the scene has no georeference and the tileset's place on the Earth is unknown. Set one "
                                "with setGeoreference first");
         const auto llh = scene::georef::convert("EPSG:4978", "EPSG:4979", {*where});
         if (!llh)
@@ -619,10 +619,10 @@ void registerCommands()
     ops::registerCommand({
         .name = "import3dTiles",
         .doc = "Import a 3D Tiles tileset (tileset.json, 1.0 or 1.1) from a local folder, or a single b3dm, i3dm, pnts, cmpt or glb "
-               "tile. Tiles are picked by geometric error: along each branch the first tile within maxError, or the finest. "
-               "Meshes come in through the glTF importer (Draco and meshopt included) and point tiles as point clouds, all "
-               "placed from the tileset's Earth-centred frame into the scene's georeference; a scene without one takes the "
-               "UTM zone around the tileset. Returns the group and counts; skipped content is listed and logged.",
+               "tile. Tiles are picked by geometric error, which takes the first tile within maxError along each branch, or the finest. "
+               "Meshes come in through the glTF importer (Draco and meshopt included) and point tiles as point clouds. All are "
+               "placed from the tileset's Earth-centred frame into the scene's georeference. A scene without one takes the "
+               "UTM zone around the tileset. Returns the group and counts. Skipped content is listed and logged.",
         .positionalDoc = "path",
         .flags = {{"maxError", "", T::Float, 0.0, "Geometric error to stop refining at, metres; 0 takes the finest tiles.", {}, {}, 0.0},
                   {"centre", "", T::List, nullptr, "With radius: only tiles reaching within radius of this [latitude, longitude, height]."},
@@ -636,7 +636,7 @@ void registerCommands()
     if (!io::translators::find("3dTiles"))
         io::translators::add({.id = "3dTiles",
                               .label = "3D Tiles",
-                              .doc = "3D Tiles content (b3dm, i3dm, pnts, cmpt), placed on the Earth; import a whole tileset's tileset.json with import3dTiles.",
+                              .doc = "3D Tiles content (b3dm, i3dm, pnts, cmpt) and its place on the Earth. Import a whole tileset's tileset.json with import3dTiles.",
                               .extensions = {".b3dm", ".i3dm", ".pnts", ".cmpt"},
                               .import = {.command = "import3dTiles"}});
 }

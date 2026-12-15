@@ -278,7 +278,11 @@ TEST_CASE("buildings commands: the OSM fixture town through Settlement's buildin
     CAPTURE(routed.dump());
     REQUIRE(routed.contains("buildings"));
     const int envelopes = run("settlementEnvelopes", {{"args", {mesh}}, {"limit", 0}})["count"];
-    CHECK(routed["buildings"]["buildings"] == envelopes);
+    // Lots too narrow or steep for a house stay unbuilt, and the result says how many.
+    const json skipped = routed["buildings"].value("skipped", json::object());
+    const int built = routed["buildings"]["buildings"], unbuilt = skipped.value("tooNarrow", 0) + skipped.value("tooSteep", 0);
+    CHECK(built + unbuilt == envelopes);
+    CHECK(unbuilt < envelopes / 10);
     const json signs = run("slotFind", {{"type", "sign.storefront"}, {"limit", 0}, {"full", true}});
     CHECK(signs["count"].get<int>() >= 1);
     for (const json& s : signs["slots"])
@@ -299,7 +303,7 @@ TEST_CASE("buildings commands: the OSM fixture town through Settlement's buildin
 
     // Change a style by district and paint a bay through the route's buildings.
     const json st = run("buildingStyle", {{"all", true}, {"style", "seafront"}});
-    CHECK(st["count"] == envelopes);
+    CHECK(st["count"] == built);
 
     // A settlement edit rebuilds its buildings as a step of their own: none stale after, one undo shows the old ones.
     run("settlementAddExclusion", {{"args", {mesh}}, {"polygon", {{-15000, -15000}, {15000, -15000}, {15000, 15000}, {-15000, 15000}}}, {"name", "Park"}});

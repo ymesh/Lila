@@ -33,6 +33,9 @@ class Sections
 {
 public:
     explicit Sections(VkCommandBuffer cmd) : mCmd(cmd) {}
+    ~Sections() { end(); }
+    Sections(const Sections&) = delete;
+    Sections& operator=(const Sections&) = delete;
 #ifdef LILA_TRACY
     void begin(const tracy::SourceLocationData* where)
     {

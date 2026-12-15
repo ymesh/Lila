@@ -90,7 +90,7 @@ void transformNodes()
         .type = "RotateInstances",
         .label = "Rotate Instances",
         .category = "Instances",
-        .doc = "Turns instances about a pivot. Local turns about each instance's own axes with the pivot in its own space; otherwise "
+        .doc = "Turns instances about a pivot. Local turns about each instance's own axes with the pivot in its own space. Otherwise they turn "
                "about the world axes with the pivot in world space.",
         .sockets = {.inputs = {geoIn("instances"), selectionIn(), fin("rotation", T::Rotation, vec(0, 0, 0)), fin("pivotPoint", T::Vector, vec(0, 0, 0)),
                                in("local", T::Bool, true)},
@@ -242,7 +242,7 @@ void conversionNodes()
         .type = "Points",
         .label = "Points",
         .category = "Point",
-        .doc = "A point cloud of count points, placed by the position field (Index tells them apart).",
+        .doc = "A point cloud of count points. The position field places them (Index tells them apart).",
         .sockets = {.inputs = {bounded(in("count", T::Int, 1), 0, 100000000), fin("position", T::Vector, vec(0, 0, 0)), bounded(fin("radius", T::Float, 10.0), 0.0)},
                     .outputs = {geoOut("points")}},
         .exec =

@@ -40,8 +40,8 @@ std::vector<AttrDef> attrs()
                    .doc = "Use this post process. The first enabled one in the scene applies."};
     a[kTonemapper] = {.name = "tonemapper", .shortName = "tm", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored,
                       .enumNames = {"neutral", "agx", "aces", "linear"},
-                      .doc = "Neutral keeps base colours true (the viewport's own); AgX rolls bright colours off to white like film; "
-                             "ACES matches Unreal's filmic look; linear clips."};
+                      .doc = "Neutral keeps base colours true (the viewport's own). AgX rolls bright colours off to white like film. "
+                             "ACES matches Unreal's filmic look. Linear clips."};
     a[kAgxLook] = {.name = "agxLook", .shortName = "agl", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored,
                    .enumNames = {"none", "punchy", "golden"}, .doc = "AgX only: a look on top, more contrast and saturation, or warm."};
     a[kExposure] = number("exposure", "ex", 0.0, "Stops on top of the viewport's exposure.", -16.0, 16.0);
@@ -50,10 +50,10 @@ std::vector<AttrDef> attrs()
     a[kExposureCompensation] = number("exposureCompensation", "ec", 0.0, "Auto exposure: stops brighter or darker than metered.", -10.0, 10.0);
     a[kExposureMin] = number("exposureMin", "emn", -6.0, "Auto exposure: the most it may darken, stops.", -16.0, 16.0);
     a[kExposureMax] = number("exposureMax", "emx", 6.0, "Auto exposure: the most it may brighten, stops.", -16.0, 16.0);
-    a[kExposureSpeed] = number("exposureSpeed", "es", 3.0, "Auto exposure: how fast it adapts, per second; 0 jumps at once.", 0.0, 100.0);
+    a[kExposureSpeed] = number("exposureSpeed", "es", 3.0, "Auto exposure: how fast it adapts, per second. 0 jumps at once.", 0.0, 100.0);
     a[kTemperature] = number("temperature", "wt", 6500.0, "White balance: the light colour that shows as white, kelvin.", 1500.0, 15000.0);
     a[kTint] = number("tint", "wtn", 0.0, "White balance: green (negative) against magenta (positive).", -1.0, 1.0);
-    a[kContrast] = number("contrast", "ct", 1.0, "Around middle grey; 1 leaves it.", 0.0, 4.0);
+    a[kContrast] = number("contrast", "ct", 1.0, "Around middle grey. 1 leaves it.", 0.0, 4.0);
     a[kSaturation] = number("saturation", "sat", 1.0, "0 is grey, 1 leaves it.", 0.0, 4.0);
     a[kLift] = color("lift", "lf", 0.0, "Raises the shadows of the graded picture, per channel.");
     a[kLift].minValue = -1.0;
@@ -97,7 +97,7 @@ std::vector<AttrDef> attrs()
     a[kFogColor] = color("fogColor", "fgc", 0.0, "Fog: linear colour of its own glow, scaled by the environment intensity.");
     a[kFogColor].defaultValue = glm::dvec3(0.6, 0.7, 0.8);
     a[kFogDensity] = number("fogDensity", "fgd", 0.02, "Fog: thickness at its height, per metre.", 0.0, 10.0);
-    a[kFogHeight] = number("fogHeight", "fgh", 0.0, "Fog: height of the given density, cm; it thins above.");
+    a[kFogHeight] = number("fogHeight", "fgh", 0.0, "Fog: height of the given density, cm. It thins above.");
     a[kFogFalloff] = number("fogFalloff", "fgf", 0.2, "Fog: how fast it thins going up, per metre.", 0.0, 100.0);
     a[kFogStart] = number("fogStart", "fgs", 0.0, "Fog: none nearer the camera than this, cm.", 0.0);
     a[kFogSunScatter] = number("fogSunScatter", "fgss", 0.5, "Fog: how much the sun lights it.", 0.0, 10.0);
@@ -119,21 +119,21 @@ std::vector<AttrDef> attrs()
     a[kLensDirtIntensity] = number("lensDirtIntensity", "ldi", 0.5, "How much the lens dirt lights up, 0 to 4.", 0.0, 4.0);
     a[kHalation] = number("halation", "hal", 0.0, "Film halation: a warm glow bleeding round bright edges, 0 to 1.", 0.0, 1.0);
     a[kHalationThreshold] = number("halationThreshold", "halt", 1.0, "Halation: how bright light must be to bleed, in the exposed picture.", 0.0, 50.0);
-    a[kHalationTint] = color("halationTint", "halc", 1.0, "Halation: the glow's colour; film's is a deep red-orange.");
+    a[kHalationTint] = color("halationTint", "halc", 1.0, "Halation: the glow's colour. Film's is a deep red-orange.");
     a[kHalationTint].defaultValue = glm::dvec3(1.0, 0.25, 0.08);
     a[kGrainSize] = number("grainSize", "grs", 1.5, "Film grain: size of a grain, pixels.", 0.5, 8.0);
     a[kGrainColor] = number("grainColor", "grc", 0.3, "Film grain: 0 is the same in every channel (mono), 1 differs per channel.", 0.0, 1.0);
     a[kGrainResponse] = number("grainResponse", "grr", 0.7, "Film grain: 0 even everywhere, 1 strongest in the mid-tones and faint in shadows and highlights.", 0.0, 1.0);
-    a[kLetterboxAspect] = number("letterboxAspect", "lba", 0.0, "Bars matting the picture to this width over height (2.39 is scope); 0 is none. Renders include them.", 0.0, 10.0);
+    a[kLetterboxAspect] = number("letterboxAspect", "lba", 0.0, "Bars matting the picture to this width over height (2.39 is scope). 0 is none. Renders include them.", 0.0, 10.0);
     a[kLetterboxOpacity] = number("letterboxOpacity", "lbo", 1.0, "How dark the letterbox bars are, 0 to 1.", 0.0, 1.0);
     a[kVolume] = {.name = "volume", .shortName = "vol", .type = PlugType::Enum, .defaultValue = int64_t(0), .flags = kStored,
                   .enumNames = {"global", "box", "sphere"},
-                  .doc = "Global applies everywhere; box and sphere only while the camera is inside (fading over volumeBlend), "
+                  .doc = "Global applies everywhere. Box and sphere apply only while the camera is inside (fading over volumeBlend), "
                          "over the global one."};
     a[kVolumeCenter] = color("volumeCenter", "vcn", 0.0, "Volume: the centre, cm.");
     a[kVolumeCenter].flags &= ~uint32_t(AttrColor);
     a[kVolumeCenter].minValue.reset();
-    a[kVolumeSize] = color("volumeSize", "vsz", 500.0, "Volume: a box's full size, cm; a sphere's radius in x.");
+    a[kVolumeSize] = color("volumeSize", "vsz", 500.0, "Volume: a box's full size, cm, or a sphere's radius in x.");
     a[kVolumeSize].flags &= ~uint32_t(AttrColor);
     for (int attr : {int(kVolumeCenter), int(kVolumeSize)})
         for (int i = 0; i < 3; ++i)
@@ -236,11 +236,11 @@ void registerCommands()
         return;
     ops::registerCommand({
         .name = "lensPreset",
-        .doc = "Set a post process's lens flare, streaks and dirt to a lens type: Spherical Prime (round glass, a few ghosts and a "
-               "star), Anamorphic Scope (long blue streaks, oval ghosts), Vintage Glass (warm ghosts, strong halo, dust), Clean Coated "
-               "(faint ghosts, no streaks). With no name, lists them.",
+        .doc = "Set a post process's lens flare, streaks and dirt to a lens type. Spherical Prime has round glass, a few ghosts and a "
+               "star. Anamorphic Scope has long blue streaks and oval ghosts. Vintage Glass has warm ghosts, strong halo and dust. "
+               "Clean Coated has faint ghosts without streaks. With no name, lists them.",
         .positionalDoc = "preset",
-        .flags = {{"node", "n", T::String, nullptr, "The post process; the active one (created if needed) when left out."},
+        .flags = {{"node", "n", T::String, nullptr, "The post process. Defaults to the active one (created if needed)."},
                   {"camera", "cam", T::String, nullptr, "Also set this camera's anamorphicSqueeze and apertureBlades to match the lens."}},
         .run = [](const Args& a) -> json {
             json names = lensPresetNames();

@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <thread>
 
 #ifdef _WIN32
@@ -123,12 +124,19 @@ std::wstring environmentBlock(const std::vector<std::pair<std::string, std::stri
     return block;
 }
 
-void readAll(HANDLE h, std::string& out)
+void readAll(HANDLE h, std::string& out, const std::function<void(std::string_view)>& onOutput, std::mutex& outputMutex)
 {
     char buf[16384];
     DWORD n = 0;
     while (ReadFile(h, buf, sizeof(buf), &n, nullptr) && n > 0)
+    {
         out.append(buf, n);
+        if (onOutput)
+        {
+            std::scoped_lock lock(outputMutex);
+            onOutput(std::string_view(buf, n));
+        }
+    }
 }
 
 class SystemRunner final : public ProcessRunner
@@ -215,8 +223,9 @@ public:
                 at += written;
             CloseHandle(inWrite);
         });
-        std::thread errReader([&] { readAll(errRead, r.err); });
-        std::thread outReader([&] { readAll(outRead, r.out); });
+        std::mutex outputMutex;
+        std::thread errReader([&] { readAll(errRead, r.err, spec.onOutput, outputMutex); });
+        std::thread outReader([&] { readAll(outRead, r.out, spec.onOutput, outputMutex); });
 
         DWORD wait = WaitForSingleObject(pi.hProcess, spec.timeoutMs > 0 ? DWORD(spec.timeoutMs) : INFINITE);
         if (wait == WAIT_TIMEOUT)
@@ -316,11 +325,19 @@ public:
             }
             close(in[1]);
         });
-        auto reader = [](int fd, std::string& dst) {
+        std::mutex outputMutex;
+        auto reader = [&spec, &outputMutex](int fd, std::string& dst) {
             char buf[16384];
             ssize_t n;
             while ((n = read(fd, buf, sizeof(buf))) > 0)
+            {
                 dst.append(buf, size_t(n));
+                if (spec.onOutput)
+                {
+                    std::scoped_lock lock(outputMutex);
+                    spec.onOutput(std::string_view(buf, size_t(n)));
+                }
+            }
             close(fd);
         };
         std::thread errReader(reader, err[0], std::ref(r.err));

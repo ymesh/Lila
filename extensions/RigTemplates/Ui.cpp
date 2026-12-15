@@ -237,6 +237,29 @@ void orient()
     run("orientRigSkeleton", call);
 }
 
+void addRig()
+{
+    Picked p = picked();
+    if (p.joint.empty())
+    {
+        log::warn("Add Template Rig: select a joint of the skeleton");
+        return;
+    }
+    json call = {{"args", {p.joint}}};
+    if (!currentTemplate().empty())
+        call["template"] = currentTemplate();
+    try
+    {
+        const json made = ops::execute("rigFromTemplate", call, CallSource::UI);
+        if (made.is_array() && made.empty())
+            log::warn("Add Template Rig: nothing added. The skeleton already has IK chains, or no joint matched the template's names");
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("{}", e.what());
+    }
+}
+
 void fromSkeleton()
 {
     Picked p = picked();
@@ -245,7 +268,17 @@ void fromSkeleton()
         log::warn("Template From Skeleton: select a joint of the skeleton");
         return;
     }
-    run("templateFromSkeleton", {{"args", {p.joint}}});
+    // Saved to the user's template folder, so the template is there for the next character and session.
+    try
+    {
+        const json made = ops::execute("templateFromSkeleton", {{"args", {p.joint}}}, CallSource::UI);
+        const json path = ops::execute("saveRigTemplate", {{"args", {made.at("id")}}}, CallSource::UI);
+        log::info("Template From Skeleton: saved {} to {}", made.at("id").get<std::string>(), path.get<std::string>());
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("{}", e.what());
+    }
 }
 
 void bindMeshes()
@@ -332,15 +365,15 @@ QWidget* makePanel(QWidget* parent)
     v->addWidget(skeleton);
 
     auto* more = new QToolButton(w);
-    more->setText("3 more");
-    more->setToolTip("More template commands; each is also in Rig > Templates and Ctrl+T search");
+    more->setText("4 more");
+    more->setToolTip("More template commands. They are also in Rig > Templates and Ctrl+T search");
     more->setPopupMode(QToolButton::InstantPopup);
     more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     more->setIcon(icon("dots"));
     more->setProperty("role", "overflow");
     auto* moreMenu = new QMenu(more);
     moreMenu->setToolTipsVisible(true);
-    for (const char* id : {"rigTemplates.orient", "rigTemplates.fromSkeleton", "rigTemplates.picker"})
+    for (const char* id : {"rigTemplates.orient", "rigTemplates.rig", "rigTemplates.fromSkeleton", "rigTemplates.picker"})
     {
         const std::string action = id;
         QAction* a = moreMenu->addAction(QString::fromStdString(actions::find(action) ? actions::find(action)->label : action),
@@ -410,7 +443,7 @@ void registerUi(ext::Context& ctx)
         const char* doc;
     };
     const Def defs[] = {
-        {"rigTemplates.place", "Place Template", place, "Place the current template's markers; bound to the selected meshes if any."},
+        {"rigTemplates.place", "Place Template", place, "Place the current template's markers and bind them to the selected meshes, if any."},
         {"rigTemplates.build", "Build Skeleton From Template", build,
          "Build joints from the selected template instance (or the current template's defaults), binding its meshes."},
         {"rigTemplates.bind", "Bind Template to Meshes", bindMeshes, "Bind the selected template instance to the selected meshes, so its markers centre in them."},
@@ -421,6 +454,8 @@ void registerUi(ext::Context& ctx)
          "Copy the left markers' positions onto the right ones, reflected."},
         {"rigTemplates.orient", "Orient Skeleton to Template", orient,
          "Orient the selected skeleton's joints to the current template's rules, keeping its skin and animation."},
+        {"rigTemplates.rig", "Add Template Rig", addRig,
+         "Give the selected skeleton the current template's IK chains, reverse feet, limits and twist drivers, matching joints by name."},
         {"rigTemplates.fromSkeleton", "Template From Skeleton", fromSkeleton, "Make a rig template from the selected skeleton."},
         {"rigTemplates.picker", "Make Picker From Template", [] {
              Picked p = picked();
@@ -431,12 +466,12 @@ void registerUi(ext::Context& ctx)
     for (const Def& d : defs)
         actions::add(ctx, {.id = d.id, .label = d.label, .category = "Rig Templates", .run = d.fn, .doc = d.doc});
 
-    panels::add(ctx, {.id = "rigTemplatesPanel", .title = "Rig Templates", .create = makePanel, .icon = "template", .open = false});
+    panels::add(ctx, {.id = "rigTemplatesPanel", .title = "Rig Templates", .create = makePanel, .icon = "template", .open = false, .docs = "rigging"});
 
     menus::addItem(ctx, {.menu = "Rig", .kind = menus::Kind::Separator});
     menus::addItem(ctx, {.menu = "Rig", .kind = menus::Kind::Submenu, .label = "Templates"});
     for (const char* a : {"rigTemplates.place", "rigTemplates.bind", "rigTemplates.unbind", "rigTemplates.center", "rigTemplates.mirror",
-                          "", "rigTemplates.build", "rigTemplates.orient", "rigTemplates.fromSkeleton", "rigTemplates.picker", "",
+                          "", "rigTemplates.build", "rigTemplates.orient", "rigTemplates.rig", "rigTemplates.fromSkeleton", "rigTemplates.picker", "",
                           "window.rigTemplatesPanel"})
     {
         if (*a)

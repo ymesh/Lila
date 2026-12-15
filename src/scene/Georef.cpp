@@ -147,7 +147,7 @@ void setCurrent(const std::optional<Georeference>& g)
         if (!info.valid)
             throw CommandError("georeference: PROJ doesn't know the CRS '" + g->crs + "'" + (info.error.empty() ? "" : ": " + info.error));
         if (!usable(info))
-            throw CommandError("georeference: '" + info.name + "' is not a projected CRS; give a projected one (UTM, a national grid) so scene axes map onto it");
+            throw CommandError("georeference: '" + info.name + "' is not a projected CRS. Give a projected one (UTM, a national grid) so scene axes map onto it");
     }
     data::set(kKey, g ? toJson(*g) : json(nullptr));
 }
@@ -519,9 +519,9 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "setGeoreference",
-        .doc = "Place the scene on the Earth: a projected CRS and the projected coordinates of the scene origin. Nothing in the scene "
-               "moves; imports, exports and readouts use it. Saved with the scene.\n\n"
-               "Axes match Unreal's georeferencing: a Z-up scene has east +X and north +Y, a Y-up one north +X and east +Z; the up axis "
+        .doc = "Place the scene on the Earth with a projected CRS and the projected coordinates of the scene origin. Nothing in the scene "
+               "moves. Imports, exports and readouts use it. Saved with the scene.\n\n"
+               "Axes match Unreal's georeferencing. A Z-up scene has east +X and north +Y, a Y-up one north +X and east +Z. The up axis "
                "is height. Scene cm become the CRS's units.",
         .flags = {
             {"crs", "", T::String, nullptr, "EPSG code (\"EPSG:32633\", or with a vertical CRS \"EPSG:32633+5773\"), WKT or a PROJ string.", {},
@@ -557,9 +557,9 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "georeferencePlace",
-        .doc = "Place nodes from a georeferenced file into the scene: the file's CRS and origin set the scene's georeference when "
+        .doc = "Place nodes from a georeferenced file into the scene. The file's CRS and origin set the scene's georeference when "
                "it has none, otherwise the nodes are moved and turned into the scene's. Importers call it with what the file "
-               "carries; returns the message saying which happened.",
+               "has. Returns the message saying which happened.",
         .positionalDoc = "nodes: the imported root transforms",
         .flags = {
             {"crs", "", T::String, nullptr, "The file's CRS: an authority code (EPSG:32632) or WKT."},

@@ -97,7 +97,7 @@ inline scene::Node& projectArg(scene::Graph& g, const Args& a, const char* cmd, 
             return *createProject(g, "");
         throw CommandError(std::string(cmd) + ": the scene has no bake project (createBakeProject)");
     }
-    throw CommandError(std::string(cmd) + ": the scene has several bake projects; name one with project=");
+    throw CommandError(std::string(cmd) + ": the scene has several bake projects. Name one with project=");
 }
 
 /** Twice the signed area of a, b, p: positive when p is left of a to b. */

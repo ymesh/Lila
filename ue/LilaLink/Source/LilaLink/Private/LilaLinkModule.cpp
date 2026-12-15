@@ -1,5 +1,6 @@
 #include "LilaLinkComponents.h"
 #include "LilaLinkLog.h"
+#include "LilaLinkMaterialState.h"
 #include "LilaLinkMethods.h"
 #include "LilaLinkServer.h"
 #include "LilaLinkSettings.h"
@@ -40,6 +41,8 @@ public:
 		LilaLink::RegisterExampleExporter();
 		// Read from the registry without loading, so a send can tell an asset already holds what it would import.
 		UObject::GetMetaDataTagsForAssetRegistry().Add(FName(LilaLink::ContentHashTag));
+		UObject::GetMetaDataTagsForAssetRegistry().Add(FName(LilaLink::MaterialTag));
+		UObject::GetMetaDataTagsForAssetRegistry().Add(FName(LilaLink::MaterialIdTag));
 		// Cooks and other commandlets never tick the core ticker, so requests would wait forever.
 		if (IsRunningCommandlet())
 		{

@@ -679,14 +679,14 @@ void registerCommands()
     ops::registerCommand({
         .name = "fullBodyIk",
         .doc = "Pose a whole skeleton so each pinned joint reaches its target. The motion spreads over the joints between "
-               "the pins and the hips by stiffness; everything else keeps its pose. Writes the joints' rotate (and the "
+               "the pins and the hips by stiffness. Everything else keeps its pose. Writes the joints' rotate (and the "
                "hips' translate, and stretched joints' translate) as FK. Returns {'error': the largest pin miss in cm}.",
         .flags = {
             {"pins", "p", T::List, nullptr,
-             "[{'joint': name, 'position': [x, y, z], 'rotation': [x, y, z], 'weight': 1.0}], world space; rotation is "
+             "[{'joint': name, 'position': [x, y, z], 'rotation': [x, y, z], 'weight': 1.0}], world space. rotation is "
              "XYZ Euler degrees. position and rotation are each optional."},
             nodeFlag({"hold", "h", T::List, nullptr, "Joints pinned where they are now (position and rotation)."}, "joint"),
-            nodeFlag({"root", "r", T::String, nullptr, "Top joint of the skeleton to solve; default the first pin's top joint."}, "joint"),
+            nodeFlag({"root", "r", T::String, nullptr, "Top joint of the skeleton to solve. Default: the first pin's top joint."}, "joint"),
             {"stiffness", "st", T::Any, nullptr, "{joint: 0..1}: how much each joint resists turning, so its neighbours take the motion."},
             {"moveRoot", "mr", T::Bool, true, "Let the hips move when turning joints is not enough."},
             {"stretch", "str", T::Bool, false,

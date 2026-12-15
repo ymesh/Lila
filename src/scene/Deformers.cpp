@@ -500,14 +500,14 @@ NodeType deformerType(deformers::DeformerSpec s)
         keyable("enabled", PlugType::Bool, true, "Turn the deformer off without removing it."),
         stored("exportEnabled", PlugType::Bool, true, "Apply the deformer when exporting."),
         keyable("envelope", PlugType::Float, 1.0, "How much of the deformation applies: 0 none, 1 all.", 0.0, 1.0),
-        hiddenStored("weights", PlugType::Data, DataPtr(), "Per-point weight map; points past its end weigh 1."),
+        hiddenStored("weights", PlugType::Data, DataPtr(), "Per-point weight map. Points past its end weigh 1."),
         {.name = "field", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrHidden | AttrResetOnDisconnect,
          .doc = "A field's outField (connectField): shapes where the deformer acts."},
         enumAttr("fieldMode", 0, {"multiply", "replace"},
                  "How a connected field combines with the weight map: multiply scales the painted weights by it, replace uses the "
                  "field instead of them."),
         hiddenStored("membership", PlugType::Data, DataPtr(),
-                     "The points the deformer may move (setDeformerMembership); unset means every point."),
+                     "The points the deformer may move (setDeformerMembership). Unset means every point."),
         {.name = "evalTime", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrOutput,
          .doc = "How long the last evaluation took, milliseconds."},
     };
@@ -720,7 +720,7 @@ geo::Mesh DeformerNode::run(const geo::Mesh& in, bool* ranOnGpu) const
         *ranOnGpu = gpu;
     const std::vector<float> weight = deformWeights::effective(*this, in);
     const double envelope = as<double>(kEnvelope);
-    geo::Mesh out = in;
+    geo::Mesh out(in, geo::Mesh::Share{});
     parallelPoints(points.size(), [&](size_t p) {
         if (!in.pointValid(geo::Index(p)))
             return;
@@ -894,7 +894,7 @@ void registerTypes()
                       "wiggles.",
                       nonlinearCommon({keyable("amplitude", PlugType::Float, 0.2, "Wave height, handle units."),
                                        keyable("wavelength", PlugType::Float, 1.0, "Length of one wave, handle units.", 1e-3),
-                                       keyable("offset", PlugType::Float, 0.0, "Phase, in waves; key it to animate the wave."),
+                                       keyable("offset", PlugType::Float, 0.0, "Phase, in waves. Key it to animate the wave."),
                                        keyable("dropoff", PlugType::Float, 0.0, "-1 to 1: fades the amplitude toward the ends (positive) or the middle (negative).", -1.0, 1.0),
                                        lowBound(), highBound()}),
                       &makeNonlinear<NonlinearKind::Sine>});
@@ -902,7 +902,7 @@ void registerTypes()
                       "Ripples the mesh along the handle's Y axis in rings spreading from it. Use it for water rings and shock waves.",
                       nonlinearCommon({keyable("amplitude", PlugType::Float, 0.1, "Ripple height, handle units."),
                                        keyable("wavelength", PlugType::Float, 0.5, "Distance between rings, handle units.", 1e-3),
-                                       keyable("offset", PlugType::Float, 0.0, "Phase, in waves; key it to make the rings travel."),
+                                       keyable("offset", PlugType::Float, 0.0, "Phase, in waves. Key it to make the rings travel."),
                                        keyable("dropoff", PlugType::Float, 0.0, "-1 to 1: fades the rings outward (positive) or inward (negative).", -1.0, 1.0),
                                        keyable("minRadius", PlugType::Float, 0.0, "Rings start this far from the axis, handle units.", 0.0),
                                        keyable("maxRadius", PlugType::Float, 1.0, "Rings stop this far from the axis, handle units.", 0.0)}),
@@ -925,7 +925,7 @@ void registerTypes()
     registerDeformer({"deltaMush", "droplet",
                       "Smooths away deformation artefacts while keeping the surface detail of the rest shape. Put it on top of a "
                       "skinCluster to fix collapsing elbows and candy-wrapped twists.",
-                      {keyable("iterations", PlugType::Int, int64_t(10), "Smoothing passes; more spreads the correction further.", 0.0, 1000.0),
+                      {keyable("iterations", PlugType::Int, int64_t(10), "Smoothing passes. More spreads the correction further.", 0.0, 1000.0),
                        keyable("smoothStep", PlugType::Float, 0.5, "How far each pass moves a point toward its neighbours, 0 to 1.", 0.0, 1.0),
                        keyable("displacement", PlugType::Float, 1.0, "How much of the rest detail is put back: 0 gives the smoothed mesh."),
                        stored("pinBorders", PlugType::Bool, true, "Keep open borders from shrinking while smoothing."),
@@ -950,7 +950,7 @@ void registerTypes()
                        keyable("falloffCenter", PlugType::Vec3, glm::dvec3(0.0), "Centre of the falloff, world space."),
                        keyable("falloffRadius", PlugType::Float, 10.0, "Falloff radius, cm. 0 affects every point fully.", 0.0),
                        stored("falloffCurve", PlugType::String, std::string(),
-                              "Falloff shape as soft select curve JSON ([[pos, value, interp], ...]); empty for the default smooth curve.")},
+                              "Falloff shape as soft select curve JSON ([[pos, value, interp], ...]). Empty for the default smooth curve.")},
                       [] { return std::make_unique<SoftModNode>(); }});
 
     // The lattice is a mesh, so its points are edited with every component tool; the viewport draws it as wire.
@@ -1019,8 +1019,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "nonlinear",
-        .doc = "Add a nonlinear deformer (bend, twist, taper, squash, sine or wave) to the meshes, driven by a new handle sized to "
-               "them. Move, rotate and scale the handle to place the effect. Returns [handle, deformers...].",
+        .doc = "Add a nonlinear deformer to the meshes: bend, twist, taper, squash, sine or wave. A new handle sized to "
+               "them drives it. Move, rotate and scale the handle to place the effect. Returns [handle, deformers...].",
         .positionalDoc = "meshes",
         .flags = {{"type", "", T::String, "bend", "bend | twist | taper | squash | sine | wave", {"bend", "twist", "taper", "squash", "sine", "wave"}},
                   {"axis", "", T::String, "y", "World axis the handle's deformation axis lies along: x, y or z.", {"x", "y", "z"}},
@@ -1146,7 +1146,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "cage",
-        .doc = "Deform meshes by a closed cage mesh around them (mean value coordinates). Give the meshes first and the cage last; "
+        .doc = "Deform meshes by a closed cage mesh around them (mean value coordinates). Give the meshes first and the cage last, "
                "then edit the cage's points. Returns the deformers.",
         .positionalDoc = "meshes..., cage",
         .flags = {{"coordinates", "", T::String, nullptr, "meanValue (default) | green | somigliana | harmonic", {"meanValue", "green", "somigliana", "harmonic"}},
@@ -1188,8 +1188,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "rebindDeformer",
-        .doc = "Re-capture a deformer's bind-time state from the scene as it is now: the mesh's placement, the delta mush rest "
-               "shape, wrap and cage bindings, the softMod handle's rest, or the lattice's rest box.",
+        .doc = "Re-capture a deformer's bind-time state from the scene as it is now. That is the mesh's placement, the delta mush "
+               "rest shape, or wrap and cage bindings. For a softMod it is the handle's rest, and for a lattice its rest box.",
         .positionalDoc = "deformers",
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
@@ -1229,7 +1229,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "setDeformerWeights",
         .doc = "Set a deformer's per-point weight map: weights= the whole map (one value per point), or points= ids with value=. "
-               "Weights scale the envelope per point; 1 is full effect.",
+               "Weights scale the envelope per point. 1 is full effect.",
         .positionalDoc = "deformer",
         .flags = {{"weights", "", T::List, nullptr, "One weight per point."},
                   {"points", "", T::List, nullptr, "Point ids to set to value."},

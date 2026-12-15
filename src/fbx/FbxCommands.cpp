@@ -179,17 +179,17 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "importFbx",
-        .doc = "Import an FBX file: its node hierarchy as transforms, joints and meshes, converted to the scene's axes and "
-               "cm. LimbNodes become joints (PreRotation into jointOrient), skins become skinClusters with the file's "
-               "weights and bind matrices, morph channels become a morph with a target per channel (in-betweens kept), and one take is "
-               "baked onto the channels. Cameras become camera nodes with their lens, film back and clipping (focal length, film back and "
-               "clipping curves keyed per frame); lights are reported, not imported. Returns the new node names, or with report=True a dict of nodes, roots, "
+        .doc = "Import an FBX file. Its node hierarchy becomes transforms, joints and meshes, converted to the scene's axes and "
+               "cm. LimbNodes become joints (PreRotation into jointOrient), and skins become skinClusters with the file's "
+               "weights and bind matrices. Morph channels become a morph with a target per channel (in-betweens kept). It "
+               "bakes one take onto the channels. Cameras become camera nodes with their lens, film back and clipping (focal length, film back and "
+               "clipping curves keyed per frame). Lights are reported but not imported. Returns the new node names, or with report=True a dict of nodes, roots, "
                "joints, skinClusters, take, fps, skipped and warnings.",
         .positionalDoc = "path",
         .flags = {nodeFlag({"parent", "p", T::String, nullptr, "Parent the imported roots under this node."}, "transform"),
                   {"skins", "", T::Bool, true, "Rebuild skins as joints and skinClusters with their weights and bind pose."},
                   {"animation", "anim", T::Bool, true, "Bake the take onto translate/rotate/scale, one key per frame."},
-                  {"take", "", T::String, "", "AnimStack to import; the file's active one (or first) by default."},
+                  {"take", "", T::String, "", "AnimStack to import. The default is the file's active one (or first)."},
                   {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the take."},
                   {"instances", "", T::Bool, true, "Objects sharing one geometry come in as instances of the first."},
                   {"report", "", T::Bool, false, "Return the import report instead of just the names."},
@@ -256,22 +256,23 @@ void registerCommands()
         .name = "exportFbx",
         .doc = "Export the evaluated meshes and transforms to a binary FBX 7.4 file. Objects default to the selection "
                "(or the whole scene with selectionOnly=False). Names go out intact, so UCX_/UBX_/USP_/UCP_ collision and "
-               "SOCKET_ empties work in Unreal. kind=skeletal writes joints, skins (bind pose mesh, clusters, BindPose), "
-               "morph targets (in-betweens as their own targets) with their weight curves, driven channel curveNames as named curves on the root joint, and the animation baked over the range; kind=animation writes only the skeleton and its curves. "
-               "kind=sequence writes cameras and transforms with their animation and no meshes, for Unreal Sequencer's Import FBX: "
-               "cameras go out as FBX cameras (focal length aperture mode, film back, clipping, focal length and clipping curves) "
+               "SOCKET_ empties work in Unreal. kind=skeletal writes joints and skins (bind pose mesh, clusters, BindPose). It writes "
+               "morph targets (in-betweens as their own targets) with their weight curves. It also writes driven channel curveNames as "
+               "named curves on the root joint, and bakes the animation over the range.kind=animation writes only the skeleton and its curves. "
+               "kind=sequence writes cameras and transforms with their animation but no meshes, for Unreal Sequencer's Import FBX. "
+               "Its cameras go out as FBX cameras (focal length aperture mode, film back, clipping, focal length and clipping curves) "
                "and arrive as CineCameras. Cameras are written as FBX cameras in every kind. "
                "start/end are frames. Returns the path.",
         .positionalDoc = "path objects...",
-        .flags = {{"profile", "", T::String, "ue5", "Axis profile: ue5 (Z up), ue6 (Y up, +Z forward; unity is the same axes) or generic (the scene's own axes)."},
+        .flags = {{"profile", "", T::String, "ue5", "Axis profile: ue5 (Z up), ue6 (Y up, +Z forward, the same axes as unity) or generic (the scene's own axes)."},
                   {"kind", "k", T::String, "auto", "auto | static | skeletal | animation | sequence. auto is skeletal when a skinned mesh is exported, sequence when only cameras are."},
                   {"maxInfluences", "mi", T::Int, 8, "Skin influences per vertex, heaviest kept and renormalised (4 for mobile).", {}, {}, 0.0},
                   {"animation", "anim", T::Bool, true, "Write the take for skeletal and sequence exports (always for kind=animation)."},
                   {"bakeAnimation", "bake", T::Bool, true, "Sample every frame; False writes plain translate/rotate/scale curves as keys."},
                   {"deformOnly", "do", T::Bool, true, "Skeletal and animation kinds: deform joints only (IK helpers and rig-only joints stay behind)."},
-                  {"start", "st", T::Float, nullptr, "First frame; the playback start by default."},
-                  {"end", "et", T::Float, nullptr, "Last frame; the playback end by default."},
-                  {"take", "", T::String, "", "Take (AnimStack) name; the active take's, else Take 001."},
+                  {"start", "st", T::Float, nullptr, "First frame. The default is the playback start."},
+                  {"end", "et", T::Float, nullptr, "Last frame. The default is the playback end."},
+                  {"take", "", T::String, "", "Take (AnimStack) name. The default is the active take's, else Take 001."},
                   {"takes", "", T::Any, nullptr, "Scene takes to write, one AnimStack each: 'all' or a list of names."},
                   {"triangulate", "", T::Bool, true, "Write triangles exactly as the viewport splits faces."},
                   {"tangents", "", T::Bool, true, "Write MikkTSpace tangents and binormals from uv0."},
@@ -366,7 +367,7 @@ void registerCommands()
             for (const ExportNode& e : snapshot.nodes)
                 sources.push_back(e.source);
             if (const scene::lightingChannels::Usage lc = scene::lightingChannels::usage(g, sources); !lc.empty())
-                log::warn("exportFbx: lighting channels {} not written: FBX has no light linking (USD and Unreal placements carry them)",
+                log::warn("exportFbx: lighting channels {} not written: FBX has no light linking (USD and Unreal placements include them)",
                           scene::lightingChannels::summary(lc));
             std::string err;
             bool ok = false;

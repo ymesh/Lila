@@ -174,20 +174,26 @@ def set_solved(api, post_id, solved, solved_name, pending_name, note, dismissed_
     print(f"{solved_name.lower() if solved else 'pending'}: {post['name']}")
 
 
-def post_message(api, post, text):
-    """Posts text in the post's thread, mentioning its author so Discord notifies them."""
-    author = post.get("owner_id")
-    content = f"<@{author}> {text}" if author else text
-    api.request("POST", f"/channels/{post['id']}/messages", {"content": content, "allowed_mentions": {"users": [author] if author else []}})
+def post_message(api, post, text, to=None):
+    """Posts text in the post's thread, mentioning its author (or the author of message `to`, as a reply to it) so Discord notifies them."""
+    body = {}
+    if to:
+        author = api.get(f"/channels/{post['id']}/messages/{to}")["author"]["id"]
+        body["message_reference"] = {"message_id": to}
+    else:
+        author = post.get("owner_id")
+    body["content"] = f"<@{author}> {text}" if author else text
+    body["allowed_mentions"] = {"users": [author] if author else []}
+    api.request("POST", f"/channels/{post['id']}/messages", body)
 
 
-def reply(api, post_id, text):
+def reply(api, post_id, text, to=None):
     """Posts text in the post's thread, leaving its tags alone."""
     post = api.get(f"/channels/{post_id}")
     # Archived posts reject messages, so reopen first.
     if post.get("thread_metadata", {}).get("archived"):
         api.request("PATCH", f"/channels/{post_id}", {"archived": False})
-    post_message(api, post, text)
+    post_message(api, post, text, to)
     print(f"replied: {post['name']}")
 
 
@@ -229,6 +235,7 @@ def main():
     parser.add_argument("--reply", nargs=2, metavar=("POST_ID", "TEXT"), help="reply in a post, mentioning its author, without changing its tags")
     parser.add_argument("--edit", nargs=3, metavar=("POST_ID", "MESSAGE_ID", "TEXT"), help="replace the text of one of the bot's messages")
     parser.add_argument("--ack", metavar="POST_ID", help="mark the post's last message seen (needs no reply)")
+    parser.add_argument("--to", metavar="MESSAGE_ID", help="with --reply, answer that message and mention its author instead of the post's")
     parser.add_argument("--note", help="with --solve/--unsolve, also reply in the post with this text, mentioning its author")
     parser.add_argument("--solved-tag", default="Solved", help="name of the forum tag that marks a post solved")
     parser.add_argument("--pending-tag", default="Pending", help="tag given to open posts that are neither pending nor solved")
@@ -243,7 +250,7 @@ def main():
         retag(api, args.retag[0], args.retag[1], (args.solved_tag, args.pending_tag, "Dismissed", HOLD_TAG))
         return
     if args.reply:
-        reply(api, args.reply[0], args.reply[1])
+        reply(api, args.reply[0], args.reply[1], args.to)
         return
     if args.ack:
         ack(api, args.ack)

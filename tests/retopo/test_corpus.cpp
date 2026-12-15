@@ -358,6 +358,25 @@ TEST_CASE("reduce: hits counts, keeps hard edges and symmetry")
     CHECK(introduced(symSrc, sr.mesh).empty());
 }
 
+TEST_CASE("reduce: faces keep their materials")
+{
+    // Top half one material, bottom half another: after reducing, every face keeps the material of the side it is on.
+    Mesh sphere = geo::makeSphere({50, 32, 32});
+    sphere.compact();
+    std::span<int32_t> mat = sphere.faceAttrs().getOrAdd<int32_t>(geo::attr::kMaterial);
+    for (Index f : allFaces(sphere))
+        mat[f] = sphere.faceCentroid(f).y > 0.0 ? 1 : 2;
+    geo::ReduceOptions o;
+    o.ratio = 0.4;
+    Mesh reduced = geo::reduceMesh(sphere, o).mesh;
+    std::span<const int32_t> out = reduced.faceAttrs().get<int32_t>(geo::attr::kMaterial);
+    REQUIRE_FALSE(out.empty());
+    Index wrong = 0;
+    for (Index f : allFaces(reduced))
+        wrong += out[f] != (reduced.faceCentroid(f).y > 0.0 ? 1 : 2);
+    CHECK(wrong == 0);
+}
+
 TEST_CASE("reduce: dense mesh timing")
 {
     Mesh dense = noisySphere(360, 0.002, 2);

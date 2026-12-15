@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <unordered_map>
 
 namespace lila::scene::arrays
@@ -231,11 +232,11 @@ void registerTypes()
     t.icon = "layout-grid";
     t.base = types::find("transform");
     t.dag = true;
-    t.doc = "A live array: shows its children repeated in a row, around a circle or in a grid about its pivot, drawn and exported as "
-            "instances of them. Edit a child and every copy follows; bakeArray makes the copies real objects.";
+    t.doc = "A live array that shows its children repeated in a row, around a circle or in a grid about its pivot. They draw and export as "
+            "instances. Edit a child and every copy follows. bakeArray makes the copies real objects.";
     t.ownAttrs = {
         {.name = "mode", .shortName = "amd", .type = PlugType::Enum, .defaultValue = int64_t(0), .enumNames = kModeNames,
-         .doc = "linear steps each copy by offset; radial turns copies about the pivot; grid fills rows, columns and layers.",
+         .doc = "linear steps each copy by offset, radial turns copies about the pivot, grid fills rows, columns and layers.",
          .category = "Array"},
         {.name = "count", .shortName = "acn", .type = PlugType::Int, .defaultValue = int64_t(5), .flags = kKeyed,
          .doc = "Copies including the original. In grid mode, copies along x.", .minValue = 1.0, .maxValue = double(kMaxCount),
@@ -249,7 +250,7 @@ void registerTypes()
          .doc = "Degrees the copies span, or between neighbours when angleMode is step. A whole turn closes the ring.", .softMin = -360.0,
          .softMax = 360.0, .category = "Radial"},
         {.name = "angleMode", .shortName = "aam", .type = PlugType::Enum, .defaultValue = int64_t(0), .enumNames = kAngleModeNames,
-         .doc = "total spreads count copies over angle; step puts angle between neighbours.", .category = "Radial"},
+         .doc = "total spreads count copies over angle, step puts angle between neighbours.", .category = "Radial"},
         {.name = "rise", .shortName = "ars", .type = PlugType::Float, .defaultValue = 0.0, .flags = kKeyed,
          .doc = "Distance each copy climbs along the axis, cm, for spirals and stairs.", .category = "Radial"},
         {.name = "countY", .shortName = "acy", .type = PlugType::Int, .defaultValue = int64_t(3), .flags = kKeyed,
@@ -270,12 +271,12 @@ void registerCommands()
     ops::registerCommand({
         .name = "array",
         .doc = "Make a live array of objects, or edit the array named. The objects become its children and it shows them repeated "
-               "in a row, around a circle or in a grid about its pivot, drawn and exported as instances. Editing an object updates "
-               "every copy; bakeArray makes them real objects. Returns the array's path.\n\n"
+               "in a row, around a circle or in a grid about its pivot. They draw and export as instances. Editing an object updates "
+               "every copy. bakeArray makes them real objects. Returns the array's path.\n\n"
                "Settings left out keep the array's current values (a new array's defaults: linear, 5 copies 100 cm apart).",
         .positionalDoc = "objects, or one array to edit",
         .flags = {{"mode", "m", T::String, nullptr, "linear, radial or grid.", kModeNames},
-                  {"count", "c", T::Int, nullptr, "Copies including the original, 1 to 10000; along x in grid mode.", {}, {}, 1.0, double(kMaxCount)},
+                  {"count", "c", T::Int, nullptr, "Copies including the original, 1 to 10000. In grid mode, copies along x.", {}, {}, 1.0, double(kMaxCount)},
                   {"offset", "o", T::Vec3, nullptr, "Linear: step between copies in the array's space, cm."},
                   {"rotate", "r", T::Vec3, nullptr, "Rotation per copy about the centre, degrees (XYZ)."},
                   {"scale", "s", T::Vec3, nullptr, "Scale per copy about the centre."},
@@ -286,6 +287,12 @@ void registerCommands()
                   {"countY", "cy", T::Int, nullptr, "Grid: copies along y.", {}, {}, 1.0, double(kMaxCount)},
                   {"countZ", "cz", T::Int, nullptr, "Grid: copies along z.", {}, {}, 1.0, double(kMaxCount)},
                   {"spacing", "sp", T::Vec3, nullptr, "Grid: distance between copies along each axis, cm."},
+                  {"radius", "rad", T::Float, nullptr,
+                   "Radial, new array: distance from the objects to the centre, cm, across the axis. Ignored when center is given."},
+                  {"centerAt", "cat", T::String, nullptr,
+                   "For a new radial array with a radius. original puts the centre where the objects are and moves them out onto the ring. "
+                   "side (the default) leaves them where they are with the centre a radius away.",
+                   {"original", "side"}},
                   {"center", "ce", T::Vec3, nullptr,
                    "World point the copies turn and scale about (the array's pivot). A new array defaults to the objects' pivot."},
                   {"edit", "e", T::Bool, nullptr, "With one array given: edit it (the default), or with False, make an array of it."},
@@ -324,16 +331,33 @@ void registerCommands()
                 for (NodeId s : ids)
                     pivot += xformops::worldPivot(g, s);
                 pivot /= double(ids.size());
-                const glm::dvec3 center = a.has("center") ? vecFlag(a, "center", "array") : pivot;
+                const glm::dmat4 parentWorld = parent != kNoNode ? worldOf(*g.node(parent)) : glm::dmat4(1.0);
+                const glm::dvec3 up = sceneUp();
+                const int axis = a.has("axis") ? choice(a, "axis", kAxisNames, "array") : std::abs(up.z) > 0.5 ? 2 : 1;
+                glm::dvec3 center = pivot;
+                // Radial with a radius: the objects sit across the turning axis from the centre, so the ring has a radius to turn on.
+                glm::dvec3 outward(0.0);
+                const bool outOnRing = a.has("radius") && a.get<double>("radius") != 0.0 && a.has("mode") && a.get<std::string>("mode") == "radial";
+                if (outOnRing)
+                {
+                    glm::dvec3 across = glm::dmat3(parentWorld)[axis == 0 ? 1 : 0];
+                    across = glm::length(across) > 1e-12 ? glm::normalize(across) : glm::dvec3(axis == 0 ? 0 : 1, axis == 0 ? 1 : 0, 0);
+                    outward = across * a.get<double>("radius");
+                }
+                const bool aroundOriginal = outOnRing && !a.has("center") && a.has("centerAt") && a.get<std::string>("centerAt") == "original";
+                if (a.has("center"))
+                    center = vecFlag(a, "center", "array");
+                else if (outOnRing && !aroundOriginal)
+                    center = pivot - outward;
                 Node* made = g.createNode(*types::find("array"), a.has("name") ? a.get<std::string>("name") : std::string("Array"), parent);
                 id = made->id();
-                const glm::dmat4 parentWorld = parent != kNoNode ? worldOf(*g.node(parent)) : glm::dmat4(1.0);
                 g.setValue({id, Transform::kTranslate, -1}, glm::dvec3(glm::inverse(parentWorld) * glm::dvec4(center, 1.0)));
-                const glm::dvec3 up = sceneUp();
-                g.setValue({id, ArrayGroup::kAxis, -1}, int64_t(std::abs(up.z) > 0.5 ? 2 : 1));
+                g.setValue({id, ArrayGroup::kAxis, -1}, int64_t(axis));
                 g.evaluate();
                 for (NodeId s : ids)
                     g.setParent(s, id, true);
+                if (aroundOriginal)
+                    xformops::moveBy(g, ids, outward);
             }
             applySettings(g, id, a);
             if (editing && a.has("center"))
@@ -349,9 +373,27 @@ void registerCommands()
     });
 
     ops::options::Override o;
-    o.order = {"mode", "count", "axis", "angle", "angleMode", "rise", "countY", "countZ"};
+    o.order = {"mode", "count", "offset", "centerAt", "radius", "axis", "angle", "angleMode", "rise", "countY", "countZ", "spacing", "rotate", "scale"};
     o.hidden = {"edit", "name", "center"};
+    o.popupHidden = {"edit", "name", "center"};
     o.adjust = {"offset", "rotate", "scale", "spacing"};
+    o.labels = {{"count", "Copies"}, {"countY", "Copies Y"}, {"countZ", "Copies Z"}, {"rotate", "Rotate Each"}, {"scale", "Scale Each"}};
+    o.choices["mode"] = {{"linear", "Row"}, {"radial", "Ring"}, {"grid", "Grid"}};
+    o.choices["centerAt"] = {{"original", "Original"}, {"side", "Beside"}};
+    o.labels["centerAt"] = "Center";
+    // Unbounded, so they scrub by step rather than across a huge slider range; objects come at every scale.
+    constexpr double kFree = std::numeric_limits<double>::quiet_NaN();
+    o.ranges["radius"] = {kFree, kFree, 0.1, " cm"};
+    o.ranges["angle"] = {-360.0, 360.0, 15.0, " deg"};
+    o.ranges["rise"] = {kFree, kFree, 0.01, " cm"};
+    for (const char* f : {"offset"})
+        o.enabledWhen[f] = {"mode", {"linear"}};
+    for (const char* f : {"centerAt", "radius", "axis", "angle", "angleMode", "rise"})
+        o.enabledWhen[f] = {"mode", {"radial"}};
+    for (const char* f : {"countY", "countZ", "spacing"})
+        o.enabledWhen[f] = {"mode", {"grid"}};
+    for (const char* f : {"rotate", "scale"})
+        o.enabledWhen[f] = {"mode", {"linear", "radial"}};
     ops::options::setOverride("array", std::move(o));
 
     ops::registerCommand({
@@ -359,9 +401,9 @@ void registerCommands()
         .doc = "Turn arrays into plain groups holding their sources and a real object per copy, placed where the copies were. "
                "Returns the groups' paths.",
         .positionalDoc = "arrays",
-        .flags = {{"mode", "m", T::String, "instance", "What each copy's meshes share with the source's: copy shares nothing. "
-                   "instance shares the mesh and its whole modifier stack: every copy looks the same and exports as one mesh. "
-                   "reference shares only the base mesh and keeps a modifier stack of its own (same shape, a different bevel). "
+        .flags = {{"mode", "m", T::String, "instance", "What each copy's meshes share with the source's. copy shares nothing. "
+                   "With instance they share the mesh and its modifier stack, so every copy looks the same and exports as one mesh. "
+                   "With reference they share only the base mesh and have their own modifier stack (same shape, a different bevel). "
                    "Component edits on a shared mesh reach every copy.",
                    {"instance", "copy", "reference"}}},
         .run = [](const Args& a) -> json {

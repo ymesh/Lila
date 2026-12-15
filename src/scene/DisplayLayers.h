@@ -63,14 +63,17 @@ LILA_SCENE_API std::vector<NodeId> members(const Graph& g, NodeId layer);
 /** True when the node's own layer hides it: visibility off, or hideOnPlayback while playing. */
 LILA_SCENE_API bool hiddenByOwnLayer(const Graph& g, NodeId id);
 
-/** How the layer governing a node (its own, else the nearest ancestor's) draws it. */
+/**
+ * How a node draws, by the layer governing it (its own, else the nearest ancestor's) and by its own and its ancestors'
+ * template and selectLock. The strongest of them wins.
+ */
 struct Display
 {
     DisplayType type = DisplayType::Normal;
     std::optional<glm::dvec3> color; // linear RGB wire tint
 };
 LILA_SCENE_API Display display(const Graph& g, NodeId id);
-/** False for template and reference members: the viewport doesn't pick them, though lists and scripts still can. */
+/** False for template and reference members and locked objects: the viewport doesn't pick them, though lists and scripts still can. */
 LILA_SCENE_API bool pickable(const Graph& g, NodeId id);
 
 /** All undoable. create takes the nodes out of any layer they were in. */

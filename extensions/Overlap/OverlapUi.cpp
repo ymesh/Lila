@@ -3,6 +3,7 @@
 
 #include "Overlap.h"
 
+#include <lila/Anim.h>
 #include <lila/Command.h>
 #include <lila/OptionBox.h>
 #include <lila/Events.h>
@@ -14,13 +15,18 @@
 #include <lila/UI.h>
 #include <lila/Viewport.h>
 
+#include <QComboBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
+#include <QLineEdit>
+#include <QPointer>
 #include <QLabel>
 #include <QListWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -228,10 +234,82 @@ QWidget* controls(NodeId id, QWidget* parent = nullptr)
         runCommand("simulate", {{"args", {name()}}, {"frame", sim::frameOf(lila::scene::Graph::current().time())}});
     });
     button("Record", "Record\nBake to a new additive animation layer", [name] { runCommand("recordSimulation", {{"args", {name()}}}); });
-    button("Clear Cache", "Clear Cache\nThrow the cache away; the next frame simulates from the start", [name] { runCommand("clearSimCache", {{"args", {name()}}}); });
+    button("Clear Cache", "Clear Cache\nThrow the cache away. The next frame simulates from the start", [name] { runCommand("clearSimCache", {{"args", {name()}}}); });
     v->addLayout(row);
     v->addWidget(status);
     refresh();
+    return w;
+}
+
+/**
+ * The Overlap node's states: a picker for the active one (keyed with stepped keys while Auto Key is on) and a field to
+ * add one. The multipliers themselves are the state nodes' attributes.
+ */
+QWidget* statesSection(NodeId id)
+{
+    auto* w = new QWidget;
+    auto* form = new QFormLayout(w);
+    form->setContentsMargins(0, 0, 0, 0);
+    auto* picker = new QComboBox(w);
+    picker->setToolTip("The state whose multipliers apply now, blended in over State Blend");
+    form->addRow("State", picker);
+    auto* addRow = new QHBoxLayout;
+    addRow->setSpacing(2);
+    auto* name = new QLineEdit(w);
+    name->setPlaceholderText("Name");
+    QToolButton* add = overlapPush(w, "Add State", "Add State\nA named set of multipliers this Overlap can switch to");
+    addRow->addWidget(name, 1);
+    addRow->addWidget(add);
+    form->addRow(addRow);
+
+    auto path = [id] {
+        Node* n = Graph::current().node(id);
+        return n ? n->path() : std::string();
+    };
+    auto fill = [picker, id] {
+        Graph& g = Graph::current();
+        Node* o = g.node(id);
+        if (!o)
+            return;
+        const QSignalBlocker block(picker);
+        picker->clear();
+        picker->addItem("None", 0);
+        std::vector<std::pair<int64_t, std::string>> states;
+        for (NodeId c : g.descendants(id))
+            if (Node* n = g.node(c); n && n->type().isA(kStateType))
+                states.push_back({n->as<int64_t>(n->type().attrIndex("id")), n->name()});
+        std::sort(states.begin(), states.end());
+        for (const auto& [sid, label] : states)
+            picker->addItem(QString::fromStdString(label), qlonglong(sid));
+        const int a = o->type().attrIndex("state");
+        const PlugValue v = g.value({id, a, -1});
+        const int64_t current = std::holds_alternative<int64_t>(v) ? std::get<int64_t>(v) : std::llround(std::get<double>(v));
+        picker->setCurrentIndex(std::max(0, picker->findData(qlonglong(current))));
+    };
+    QObject::connect(picker, &QComboBox::activated, w, [picker, path](int i) {
+        runCommand("setOverlapState", {{"args", {i == 0 ? std::string("none") : picker->itemText(i).toStdString()}},
+                                       {"overlap", path()},
+                                       {"key", anim::autoKey()}});
+    });
+    auto addState = [name = QPointer<QLineEdit>(name), path] {
+        const std::string n = name->text().trimmed().toStdString();
+        if (n.empty())
+            return;
+        // The Attribute Editor may rebuild this section once the state node exists.
+        if (!runCommand("addOverlapState", {{"args", {n}}, {"overlap", path()}}).is_null() && name)
+            name->clear();
+    };
+    QObject::connect(add, &QToolButton::clicked, w, addState);
+    QObject::connect(name, &QLineEdit::returnPressed, w, addState);
+    fill();
+    std::vector<events::SubscriptionId> subs;
+    for (events::Event e : {events::Event::NodeCreated, events::Event::NodeDeleted, events::Event::NodeRenamed, events::Event::TimeChanged,
+                            events::Event::UndoStackChanged})
+        subs.push_back(events::subscribe(e, [fill](const events::EventData&) { fill(); }, "Overlap"));
+    QObject::connect(w, &QObject::destroyed, [subs] {
+        for (events::SubscriptionId s : subs)
+            events::unsubscribe(s);
+    });
     return w;
 }
 
@@ -318,7 +396,7 @@ void registerUi(ext::Context& ctx)
     actions::add(ctx, {.id = "overlap.create", .label = "Add Overlap Chains", .category = cat,
                        .doc = "Overlap (procedural secondary motion) on chains from the selected joints.", .command = "createOverlap"});
     actions::add(ctx, {.id = "overlap.addCollider", .label = "Add Overlap Collider", .category = cat,
-                       .doc = "A sphere or capsule the Overlap chains stay out of, parented to the selection.", .command = "createOverlapCollider"});
+                       .doc = "Makes a sphere or capsule that Overlap chains collide with, parented to the selection.", .command = "createOverlapCollider"});
     actions::add(ctx, {.id = "overlap.addJoint", .label = "Overlap Joint Settings", .category = cat,
                        .doc = "Per-joint Overlap settings (keyable pin, delay) for the selected joints.", .command = "addOverlapJoint"});
     actions::add(ctx, {.id = "overlap.simulate", .label = "Simulate Overlap", .category = cat,
@@ -342,5 +420,7 @@ void registerUi(ext::Context& ctx)
     }
 
     attributeEditor::addSection(ctx, kOverlapType, "Simulation", [](NodeId id) { return controls(id); });
+    attributeEditor::addSection(ctx, kOverlapType, "States", [](NodeId id) { return statesSection(id); });
+    drawOverrides::add(ctx, {.id = "overlap.stateSettings", .nodeType = kStateType, .draw = [](drawOverrides::DrawContext&) {}});
 }
 } // namespace overlap

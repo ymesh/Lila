@@ -165,15 +165,15 @@ bool registerStageType(ext::Context& ctx)
     scene::NodeType t{.name = usd::kStageType,
                       .base = transform,
                       .dag = true,
-                      .doc = "A live USD stage: the composed file, its prims as objects below it. Edits are written as overs to "
-                             "the stage's edit layer; the source files are never changed.",
+                      .doc = "A live USD stage. It is the composed file, with its prims as objects below it. Edits are written as "
+                             "overs to the stage's edit layer. The source files are never changed.",
                       .icon = "stack-2",
                       .create = transform->create};
     t.ownAttrs = {
         stringAttr(kFile, "File", scene::AttrFile, "The USD file the stage composes. It is read, never written."),
         stringAttr(kEditLayer, "Edit layer", scene::AttrFile,
-                   "Where edits are written. Empty keeps them inside the .lila; a .usda path writes them to that file, to share "
-                   "it; one of the stage's own sublayers edits that file directly."),
+                   "Where edits are written. Empty keeps them inside the .lila. A .usda path writes them to that file, to share "
+                   "it. One of the stage's own sublayers edits that file directly."),
         stringAttr(kEditData, "", hidden, "The edit layer's text, when it is kept inside the scene."),
         stringAttr(kMap, "", hidden, "Which object stands for which prim."),
         stringAttr(kBaseline, "", hidden, "What each prim held when its object was last built or written, to tell edits apart."),
@@ -285,37 +285,39 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
     if (!ctx.registerCommand({
             .name = "importUsd",
             .doc = "Import a USD file (.usd, .usda, .usdc or .usdz) into the scene. The stage is opened and composed first, so "
-                   "references, payloads, sublayers and variant selections all resolve, and what arrives is the composed result.\n\n"
-                   "Prims become nodes with their names and hierarchy: Xform, Scope and untyped prims transforms (every xformOp "
-                   "kind and order resolved; translate, rotate in any order, scale and pivot land on the channels as authored), Mesh prims meshes with their n-gons, "
-                   "normals, every UV set (st, st1, ... in order, then other texCoord primvars), displayColor/displayOpacity and "
-                   "other color primvars as color sets, other numeric primvars as mesh attributes, edge creases, holes left out and "
-                   "materialBind GeomSubsets as material slots. Cube, Sphere, Cylinder, Cone, Capsule and Plane are tessellated to meshes. "
-                   "Cameras keep their lens, film back, clipping and projection; BasisCurves (linear, bezier, bspline, catmullRom; "
-                   "periodic and pinned) and NurbsCurves become curve nodes. Invisible prims arrive hidden; proxy and guide prims are "
-                   "skipped unless purposes asks for them.\n\n"
-                   "UsdPreviewSurface materials become Lila materials (Unreal's default lit) with their textures: packed "
-                   "occlusion/roughness/metallic textures as an ORM or MRO map, normal maps' green convention read from the texture's "
-                   "scale, emissive intensity from its scale, opacity from the base color texture's alpha as masked or translucent, and "
-                   "each texture's wrapS, wrapT and magFilter as its map's wrap and filter. Unlit materials Lila wrote become unlit "
-                   "materials. MaterialX networks (outputs:mtlx:surface: OpenPBR, Standard Surface, glTF PBR, UsdPreviewSurface and "
-                   "unlit surfaces, also from referenced .mtlx files) map the same way, preferred over a UsdPreviewSurface beside "
-                   "them: image and tiledimage nodes with their UV set, address modes and filter, normalmap, and constant, multiply, "
-                   "add, mix, extract, separate and convert nodes that fold to a constant or one texture's channels. What has no "
-                   "Lila equivalent (coat, transmission, subsurface, other node kinds) is listed in the report's skipped entries. "
+                   "references, payloads, sublayers and variant selections are resolved and you get the composed result.\n\n"
+                   "Prims become nodes with their names and hierarchy. Xform, Scope and untyped prims become transforms. Every "
+                   "xformOp kind and order is resolved, and translate, rotate in any order, scale and pivot are written to the "
+                   "channels as authored. Mesh prims become meshes with their n-gons, normals and edge creases. Their holes are "
+                   "left out and materialBind GeomSubsets become material slots. Every UV set is read (st, st1, ... in order, "
+                   "then other texCoord primvars). displayColor/displayOpacity and other color primvars become color sets, and "
+                   "other numeric primvars become mesh attributes. Cube, Sphere, Cylinder, Cone, Capsule and Plane are "
+                   "tessellated to meshes. Cameras keep their lens, film back, clipping and projection. BasisCurves (linear, "
+                   "bezier, bspline and catmullRom, also periodic and pinned) and NurbsCurves become curve nodes. Invisible prims "
+                   "arrive hidden. Proxy and guide prims are skipped unless purposes asks for them.\n\n"
+                   "UsdPreviewSurface materials become Lila materials (Unreal's default lit) with their textures. Packed "
+                   "occlusion/roughness/metallic textures become an ORM or MRO map. Normal maps' green convention and emissive "
+                   "intensity are read from the texture's scale. Opacity comes from the base color texture's alpha as masked or "
+                   "translucent, and each texture's wrapS, wrapT and magFilter become its map's wrap and filter. Unlit materials "
+                   "Lila wrote become unlit materials. MaterialX networks under outputs:mtlx:surface (OpenPBR, Standard Surface, "
+                   "glTF PBR, UsdPreviewSurface and unlit surfaces, also from referenced .mtlx files) map the same way and are "
+                   "preferred over a UsdPreviewSurface beside them. They can use image and tiledimage nodes with their UV set, "
+                   "address modes and filter, and normalmap nodes. Constant, multiply, add, mix, extract, separate and convert "
+                   "nodes work when they fold to a constant or one texture's channels. What has no Lila equivalent (coat, "
+                   "transmission, subsurface, other node kinds) is listed in the report's skipped entries. "
                    "Direct and collection bindings both resolve. Textures inside a "
                    ".usdz are unpacked beside it. Meshes with time-sampled points get a meshCache deformer playing every sample "
-                   "(interpolated between them); a mesh whose topology changes over time keeps its rest frame.\n\n"
-                   "UsdSkel skeletons become joints, SkelBindingAPI skins skinClusters with their weights and bind pose, BlendShapes "
-                   "morph targets with their in-betweens, and SkelAnimation keys on the joints and target weights. Time samples become "
-                   "keys (linear, or stepped on a held stage), and the stage's timeCodesPerSecond, framesPerSecond and time range set the "
-                   "scene's fps and playback range. Instanceable prims and PointInstancers are realized: each instance its own "
-                   "transform, sharing the prototype's mesh data.\n\n"
-                   "Axes and units convert as FBX import does: a Z-up stage is read in Unreal's axes, a Y-up one as Maya's, and "
+                   "(interpolated between them). A mesh whose topology changes over time keeps its rest frame.\n\n"
+                   "UsdSkel skeletons become joints, and SkelBindingAPI skins become skinClusters with their weights and bind pose. "
+                   "BlendShapes become morph targets with their in-betweens. SkelAnimation becomes keys on the joints and target "
+                   "weights. Time samples become keys (linear, or stepped on a held stage), and the stage's timeCodesPerSecond, "
+                   "framesPerSecond and time range set the scene's fps and playback range. Instanceable prims and PointInstancers "
+                   "are realized. Each instance gets its own transform and shares the prototype's mesh data.\n\n"
+                   "Axes and units convert as FBX import does. A Z-up stage is read in Unreal's axes, a Y-up one as Maya's, and "
                    "metersPerUnit scales everything to cm. Lights, point clouds and anything else Lila has no node for are listed in "
-                   "the report's skipped entries (lights and point clouds keep their place as transforms). Returns the new node names, "
-                   "or with report=True a dict of nodes, roots, joints, skinClusters, cameras, curves, materials, take, takes, fps, "
-                   "start, end, keyedCurves, instances, upAxis, metersPerUnit, lightingChannels, skipped and warnings.",
+                   "the report's skipped entries (lights and point clouds keep their place as transforms). Returns the new node "
+                   "names. report=True returns a dict: nodes, roots, joints, skinClusters, cameras, curves, materials, take, takes, "
+                   "fps, start, end, keyedCurves, instances, upAxis, metersPerUnit, lightingChannels, skipped, warnings.",
             .positionalDoc = "path",
             .flags = {nodeFlag({"parent", "p", T::String, nullptr, "Parent the imported roots under this node."}, "transform"),
                       {"prim", "", T::String, "", "Import only this prim and what is under it, by its path in the stage (\"/World/Hero\")."},
@@ -346,39 +348,40 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
 
     if (!ctx.registerCommand({
             .name = "exportUsd",
-            .doc = "Export to a USD file. The extension picks the format: .usda text, .usdc binary, .usd binary (or text with "
-                   "format='usda') and .usdz, a package holding the stage and its textures. Objects default to the selection (or "
-                   "every root with selectionOnly=False); their descendants come too.\n\n"
+            .doc = "Export to a USD file. The extension picks the format. .usda is text, .usdc is binary, .usd is binary (or text "
+                   "with format='usda') and .usdz is a package holding the stage and its textures. Objects default to the selection (or "
+                   "every root with selectionOnly=False), with their descendants.\n\n"
                    "Defaults suit Unreal's USD importer: Z up, metersPerUnit 0.01 (centimetres), UsdPreviewSurface materials and "
                    "UsdSkel. The stage has one root prim named after the file, its defaultPrim, with the exported nodes under it and "
                    "the materials in a Materials scope. Transforms are written as translate, rotate (in the node's rotate order) and "
                    "scale ops, or a matrix when sheared. Meshes keep their n-gons (triangulate=True writes the viewport's triangles), "
-                   "split normals, every UV set (as st, st1, ...), the current color set as displayColor/displayOpacity and the "
-                   "others as color primvars, edge creases, and a GeomSubset per material slot when there are several. Materials map "
-                   "to UsdPreviewSurface: a UsdUVTexture per map read through one UsdPrimvarReader_float2, packed ORM/MRO maps as "
-                   "one texture feeding occlusion, roughness and metallic, DirectX normal maps flipped to USD's OpenGL convention by "
-                   "the texture's scale and bias, emissive intensity as the texture's scale, masked and translucent opacity from the "
-                   "base color's alpha, each map's wrap as wrapS and wrapT (nearest filtering as magFilter and minFilter), unlit "
-                   "materials as their base color emitted over a black surface, and twoSided as doubleSided on the meshes using it. "
+                   "split normals, edge creases and every UV set (as st, st1, ...). The current color set is written as "
+                   "displayColor/displayOpacity and the others as color primvars. There is a GeomSubset per material slot when there "
+                   "are several. Materials map to UsdPreviewSurface, with a UsdUVTexture per map read through one "
+                   "UsdPrimvarReader_float2. Packed ORM/MRO maps are one texture feeding occlusion, roughness and metallic. DirectX "
+                   "normal maps are flipped to USD's OpenGL convention by the texture's scale and bias, and emissive intensity is the "
+                   "texture's scale. Masked and translucent opacity come from the base color's alpha. Each map's wrap is written as "
+                   "wrapS and wrapT (nearest filtering as magFilter and minFilter). Unlit materials are written as their base color "
+                   "emitted over a black surface, and twoSided as doubleSided on the meshes using it. "
                    "materialX='openPBR' (or 'standardSurface') adds the same material as a MaterialX network under "
                    "outputs:mtlx:surface, which previewSurface=False writes alone. "
                    "Meshes a meshCache drives write their points as time samples.\n\n"
-                   "Joints become a Skeleton (bind and rest transforms) under a SkelRoot shared with the meshes skinned to it; skins "
+                   "Joints become a Skeleton (bind and rest transforms) under a SkelRoot shared with the meshes skinned to it. Skins "
                    "write jointIndices and jointWeights (pruned to maxInfluences) and the mesh's geomBindTransform, in the bind pose. "
-                   "Morph targets become BlendShapes with their in-betweens; a mesh with morphs and no skin gets a one-joint skeleton "
-                   "of its own so Unreal imports them. Nodes parented to joints are written beside the skeleton, their joint's motion "
-                   "baked into them. Cameras write their lens, film back and clipping. Curves write as BasisCurves (linear or cubic "
+                   "Morph targets become BlendShapes with their in-betweens. A mesh with morphs and no skin gets a one-joint skeleton "
+                   "of its own so Unreal imports them. Nodes parented to joints are written beside the skeleton with their joint's "
+                   "motion baked into them. Cameras write their lens, film back and clipping. Curves write as BasisCurves (linear or cubic "
                    "bezier) or, for NURBS, NurbsCurves. LOD groups whose levels are plain meshes become Unreal's LOD variant set.\n\n"
                    "Animation is sampled every frame over the range and written as time samples, at the take's fps "
                    "(timeCodesPerSecond and framesPerSecond) with the stage's start and end time codes. One take goes straight "
-                   "into the file. Several (takes='all' or a list of names) become a variant set named 'take' on the root prim, one "
-                   "variant per take with its own samples and its range kept in the prim's customData; the first take is selected, "
+                   "into the file. Several (takes='all' or a list of names) become a variant set named 'take' on the root prim. Each take "
+                   "is a variant with its own samples, and its range is kept in the prim's customData. The first take is selected, "
                    "which is what Unreal and other tools play, and importUsd(take=...) picks another. splitLayers=True writes the "
                    "geometry, materials and animation into sublayers (<file>.geometry, .materials and .anim) that the file "
                    "composes. Lighting channels become UsdLux light links (lightingChannels). Returns the path, or with report=True "
                    "the files written, the warnings and lightingChannels: {channels, lights, objects, written}.",
             .positionalDoc = "path objects...",
-            .flags = {{"format", "", T::String, "auto", "auto picks by extension; usda or usdc chooses the encoding of a .usd file.", {"auto", "usda", "usdc"}},
+            .flags = {{"format", "", T::String, "auto", "auto picks by extension. usda or usdc chooses the encoding of a .usd file.", {"auto", "usda", "usdc"}},
                       {"upAxis", "up", T::String, "z", "File up axis: z (Unreal) or y. Assets land the same way through either, as with FBX.", {"z", "y"}},
                       {"metersPerUnit", "mpu", T::Float, 0.01, "Scene unit of the file in metres: 0.01 is centimetres (Unreal), 1 metres. Lengths are scaled to it.", {}, {}, 1e-6},
                       {"materials", "mat", T::Bool, true, "Write UsdPreviewSurface materials and bind them."},
@@ -394,15 +397,15 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                       {"animation", "anim", T::Bool, true, "Write the animation as time samples."},
                       {"takes", "", T::Any, nullptr, "Scene takes to write: 'all' or a list of names, one 'take' variant each. Default: the active take.",
                        {}, "exportUsd(\"hero.usd\", \"Hero\", takes=\"all\")"},
-                      {"start", "st", T::Float, nullptr, "First frame; the playback start by default."},
-                      {"end", "et", T::Float, nullptr, "Last frame; the playback end by default."},
+                      {"start", "st", T::Float, nullptr, "First frame. Defaults to the playback start."},
+                      {"end", "et", T::Float, nullptr, "Last frame. Defaults to the playback end."},
                       {"normals", "", T::Bool, true, "Write the split normals; False leaves them for the importer to compute."},
                       {"triangulate", "", T::Bool, false, "Write triangles exactly as the viewport splits faces instead of the n-gons."},
                       {"maxInfluences", "mi", T::Int, 8, "Skin influences per point, heaviest kept and renormalised (4 for mobile).", {}, {}, 0.0},
                       {"deformOnly", "do", T::Bool, true, "Deform joints only (IK helpers and rig-only joints stay behind)."},
                       {"atOrigin", "", T::Bool, false, "Drop the exported roots' own transforms, keeping their children relative."},
                       {"children", "", T::Bool, true, "Include the descendants of the given objects."},
-                      {"worldSpace", "ws", T::Bool, false, "Bake world transforms into the meshes and flatten the hierarchy (current pose, no skins or animation)."},
+                      {"worldSpace", "ws", T::Bool, false, "Bake world transforms into the meshes and flatten the hierarchy (current pose without skins or animation)."},
                       {"lods", "", T::Bool, true, "Write LOD groups as Unreal's LOD variant set; False writes every level as a plain child."},
                       {"splitLayers", "", T::Bool, false, "Geometry, materials and animation in their own sublayers, composed by the file."},
                       {"lightingChannels", "lc", T::Bool, true,
@@ -420,11 +423,11 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
     if (!ctx.registerCommand({
             .name = "importMaterialX",
             .doc = "Import the materials of a MaterialX document (.mtlx) as Lila materials, mapped as importUsd maps MaterialX "
-                   "networks: OpenPBR, Standard Surface, glTF PBR, UsdPreviewSurface and unlit surfaces with their image "
-                   "textures, UV sets, address modes and filters, normal maps and the constant and arithmetic nodes that fold "
-                   "to a value or one texture's channels. Documents Lila wrote come back with every setting. A material whose "
-                   "name the scene already has is left as it is. Returns the new material names, or with report=True a dict of "
-                   "materials, created, skipped and warnings.",
+                   "networks. It reads OpenPBR, Standard Surface, glTF PBR, UsdPreviewSurface and unlit surfaces. Their image "
+                   "textures, UV sets, address modes, filters and normal maps are read too. Constant and arithmetic nodes work when "
+                   "they fold to a value or one texture's channels. Documents Lila wrote come back with every setting. A "
+                   "material whose name the scene already has is left as it is. Returns the new material names, or with "
+                   "report=True a dict of materials, created, skipped and warnings.",
             .positionalDoc = "path",
             .flags = {{"report", "", T::Bool, false, "Return the import report instead of just the names."}},
             .run = [](const Args& a) { return runBackend("importMaterialX", a); },
@@ -433,13 +436,13 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         return 7;
     if (!ctx.registerCommand({
             .name = "exportMaterialX",
-            .doc = "Write Lila materials to a MaterialX document (.mtlx): each a surfacematerial with its shader and a nodegraph "
-                   "of image nodes (UV set as texcoord index, wrap as address modes, nearest filtering as closest), packed "
-                   "ORM/MRO maps split by a separate3 node, normal maps through normalmap (DirectX maps flipped to MaterialX's "
-                   "OpenGL convention), emissive and opacity from the base color's alpha. Unlit materials use surface_unlit. "
-                   "Settings MaterialX has no input for are kept on the material node for importMaterialX. Objects stand for "
-                   "the materials their meshes use; without any, the selection's, or every material. Returns the path, or "
-                   "with report=True {path, materials, warnings}.",
+            .doc = "Write Lila materials to a MaterialX document (.mtlx). Each becomes a surfacematerial with its shader and a nodegraph "
+                   "of image nodes (UV set as texcoord index, wrap as address modes, nearest filtering as closest). Packed "
+                   "ORM/MRO maps are split by a separate3 node. Normal maps go through normalmap (DirectX maps are flipped to "
+                   "MaterialX's OpenGL convention), and emissive and opacity come from the base color's alpha. Unlit materials "
+                   "use surface_unlit. Settings MaterialX has no input for are kept on the material node for importMaterialX. "
+                   "Objects stand for the materials their meshes use. Without any, the selection's materials are written, or "
+                   "every material. Returns the path, or with report=True {path, materials, warnings}.",
             .positionalDoc = "path materialsOrObjects...",
             .flags = {{"surface", "", T::String, "openPBR",
                        "The lit surface: openPBR (OpenPBR Surface, where the industry is converging) or standardSurface.",
@@ -463,19 +466,19 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
     const bool stagesOk =
         stageCommand({
             .name = "usdStageOpen",
-            .doc = "Open a USD file as a live stage: a usdStage node holding the composed stage, its prims built below it as "
-                   "objects. Nothing is flattened: variants, payloads, references and sublayers stay live. Edits to the objects "
-                   "are written as overs to the stage's edit layer when the scene saves (and before a reload or a variant or "
-                   "payload switch); the source files are never changed. File > Open and Import of a USD file run this; "
-                   "importUsd flattens instead.\n\n"
-                   "Written: moving objects (with animation), hiding them, deleting them (the prim is deactivated), mesh edits, "
-                   "material assignments and edits, new objects under the stage, objects moved to another parent, joint poses "
-                   "and keys, new joints, skin weights, blend shapes and their weights, variant selections and payload "
-                   "loading. What can't be written is listed as a warning when saving. Returns the stage node, or with "
+            .doc = "Open a USD file as a live stage, a usdStage node holding the composed stage with its prims built below it "
+                   "as objects. It isn't flattened, so you can still edit variants, payloads, references and sublayers. Edits to "
+                   "the objects are written as overs to the stage's edit layer when the scene saves (and before a reload or a "
+                   "variant or payload switch). The source files are never changed. File > Open and Import of a USD file run "
+                   "this. importUsd flattens instead.\n\n"
+                   "You can move objects (with animation), hide them, delete them (the prim is deactivated) or move them to "
+                   "another parent. New objects under the stage, mesh edits, and material assignments and edits are written. So "
+                   "are joint poses and keys, new joints, skin weights, and blend shapes and their weights. Variant selections "
+                   "and payload loading are written too. What can't be written is listed as a warning when saving. Returns the stage node, or with "
                    "report=True a dict of stage, prims, nodes, materials, skipped and warnings.",
             .positionalDoc = "path",
             .flags = {nodeFlag({"parent", "p", T::String, nullptr, "Parent the stage node under this node."}, "transform"),
-                      {"name", "n", T::String, nullptr, "The stage node's name; the file's name by default."},
+                      {"name", "n", T::String, nullptr, "The stage node's name. Defaults to the file's name."},
                       {"editLayer", "el", T::String, "",
                        "Where edits go: empty keeps them inside the .lila, a .usda path writes them to that file, one of the "
                        "stage's sublayers edits it directly."},
@@ -495,7 +498,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         }) &&
         stageCommand({
             .name = "usdStageReload",
-            .doc = "Read a stage's files again, keeping its edits. Edits made in Lila are written to the edit layer first; the "
+            .doc = "Read a stage's files again, keeping its edits. Edits made in Lila are written to the edit layer first, and the "
                    "objects of the prims the files changed are rebuilt. A scene also reloads its stages on open when their "
                    "source files changed since it was saved. Returns {stage: {reloaded, updated}}.",
             .positionalDoc = "stages... (default all)",
@@ -530,9 +533,9 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         }) &&
         stageCommand({
             .name = "usdStageExtract",
-            .doc = "Turn stage objects into plain Lila objects: each one moves out of its stage, keeping its place, modifiers "
-                   "and everything below it, and its prim is deactivated in the edit layer. Use it before adding modifiers "
-                   "or deformers that should stay live, since a stage's layer holds only their result. Returns the objects.",
+            .doc = "Turn stage objects into plain Lila objects. Each one moves out of its stage with its children and keeps "
+                   "its place and modifiers. Its prim is deactivated in the edit layer. Use it before adding modifiers "
+                   "or deformers you want to keep editable, since a stage's layer holds only their result. Returns the objects.",
             .positionalDoc = "objects (default the selection)",
         }) &&
         stageCommand({
@@ -547,7 +550,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
             .name = "usdStageAddLayer",
             .doc = "Add a layer to a stage, under its edits and over its source: a new .usda (with the stage's up axis and units) "
                    "when the file doesn't exist, else that file. It is listed as a sublayer of the edit layer, so the source "
-                   "files stay unchanged, and usdStageWriteShot carries it along. Other tools write into it; Lila picks up "
+                   "files stay unchanged, and usdStageWriteShot includes it. Other tools write into it and Lila picks up "
                    "their changes. Returns the added layers, strongest first.",
             .positionalDoc = "path stage (default the selected one)",
             .flags = {{"position", "", T::Int, 0, "Where among the added layers: 0 is the strongest."}},
@@ -561,9 +564,9 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         }) &&
         stageCommand({
             .name = "usdStageInfo",
-            .doc = "A stage's file, edit layer (mode embedded, file or sublayer, and path), the layers it reads, its variant "
-                   "sets with their selections, its payloads and whether they are loaded, how many prims have objects, and "
-                   "the warnings of its last save. edits=True adds the edit layer's text.",
+            .doc = "A stage's file, edit layer (mode embedded, file or sublayer, and path) and the layers it reads. Also its "
+                   "variant sets with their selections, its payloads and whether they are loaded, how many prims have objects, "
+                   "and the warnings of its last save. edits=True adds the edit layer's text.",
             .positionalDoc = "stage (default the selected one)",
             .flags = {{"edits", "", T::Bool, false, "Include the edit layer as usda text."}},
             .undoable = false,
@@ -573,7 +576,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
             .doc = "Every composed property of a stage object's prim, custom schemas included: {prim, type, schemas, "
                    "instanceProxy, properties: [{name, type, value, custom, timeSamples, authored, losesTo}]}. losesTo names the layer "
                    "whose stronger opinion hides the edit layer's. Values are usda text "
-                   "at the current time; long arrays are summarized unless full=True; relationships list their targets. An "
+                   "at the current time. Long arrays are summarized unless full=True. Relationships list their targets. An "
                    "object inside an LOD level adds level, the level's variant.",
             .positionalDoc = "object",
             .flags = {{"full", "", T::Bool, false, "Every value in full, however long."}},
@@ -585,9 +588,9 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                    "specs: [{layer, path, arc, role, specifier, type, active, kind, instanceable, variantSelections}], "
                    "properties: [{name, opinions: [{layer, path, arc, role, value, timeSamples, targets, wins}], fallback, "
                    "losesTo}]}. arc is how the layer reaches the prim (local, reference, payload, variant, inherit, "
-                   "specialize, relocate); role marks Lila's edit layer (edits), added layers (added) and the session layer. "
-                   "wins marks the opinion an attribute's value comes from; fallback, that none has one and the schema's "
-                   "default shows; losesTo, the layer that beats the edit layer's opinion. Give a property for that one only.",
+                   "specialize, relocate). role marks Lila's edit layer (edits), added layers (added) and the session layer. "
+                   "wins marks the opinion an attribute's value comes from. fallback means none has one and the schema's "
+                   "default shows. losesTo is the layer that beats the edit layer's opinion. Give a property for that one only.",
             .positionalDoc = "object [property]",
             .flags = {{"full", "", T::Bool, false, "Every value in full, however long."}},
             .undoable = false,
@@ -595,7 +598,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         }) &&
         stageCommand({
             .name = "usdStageSetProperty",
-            .doc = "Set a property of a stage object's prim, written as an over to the edit layer; the object updates to "
+            .doc = "Set a property of a stage object's prim, written as an over to the edit layer. The object updates to "
                    "match. The value is usda text (\"(1, 2, 3)\", \"[1, 2]\") or a number, bool, string "
                    "or list. An attribute with time samples gets a sample at the current time. A property the prim lacks is "
                    "added, custom, when type gives its USD type (\"float\", \"token\", \"double3\"). Relationships take "
@@ -631,7 +634,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
 
     if (!io::translators::add(ctx, {.id = "usd",
                                     .label = "USD",
-                                    .doc = "Universal Scene Description through OpenUSD: Open and Import make a live stage (usdStage), "
+                                    .doc = "Universal Scene Description through OpenUSD. Open and Import make a live stage (usdStage). "
                                            "Export writes meshes, materials, skeletons, cameras, lights, curves and animation.",
                                     .extensions = {".usd", ".usda", ".usdc", ".usdz"},
                                     .import = {.command = "usdStageOpen"},

@@ -167,8 +167,8 @@ void deformCurvesOnSurface()
         .type = "DeformCurvesOnSurface",
         .label = "Deform Curves on Surface",
         .category = "Curve",
-        .doc = "Moves each curve with the surface under its first point, as hair follows a deforming head. Where the root sits is found on "
-               "the rest surface (the rest input, or the surface's \"rest_position\" point attribute when unlinked); the curve then turns "
+        .doc = "Moves each curve with the surface under its first point, as hair follows a deforming head. The root's position is found on "
+               "the rest surface (the rest input, or the surface's \"rest_position\" point attribute when unlinked). The curve then turns "
                "and moves with that triangle on the surface. Rest and surface must share their topology.",
         .sockets = {.inputs = {geoIn("curves"), geoIn("surface", "The deformed mesh."), geoIn("rest", "The mesh at rest.")}, .outputs = {geoOut("curves")}},
         .exec =

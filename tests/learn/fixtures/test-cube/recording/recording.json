@@ -1,0 +1,127 @@
+{
+  "checkpoints": [
+    {
+      "file": "checkpoints/0000.lila",
+      "line": 1,
+      "reason": "start",
+      "t": 0.0066772
+    },
+    {
+      "file": "checkpoints/0001.lila",
+      "line": 5,
+      "reason": "marker",
+      "t": 0.0135995
+    },
+    {
+      "file": "checkpoints/0002.lila",
+      "line": 9,
+      "reason": "marker",
+      "t": 0.022259
+    },
+    {
+      "file": "checkpoints/0003.lila",
+      "line": 15,
+      "reason": "marker",
+      "t": 0.0298456
+    },
+    {
+      "file": "checkpoints/0004.lila",
+      "line": 16,
+      "reason": "end",
+      "t": 0.0360629
+    }
+  ],
+  "commands": 6,
+  "duration": 0.036331,
+  "format": 1,
+  "kind": "lilaRecording",
+  "lila": "0.27.0",
+  "markers": 3,
+  "signatures": {
+    "polyCube": [
+      "name",
+      "position",
+      "rotation",
+      "normal",
+      "generator",
+      "width",
+      "height",
+      "depth",
+      "subdivisionsX",
+      "subdivisionsY",
+      "subdivisionsZ",
+      "baseAtOrigin",
+      "upAxis"
+    ],
+    "polyExtrude": [
+      "thickness",
+      "offset",
+      "individual",
+      "keepBack",
+      "duplicate",
+      "keepSides"
+    ],
+    "select": [
+      "add",
+      "deselect",
+      "toggle",
+      "clear"
+    ],
+    "selectComponents": [
+      "vertices",
+      "edges",
+      "faces",
+      "uvs",
+      "uvSet",
+      "add",
+      "deselect",
+      "toggle",
+      "symmetric"
+    ],
+    "uvAutoSeams": [
+      "hardAngle",
+      "useHardEdges",
+      "keepSeams",
+      "maxDistortion",
+      "visibility",
+      "merge",
+      "darts",
+      "method",
+      "distortionBound",
+      "seamWeight",
+      "useViews",
+      "views"
+    ],
+    "uvUnwrap": [
+      "uvSet",
+      "method",
+      "iterations",
+      "pins",
+      "pack",
+      "openIslands",
+      "finalMesh",
+      "resolution",
+      "padding",
+      "margin",
+      "paddingMips",
+      "rotateStep",
+      "angles",
+      "freeRotation",
+      "flip",
+      "orient",
+      "scaleMode",
+      "normalize",
+      "stack",
+      "stackMirrored",
+      "stackTolerance",
+      "tilesU",
+      "tilesV",
+      "region",
+      "texelsPerUnit",
+      "effort",
+      "timeLimit",
+      "workingResolution"
+    ]
+  },
+  "started": "2026-12-11T07:00:29Z"
+}

@@ -84,7 +84,7 @@ OffsetsPanel::OffsetsPanel(QWidget* parent) : QWidget(parent)
             runUi("bakeOffset", {{"args", {o}}});
     });
     bar->addStretch(1);
-    QToolButton* trash = toolButton(this, "trash", "Delete Offset\nDelete the current offset; the animation underneath is untouched");
+    QToolButton* trash = toolButton(this, "trash", "Delete Offset\nDelete the current offset. The animation underneath is untouched");
     connect(trash, &QToolButton::clicked, this, [this] {
         if (std::string o = currentOffset(); !o.empty())
             runUi("deleteOffset", {{"args", {o}}});
@@ -250,7 +250,7 @@ void registerOffsetsPanel()
                               runUi("deleteOffset", {{"args", {o}}});
                       },
                   .enabled = [] { return !activeOffset().empty(); },
-                  .doc = "Delete the active offset; the animation underneath is untouched."});
+                  .doc = "Delete the active offset. The animation underneath is untouched."});
     panels::add({.id = kOffsetsDock,
                  .title = "Offsets",
                  .create = [](QWidget* p) -> QWidget* { return new OffsetsPanel(p); },

@@ -148,8 +148,9 @@ void reloadStyles()
         replacements() = std::move(repl);
         loadedWorkspaceDir() = ws;
     }
+    // Generated buildings stay cached: their keys hash the style they were made with, so a changed style misses on its own,
+    // and the ones a scene's open just read from disk stay usable.
     ++gRevision;
-    clearGenerationCache();
 }
 
 std::shared_ptr<const Style> findStyle(const std::string& id)
@@ -221,7 +222,7 @@ fs::path saveStyle(const Style& s, const std::string& scope)
 {
     const fs::path dir = scope == "workspace" ? workspaceStyleDir() : userStyleDir();
     if (dir.empty())
-        throw std::runtime_error("no workspace is open; save the style to the user folder");
+        throw std::runtime_error("no workspace is open. Save the style to the user folder");
     fs::create_directories(dir);
     std::string file;
     for (char c : s.id)

@@ -170,7 +170,7 @@ void registerFullBody(ext::Context& ctx)
                "toggles each. Returns the character's pinned joints.",
         .positionalDoc = "joints (default the selection)",
         .flags = {
-            {"pin", "p", T::Bool, nullptr, "True pins, False unpins; leave out to toggle."},
+            {"pin", "p", T::Bool, nullptr, "True pins, False unpins. Leave it out to toggle."},
             {"clear", "c", T::Bool, false, "Unpin every joint of the joints' characters first."},
         },
         .run = [](const Args& a) -> json {

@@ -53,7 +53,7 @@ const Mode kModes[] = {
     {"split", "Split", "layout-columns", "Cut a room in two where you click"},
     {"merge", "Merge", "arrows-join", "Drag from a room into its neighbour to make them one"},
     {"wall", "Wall", "arrows-horizontal", "Drag from a room into its neighbour to move the wall between"},
-    {"door", "Door", "door", "Drag between two rooms to add a door; click beside a door to remove it"},
+    {"door", "Door", "door", "Drag between two rooms to add a door. Click beside a door to remove it"},
 };
 int gMode = 0;
 int gFloor = 0;
@@ -141,7 +141,7 @@ public:
         mKind = new QComboBox(form);
         for (const std::string& k : roomKinds())
             mKind->addItem(display(k), QString::fromStdString(k));
-        mKind->setToolTip("The kind Kind gives a room; its furnishing follows");
+        mKind->setToolTip("The kind that Kind gives a room. Its furnishing changes to match");
         connect(mKind, &QComboBox::activated, this, [this](int i) { gKind = mKind->itemData(i).toString().toStdString(); });
         f->addRow("Kind", mKind);
         v->addWidget(form);
@@ -494,7 +494,7 @@ void registerRoomTool(ext::Context& ctx)
                        .label = "Edit Rooms",
                        .category = "Buildings",
                        .run = [] { viewportTools::activate(kRoomToolId); },
-                       .doc = "Edit an enterable building's rooms floor by floor: give a room a kind, split, merge, move the wall between two rooms, add or remove doors.",
+                       .doc = "Edit an enterable building's rooms floor by floor. You can give a room a kind, split or merge rooms, and move the wall between two. Doors can be added or removed.",
                        .python = "buildingRoom('building:1a2b', room='l0/backroom', kind='kitchen')",
                        .checked = [] { return viewportTools::activeId() == kRoomToolId; },
                        .icon = "layout-board",

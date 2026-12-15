@@ -271,7 +271,7 @@ void gridToPoints()
                     if (std::abs(v->values[n] - v->background) > threshold)
                         active.push_back(n);
                 if (active.size() > kMaxGridPoints)
-                    throw ExecError(c.node.name + ": over 50 million points; raise the threshold");
+                    throw ExecError(c.node.name + ": over 50 million points. Raise the threshold");
                 const size_t sx = size_t(v->dims.x), sxy = sx * size_t(v->dims.y);
                 for (size_t n : active)
                     pts.addPoint(v->worldOf({double(n % sx), double((n / sx) % size_t(v->dims.y)), double(n / sxy)}));
@@ -385,7 +385,7 @@ void sampleGridIndex()
         .type = "SampleGridIndex",
         .label = "Sample Grid Index",
         .category = "Volume",
-        .doc = "The value of voxel (x, y, z), counted from the grid's first voxel; outside the grid it reads the background.",
+        .doc = "The value of voxel (x, y, z), counted from the grid's first voxel. Outside the grid it reads the background.",
         .sockets = {.inputs = {geoIn("grid"), fin("x", T::Int, 0), fin("y", T::Int, 0), fin("z", T::Int, 0)},
                     .outputs = {fout("value", T::Float), fout("vector", T::Vector)}},
         .exec =
@@ -411,7 +411,7 @@ void gridGradient()
         .label = "Grid Gradient",
         .category = "Volume",
         .doc = "A vector grid of the direction and rate the value rises fastest, per world unit. On a signed distance it is the outward "
-               "normal; a vector grid uses its lengths.",
+               "normal. A vector grid uses its lengths.",
         .sockets = {.inputs = {geoIn("grid")}, .outputs = {gridOut()}},
         .exec =
             [](ExecContext& c) {
@@ -562,10 +562,10 @@ void advectGrid()
         .type = "AdvectGrid",
         .label = "Advect Grid",
         .category = "Volume",
-        .doc = "Carries a grid's values along a velocity grid (units per second) for time seconds, each voxel reading where its value "
+        .doc = "Moves a grid's values along a velocity grid (units per second) for time seconds, each voxel reading where its value "
                "came from. Higher integration orders follow curving flow more closely.",
         .props = {prop("integration", {"euler", "midpoint", "rk4"}, "midpoint")},
-        .sockets = {.inputs = {geoIn("grid"), geoIn("velocity", "A vector grid; its own voxels need not match the grid's."),
+        .sockets = {.inputs = {geoIn("grid"), geoIn("velocity", "A vector grid. Its own voxels need not match the grid's."),
                                in("time", T::Float, 1.0 / 24.0, "Seconds to advect for."), bounded(in("substeps", T::Int, 1), 1, 64)},
                     .outputs = {gridOut()}},
         .exec =
@@ -717,9 +717,9 @@ void filterNode(const char* type, const char* label, bool median)
         .type = type,
         .label = label,
         .category = "Volume",
-        .doc = median ? "Each voxel takes the median of the cube width voxels around it, removing specks while keeping edges; vectors per "
+        .doc = median ? "Each voxel takes the median of the cube width voxels around it, removing specks while keeping edges. Vectors are filtered per "
                         "component."
-                      : "Each voxel takes the average of the cube width voxels around it, softening the grid; vectors per component.",
+                      : "Each voxel takes the average of the cube width voxels around it, softening the grid. Vectors are filtered per component.",
         .sockets = {.inputs = {geoIn("grid"), bounded(in("width", T::Int, 1, "Reach of the filter in voxels."), 1, median ? 4 : 32),
                                bounded(in("iterations", T::Int, 1), 0, 100)},
                     .outputs = {gridOut()}},
@@ -859,7 +859,7 @@ void pruneGrid()
         .label = "Prune Grid",
         .category = "Volume",
         .doc = "Crops the grid to the voxels that matter, keeping a voxel of margin. Inactive keeps voxels that differ from the background, "
-               "threshold those that differ by more than threshold; sdf first clamps a signed distance to its band, then keeps the band.",
+               "threshold those that differ by more than threshold. sdf first clamps a signed distance to its band, then keeps the band.",
         .props = {prop("mode", {"inactive", "threshold", "sdf"}, "inactive")},
         .sockets = {.inputs = {geoIn("grid"), bounded(in("threshold", T::Float, 0.01), 0.0)}, .outputs = {gridOut()}},
         .exec =

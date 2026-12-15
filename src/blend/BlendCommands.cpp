@@ -72,18 +72,18 @@ const std::vector<FlagDef>& importFlags()
     using T = ArgType;
     static const std::vector<FlagDef> k = {
         {"namespace", "ns", T::String, "", "Put every imported name in this namespace."},
-        {"collections", "", T::Bool, true, "Collections become groups holding their objects; off puts every object at the top."},
-        {"materials", "", T::Bool, true, "Create materials from the Principled BSDF and its image textures; packed images are written out."},
+        {"collections", "", T::Bool, true, "Collections become groups with their objects inside. When off, every object goes at the top."},
+        {"materials", "", T::Bool, true, "Create materials from the Principled BSDF and its image textures. Packed images are written out."},
         {"skins", "", T::Bool, true, "Rebuild Armature modifiers as skins from the vertex groups."},
         {"morphs", "", T::Bool, true, "Rebuild shape keys as morphs."},
         {"animation", "anim", T::Bool, true, "Import keyframed actions on objects, bones, shape keys, camera lenses and light power."},
         {"modifiers", "", T::Bool, true, "Rebuild the modifiers Lila has (mirror, subdivision, bevel, array, triangulate, solidify, decimate, weighted normals) live."},
-        {"hidden", "", T::Bool, true, "Import objects and collections hidden in Blender's viewport, hidden; off skips them."},
+        {"hidden", "", T::Bool, true, "Import objects and collections hidden in Blender's viewport, hidden. When off, they are skipped."},
         {"evaluate", "", T::String, "off",
-         "off; unsupported: objects with modifiers Lila can't rebuild get Blender's evaluated mesh, baked; all: every object with modifiers does. "
+         "With unsupported, objects with modifiers Lila can't rebuild get Blender's evaluated mesh, baked. With all, every object with modifiers does. "
          "Runs an installed Blender in the background.",
          {"off", "unsupported", "all"}},
-        {"blenderPath", "", T::String, "", "The Blender executable for evaluate; the newest installed one when empty."},
+        {"blenderPath", "", T::String, "", "The Blender executable for evaluate. Leave empty for the newest installed one."},
         {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the file."},
         {"textureDir", "", T::String, "", "Where packed images are written; <file>.textures beside the .blend when empty."},
     };
@@ -267,9 +267,9 @@ void registerCommands()
         flags.push_back({"select", "", T::Bool, true, "Select the imported roots."});
         ops::registerCommand({
             .name = "blendImport",
-            .doc = "Import a Blender .blend file into the scene, without Blender: collections, objects, meshes (UVs, colors, sharp "
-                   "edges, creases, attributes), materials with their image textures, cameras, lights, curves, collection instances, "
-                   "armatures with skins, shape keys, animation and the modifiers Lila has. Anything it can't convert is reported "
+            .doc = "Import a Blender .blend file into the scene, without Blender. It imports collections and objects, meshes (UVs, colors, "
+                   "sharp edges, creases, attributes), and materials with their image textures. Cameras, lights, curves and "
+                   "collection instances are imported too. So are armatures with skins, shape keys, animation and the modifiers Lila has. Anything it can't convert is reported "
                    "(report=True returns the lists), and objects with modifiers it dropped are flagged as issues.",
             .positionalDoc = "path",
             .flags = flags,
@@ -307,7 +307,7 @@ void registerCommands()
             .run = [](const Args& a) -> json {
                 const fs::path path = utf8Path(pathArg(a, "path", "blendOpen"));
                 if (io::modified() && !a.get<bool>("force", false))
-                    throw CommandError("blendOpen: the scene has unsaved changes; save it or pass force=True");
+                    throw CommandError("blendOpen: the scene has unsaved changes. Save it or pass force=True");
                 Graph& g = Graph::current();
                 const ImportOptions opts = optionsFrom(a, g, "blendOpen");
                 progress::Scope scope("Opening " + utf8(path.filename()) + "...", 10.0, progress::Cancellable);
@@ -338,7 +338,7 @@ void registerCommands()
             .run = [](const Args& a) -> json {
                 const fs::path src = utf8Path(pathArg(a, "source", "blendConvert"));
                 if (io::modified() && !a.get<bool>("force", false))
-                    throw CommandError("blendConvert: the scene has unsaved changes; save it or pass force=True");
+                    throw CommandError("blendConvert: the scene has unsaved changes. Save it or pass force=True");
                 const std::string dstArg = a.get<std::string>("destination", "");
                 fs::path dst = dstArg.empty() ? fs::path(src).replace_extension(".lila") : utf8Path(dstArg);
                 if (dst.extension() != ".lila" && dst.extension() != ".lilaa")
@@ -365,8 +365,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "blendInfo",
-        .doc = "Read a Blender .blend file without importing it: the Blender version that saved it, its datablocks by type, object types, "
-               "the modifiers, constraints and nodes it uses, linked libraries and packed images.",
+        .doc = "Read a Blender .blend file without importing it. Returns the Blender version that saved it, its datablocks by type and "
+               "its object types. It also returns the modifiers, constraints and nodes it uses, its linked libraries and packed images.",
         .positionalDoc = "path",
         .flags = {{"path", "", T::String, nullptr, "The .blend file (or pass it first)."}},
         .undoable = false,

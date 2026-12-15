@@ -28,6 +28,7 @@ struct Scan
     bool done = false;
     std::vector<Asset> assets;
     std::vector<std::string> errors;
+    fs::path workspace; // the workspace folder the scan read
 } gScan;
 
 std::string lower(std::string s)
@@ -149,11 +150,13 @@ void scanRoot(const Root& r, std::map<std::string, Asset>& byId, std::vector<std
 
 void ensureScanned()
 {
-    if (gScan.done)
+    // A scene opens its workspace after its slots have looked items up, so a scan from before it opened is read again.
+    if (gScan.done && gScan.workspace == tierDir("workspace"))
         return;
     LILA_ZONE();
 
     gScan = {};
+    gScan.workspace = tierDir("workspace");
     if (starterEnabled())
     {
         try

@@ -328,12 +328,13 @@ void fillHolesNode()
         .type = "FillHoles",
         .label = "Fill Holes",
         .category = "Mesh",
-        .doc = "Caps open border loops. Polygon makes one face per hole, triangles cuts it into triangles, fan adds a centre point, grid fills with "
-               "quads. Border uvs copies the neighbouring uvs onto the cap; planar flattens it at the surrounding texel density.",
+        .doc = "Caps open border loops. Polygon makes one face per hole, triangles cuts it into triangles, fan adds "
+               "a centre point, grid fills with quads. Border uvs copies the neighbouring uvs onto the cap. planar "
+               "flattens it at the surrounding texel density.",
         .props = {prop("method", {"polygon", "triangles", "fan", "grid"}, "polygon"), prop("uvs", {"border", "planar"}, "planar")},
         .sockets = {.inputs = {geoIn("mesh"), fin("selection", T::Bool, true, Implicit::None, "Holes with any selected border edge are filled."),
-                               bounded(in("maxSides", T::Int, 0, "Holes with more border edges stay open; 0 fills any."), 0),
-                               bounded(in("maxPerimeter", T::Float, 0.0, "Holes longer round than this stay open; 0 fills any."), 0.0)},
+                               bounded(in("maxSides", T::Int, 0, "Holes with more border edges stay open. 0 fills any."), 0),
+                               bounded(in("maxPerimeter", T::Float, 0.0, "Holes longer round than this stay open. 0 fills any."), 0.0)},
                     .outputs = {geoOut("mesh"), fout("fill", T::Bool, "The new faces."), out("holesFilled", T::Int)}},
         .exec =
             [](ExecContext& c) {
@@ -403,13 +404,13 @@ void cleanNode()
         .type = "CleanMesh",
         .label = "Clean Mesh",
         .category = "Mesh",
-        .doc = "Finds and fixes common mesh faults: coincident points are welded, degenerate edges and faces collapsed, duplicate faces dropped, "
-               "non-manifold edges and points split apart, winding made consistent, unused points and edges removed. Report only leaves the "
-               "mesh as it is. The selections mark what was found, on elements that survive the fix.",
+        .doc = "Finds and fixes common mesh faults. Coincident points are welded, degenerate edges and faces collapsed and duplicate faces "
+               "dropped. Non-manifold edges and points are split apart, winding is made consistent, and unused points and edges are removed. "
+               "Report only leaves the mesh as it is. The selections mark what was found, on elements that remain after the fix.",
         .sockets = {.inputs = {geoIn("mesh"), in("reportOnly", T::Bool, false), in("mergePoints", T::Bool, true), in("degenerate", T::Bool, true),
                                in("duplicates", T::Bool, true), in("nonManifold", T::Bool, true), in("winding", T::Bool, true),
                                in("removeLoose", T::Bool, true),
-                               in("tolerance", T::Float, -1.0, "Distance under which points coincide and faces count as degenerate; negative scales with the mesh.")},
+                               in("tolerance", T::Float, -1.0, "Distance under which points coincide and faces count as degenerate. Negative scales with the mesh.")},
                     .outputs = {geoOut("mesh"), fout("coincident", T::Bool, "Points."), fout("degenerateFaces", T::Bool, "Zero-area faces and faces on zero-length edges."),
                                 fout("duplicateFaces", T::Bool), fout("nonManifoldEdges", T::Bool), fout("loosePoints", T::Bool, "Points no face uses."),
                                 out("issueCount", T::Int), out("report", T::String)}},
@@ -590,7 +591,7 @@ void splitByAttributeNode()
         .type = "SplitByPointAttribute",
         .label = "Split by Point Attribute",
         .category = "Mesh",
-        .doc = "Cuts faces along a line through a point value. Threshold inserts points where the value crosses it, attributes interpolated; change "
+        .doc = "Cuts faces along a line through a point value. Threshold inserts points where the value crosses it, with attributes interpolated. Change "
                "inserts a point in the middle of every edge whose ends differ, so faces split between regions of different ids.",
         .props = {prop("mode", {"threshold", "change"}, "threshold")},
         .sockets = {.inputs = {geoIn("mesh"), fin("value", T::Float, 0.0, Implicit::None, "Read per point."), in("threshold", T::Float, 0.5)},
@@ -691,9 +692,9 @@ void cornersOfEdgeNode()
         .category = "Mesh Topology",
         .doc = "One of the corners that start an edge, one per face using it, chosen by sorting them by weight. With equal weights they come in "
                "index order.",
-        .sockets = {.inputs = {fin("edgeIndex", T::Int, nullptr, Implicit::Index, "The edge to look along; defaults to the index."),
+        .sockets = {.inputs = {fin("edgeIndex", T::Int, nullptr, Implicit::Index, "The edge to look along. Defaults to the index."),
                                fin("weights", T::Float, 0.0, Implicit::None, "Values the choices are sorted by, lowest first."),
-                               fin("sortIndex", T::Int, 0, Implicit::None, "Which of the sorted choices to output; wraps around.")},
+                               fin("sortIndex", T::Int, 0, Implicit::None, "Which of the sorted choices to output. Wraps around.")},
                     .outputs = {fout("cornerIndex", T::Int), fout("total", T::Int, "How many choices there are.")}},
         .exec =
             [](ExecContext& c) {
@@ -748,7 +749,7 @@ void autoSeamsNode()
         .category = "UV",
         .doc = "Marks uv seams on edges: sharp edges first, then each island is cut open along short, creased and hidden paths and split where it "
                "would stretch. Writes the seam edge attribute that unwrapping reads.",
-        .props = {prop("method", {"split", "optimise"}, "split", "Split cuts and merges islands; optimise trades seam length against stretch over the whole mesh.")},
+        .props = {prop("method", {"split", "optimise"}, "split", "Split cuts and merges islands. Optimise trades seam length against stretch over the whole mesh.")},
         .sockets = {.inputs = {geoIn("mesh"), fin("selection", T::Bool, true, Implicit::None, "Faces to cut."),
                                bounded(in("hardAngle", T::Float, 60.0, "Edges sharper than this many degrees are always seams."), 0.0, 180.0),
                                in("useHardEdges", T::Bool, false, "Edges marked hard are seams too."), in("keepSeams", T::Bool, false, "Existing seams stay."),

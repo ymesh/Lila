@@ -240,7 +240,7 @@ NetworkResult curveNetwork(const Splines& curves, const NetworkOptions& o)
         if (!isValid(s) || spanCount(s) == 0 || length(s) <= tol)
             r.warnings.push_back("curve " + str(i) + " is degenerate; left out");
         else if (s.closed)
-            r.warnings.push_back("curve " + str(i) + " is closed; a network takes open curves (detach it), left out");
+            r.warnings.push_back("curve " + str(i) + " is closed and was left out. A network takes open curves (detach it)");
         else
             usable[size_t(i)] = true;
     }
@@ -311,7 +311,7 @@ NetworkResult curveNetwork(const Splines& curves, const NetworkOptions& o)
                                         " cross but fall in the same family: the curves do not form a grid of two families");
     for (int i = 0; i < N; ++i)
         if (usable[size_t(i)] && color[size_t(i)] < 0)
-            r.warnings.push_back("curve " + str(i) + " does not meet the network; left out");
+            r.warnings.push_back("curve " + str(i) + " does not meet the network and was left out");
     r.family = color;
 
     std::vector<int> fam[2];
@@ -341,7 +341,7 @@ NetworkResult curveNetwork(const Splines& curves, const NetworkOptions& o)
             if (!cross.contains({u, v}))
                 missing += (missing.empty() ? "" : ", ") + str(u) + " and " + str(v);
     if (!missing.empty())
-        throw std::invalid_argument("every U curve must cross every V curve; these do not meet: " + missing);
+        throw std::invalid_argument("every U curve must cross every V curve. These do not meet: " + missing);
 
     auto paramOn = [&](int curve, int other) {
         bool isU = color[size_t(curve)] == 0;

@@ -53,27 +53,69 @@ def boot():
     for name in API_NAMES:
         setattr(__main__, name, getattr(lila, name))
 
+    _install_maya()
     _run_user_setup()
     try:
         from . import _stubgen
 
         _stubgen.write()
-    except Exception:
-        pass
+    except Exception as e:
+        # Stubs only help editors, so a failure must not stop startup, but it has to show.
+        _lila.write(_lila.LOG_WARNING, f"python stubs not written: {type(e).__name__}: {e}\n")
 
 
-def _run_user_setup():
-    """userSetup.py from the user config dir, then from the workspace's .lila/."""
-    from . import _runner
+def _install_maya():
+    """What Maya tools expect before they import maya: PySide2's name and Maya's path variables."""
+    if not hasattr(_lila, "maya"):
+        return
+    for name in ("MAYA_SCRIPT_PATH", "MAYA_MODULE_PATH", "MAYA_PLUG_IN_PATH"):
+        os.environ.setdefault(name, "")
+    # Maya's user and install folders, as internalVar -userAppDir and -mayaInstallDir give them.
+    os.environ.setdefault("MAYA_APP_DIR", os.path.join(os.environ.get("LILA_CONFIG_DIR") or _config_dir(), "maya").replace("\\", "/"))
+    os.environ.setdefault("MAYA_LOCATION", os.path.dirname(sys.executable).replace("\\", "/"))
+    scripts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "maya", "scripts").replace("\\", "/")
+    os.environ["MAYA_SCRIPT_PATH"] = os.pathsep.join(p for p in (os.environ["MAYA_SCRIPT_PATH"], scripts) if p)
+    from maya import _modules, _pyside2
 
-    roots = [os.environ.get("LILA_CONFIG_DIR") or _config_dir()]
+    _modules.load()
+    _pyside2.install()
+
+
+def script_dirs():
+    """The scripts/ folders startup scripts run from, in order: each studio folder (the most general first), the user config
+    dir, then the open workspace's .lila/."""
+    roots = list(reversed(getattr(_lila, "studio_dirs", lambda: [])()))
+    roots.append(os.environ.get("LILA_CONFIG_DIR") or _config_dir())
     ws = _lila.workspace()
     if ws:
         roots.append(os.path.join(ws, ".lila"))
-    for root in roots:
-        path = os.path.join(root, "scripts", "userSetup.py")
+    return [os.path.join(root, "scripts") for root in roots]
+
+
+def _run_scripts(file_name):
+    from . import _runner
+
+    for folder in script_dirs():
+        path = os.path.join(folder, file_name)
         if os.path.isfile(path):
+            print(f"Running {path}")
             _runner.run_file(path)
+
+
+def _run_user_setup():
+    """userSetup.py from every script folder, at Python boot: before extensions load and before the window exists. Then Maya's,
+    from its modules and script paths."""
+    _run_scripts("userSetup.py")
+    if hasattr(_lila, "maya"):
+        from maya import _modules
+
+        _modules.run_user_setup(skip=[os.path.join(folder, "userSetup.py") for folder in script_dirs()])
+
+
+def run_user_ready():
+    """userReady.py from every script folder, once the window, its layout and the extensions are ready. Lila calls it
+    after the startupComplete event."""
+    _run_scripts("userReady.py")
 
 
 def _config_dir():

@@ -946,7 +946,7 @@ private:
         if (isAttr)
         {
             if (!mOpt.allowWrites)
-                fail("an Expression can't write attributes; use a Wrangle node", name);
+                fail("an Expression can't write attributes. Use a Wrangle node", name);
             slot = attribute(name);
             AttrRef& r = mP.attrs[size_t(slot)];
             if (r.readOnly)
@@ -964,7 +964,7 @@ private:
             if (op.text != "=" || comp >= 0)
                 fail("unknown name '" + name.text + "'", name);
             if (inputIndex(name.text) >= 0)
-                fail("'" + name.text + "' is an input and read-only; declare a variable to reuse the name", name);
+                fail("'" + name.text + "' is an input and read-only. Declare a variable to reuse the name", name);
             declared = false;
         }
         if (comp >= 0 && (scalar(ty) || (ty == Type::Vector && comp == 3)))
@@ -1016,7 +1016,7 @@ private:
         if (op == Op::Lt || op == Op::Le || op == Op::Gt || op == Op::Ge)
         {
             if (!scalar(ta) || !scalar(tb))
-                fail("vectors can't be ordered; compare a component or length()", at);
+                fail("vectors can't be ordered. Compare a component or length()", at);
             Type t = unify(ta, tb);
             return add({.op = op, .type = Type::Int, .a = convert(a, t), .b = convert(b, t)});
         }

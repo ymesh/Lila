@@ -1,4 +1,6 @@
 #include "ui/AgentCapture.h"
+#include "scene/MeshPaging.h"
+#include "scene/NodeBounds.h"
 
 #include "ui/CurveUi.h"
 
@@ -8,6 +10,13 @@
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
+#include "ui/InkStrokes.h"
+#include "scene/Ink.h"
+#include "ops/Undo.h"
+#include "geo/InkStrokes.h"
+#include "geo/Bvh.h"
+#include "gn/Gn.h"
+#include "slots/Slots.h"
 #include "mcp/McpServer.h"
 #include "render/Renderer.h"
 #include "scene/Components.h"
@@ -23,6 +32,7 @@
 #include "ui/Environments.h"
 #include "ui/ImagePlaneUi.h"
 #include "ui/PointCloudDisplay.h"
+#include "ui/SplatDisplay.h"
 #include "ui/ViewInfo.h"
 #include "scene/Georef.h"
 #include "ui/ViewportHud.h"
@@ -49,6 +59,10 @@
 #include <QPainter>
 
 #include <algorithm>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <map>
 #include <cfloat>
 #include <stdexcept>
 #include <unordered_set>
@@ -74,12 +88,25 @@ ViewportWidget* activeViewport()
     return visible;
 }
 
-/** Meshes the capture draws: visible ones, or only the selection and its children when isolating. */
-std::vector<scene::NodeId> shownMeshes(bool isolate)
+/** Meshes the capture draws: visible ones, or only the selection and its children when isolating, or only objects and theirs. */
+std::vector<scene::NodeId> shownMeshes(bool isolate, const std::vector<std::string>& objects = {})
 {
     scene::Graph& g = scene::Graph::current();
     std::unordered_set<scene::NodeId> keep;
-    if (isolate)
+    if (!objects.empty())
+    {
+        for (const std::string& name : objects)
+            if (scene::Node* n = g.find(name))
+            {
+                keep.insert(n->id());
+                for (scene::NodeId d : g.descendants(n->id()))
+                    keep.insert(d);
+            }
+        if (keep.empty())
+            throw std::runtime_error("none of the objects to show exist");
+        isolate = true;
+    }
+    else if (isolate)
         for (scene::NodeId id : g.selection())
         {
             keep.insert(id);
@@ -123,8 +150,10 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
     for (scene::NodeId id : nodes)
     {
         scene::Node* n = g.node(id);
-        scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
-        if (!m || m->numPoints() == 0)
+        // A mesh still on disk frames by its stored bounds.
+        const bool paged = scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh);
+        scene::MeshPtr m = paged ? nullptr : n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+        if (!paged && (!m || m->numPoints() == 0))
             continue;
         glm::dmat4 w = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
         const auto& faces = scene::components::selected(id, scene::ComponentMode::Face);
@@ -142,9 +171,23 @@ Box worldBounds(const std::vector<scene::NodeId>& nodes, bool selectionOnly)
         }
         if (selectionOnly && !selected.contains(id))
             continue;
-        geo::Bounds b = m->bounds();
+        const geo::Bounds b = paged ? scene::objectBounds(g, id) : m->bounds();
+        if (!b.valid())
+            continue;
         for (int i = 0; i < 8; ++i)
             box.add(glm::dvec3(w * glm::dvec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0)));
+    }
+    // What extensions draw without a mesh, such as a Plume domain.
+    for (scene::NodeId id : g.nodes())
+    {
+        scene::Node* n = g.node(id);
+        if (!n->type().dag || (selectionOnly && !selected.contains(id)) || !scene::effectivelyVisible(g, id, scene::inheritVisibility()))
+            continue;
+        const drawOverrides::DrawOverride* ov = drawOverrides::forType(n->type());
+        const auto b = ov && ov->bounds ? ov->bounds(*n) : std::nullopt;
+        for (int i = 0; b && i < 8; ++i)
+            box.add(glm::dvec3(n->as<glm::dmat4>(scene::Transform::kWorldMatrix) *
+                               glm::dvec4(i & 1 ? b->second.x : b->first.x, i & 2 ? b->second.y : b->first.y, i & 4 ? b->second.z : b->first.z, 1.0)));
     }
     return box;
 }
@@ -158,11 +201,15 @@ void addSelection(render::FrameState& s, scene::NodeId id)
     const geo::Mesh& m = *cage;
     glm::dmat4 world = g.node(id)->as<glm::dmat4>(scene::Transform::kWorldMatrix);
     auto wp = [&](uint32_t p) { return glm::dvec3(world * glm::dvec4(m.position(p), 1.0)); };
-    // Linear colors; the viewport's own selection colors would vanish on the light default material.
-    const glm::vec4 fill(0.9f, 0.9f, 0.9f, 0.45f), hot(1.0f, 1.0f, 1.0f, 1.0f);
+    const viewportDetail::ComponentPalette palette = viewportDetail::componentPalette();
+    const glm::vec4 fill = palette.selectedFill, hot = palette.selected;
+    s.selectedEdgeWidth = viewportDisplay::hairlineWidth(viewportDisplay::componentThickness().edgeSelected, 1.0);
+    // Like the viewport, only the current component mode's selection; in object mode, all of them.
+    const scene::ComponentMode mode = scene::components::mode();
+    auto shows = [mode](scene::ComponentMode m) { return mode == scene::ComponentMode::Object || mode == m; };
     for (uint32_t f : scene::components::selected(id, scene::ComponentMode::Face))
     {
-        if (!m.faceValid(f))
+        if (!shows(scene::ComponentMode::Face) || !m.faceValid(f))
             continue;
         std::vector<glm::vec3> poly;
         m.forEachFaceCorner(f, [&](geo::Index c) { poly.push_back(wp(m.cornerPoint(c))); });
@@ -175,14 +222,14 @@ void addSelection(render::FrameState& s, scene::NodeId id)
         }
     }
     for (uint32_t e : scene::components::selected(id, scene::ComponentMode::Edge))
-        if (m.edgeValid(e))
+        if (shows(scene::ComponentMode::Edge) && m.edgeValid(e))
         {
-            s.linesOnTop.push_back({wp(m.edgePoint(e, 0)), hot});
-            s.linesOnTop.push_back({wp(m.edgePoint(e, 1)), hot});
+            s.selectedEdges.push_back({wp(m.edgePoint(e, 0)), hot});
+            s.selectedEdges.push_back({wp(m.edgePoint(e, 1)), hot});
         }
     double tick = std::max(0.2, glm::length(m.bounds().size()) * 0.006);
     for (uint32_t p : scene::components::selected(id, scene::ComponentMode::Vertex))
-        if (m.pointValid(p))
+        if (shows(scene::ComponentMode::Vertex) && m.pointValid(p))
             for (int axis = 0; axis < 3; ++axis)
             {
                 glm::dvec3 d(0.0);
@@ -332,7 +379,7 @@ Camera cameraFor(const Options& o, double aspect, const Box& subject)
     cam.overscan = 1.0;
     cam.gateAspect.reset();
     // The active view keeps the user's framing unless asked to zoom in on something.
-    bool reframe = fromActive ? o.frameSelection || o.isolate : o.frame;
+    bool reframe = fromActive ? o.frameSelection || o.isolate || !o.objects.empty() : o.frame;
     if (reframe && !subject.empty())
     {
         glm::dvec3 centre = (subject.lo + subject.hi) * 0.5;
@@ -363,17 +410,34 @@ Camera cameraFor(const Options& o, double aspect, const Box& subject)
 }
 
 /** Asks for every material map the meshes use and waits for the reads, so the picture has its textures on the first call. */
-void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& nodes)
+void waitForMaterialMaps(scene::Graph& g, const std::vector<scene::NodeId>& nodes, const render::FrameState& s, int heightPx)
 {
     LILA_ZONE();
 
     for (scene::NodeId id : nodes)
-        if (scene::MeshPtr m = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
+    {
+        const scene::Node* n = g.node(id);
+        // A mesh still on disk is read only when the capture shows it.
+        if (scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh) &&
+            scene::paging::pixelsAcross(*n, scene::MeshNode::kOutMesh, s.view, s.proj, heightPx) < 1.0)
+            continue;
+        if (scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh))
             drawMaterials(*m);
+    }
+    // The pieces generators draw instanced (slot items, scattered props) carry their own materials.
+    for (const auto& [modifier, geometry] : gn::modifierGeometries())
+        if (geometry && geometry->instances)
+            for (const gn::GeometryPtr& ref : geometry->instances->references)
+                if (ref && ref->mesh)
+                    drawMaterials(*ref->mesh);
+    for (scene::NodeId id : g.nodes())
+        if (const scene::Node* n = g.node(id); n && n->type().isA(slots::kSetType) && scene::effectivelyVisible(g, id))
+            for (const slots::DrawBatch& b : slots::drawBatches(g, id))
+                drawMaterials(*b.mesh);
     if (!texLive::waitIdle(30000.0))
-        log::warn("capture: texture sets still evaluating after 30 s; captured as they stand");
+        log::warn("capture: texture sets still evaluating after 30 s, so captured as they stand");
     if (!textures::waitForLoads(30.0))
-        log::warn("capture: material maps still loading after 30 s; captured without them");
+        log::warn("capture: material maps still loading after 30 s, so captured without them");
 }
 
 std::string viewLabel(const Options& o)
@@ -383,6 +447,36 @@ std::string viewLabel(const Options& o)
     if (o.yaw || o.pitch)
         return std::format("yaw {:.0f} pitch {:.0f}", o.yaw.value_or(35.0), o.pitch.value_or(-20.0));
     return o.view;
+}
+} // namespace
+
+namespace
+{
+/** The active viewport, when the capture is of it as it stands: its own camera, everything shown. */
+ViewportWidget* drawsAsViewport(const Options& o)
+{
+    if (o.view != "active" || !o.lookThrough.empty() || o.yaw || o.pitch || o.isolate || o.frameSelection || !o.objects.empty())
+        return nullptr;
+    return activeViewport();
+}
+
+/** The viewport's own meshes, wire and component display at this aspect, with the capture's display mode. */
+void captureViewport(render::FrameState& s, ViewportWidget& viewport, const Options& o, double aspect)
+{
+    ViewportWidget::CaptureLook look;
+    look.aspect = aspect;
+    if (o.display != "viewport")
+    {
+        look.wireframe = o.display == "wireframe";
+        look.wireOnShaded = o.display == "wireOnShaded";
+        look.components = o.display != "shaded";
+    }
+    look.selection = o.showSelection && o.display != "shaded";
+    const bool grid = s.grid;
+    const bool ao = s.ambientOcclusion;
+    s = viewport.captureFrame(look);
+    s.grid = s.grid && grid;
+    s.ambientOcclusion = ao;
 }
 } // namespace
 
@@ -398,7 +492,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
 
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
-    std::vector<scene::NodeId> nodes = shownMeshes(o.isolate);
+    std::vector<scene::NodeId> nodes = shownMeshes(o.isolate, o.objects);
     Box subject = worldBounds(nodes, o.frameSelection);
     if (subject.empty())
         subject = worldBounds(nodes, false);
@@ -421,7 +515,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
     const bool randomColors = viewportDisplay::randomColors();
     bool showMaterials = materialsShown() && !viewportDisplay::defaultMaterial() && !randomColors;
     if (showMaterials)
-        waitForMaterialMaps(g, nodes);
+        waitForMaterialMaps(g, nodes, s, h);
     const heightfieldDisplay::Settings terrain = heightfieldDisplay::settings();
     if (terrain.drawsHeightfields() && showMaterials)
     {
@@ -430,10 +524,16 @@ QImage render(const Options& o, Timing* timing, int repeat)
         for (scene::NodeId id : nodes)
             heightfieldDisplay::drawFor(g, id, terrain, true, &pending);
         if (pending > 0 && !textures::waitForLoads(30.0))
-            log::warn("capture: terrain layer maps still loading after 30 s; captured without them");
+            log::warn("capture: terrain layer maps still loading after 30 s, so captured without them");
     }
     const std::unordered_set<scene::NodeId> selected(g.selection().begin(), g.selection().end());
-    for (scene::NodeId id : nodes)
+    // Selection is drawn with the wireframe, as the viewport does in component mode; a shaded capture is the clean image.
+    const bool drawSelection = o.showSelection && o.display != "shaded";
+    const bool componentMode = scene::components::mode() != scene::ComponentMode::Object;
+    ViewportWidget* viewport = drawsAsViewport(o);
+    if (viewport)
+        captureViewport(s, *viewport, o, aspect);
+    for (scene::NodeId id : viewport ? std::vector<scene::NodeId>() : nodes)
     {
         // Waiting for maps runs queued work, which can delete nodes gathered before it.
         scene::Node* n = g.node(id);
@@ -444,7 +544,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
             {
                 hd->world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
                 hd->flags = (o.display != "wireframe" ? render::DrawShaded : 0u) | (o.display != "shaded" ? render::DrawWire : 0u);
-                if (o.showSelection && selected.contains(id))
+                if (drawSelection && selected.contains(id))
                     hd->flags |= render::DrawSelected;
                 s.heightfields.push_back(std::move(*hd));
                 continue;
@@ -478,6 +578,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
             d.flags |= render::DrawShaded;
         if (o.display != "shaded")
             d.flags |= render::DrawWire;
+        if (drawSelection && componentMode && selected.contains(id))
+            d.wireColor = viewportDetail::componentPalette().wire;
         // Geometry nodes instances draw as the viewport draws them: each referenced mesh instanced, with instance colours.
         if (gn::InstanceViewPtr view = smooth == 0 ? gn::instanceViewFor(g, id) : nullptr)
             viewportDetail::pushInstanceDraws(s, d, *view, textured);
@@ -494,13 +596,17 @@ QImage render(const Options& o, Timing* timing, int repeat)
                     c.mesh = std::move(crm);
                     c.world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
                     c.flags = render::DrawWire;
+                    if (drawSelection && componentMode && selected.contains(id))
+                        c.wireColor = viewportDetail::componentPalette().wire;
                     s.meshes.push_back(std::move(c));
                 }
         }
-        if (o.showSelection)
+        if (drawSelection)
             addSelection(s, id);
     }
     addDebugDraw(s);
+    if (!viewport)
+        viewportDisplay::applyInk(s, false, glm::vec2(float(w), float(h)));
     {
         ViewInfo view;
         view.view = s.view;
@@ -515,9 +621,13 @@ QImage render(const Options& o, Timing* timing, int repeat)
         for (scene::NodeId id : g.nodes())
             if (scene::Node* n = g.node(id); n && n->type().isA("curve") && scene::effectivelyVisible(g, id))
                 drawStrandsFor(s, *n, n->as<glm::dmat4>(scene::Transform::kWorldMatrix), view);
-        // Point clouds at the detail this view needs, waiting for it to load.
-        pointCloudDisplay::draw(
+        // Point clouds at the detail this view needs, waiting for it to load. The viewport's own frame has them.
+        if (!viewport)
+            pointCloudDisplay::draw(
             s, view, double(h), g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
+        if (!viewport)
+            splatDisplay::draw(
+            s, view, g, [&](scene::NodeId id) { return scene::effectivelyVisible(g, id); }, [](scene::NodeId) { return glm::vec3(0.0f); }, true);
         // The first pass asks for the planes' pictures; the second draws them once they have loaded.
         imagePlanes::drawInto(s, view);
         textures::waitForLoads(30.0);
@@ -551,8 +661,6 @@ QImage render(const Options& o, Timing* timing, int repeat)
     return img.convertToFormat(QImage::Format_RGB32);
 }
 
-namespace
-{
 QImage tile(const std::vector<QImage>& images, int columns)
 {
     if (images.empty())
@@ -573,16 +681,15 @@ QImage tile(const std::vector<QImage>& images, int columns)
         p.drawLine(0, r * th, sheet.width(), r * th);
     return sheet;
 }
-} // namespace
 
-QImage turntable(Options o, int count, double pitch, int columns, std::vector<std::string>* labels)
+QImage turntable(Options o, int count, double pitch, int columns, std::vector<std::string>* labels, double startYaw)
 {
     count = std::clamp(count, 1, 16);
     std::vector<QImage> images;
     for (int i = 0; i < count; ++i)
     {
         o.view = "three-quarter";
-        o.yaw = 360.0 * i / count;
+        o.yaw = startYaw + 360.0 * i / count;
         o.pitch = pitch;
         o.frame = true;
         images.push_back(render(o));
@@ -630,11 +737,12 @@ std::vector<FlagDef> optionFlags()
         {"pitch", "", T::Float, nullptr, "Perspective elevation, degrees (negative looks down)."},
         {"width", "w", T::Int, nullptr, "Pixels (512 for one view, 320 per tile).", {}, {}, 16.0, 4096.0},
         {"height", "h", T::Int, nullptr, "Pixels (512 for one view, 320 per tile).", {}, {}, 16.0, 4096.0},
-        {"display", "d", T::String, "wireOnShaded", "shaded, wireframe or wireOnShaded.", {"shaded", "wireframe", "wireOnShaded"}},
+        {"display", "d", T::String, "wireOnShaded", "shaded, wireframe, wireOnShaded, or viewport to draw as the active view does (view=\"active\" only). Shaded shows no wire or selection.", {"shaded", "wireframe", "wireOnShaded", "viewport"}},
         {"isolate", "", T::Bool, false, "Only the selected objects."},
+        {"objects", "", T::List, nullptr, "Only these objects and their children, framed."},
         {"frameSelection", "fs", T::Bool, false, "Frame the selected objects or components instead of everything shown."},
         {"grid", "", T::Bool, true, "Ground grid in perspective views."},
-        {"showSelection", "", T::Bool, true, "Tint selected components, and outline selected terrains drawn from their heights."},
+        {"showSelection", "", T::Bool, true, "With a wireframe display, tint selected components and outline selected terrains drawn from their heights. A shaded capture shows no selection."},
         {"samples", "", T::Int, 1, "Jittered frames averaged into the image: 16 or more gives a supersampled still.", {}, {}, 1.0, 1024.0},
         {"label", "", T::Bool, true, "Write the view's name in the top-left corner."},
         {"overlays", "ov", T::Bool, false, "Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers."},
@@ -674,6 +782,10 @@ Options optionsFrom(const json& j)
                 out = j[k].get<bool>();
     };
     flag({"isolate", "isolate_selection"}, o.isolate);
+    if (j.contains("objects") && j["objects"].is_array())
+        for (const json& n : j["objects"])
+            if (n.is_string())
+                o.objects.push_back(n.get<std::string>());
     flag({"frameSelection", "frame_selection"}, o.frameSelection);
     flag({"grid"}, o.grid);
     flag({"showSelection", "show_selection"}, o.showSelection);
@@ -688,13 +800,14 @@ json optionSchema()
     return {
         {"view", {{"type", "string"},
                   {"description", "active (default: the user's current view), persp/three-quarter, front, back, left, right, side, top, bottom"}}},
-        {"look_through", {{"type", "string"}, {"description", "A scene camera to look through, framed as it is; overrides view, yaw and pitch."}}},
+        {"look_through", {{"type", "string"}, {"description", "A scene camera to look through, framed as it is. Overrides view, yaw and pitch."}}},
         {"yaw", {{"type", "number"}, {"description", "Perspective orbit angle in degrees: 0 front, 90 right side, 180 back."}}},
         {"pitch", {{"type", "number"}, {"description", "Perspective elevation in degrees, negative looks down (default -20)."}}},
         {"width", {{"type", "integer"}, {"description", "Pixels (default 512, 320 per turntable tile: enough to judge shape)."}}},
         {"height", {{"type", "integer"}, {"description", "Pixels (default 512, 320 per turntable tile: enough to judge shape)."}}},
         {"display", {{"type", "string"}, {"enum", {"shaded", "wireframe", "wireOnShaded"}}, {"description", "Default wireOnShaded."}}},
         {"isolate_selection", {{"type", "boolean"}, {"description", "Show only the selected objects."}}},
+        {"objects", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Show only these objects and their children, framed. Leaves the selection alone."}}},
         {"frame_selection", {{"type", "boolean"}, {"description", "Frame the selected objects/components rather than everything."}}},
         {"grid", {{"type", "boolean"}}},
         {"show_selection", {{"type", "boolean"}, {"description", "Highlight selected components (default true)."}}},
@@ -730,10 +843,249 @@ void savePng(const QImage& img, const std::string& path)
     if (!img.save(QString::fromStdString(path), "PNG"))
         throw CommandError("cannot write " + path);
 }
+
+/** A baked stroke in world space, whether the camera sees it, and the Line Set it came from. */
+struct BakedRun
+{
+    std::vector<glm::dvec3> points;
+    bool visible = true;
+    bool closed = false;
+    size_t set = 0;
+};
+
+/** Splits strokes into the runs the camera sees and the runs surfaces hide, by rays from points along them to the eye. */
+std::vector<BakedRun> visibleRuns(const std::vector<geo::ink::Stroke>& strokes, const geo::MeshBvh& occluders, const glm::dvec3& eye, bool ortho,
+                                  const glm::dvec3& forward, double step, size_t set)
+{
+    std::vector<BakedRun> out;
+    const auto seen = [&](const glm::dvec3& p, const glm::dvec3& n) {
+        // Points are relative to the eye in the tree. A silhouette's ray to the eye runs along the surface it lies on, so
+        // it starts off that surface, out along its normal and toward the eye by a sample step each.
+        const glm::dvec3 rel = p - eye + n * step;
+        const glm::dvec3 toEye = ortho ? -forward * (glm::length(rel) + 1.0) : -rel;
+        const double clear = std::min(0.5, step / std::max(glm::length(toEye), 1e-9));
+        return !occluders.occluded(rel + toEye * clear, toEye, 1.0 - clear - 1e-4);
+    };
+    for (const geo::ink::Stroke& st : strokes)
+    {
+        std::vector<glm::dvec3> dense, denseNormals;
+        const size_t n = st.points.size() + (st.closed ? 1 : 0);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const glm::dvec3 p = st.points[i % st.points.size()];
+            const glm::dvec3 nrm = i % st.points.size() < st.normals.size() ? st.normals[i % st.points.size()] : glm::dvec3(0.0);
+            if (!dense.empty())
+            {
+                const glm::dvec3 a = dense.back(), na = denseNormals.back();
+                const int pieces = int(std::min(64.0, std::ceil(glm::length(p - a) / step)));
+                for (int k = 1; k < pieces; ++k)
+                {
+                    dense.push_back(a + (p - a) * (double(k) / pieces));
+                    denseNormals.push_back(na + (nrm - na) * (double(k) / pieces));
+                }
+            }
+            dense.push_back(p);
+            denseNormals.push_back(nrm);
+        }
+        BakedRun cur;
+        cur.set = set;
+        for (size_t i = 0; i < dense.size(); ++i)
+        {
+            const glm::dvec3& p = dense[i];
+            const bool v = seen(p, denseNormals[i]);
+            if (!cur.points.empty() && v != cur.visible)
+            {
+                const glm::dvec3 last = cur.points.back();
+                if (cur.points.size() > 1)
+                    out.push_back(cur);
+                cur.points = {last};
+            }
+            cur.visible = v;
+            cur.points.push_back(p);
+        }
+        if (cur.points.size() > 1)
+        {
+            cur.closed = st.closed && out.empty() && cur.points.size() == dense.size();
+            if (cur.closed)
+                cur.points.pop_back();
+            out.push_back(std::move(cur));
+        }
+    }
+    return out;
+}
+
+std::string svgColor(const glm::vec4& linear)
+{
+    const auto encode = [](float c) {
+        c = std::clamp(c, 0.0f, 1.0f);
+        const float s = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+        return int(std::lround(s * 255.0f));
+    };
+    return std::format("#{:02x}{:02x}{:02x}", encode(linear.r), encode(linear.g), encode(linear.b));
+}
+
+json inkBake(const Args& a)
+{
+    LILA_ZONE();
+    Options o;
+    o.view = a.get<std::string>("view", "active");
+    o.lookThrough = a.get<std::string>("camera", "");
+    o.width = std::clamp(a.get<int>("width", 1920), 16, 16384);
+    o.height = std::clamp(a.get<int>("height", 1080), 16, 16384);
+    const double aspect = double(o.width) / double(o.height);
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const std::vector<scene::NodeId> nodes = shownMeshes(false);
+    if (nodes.empty())
+        throw CommandError("inkBake: nothing is shown");
+    Box subject = worldBounds(nodes, false);
+    const Camera cam = cameraFor(o, aspect, subject);
+    const glm::dmat4 view = cam.view(), proj = cam.proj(aspect), camera = glm::inverse(view);
+    const glm::dvec3 eye(camera[3]), forward = -glm::normalize(glm::dvec3(camera[2]));
+    const bool ortho = cam.ortho;
+
+    // Every shown surface occludes, relative to the eye so floats keep their precision.
+    std::vector<glm::vec3> corners;
+    for (scene::NodeId id : nodes)
+    {
+        const scene::Node* n = g.node(id);
+        const scene::MeshPtr& m = n ? n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh) : nullptr;
+        if (!m)
+            continue;
+        const glm::dmat4 world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+        for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+            {
+                const std::vector<geo::Index> pts = m->facePoints(f);
+                for (size_t i = 1; i + 1 < pts.size(); ++i)
+                    for (geo::Index p : {pts[0], pts[i], pts[i + 1]})
+                        corners.push_back(glm::vec3(glm::dvec3(world * glm::dvec4(m->position(p), 1.0)) - eye));
+            }
+    }
+    geo::MeshBvh occluders;
+    occluders.buildSoup(corners);
+
+    namespace ik = scene::ink;
+    std::vector<scene::Node*> sets;
+    for (scene::Node* set : ik::sets(g))
+        if (set->as<bool>(ik::kStrokes))
+            sets.push_back(set);
+    std::vector<inkStrokes::Style> styles;
+    for (scene::Node* set : sets)
+        styles.push_back(inkStrokes::styleOf(*set));
+    if (styles.empty())
+        styles.emplace_back();
+    const glm::dvec3 extent = subject.empty() ? glm::dvec3(100.0) : subject.hi - subject.lo;
+    const double step = std::max(extent.x, std::max(extent.y, extent.z)) / 400.0;
+    const bool keepHidden = a.get<bool>("hidden", false);
+    const double minLength = std::max(a.get<double>("minLength", 0.0), 0.0);
+
+    std::vector<BakedRun> runs;
+    for (size_t si = 0; si < styles.size(); ++si)
+        for (scene::NodeId id : nodes)
+        {
+            const scene::Node* n = g.node(id);
+            if (!sets.empty() && !ik::includes(g, *sets[si], id))
+                continue;
+            if (const int lines = n->type().attrIndex(ik::kObjectLines); lines >= 0 && !n->as<bool>(lines))
+                continue;
+            render::MeshDraw d;
+            d.node = uint64_t(id);
+            const glm::dmat4 world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+            std::vector<BakedRun> more = visibleRuns(inkStrokes::worldStrokes(g, d, world, styles[si].options, eye, ortho, forward), occluders, eye,
+                                                     ortho, forward, std::max(step, 1e-3), si);
+            for (BakedRun& r : more)
+            {
+                double length = 0.0;
+                for (size_t i = 1; i < r.points.size(); ++i)
+                    length += glm::length(r.points[i] - r.points[i - 1]);
+                if ((r.visible || keepHidden) && length >= minLength)
+                    runs.push_back(std::move(r));
+            }
+        }
+
+    json out = {{"strokes", runs.size()}};
+    if (const std::string svg = a.get<std::string>("svg", ""); !svg.empty())
+    {
+        std::ofstream f(std::filesystem::path(svg), std::ios::binary);
+        if (!f)
+            throw CommandError("inkBake: cannot write " + svg);
+        const glm::dmat4 vp = proj * view;
+        f << std::format("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n", o.width, o.height, o.width,
+                         o.height);
+        for (const BakedRun& r : runs)
+        {
+            const inkStrokes::Style& st = styles[r.set];
+            std::string d;
+            for (size_t i = 0; i < r.points.size(); ++i)
+            {
+                const glm::dvec4 clip = vp * glm::dvec4(r.points[i], 1.0);
+                if (clip.w <= 1e-9)
+                    continue;
+                const double x = (clip.x / clip.w * 0.5 + 0.5) * o.width, y = (0.5 - clip.y / clip.w * 0.5) * o.height;
+                d += std::format("{}{:.2f} {:.2f}", d.empty() ? "M" : " L", x, y);
+            }
+            if (d.empty())
+                continue;
+            if (r.closed)
+                d += " Z";
+            const float opacity = st.color.a * (r.visible ? 1.0f : st.hiddenOpacity);
+            const std::string dash = !r.visible && st.hidden == inkStrokes::Style::Hidden::Dashed
+                                         ? std::format(" stroke-dasharray=\"{:.1f} {:.1f}\"", std::max(st.width * 3.0f, 4.0f), std::max(st.width * 2.1f, 2.8f))
+                                     : r.visible && st.dash > 0.0f ? std::format(" stroke-dasharray=\"{:.1f} {:.1f}\"", st.dash, st.gap)
+                                                                   : std::string();
+            f << std::format("<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2f}\" stroke-opacity=\"{:.3f}\" stroke-linecap=\"round\" "
+                             "stroke-linejoin=\"round\"{}/>\n",
+                             d, svgColor(st.color), st.width, opacity, dash);
+        }
+        f << "</svg>\n";
+        out["svg"] = svg;
+    }
+    if (a.get<bool>("curves", true) && !runs.empty())
+    {
+        UndoChunk chunk("Ink Bake");
+        std::map<size_t, json> perSet;
+        for (const BakedRun& r : runs)
+        {
+            json pts = json::array();
+            for (const glm::dvec3& p : r.points)
+                pts.push_back({p.x, p.y, p.z});
+            const std::string name =
+                ops::execute("curve", {{"points", pts}, {"type", "poly"}, {"closed", r.closed}, {"name", r.visible ? "inkStroke" : "inkHidden"}})
+                    .get<std::string>();
+            perSet[r.set].push_back(name);
+        }
+        json groups = json::array();
+        for (auto& [set, names] : perSet)
+            groups.push_back(ops::execute("group", {{"args", names}, {"name", (sets.empty() ? std::string("ink") : sets[set]->name()) + "Strokes"}}));
+        out["groups"] = groups;
+    }
+    return out;
+}
 } // namespace
+
+json imageResult(const QImage& img, const std::string& caption)
+{
+    return imageContent(img, caption);
+}
 
 void registerCommands()
 {
+    ops::registerCommand({
+        .name = "inkBake",
+        .doc = "Bake what Ink's strokes draw from a view into curves (and an SVG): silhouettes, creases, borders and marked edges of "
+               "the Line Sets with strokes on (or all of them with none), split where surfaces hide them. Curves group per Line Set and "
+               "can be swept into meshes or sent on. Returns {strokes, groups, svg}.",
+        .flags = {{"view", "v", T::String, "active", "View to bake from, as captureView names them."},
+                  {"camera", "cam", T::String, nullptr, "Bake from this camera instead."},
+                  {"width", "w", T::Int, 1920, "SVG width, pixels; also the view's aspect."},
+                  {"height", "h", T::Int, 1080, "SVG height, pixels."},
+                  {"hidden", "hd", T::Bool, false, "Keep the hidden parts too, as their own curves."},
+                  {"minLength", "ml", T::Float, 0.0, "Drop strokes shorter than this, cm."},
+                  {"curves", "c", T::Bool, true, "Make curves. Off writes only the SVG."},
+                  {"svg", "s", T::String, nullptr, "SVG file to write the strokes to, as they look from the view."}},
+        .run = [](const Args& a) -> json { return inkBake(a); },
+    });
     std::vector<FlagDef> flags = optionFlags();
     flags.push_back({"path", "p", T::String, nullptr, "PNG file to write."});
     ops::registerCommand({
@@ -760,11 +1112,11 @@ void registerCommands()
     });
 
     std::vector<FlagDef> mflags = optionFlags();
-    mflags.push_back({"frames", "", T::Int, 20, "Frames to draw; the result is their median.", {}, {}, 1.0, 1000.0});
+    mflags.push_back({"frames", "", T::Int, 20, "Frames to draw. The result is their median.", {}, {}, 1.0, 1000.0});
     mflags.push_back({"ambientOcclusion", "ao", T::Bool, nullptr, "Force ambient occlusion on or off instead of the viewport pref."});
     ops::registerCommand({
         .name = "measureView",
-        .doc = "Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms, with the "
+        .doc = "Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms. It has the "
                "ambient occlusion and post pass shares, and the render thread's time recording it: {gpuMs, aoMs, cpuMs, aoCpuMs, reflectionMs, "
                "flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), frames}. 0 where the GPU has no timestamps.",
         .flags = mflags,
@@ -801,8 +1153,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "viewportStats",
-        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, pathSamples, renderer}; pathSamples is how many samples the path-traced view has added up (0 when it is off). "
-               "frames counts frames drawn so far, so two calls apart give the frame rate; meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
+        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
+               "The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
                "view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws "
                "the view, rendererStats holds what it reports.",
         .undoable = false,
@@ -812,7 +1164,8 @@ void registerCommands()
                 throw CommandError("viewportStats: no viewport");
             const render::Renderer::FrameStats st = vp->frameStats();
             json out{{"frames", st.frames}, {"gpuMs", st.gpuMs}, {"aoMs", st.aoMs}, {"cpuMs", st.cpuMs}, {"meshDrawCalls", st.meshDrawCalls},
-                     {"meshUploads", st.meshUploads}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
+                     {"meshUploads", st.meshUploads}, {"streamedTextures", st.streamedTextures},
+                     {"streamedMB", double(st.streamedBytes) / 1048576.0}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
             if (json rs = viewportRenderers::stats(vp->hudPanel()); !rs.is_null())
                 out["rendererStats"] = std::move(rs);
             return out;
@@ -898,8 +1251,8 @@ void registerMcpTools()
     json props = optionSchema();
     s.addTool({
         .name = "viewport_capture",
-        .description = "Look at your work: renders the scene offscreen and returns a PNG image. Works while Lila is in the background "
-                       "and never moves the user's camera. Default view 'active' is what the user sees; use front/right/top for "
+        .description = "Look at your work. Renders the scene offscreen and returns a PNG image. Works while Lila is in the background "
+                       "and never moves the user's camera. Default view 'active' is what the user sees. Use front/right/top for "
                        "orthographic silhouettes and isolate_selection/frame_selection to zoom in on a part. Wireframe is drawn "
                        "over shaded by default so you can judge topology.",
         .inputSchema = {{"type", "object"}, {"properties", props}},
@@ -917,10 +1270,13 @@ void registerMcpTools()
                        {"items", {{"type", "string"}}},
                        {"description", "Named views instead of a turn, e.g. [\"front\", \"right\", \"top\", \"persp\"]."}};
     tprops["pitch"] = {{"type", "number"}, {"description", "Elevation for the turn, degrees (default -15)."}};
+    tprops["corners"] = {{"type", "boolean"},
+                         {"description", "Four views from above the subject's corners (yaw 45, 135, 225, 315, pitch -30) instead of the sides: "
+                                         "each shows two faces and the top, for judging proportions and contact."}};
     s.addTool({
         .name = "capture_turntable",
         .description = "Several views of the scene in one contact-sheet PNG, to judge silhouette and proportions from every side in one "
-                       "call. Tiles run left to right, top to bottom; the text block lists them. Default 4 angles (front, right, "
+                       "call. Tiles run left to right, top to bottom. The text block lists them. Default 4 angles (front, right, "
                        "back, left) at 320px each, or pass views=[\"front\",\"right\",\"top\",\"persp\"].",
         .inputSchema = {{"type", "object"}, {"properties", tprops}},
         .runContent = [](const json& args) {
@@ -937,6 +1293,8 @@ void registerMcpTools()
                 labels = args["views"].get<std::vector<std::string>>();
                 img = sheet(o, labels, columns);
             }
+            else if (args.value("corners", false))
+                img = turntable(o, 4, args.value("pitch", -30.0), columns, &labels, 45.0);
             else
                 img = turntable(o, args.value("count", 4), args.value("pitch", -15.0), columns, &labels);
             std::string list;

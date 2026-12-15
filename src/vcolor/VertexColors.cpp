@@ -2,12 +2,14 @@
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/ColorSets.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "vcolor/MaterialBake.h"
 
 #include <format>
 #include <map>
@@ -144,7 +146,7 @@ std::vector<geo::Index> targetsArg(const Args& a, NodeId id, const geo::Mesh& m,
 
 const std::vector<std::string> kTargets = {"auto", "all", "selection", "element"};
 
-FlagDef setFlag() { return {"colorSet", "", ArgType::String, "", "Color set; empty uses the current one (made, white, when the mesh has none)."}; }
+FlagDef setFlag() { return {"colorSet", "", ArgType::String, "", "Color set. Empty uses the current one (made, white, when the mesh has none)."}; }
 FlagDef channelsFlag(const char* def = "rgba") { return {"channels", "", ArgType::String, def, "Channels to change: some of r, g, b, a."}; }
 FlagDef targetFlag()
 {
@@ -286,8 +288,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "polyColorSet",
-        .doc = "Create, delete, rename, copy, reorder or make current a mesh's vertex color sets, set their "
-               "precision, or query them. Returns {sets, current, half} for the last mesh.",
+        .doc = "Create, delete, rename or copy a mesh's vertex color sets. You can also reorder them, make one current, set their "
+               "precision or query them. Returns {sets, current, half} for the last mesh.",
         .positionalDoc = "meshes",
         .flags = {{"create", "", T::Bool, false, "Add colorSet (a free name when empty), filled with fill."},
                   {"delete", "", T::Bool, false, "Remove colorSet."},
@@ -295,7 +297,7 @@ void registerCommands()
                   {"copy", "", T::Bool, false, "Copy colorSet into newColorSet (made or overwritten)."},
                   {"current", "", T::Bool, false, "Make colorSet the current set (displayed and painted)."},
                   {"query", "", T::Bool, false, "Only report the sets."},
-                  {"colorSet", "", T::String, "", "The set to act on; empty is the current one."},
+                  {"colorSet", "", T::String, "", "The set to act on. Empty is the current one."},
                   {"newColorSet", "", T::String, "", "rename and copy: the new name."},
                   {"precision", "", T::String, "", "Store colorSet as float or half.", {"", "float", "half"}},
                   {"moveTo", "", T::Int, -1, "Move colorSet to this position (0 is the primary set exporters write first).", {}, {}, -1.0},
@@ -553,7 +555,7 @@ void registerCommands()
                   {"operation", "", T::String, "invert", "invert or levels.", {"invert", "levels"}},
                   {"inBlack", "", T::Float, 0.0, "levels: input black point."},
                   {"inWhite", "", T::Float, 1.0, "levels: input white point."},
-                  {"gamma", "", T::Float, 1.0, "levels: midtone gamma; above 1 brightens.", {}, {}, 0.0},
+                  {"gamma", "", T::Float, 1.0, "levels: midtone gamma. Above 1 brightens.", {}, {}, 0.0},
                   {"outBlack", "", T::Float, 0.0, "levels: output black."},
                   {"outWhite", "", T::Float, 1.0, "levels: output white."},
                   channelsFlag(),
@@ -571,8 +573,49 @@ void registerCommands()
     });
 
     ops::registerCommand({
+        .name = "vertexColorGrade",
+        .doc = "Levels and curves per channel. rgb applies to red, green and blue before their own r, g and b; a is alpha. Each is "
+               "{\"levels\": [inBlack, inWhite, gamma, outBlack, outWhite], \"curve\": [[x, y], ...]}, either key optional.",
+        .positionalDoc = "meshes",
+        .flags = {setFlag(),
+                  {"rgb", "", T::Any, nullptr, "Levels and curve on red, green and blue together."},
+                  {"r", "", T::Any, nullptr, "Levels and curve on red."},
+                  {"g", "", T::Any, nullptr, "Levels and curve on green."},
+                  {"b", "", T::Any, nullptr, "Levels and curve on blue."},
+                  {"a", "", T::Any, nullptr, "Levels and curve on alpha."},
+                  targetFlag()},
+        .run = [](const Args& a) -> json {
+            Grade gr;
+            const char* keys[] = {"rgb", "r", "g", "b", "a"};
+            for (size_t k = 0; k < 5; ++k)
+            {
+                if (!a.has(keys[k]) || a.flags[keys[k]].is_null())
+                    continue;
+                const json& j = a.flags[keys[k]];
+                if (!j.is_object())
+                    throw CommandError(std::string("vertexColorGrade: ") + keys[k] + " must be an object with levels and/or curve");
+                if (j.contains("levels"))
+                {
+                    const json& l = j["levels"];
+                    if (!l.is_array() || l.size() != 5)
+                        throw CommandError("vertexColorGrade: levels is [inBlack, inWhite, gamma, outBlack, outWhite]");
+                    gr[k].levels = {l[0].get<float>(), l[1].get<float>(), l[2].get<float>(), l[3].get<float>(), l[4].get<float>()};
+                }
+                if (j.contains("curve"))
+                {
+                    for (const json& pt : j["curve"])
+                        gr[k].curve.push_back({pt.at(0).get<float>(), pt.at(1).get<float>()});
+                    std::ranges::sort(gr[k].curve, {}, [](const glm::vec2& v) { return v.x; });
+                }
+            }
+            return editEach(a, "vertexColorGrade", "Vertex Color Levels and Curves",
+                            [&](Node&, geo::Mesh& m, const std::string& set, std::span<const geo::Index> pts) { return grade(m, set, pts, gr); });
+        },
+    });
+
+    ops::registerCommand({
         .name = "vertexColorBlur",
-        .doc = "Smooth vertex colors across edges; a negative strength sharpens instead.",
+        .doc = "Smooth vertex colors across edges. A negative strength sharpens instead.",
         .positionalDoc = "meshes",
         .flags = {setFlag(), {"iterations", "", T::Int, 1, "Passes.", {}, {}, 1.0, 1000.0}, {"strength", "", T::Float, 0.5, "-1 to 1 per pass.", {}, {}, -1.0, 1.0}, channelsFlag(), targetFlag()},
         .run = [](const Args& a) -> json {
@@ -616,6 +659,55 @@ void registerCommands()
                 std::vector<float> values = bake(m, o);
                 return writeChannel(m, set, pts, values, ch);
             });
+        },
+    });
+
+    ops::registerCommand({
+        .name = "vertexColorFromMaterial",
+        .doc = "Bake each mesh's materials into a vertex color set: base color, roughness, metallic, emissive or opacity, from the "
+               "material's textures (averaged over each corner's part of its face) or its constants. Colors stay split where the "
+               "material changes unless split says otherwise. Returns {sets, warnings}.",
+        .positionalDoc = "meshes",
+        .flags = {setFlag(),
+                  {"map", "", T::String, "baseColor", "Material input to bake.", {"baseColor", "roughness", "metallic", "emissive", "opacity"}},
+                  {"split", "", T::String, "material",
+                   "Where a vertex keeps more than one color: material (where materials meet), none, or faces (every face its own).",
+                   {"material", "none", "faces"}},
+                  {"samples", "", T::Int, 8, "Most texture samples along each side of a corner's area.", {}, {}, 1.0, 64.0},
+                  {"uvSet", "", T::Int, 0, "UV set the textures are read with.", {}, {}, 0.0, 7.0},
+                  channelsFlag("rgb"),
+                  targetFlag()},
+        .run = [](const Args& a) -> json {
+            MaterialBakeOptions o;
+            const auto map = materialMapFromName(a.get<std::string>("map", "baseColor"));
+            const auto split = materialSplitFromName(a.get<std::string>("split", "material"));
+            if (!map || !split)
+                throw CommandError("vertexColorFromMaterial: unknown map or split");
+            o.map = *map;
+            o.split = *split;
+            o.maxSamples = a.get<int>("samples", 8);
+            o.uvSet = a.get<int>("uvSet", 0);
+            const uint8_t ch = channelsArg(a, "rgb");
+            std::vector<std::string> warnings;
+            json sets = editEach(a, "vertexColorFromMaterial", "Vertex Colors From Material",
+                                 [&](Node& n, geo::Mesh& m, const std::string& set, std::span<const geo::Index> pts) {
+                                     std::vector<std::string> own;
+                                     const std::vector<glm::vec4> baked = materialCorners(graph(), m, o, own);
+                                     for (std::string& w : own)
+                                         warnings.push_back(n.name() + ": " + std::move(w));
+                                     std::span<const glm::vec4> cur = geo::colors::values(m, set);
+                                     std::vector<glm::vec4> next(cur.begin(), cur.end());
+                                     for (geo::Index p : pts)
+                                         m.forEachPointCorner(p, [&](geo::Index c) {
+                                             for (int k = 0; k < 4; ++k)
+                                                 if (ch & (1u << k))
+                                                     next[c][k] = baked[c][k];
+                                         });
+                                     return setCorners(m, set, next);
+                                 });
+            for (const std::string& w : warnings)
+                log::warn("vertexColorFromMaterial: {}", w);
+            return json{{"sets", sets}, {"warnings", warnings}};
         },
     });
 
@@ -686,7 +778,7 @@ void registerCommands()
             if (uint64_t token = uint64_t(a.get<int64_t>("buffer")); token != 0)
             {
                 if (token != gStashed.first)
-                    throw CommandError("setVertexColorData: the buffer is gone; pass values= instead");
+                    throw CommandError("setVertexColorData: the buffer is gone. Pass values= instead");
                 flat = std::move(gStashed.second);
                 gStashed = {};
             }

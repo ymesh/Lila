@@ -1,0 +1,24 @@
+{
+  "goals": [
+    {"id": "uv.unwrap", "area": "uv", "title": "Unwrap a model", "summary": "Cut seams, flatten the islands and pack them for texturing.", "keywords": ["unwrap", "uv", "seams", "uvs", "pack", "texel", "layout", "rizom"], "layout": "UV", "panel": "uvEditor", "docs": "uvs",
+     "steps": [
+       {"action": "uv.autoSeams", "why": "Picks seams for you. Fix the few it gets wrong after."},
+       {"action": "uv.cut", "why": "Cut extra seams by hand where you want them."},
+       {"action": "uv.unwrap", "why": "Flatten the islands."},
+       {"action": "uv.liveRelax", "why": "Brush out stretching where it shows."},
+       {"action": "uv.pack", "why": "Pack the islands into the square."},
+       {"action": "uv.checker3d", "why": "Check stretching and texel density on the model."}
+     ]},
+    {"id": "uv.project", "area": "uv", "title": "UVs for simple shapes", "summary": "Project UVs onto blocks, walls and props that don't need a full unwrap.", "keywords": ["projection", "box mapping", "planar", "triplanar", "quick uv"], "layout": "UV", "panel": "uvEditor", "docs": "uvs",
+     "steps": [
+       {"action": "uv.projectBox", "why": "Project from six sides, which suits blocks and architecture."},
+       {"action": "uv.projectPlanar", "why": "Project from one side, for flat walls and floors."},
+       {"action": "uv.pack", "why": "Pack the result."}
+     ]},
+    {"id": "uv.lightmap", "area": "uv", "title": "Lightmap UVs", "summary": "Make a second UV set without overlaps for baked lighting in Unreal.", "keywords": ["lightmap", "uv1", "second uv", "baked lighting"], "layout": "UV", "panel": "uvEditor", "docs": "uvs",
+     "steps": [
+       {"action": "uv.lightmap", "why": "Make a lightmap UV set with padding for the resolution you pick."},
+       {"action": "uv.checker3d", "why": "Check the islands are even."}
+     ]}
+  ]
+}

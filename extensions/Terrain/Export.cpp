@@ -283,7 +283,7 @@ json exportFiles(const Heightfield& h, const fs::path& folder, const std::string
                 {"min", json::array({h.origin.x, h.origin.y})},
                 {"size", json::array({e.x, e.y})},
                 {"heightRange", json::array({r.x, r.y})},
-                {"layout", "rows run along +X and advance along +Z; the first row is the -Z edge; PNG and R16 map 0..1 to heightRange, EXR holds cm"}};
+                {"layout", "rows run along +X and advance along +Z. The first row is the -Z edge. PNG and R16 map 0..1 to heightRange, EXR is in cm"}};
     std::ofstream(folder / (name + ".json")) << out.dump(2);
     out["files"]["settings"] = (folder / (name + ".json")).generic_string();
     return out;

@@ -1,6 +1,7 @@
 {
     "name": "Flight Helmet",
     "description": "A WWII flight helmet on a stand: leather, glass, rubber and metal PBR materials in close-up. A material and texture check.",
+    "category": "assets",
     "files": [
         {
             "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/FlightHelmet/glTF/FlightHelmet.bin",

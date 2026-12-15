@@ -1,19 +1,24 @@
 #include "scene/GeoSidecar.h"
+#include "scene/MeshFiles.h"
 #include "scene/MeshNodes.h"
+#include "scene/MeshPaging.h"
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
+#include "core/Paths.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
 #include "geo/Mesh.h"
 #include "geo/ObjIO.h"
 #include "geo/Ops.h"
+#include "geo/PrimitiveOrder.h"
 #include "geo/Primitives.h"
 #include "math/MathCore.h"
 #include "scene/AttrBuilders.h"
 #include "scene/Graph.h"
 #include "scene/LastOp.h"
+#include "scene/Materials.h"
 #include "scene/Modifiers.h"
 #include "scene/RigUtil.h"
 
@@ -24,9 +29,12 @@
 #include <format>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <unordered_set>
 #include <format>
@@ -127,6 +135,27 @@ void orientUp(geo::Mesh& m, int64_t axis)
             m.setPosition(p, turn(m.position(p)));
 }
 
+/** Numbers the mesh as Maya does where the node asks for it; only Maya Compatibility makes nodes that do. */
+geo::Mesh ordered(const Node& n, geo::Mesh m, geo::PrimitiveKind kind, const glm::ivec3& subdivisions)
+{
+    if (b(n, "mayaOrder") && !geo::mayaOrder(m, kind, subdivisions))
+    {
+        // Said once per node and settings: an edit can reach settings whose Maya numbering isn't known.
+        static std::mutex lock;
+        static std::set<std::pair<NodeId, std::array<int, 3>>> said;
+        const std::lock_guard hold(lock);
+        if (said.insert({n.id(), {subdivisions.x, subdivisions.y, subdivisions.z}}).second)
+            log::warn("{}: Maya's numbering of these settings isn't known; the points, edges and faces keep Lila's", n.name());
+    }
+    return m;
+}
+
+AttrDef mayaOrderAttr()
+{
+    return {.name = "mayaOrder", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable | AttrHidden,
+            .doc = "Number the points, edges and faces as Maya does."};
+}
+
 struct Primitive
 {
     const char* type;    // node type, also the command name
@@ -144,32 +173,32 @@ std::vector<Primitive> primitives()
          {sizeAttr("width", 10, 100, "Size along X, cm."), sizeAttr("height", 10, 100, "Size along the up axis, cm."),
           sizeAttr("depth", 10, 100, "Size along Z, cm."), intAttr("subdivisionsX", 1, "Segments across."),
           intAttr("subdivisionsY", 1, "Segments up."), intAttr("subdivisionsZ", 1, "Segments deep."),
-          keyableBoolAttr("baseAtOrigin", false, "Sit on the ground instead of centring.")},
+          keyableBoolAttr("baseAtOrigin", false, "Put the base on the ground instead of centring."), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeCube({f(n, "width"), f(n, "height"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsY"),
-                                   count(n, "subdivisionsZ"), b(n, "baseAtOrigin")});
+             return ordered(n, geo::makeCube({f(n, "width"), f(n, "height"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsY"),
+                                   count(n, "subdivisionsZ"), b(n, "baseAtOrigin")}), geo::PrimitiveKind::Cube, {count(n, "subdivisionsX"), count(n, "subdivisionsY"), count(n, "subdivisionsZ")});
          }},
         {"polySphere", "Sphere",
          {sizeAttr("radius", 5, 50, "cm."), intAttr("subdivisionsAxis", 20, "Segments around.", 3.0),
           intAttr("subdivisionsHeight", 20, "Segments pole to pole.", 2.0), keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."),
-          heightFraction()},
+          heightFraction(), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeSphere(
-                 {f(n, "radius"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight", 2), b(n, "baseAtOrigin"), frac(n)});
+             return ordered(n, geo::makeSphere(
+                 {f(n, "radius"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight", 2), b(n, "baseAtOrigin"), frac(n)}), geo::PrimitiveKind::Sphere, {count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight", 2), 0});
          },
          true},
         {"polyCylinder", "Cylinder",
          {sizeAttr("radius", 5, 50, "cm."), sizeAttr("height", 10, 100, "cm."), intAttr("subdivisionsAxis", 20, "Segments around.", 3.0),
           intAttr("subdivisionsHeight", 1, "Segments up."),
-          intAttr("subdivisionsCaps", 0, "Rings of quads around each cap's fill; 0 and 1 both leave just the fill.", 0.0), capTypeAttr(),
-          keyableBoolAttr("caps", true, "Close the ends; off leaves them open whatever capType says."), keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."),
-          sweepFraction(), cutCaps()},
+          intAttr("subdivisionsCaps", 0, "Rings of quads around each cap's fill. 0 and 1 both leave just the fill.", 0.0), capTypeAttr(),
+          keyableBoolAttr("caps", true, "Close the ends. When off, they are open whatever capType says."), keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."),
+          sweepFraction(), cutCaps(), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeCylinder({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
-                                       count(n, "subdivisionsCaps", 0), b(n, "caps"), b(n, "baseAtOrigin"), frac(n), b(n, "cutCaps"), capFill(n)});
+             return ordered(n, geo::makeCylinder({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
+                                       count(n, "subdivisionsCaps", 0), b(n, "caps"), b(n, "baseAtOrigin"), frac(n), b(n, "cutCaps"), capFill(n)}), geo::PrimitiveKind::Cylinder, {count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"), 0});
          }},
         {"polyCapsule", "Capsule",
-         {sizeAttr("radius", 2.5, 50, "cm."), sizeAttr("height", 10, 200, "End to end, caps included, cm."),
+         {sizeAttr("radius", 2.5, 50, "cm."), sizeAttr("height", 10, 200, "Full height, caps included, cm."),
           intAttr("subdivisionsAxis", 20, "Segments around.", 3.0), intAttr("subdivisionsHeight", 1, "Segments along the straight part."),
           intAttr("subdivisionsCaps", 6, "Rings on each rounded end."), keyableBoolAttr("baseAtOrigin", false, "Sit on the ground.")},
          [](const Node& n) {
@@ -179,19 +208,19 @@ std::vector<Primitive> primitives()
         {"polyCone", "Cone",
          {sizeAttr("radius", 5, 50, "cm."), sizeAttr("height", 10, 100, "cm."), intAttr("subdivisionsAxis", 20, "Segments around.", 3.0),
           intAttr("subdivisionsHeight", 1, "Segments up."),
-          intAttr("subdivisionsCap", 0, "Rings of quads around the base's fill; 0 and 1 both leave just the fill.", 0.0), capTypeAttr(),
+          intAttr("subdivisionsCap", 0, "Rings of quads around the base's fill. 0 and 1 both leave just the fill.", 0.0), capTypeAttr(),
           keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."), sweepFraction(), cutCaps(),
           keyableBoolAttr("capTip", false, "Cut the point off at tipRadius and fill it as capType, so quads leave no triangles at the tip."),
-          floatAttr("tipRadius", 0.05, "Radius of the capped tip, cm; small keeps it looking pointed.", 0.0)},
+          floatAttr("tipRadius", 0.05, "Radius of the capped tip, cm. A small radius looks pointed.", 0.0), mayaOrderAttr()},
          [](const Node& n) {
-             return geo::makeCone({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
+             return ordered(n, geo::makeCone({f(n, "radius"), f(n, "height"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"),
                                    count(n, "subdivisionsCap", 0), b(n, "baseAtOrigin"), frac(n), b(n, "cutCaps"), capFill(n), b(n, "capTip"),
-                                   f(n, "tipRadius")});
+                                   f(n, "tipRadius")}), geo::PrimitiveKind::Cone, {count(n, "subdivisionsAxis", 3), count(n, "subdivisionsHeight"), 0});
          }},
         {"polyPlane", "Plane",
          {sizeAttr("width", 10, 100, "Size along X, cm."), sizeAttr("depth", 10, 100, "Size along Z, cm."),
-          intAttr("subdivisionsX", 1, "Segments across."), intAttr("subdivisionsZ", 1, "Segments deep.")},
-         [](const Node& n) { return geo::makePlane({f(n, "width"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsZ")}); }},
+          intAttr("subdivisionsX", 1, "Segments across."), intAttr("subdivisionsZ", 1, "Segments deep."), mayaOrderAttr()},
+         [](const Node& n) { return ordered(n, geo::makePlane({f(n, "width"), f(n, "depth"), count(n, "subdivisionsX"), count(n, "subdivisionsZ")}), geo::PrimitiveKind::Plane, {count(n, "subdivisionsX"), 0, count(n, "subdivisionsZ")}); }},
         {"polyTorus", "Torus",
          {sizeAttr("radius", 3.5, 50, "Ring radius, cm."), sizeAttr("sectionRadius", 1.5, 20, "Tube radius, cm."),
           intAttr("subdivisionsAxis", 20, "Segments around the ring.", 3.0), intAttr("subdivisionsHeight", 20, "Segments around the tube.", 3.0),
@@ -202,7 +231,7 @@ std::vector<Primitive> primitives()
          }},
         {"polyDisc", "Disc",
          {sizeAttr("radius", 5, 50, "cm."), intAttr("subdivisionsAxis", 20, "Segments around.", 3.0),
-          intAttr("subdivisionsRings", 1, "Rings; 0 is one n-gon.", 0.0), sweepFraction(), discCapTypeAttr()},
+          intAttr("subdivisionsRings", 1, "Rings. 0 is one n-gon.", 0.0), sweepFraction(), discCapTypeAttr()},
          [](const Node& n) {
              return geo::makeDisc({f(n, "radius"), count(n, "subdivisionsAxis", 3), count(n, "subdivisionsRings", 0), frac(n), capFill(n)});
          }},
@@ -220,7 +249,7 @@ std::vector<Primitive> primitives()
          [](const Node& n) { return geo::makeQuadSphere({f(n, "radius"), count(n, "subdivisions"), frac(n)}); },
          true},
         {"polyIcoSphere", "IcoSphere",
-         {sizeAttr("radius", 5, 50, "cm."), intAttr("subdivisions", 3, "1 is an icosahedron; each level splits every triangle in four.", 1.0, 7.0),
+         {sizeAttr("radius", 5, 50, "cm."), intAttr("subdivisions", 3, "1 is an icosahedron. Each level splits every triangle in four.", 1.0, 7.0),
           keyableBoolAttr("baseAtOrigin", false, "Sit on the ground."), heightFraction()},
          [](const Node& n) { return geo::makeIcoSphere({f(n, "radius"), count(n, "subdivisions", 1), b(n, "baseAtOrigin"), frac(n)}); },
          true},
@@ -234,53 +263,26 @@ json vecToJson(const glm::dvec3& v) { return json::array({v.x, v.y, v.z}); }
 uint64_t gNextPointsToken = 1;
 std::pair<uint64_t, std::vector<glm::dvec3>> gStashedPoints;
 
-/**
- * Materials an OBJ's .mtl files define (Kd as base colour, map_Kd as its texture), made for the usemtl slot names the
- * faces carry, so an OBJ comes in coloured. A material of the same name already in the scene is kept as it is.
- */
-void importObjMaterials(const std::string& objPath, const std::vector<std::string>& mtllibs)
+struct ObjMaterial
 {
-    namespace fs = std::filesystem;
-    const fs::path dir = fs::path(objPath).parent_path();
+    std::string name;
+    std::optional<glm::dvec3> baseColor; // linear
+    std::string baseColorMap;
+};
+
+/** The materials an OBJ's .mtl files define: Kd as base colour, map_Kd as its texture. */
+std::vector<ObjMaterial> readObjMaterials(const std::filesystem::path& dir, const std::vector<std::string>& mtllibs, std::vector<std::string>& warnings)
+{
+    std::vector<ObjMaterial> out;
     for (const std::string& lib : mtllibs)
     {
         std::ifstream in(dir / lib);
         if (!in)
         {
-            log::write(LogLevel::Warning, "importObj: material library " + (dir / lib).generic_string() + " not found; faces keep plain slots");
+            warnings.push_back("material library " + (dir / lib).generic_string() + " not found, so faces keep plain slots");
             continue;
         }
-        std::string name, map;
-        std::optional<glm::dvec3> kd;
-        auto flush = [&] {
-            if (name.empty() || (!kd && map.empty()))
-                return;
-            try
-            {
-                ops::execute("materialInfo", {{"args", {name}}});
-                return;
-            }
-            catch (const std::exception&)
-            {
-            }
-            json call = {{"args", {name}}};
-            if (kd)
-            {
-                // mtl colours are display (sRGB) values; materials take linear ones.
-                const glm::dvec3 lin = glm::pow(glm::clamp(*kd, 0.0, 1.0), glm::dvec3(2.2));
-                call["baseColor"] = json::array({lin.x, lin.y, lin.z});
-            }
-            if (!map.empty())
-                call["baseColorMap"] = (dir / map).generic_string();
-            try
-            {
-                ops::execute("createMaterial", call);
-            }
-            catch (const std::exception& e)
-            {
-                log::write(LogLevel::Warning, "importObj: material " + name + ": " + e.what());
-            }
-        };
+        const size_t first = out.size();
         std::string line;
         while (std::getline(in, line))
         {
@@ -289,29 +291,84 @@ void importObjMaterials(const std::string& objPath, const std::vector<std::strin
             ss >> kw;
             if (kw == "newmtl")
             {
-                flush();
-                name.clear();
-                map.clear();
-                kd.reset();
-                ss >> name;
+                out.emplace_back();
+                ss >> out.back().name;
             }
+            else if (out.size() == first)
+                continue;
             else if (kw == "Kd")
             {
                 glm::dvec3 c(0.0);
+                // mtl colours are display (sRGB) values; materials take linear ones.
                 if (ss >> c.x >> c.y >> c.z)
-                    kd = c;
+                    out.back().baseColor = glm::pow(glm::clamp(c, 0.0, 1.0), glm::dvec3(2.2));
             }
             else if (kw == "map_Kd")
             {
+                std::string map;
                 std::getline(ss >> std::ws, map);
                 while (!map.empty() && (map.back() == '\r' || map.back() == ' '))
                     map.pop_back();
+                if (!map.empty())
+                    out.back().baseColorMap = (dir / map).generic_string();
             }
         }
-        flush();
+    }
+    std::erase_if(out, [](const ObjMaterial& m) { return m.name.empty() || (!m.baseColor && m.baseColorMap.empty()); });
+    return out;
+}
+
+/** Makes an OBJ's materials for the usemtl slots its faces carry. One already in the graph under that name is kept as it is. */
+void importObjMaterials(Graph& g, const std::filesystem::path& path, const std::vector<std::string>& mtllibs, std::vector<std::string>& warnings)
+{
+    for (const ObjMaterial& m : readObjMaterials(path.parent_path(), mtllibs, warnings))
+    {
+        if (materials::find(g, m.name))
+            continue;
+        if (!Graph::validName(m.name))
+        {
+            warnings.push_back("material " + m.name + ": invalid name");
+            continue;
+        }
+        const NodeId id = materials::create(g, m.name)->id();
+        if (m.baseColor)
+            g.setValue({id, material::kBaseColor, -1}, *m.baseColor);
+        if (!m.baseColorMap.empty())
+            g.setValue({id, material::kBaseColorMap, -1}, m.baseColorMap);
     }
 }
+
+std::vector<NodeId> addObjMeshes(Graph& g, geo::ObjReadResult& r)
+{
+    Graph::Batch batch(g);
+    std::vector<NodeId> ids;
+    for (geo::ObjObject& o : r.objects)
+    {
+        Node* n = g.createNode(*types::find("mesh"), Graph::validName(o.name) ? o.name : "Mesh", kNoNode, true);
+        g.setValue({n->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(o.mesh))));
+        ids.push_back(n->id());
+    }
+    return ids;
+}
 } // namespace
+
+namespace meshFiles
+{
+void readObj(Graph& g, const std::filesystem::path& path, std::vector<std::string>& warnings)
+{
+    LILA_ZONE();
+
+    const std::string file = paths::toUtf8(path);
+    geo::ObjReadResult r;
+    progress::runOnWorker([&] { r = geo::readObjFile(file); });
+    if (!r.ok())
+        throw std::runtime_error(r.error);
+    if (geoSidecar::find(file))
+        warnings.push_back("the georeference beside it isn't applied to a reference");
+    addObjMeshes(g, r);
+    importObjMaterials(g, path, r.mtllibs, warnings);
+}
+} // namespace meshFiles
 
 uint64_t stashPoints(std::vector<glm::dvec3> points)
 {
@@ -322,6 +379,15 @@ uint64_t stashPoints(std::vector<glm::dvec3> points)
 void MeshNode::compute(const EvalContext& ctx)
 {
     Transform::compute(ctx);
+    // A mesh still on disk stays there: outMesh reads it when something asks for it.
+    if (paging::forward(*this, kInMesh, kOutMesh, [](MeshPtr m) -> MeshPtr {
+            if (!m || !geo::hasFitSpacing(*m))
+                return m;
+            auto copy = std::make_shared<geo::Mesh>(*m);
+            geo::removeFitSpacing(*copy);
+            return copy;
+        }))
+        return;
     const MeshPtr& in = as<MeshPtr>(kInMesh);
     // A stack whose subdivision is off or gone hands on the spacing layers its first modifier added.
     if (in && geo::hasFitSpacing(*in))
@@ -351,6 +417,7 @@ NodeType MeshNode::makeType(const NodeType& base)
     t.icon = "cube";
     t.base = &base;
     t.dag = true;
+    t.shapeAfterTransform = true;
     t.ownAttrs = {
         {.name = "inMesh", .shortName = "i", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrStorable | AttrHidden,
          .doc = "Base mesh, or the output of a generator."},
@@ -360,7 +427,7 @@ NodeType MeshNode::makeType(const NodeType& base)
          .enumNames = {"off", "x", "y", "z", "radial"},
          .doc = "Mirror plane (object space) every component edit is applied across, or radial: every edit repeated round radialAxis."},
         {.name = "smoothPreview", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = AttrInput | AttrStorable,
-         .doc = "Display-only Catmull-Clark levels (the 3 key); exports stay unsmoothed.", .minValue = 0.0, .maxValue = 3.0},
+         .doc = "Display-only Catmull-Clark levels (the 3 key). Exports are unsmoothed.", .minValue = 0.0, .maxValue = 3.0},
         {.name = "retopoDrawReference", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden,
          .doc = "Retopo Draw's reference surface: connected from its outMesh when this mesh is being drawn over another.",
          .fileAlias = "quadDrawReference"},
@@ -373,7 +440,7 @@ NodeType MeshNode::makeType(const NodeType& base)
         {.name = "radialCount", .type = PlugType::Int, .defaultValue = int64_t(6), .flags = AttrInput | AttrStorable,
          .doc = "Radial symmetry: how many wedges repeat round the axis.", .minValue = 2.0, .maxValue = double(geo::kMaxRadialCount)},
         {.name = "radialAxis", .type = PlugType::Enum, .defaultValue = int64_t(1), .flags = AttrInput | AttrStorable,
-         .enumNames = {"x", "y", "z", "custom"}, .doc = "Radial symmetry's axis (object space); custom uses radialDirection."},
+         .enumNames = {"x", "y", "z", "custom"}, .doc = "Radial symmetry's axis (object space). Custom uses radialDirection."},
         vec3Attr("radialDirection", "rdd", glm::dvec3(0.0, 1.0, 0.0), "Radial symmetry's axis when radialAxis is custom, object space."),
         {.name = "radialMirror", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable,
          .doc = "Radial symmetry also mirrors each wedge across a plane through the axis (dihedral symmetry: rims, flowers)."},
@@ -610,15 +677,17 @@ void registerMeshCommands()
     for (const Primitive& p : primitives())
     {
         std::vector<FlagDef> flags = {
-            {"name", "n", T::String, nullptr, "Name of the mesh; made unique."},
+            {"name", "n", T::String, nullptr, "Name of the mesh, made unique."},
             {"position", "", T::Vec3, nullptr, "World position."},
             {"rotation", "", T::Vec3, nullptr, "Rotation in degrees."},
             {"normal", "", T::Vec3, nullptr,
-             "Turn the up axis to this direction, as for placing on a surface; a dome cut by fraction then sits on position by its open base."},
+             "Turn the up axis to this direction, as for placing on a surface. A dome cut by fraction then has its open base at position."},
             {"generator", "", T::Bool, true, "Keep the generator node so its parameters stay editable."},
         };
         for (const AttrDef& a : p.attrs)
-            if (a.type == PlugType::Enum)
+            if (a.flags & AttrHidden)
+                continue;
+            else if (a.type == PlugType::Enum)
                 flags.push_back({a.name, "", T::String, a.enumNames[std::get<int64_t>(a.defaultValue)], a.doc, a.enumNames});
             else
             {
@@ -627,7 +696,7 @@ void registerMeshCommands()
                 flags.back().softMin = a.softMin;
                 flags.back().softMax = a.softMax;
             }
-        flags.push_back({"upAxis", "", T::String, nullptr, "Direction the primitive's up points: x, y, z, -x, -y or -z; the scene up axis when left out.",
+        flags.push_back({"upAxis", "", T::String, nullptr, "Direction the primitive's up points: x, y, z, -x, -y or -z. Defaults to the scene up axis.",
                          kUpAxes});
         std::string type = p.type, display = p.display;
         ops::registerCommand({
@@ -677,6 +746,22 @@ void registerMeshCommands()
         ops::setAdjustable(type);
     }
 
+    ops::registerCommand({
+        .name = "meshPaging",
+        .doc = "Meshes left on disk when a scene opened (paging): how many there are, how many are read in, what those take, "
+               "and how many reads ran. drop lets go of every read-in mesh nothing else holds.",
+        .flags = {{"drop", "", T::Bool, false, "Drop every read-in mesh nothing else holds back to disk."}},
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            size_t dropped = 0;
+            if (a.get<bool>("drop", false))
+                dropped = paging::dropAll(Graph::current());
+            const paging::Stats s = paging::stats();
+            return {{"paged", s.paged},        {"resident", s.resident}, {"residentMB", double(s.residentBytes) / 1048576.0},
+                    {"syncReads", s.syncReads}, {"asyncReads", s.asyncReads}, {"pending", paging::pendingReads()},
+                    {"dropped", s.dropped},     {"droppedMB", double(dropped) / 1048576.0}, {"heldElsewhere", s.held}};
+        },
+    });
     ops::registerCommand({
         .name = "smoothPreview",
         .doc = "Display meshes subdivided without changing them (the 1/2/3 keys), including every mesh under a given group. level 0 is off.",
@@ -785,7 +870,7 @@ void registerMeshCommands()
             if (uint64_t token = uint64_t(a.get<int64_t>("buffer")); token != 0)
             {
                 if (token != gStashedPoints.first)
-                    throw CommandError("setMeshPoints: the buffer is gone; pass points= instead");
+                    throw CommandError("setMeshPoints: the buffer is gone. Pass points= instead");
                 pts = std::move(gStashedPoints.second);
                 gStashedPoints = {};
             }
@@ -803,7 +888,7 @@ void registerMeshCommands()
                 throw CommandError("setMeshPoints: " + objs.back() + " has no mesh");
             if (pts.size() != cur->numPoints())
                 throw CommandError(std::format("setMeshPoints: {} has {} points, got {}", objs.back(), cur->numPoints(), pts.size()));
-            auto edited = std::make_shared<geo::Mesh>(*cur);
+            auto edited = std::make_shared<geo::Mesh>(*cur, geo::Mesh::Share{});
             std::span<glm::dvec3> dst = edited->positions();
             if (edited->numPoints() == edited->pointCapacity())
                 tbb::parallel_for(tbb::blocked_range<size_t>(0, pts.size(), 1 << 16), [&](const tbb::blocked_range<size_t>& r) {
@@ -869,9 +954,9 @@ void registerMeshCommands()
 
     ops::registerCommand({
         .name = "importObj",
-        .doc = "Import an OBJ file; one mesh per object. Returns the new mesh names.\n\n"
+        .doc = "Import an OBJ file, one mesh per object. Returns the new mesh names.\n\n"
                "A georeferenced export (metadata.xml, _offset.xyz, .rcinfo or .prj beside it) sets the scene's georeference or is "
-               "moved into it; the log says which.",
+               "moved into it. The log says which of the two.",
         .positionalDoc = "path",
         .flags = {{"georeference", "", ArgType::Bool, true, "Place it by the georeference files beside it."}},
         .run = [](const Args& a) -> json {
@@ -895,17 +980,14 @@ void registerMeshCommands()
             }
             Graph& g = Graph::current();
             Graph::Batch batch(g);
+            const std::vector<NodeId> ids = addObjMeshes(g, r);
             json names = json::array();
-            std::vector<NodeId> ids;
-            for (geo::ObjObject& o : r.objects)
-            {
-                std::string wanted = Graph::validName(o.name) ? o.name : "Mesh";
-                Node* n = g.createNode(*types::find("mesh"), wanted, kNoNode, true);
-                g.setValue({n->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(o.mesh))));
-                names.push_back(n->path());
-                ids.push_back(n->id());
-            }
-            importObjMaterials(path, r.mtllibs);
+            for (NodeId id : ids)
+                names.push_back(g.node(id)->path());
+            std::vector<std::string> warnings;
+            importObjMaterials(g, paths::fromUtf8(path), r.mtllibs, warnings);
+            for (const std::string& w : warnings)
+                log::warn("importObj: {}", w);
             g.select(ids);
             return names;
         },

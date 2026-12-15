@@ -44,8 +44,8 @@ constexpr std::array<TileDef, 8> kModeTiles = {{
     {"Clip", "slice", "click a line across blocks to cut them along it; Tab picks the side kept"},
     {"Extend", "arrow-bar-up", "drag a block's face to move it in grid steps; Shift extrudes, Ctrl copies it as a new block"},
     {"Paint", "brush", "click or drag over faces to put the picked texture on them; Ctrl+click a face to take its texture"},
-    {"Align", "align-box-bottom-center", "click near a face edge to line the texture up with it; arrows pick the side, Shift+arrows fit"},
-    {"Entity", "map-pin", "place a player start, light, trigger or any class from the entity definitions; volumes are drawn like blocks"},
+    {"Align", "align-box-bottom-center", "click near a face edge to line the texture up with it. Arrows pick the side, Shift+arrows fit"},
+    {"Entity", "map-pin", "place a player start, light, trigger or any class from the entity definitions. Volumes are drawn like blocks"},
     {"Prefab", "packages", "click to place the prefab picked in the Prefabs panel, stood on the surface; Tab turns it"},
 }};
 
@@ -121,7 +121,7 @@ public:
         connect(mThickness, &QDoubleSpinBox::valueChanged, this, [](double x) { settings().options.thickness = x, saveSettings(); });
         mShapeForm->addRow("Frame", mThickness);
         mCorners = new QCheckBox("Corners on Radius", mShapeBox);
-        mCorners->setToolTip("Corners on Radius: the cylinder's corners touch the drawn footprint; off, its side centres do");
+        mCorners->setToolTip("Corners on Radius: the cylinder's corners touch the drawn footprint. When off, its side centres do");
         connect(mCorners, &QCheckBox::clicked, this, [](bool on) { settings().options.radiusToCorners = on, saveSettings(); });
         mShapeForm->addRow("", mCorners);
         mCaps = new QCheckBox("Caps", mShapeBox);
@@ -170,7 +170,7 @@ public:
         auto* viewBox = new QWidget(this);
         mCamera = new controls::Segmented(viewBox);
         mCamera->add("Orbit", {}, "Orbit: Alt with the mouse moves the view, as everywhere in Lila", 0);
-        mCamera->add("Drone", {}, "Drone: the view flies while the tool is on. Right drag with WASD, E and Q flies; the left button and keys still build", 1);
+        mCamera->add("Drone", {}, "Drone: the view flies while the tool is on. Right drag with WASD, E and Q flies. The left button and keys still build", 1);
         connect(mCamera, &controls::Segmented::picked, this, [](int id) {
             settings().droneCamera = id == 1;
             saveSettings();
@@ -341,7 +341,7 @@ void registerUi(ext::Context& ctx)
     actions::add(ctx, {.id = "blockwork.hollow",
                        .label = "Hollow",
                        .category = "Blockwork",
-                       .doc = "Turn the selected blocks into walls around their volume; selected faces are left open.",
+                       .doc = "Turn the selected blocks into walls around their volume. Selected faces are left open.",
                        .python = "blockworkHollow('block1', thickness=16)",
                        .command = "blockworkHollow",
                        .call = json::object(),
@@ -350,7 +350,7 @@ void registerUi(ext::Context& ctx)
     actions::add(ctx, {.id = "blockwork.join",
                        .label = "Join Blocks",
                        .category = "Blockwork",
-                       .doc = "Merge the selected blocks into the first, removing faces where they meet; one block joins whatever touches it.",
+                       .doc = "Merge the selected blocks into the first, removing faces where they meet. With one block selected, it joins whatever touches it.",
                        .python = "blockworkJoin(['room1', 'corridor1'])",
                        .command = "blockworkJoin",
                        .call = json::object(),
@@ -368,7 +368,7 @@ void registerUi(ext::Context& ctx)
     actions::add(ctx, {.id = "blockwork.bevel",
                        .label = "Bevel Blocks",
                        .category = "Blockwork",
-                       .doc = "Round the selected blocks' exposed edges, live; edges where blocks touch stay square so no groove opens.",
+                       .doc = "Round the selected blocks' exposed edges, live. Edges where blocks touch stay square so no groove opens.",
                        .python = "blockworkBevel(width=2)",
                        .command = "blockworkBevel",
                        .call = json::object(),

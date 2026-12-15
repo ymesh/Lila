@@ -264,9 +264,9 @@ void pointDeformNode()
         .type = "PointDeform",
         .label = "Point Deform",
         .category = "Deform",
-        .doc = "Makes geometry follow a proxy: each point captures the proxy's rest points within the capture radius (up to Max "
+        .doc = "Makes geometry follow a proxy. Each point captures the proxy's rest points within the capture radius (up to Max "
                "Points, weighted by distance) and moves as they move in the deformed proxy. Rigid also turns it with its neighbourhood. "
-               "Rest and Deformed need the same points in the same order; points with no rest point in reach stay put.",
+               "Rest and Deformed need the same points in the same order. Points with no rest point in reach don't move.",
         .props = {prop("mode", {"rigid", "translate"}, "rigid")},
         .sockets = {.inputs = {geoIn(), geoIn("rest"), geoIn("deformed"), bounded(in("radius", T::Float, 50.0, "Capture radius, cm."), 0.001),
                                bounded(in("maxPoints", T::Int, 8), 1, 256)},
@@ -380,11 +380,11 @@ void attributeTransferNode()
         .category = "Attribute",
         .doc = "Copies named attributes from the source onto the geometry by distance, on points or faces. Each element blends its "
                "Count nearest source elements (inverse distance squared) and mixes the result with its own value by Blend. Within "
-               "Max Distance less Falloff the transfer is full; it fades to none at Max Distance (0 reaches everywhere). Integer "
+               "Max Distance less Falloff the transfer is full, and it fades to none at Max Distance (0 reaches everywhere). Integer "
                "and boolean attributes take the nearest value.",
         .props = {prop("domain", {"point", "face"}, "point")},
         .sockets = {.inputs = {geoIn(), geoIn("source"), in("attributes", T::String, "color", "Names, separated by commas or spaces."),
-                               bounded(in("maxDistance", T::Float, 0.0, "cm; 0 is unlimited."), 0.0), bounded(in("falloff", T::Float, 0.0, "cm."), 0.0),
+                               bounded(in("maxDistance", T::Float, 0.0, "cm. 0 is unlimited."), 0.0), bounded(in("falloff", T::Float, 0.0, "cm."), 0.0),
                                bounded(in("count", T::Int, 4), 1, 64), bounded(in("blend", T::Float, 1.0), 0.0, 1.0)},
                     .outputs = {geoOut()}},
         .exec =
@@ -674,7 +674,7 @@ void flowmapNode()
         .type = "Flowmap",
         .label = "Flowmap",
         .category = "Attribute",
-        .doc = "Writes a flow direction over the mesh for flowmap shaders (water, lava, moss growth), laid in the surface: from the "
+        .doc = "Writes a flow direction over the mesh for flowmap shaders (water, lava, moss growth). It follows the surface, from the "
                "Direction field, downhill (slope), or along the nearest guide curve within Radius (blending into Direction beyond). "
                "It is stored per corner as a 2D vector in the UV map's space under Name, and with Color also as vertex colour "
                "(0.5 is still, red along U, green along V), as Unreal flowmap materials read it. Flip V suits textures that count V down.",

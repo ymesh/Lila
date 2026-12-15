@@ -232,7 +232,7 @@ PlugValue bevelRun(const Node& n, std::vector<std::string>& warnings)
         transform(s, toMesh);
     BevelPlusOptions o = bevelPlusOptionsOf(n);
     if (o.front.profile == BevelProfile::Custom && o.front.custom.size() < 2)
-        warnings.push_back("custom profile: connect a profile curve or set customProfile; straight is used");
+        warnings.push_back("custom profile: connect a profile curve or set customProfile. Until then straight is used");
     BevelPlusResult r = bevelPlus(in, o);
     append(warnings, r.warnings);
     return meshValue(std::move(r.mesh));
@@ -311,7 +311,7 @@ void registerTypesHere()
     for (AttrDef a : {eAttr("operation", kOps, 0,
                             "union joins every input, subtract cuts the others out of the first, intersect keeps what all share, xor what "
                             "an odd number cover."),
-                      vAttr("normal", D3(0.0), "Plane normal; zero fits the plane to the curves."),
+                      vAttr("normal", D3(0.0), "Plane normal. Zero fits the plane to the curves."),
                       fAttr("tolerance", 0.002, "Where the cuts fall: chord error of the clip, cm. The pieces are cut from the input curves.", 1e-5),
                       curveOut()})
         bo.push_back(a);
@@ -319,20 +319,20 @@ void registerTypesHere()
                    booleanRun);
 
     std::vector<AttrDef> ro = curveInputs("Closed curves bounding the region (holes even-odd), world space.");
-    for (AttrDef a : {fAttr("distance", 1.0, "cm; positive grows the region, negative insets it."),
+    for (AttrDef a : {fAttr("distance", 1.0, "In cm. Positive grows the region, negative insets it."),
                       eAttr("join", kJoins, 0, "Corners on the outside: round, miter or square."),
                       fAttr("miterLimit", 4.0, "Longest miter, in distances.", 1.0),
-                      vAttr("normal", D3(0.0), "Plane normal; zero fits the plane to the curves."),
+                      vAttr("normal", D3(0.0), "Plane normal. Zero fits the plane to the curves."),
                       fAttr("tolerance", 0.01, "Fitting tolerance for curved results, cm.", 1e-5), curveOut()})
         ro.push_back(a);
     registerPlanar("offsetRegion", "ripple", "Offsets the region closed curves bound: loops that run into each other merge, holes shrink as it grows.", ro,
                    offsetRegionRun);
 
-    std::vector<AttrDef> bp = curveInputs("Closed planar curves; loops inside others are holes. World space.");
+    std::vector<AttrDef> bp = curveInputs("Closed planar curves. Loops inside others are holes. World space.");
     bp.push_back(dataIn("profileCurve", "A curve drawn in the front view as the custom bevel profile: x inset, y rise.", false));
     bp.push_back({.name = "meshMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrStorable | AttrHidden,
-                  .doc = "The mesh's world matrix when it was made; the curves are read relative to it, so the mesh sits on their transform."});
-    for (AttrDef a : {fAttr("extrudeDepth", 2.0, "Length of the straight sides along the normal, cm; negative extrudes the other way.", ext),
+                  .doc = "The mesh's world matrix when it was made. The curves are read relative to it, so the mesh is at their transform."});
+    for (AttrDef a : {fAttr("extrudeDepth", 2.0, "Length of the straight sides along the normal, cm. Negative extrudes the other way.", ext),
                       iAttr("extrudeDivisions", 1, "Rows of faces along the sides.", ext, 1),
                       bAttr("frontBevel", true, "Bevel the front.", fb),
                       fAttr("frontWidth", 0.3, "How far in from the outline the front bevel reaches, cm.", fb, 0.0),
@@ -347,24 +347,24 @@ void registerTypesHere()
                       sAttrDefault("customProfile", "", "Custom profile points \"inset:rise ...\" from the side to the cap, e.g. \"0:0 0.2:0.7 1:1\".", fb),
                       bAttr("frontCap", true, "Close the front.", cap),
                       bAttr("backCap", true, "Close the back.", cap),
-                      fAttr("capSpacing", 0.0, "Quad size on the caps and longest side edge, cm; 0 picks it from the outline.", cap, 0.0),
-                      bAttr("capQuads", true, "Caps as quads where they fit; off leaves triangles.", cap),
+                      fAttr("capSpacing", 0.0, "Quad size on the caps and longest side edge, cm. 0 picks it from the outline.", cap, 0.0),
+                      bAttr("capQuads", true, "Caps as quads where they fit. When off, they are triangles.", cap),
                       fAttr("smoothingAngle", 30.0, "Edges where faces meet sharper than this (degrees) are hard.", outp, 0.0, 180.0),
-                      fAttr("uvScale", 0.0, "cm per UV unit; 0 fits the caps into 0..1 with the sides to match.", outp, 0.0),
-                      vAttr("normal", D3(0.0), "Extrusion direction; zero fits the plane to the curves (facing up or out).", outp),
+                      fAttr("uvScale", 0.0, "cm per UV unit. 0 fits the caps into 0..1 with the sides to match.", outp, 0.0),
+                      vAttr("normal", D3(0.0), "Extrusion direction. Zero fits the plane to the curves (facing up or out).", outp),
                       fAttr("tolerance", 0.01, "Largest gap between the curves and the outline, cm.", tess, 1e-5),
                       fAttr("maxAngle", 8.0, "Largest turn between outline segments, degrees.", tess, 0.5, 45.0), meshOut()})
         bp.push_back(a);
     const std::string rf = "Roof";
     std::vector<AttrDef> ro2 = curveInputs("Closed footprint curves (inner loops are courtyards), world space.");
     for (AttrDef a : {fAttr("pitch", 30.0, "Slope of the roof planes, degrees.", rf, 1.0, 89.0),
-                      fAttr("height", 0.0, "Ridge height above the footprint, cm; 0 uses the pitch.", rf, 0.0),
+                      fAttr("height", 0.0, "Ridge height above the footprint, cm. 0 uses the pitch.", rf, 0.0),
                       fAttr("overhang", 0.0, "How far the eaves reach past the footprint, cm.", rf, 0.0),
                       sAttrDefault("gableEdges", "", "Footprint edges that end in a gable, e.g. \"0 2\" (edge i runs from point i to i + 1).", rf),
                       bAttr("gableEnds", false, "Gable every end: each edge between two convex corners shorter than both neighbours.", rf),
-                      fAttr("thickness", 0.0, "Roof slab thickness, cm; 0 is a single surface.", rf, 0.0),
+                      fAttr("thickness", 0.0, "Roof slab thickness, cm. 0 is a single surface.", rf, 0.0),
                       fAttr("uvScale", 100.0, "cm per UV unit along the roof planes.", outp, 1e-3),
-                      vAttr("normal", D3(0.0), "Up for the roof; zero fits the plane to the footprint.", outp),
+                      vAttr("normal", D3(0.0), "Up for the roof. Zero fits the plane to the footprint.", outp),
                       fAttr("tolerance", 0.01, "Tessellation of curved footprints, cm.", tess, 1e-5), meshOut()})
         ro2.push_back(a);
     registerPlanar("roof", "building-cottage", "A roof over closed footprint curves from the straight skeleton: hips, valleys and ridges at one pitch, gables where asked.",
@@ -372,7 +372,7 @@ void registerTypesHere()
 
     std::vector<AttrDef> in2 = curveInputs("Closed curves bounding the region (holes by containment), world space.");
     for (AttrDef a : {fAttr("distance", 1.0, "How far in, cm.", 0.0), iAttr("steps", 1, "Evenly spaced insets out to the distance.", 1),
-                      vAttr("normal", D3(0.0), "Plane normal; zero fits the plane to the curves."),
+                      vAttr("normal", D3(0.0), "Plane normal. Zero fits the plane to the curves."),
                       fAttr("tolerance", 0.01, "Tessellation of curved input, cm.", 1e-5), curveOut()})
         in2.push_back(a);
     registerPlanar("insetCurve", "border-inner",
@@ -380,27 +380,27 @@ void registerTypesHere()
                    insetRun);
 
     std::vector<AttrDef> cl = curveInputs("Closed curves bounding the region (holes by containment), world space.");
-    for (AttrDef a : {vAttr("normal", D3(0.0), "Plane normal; zero fits the plane to the curves."),
+    for (AttrDef a : {vAttr("normal", D3(0.0), "Plane normal. Zero fits the plane to the curves."),
                       fAttr("tolerance", 0.01, "Tessellation of curved input, cm.", 1e-5), curveOut()})
         cl.push_back(a);
     registerPlanar("curveCenterLine", "line", "Centre lines of the region closed curves bound: the straight skeleton's inner arcs.", cl, centerRun);
 
     const std::string txt = "Text", lay = "Layout", sty = "Style";
     registerPlanar("curveText", "typography", "Text as closed Bezier curves, the glyph outlines of a TrueType or OpenType font, live.",
-                   {sAttrDefault("text", "Lila", "The text; new lines start new lines.", txt, AttrMultiline),
+                   {sAttrDefault("text", "Lila", "The text. New lines start new lines.", txt, AttrMultiline),
                     sAttrDefault("font", "Inter", "A font file, or a family and style (\"Inter\", \"Inter SemiBold\", \"Arial Bold\") among the bundled and installed fonts.",
                           txt, AttrFile | AttrFont),
                     fAttr("size", 10.0, "Em size, cm.", txt, 0.0),
                     eAttr("alignment", {"left", "center", "right", "justify"}, 0,
                           "Where lines sit against x = 0. Justify stretches wrapped lines to the wrap width (or the widest line).", lay),
-                    eAttr("anchor", {"baseline", "top", "middle", "bottom"}, 0, "Which part of the block sits on y = 0: the first baseline, the top, the middle or the bottom.", lay),
-                    fAttr("wrapWidth", 0.0, "Lines break between words to fit this width, cm; 0 breaks only at new lines.", lay, 0.0),
+                    eAttr("anchor", {"baseline", "top", "middle", "bottom"}, 0, "Which part of the block is at y = 0: the first baseline, the top, the middle or the bottom.", lay),
+                    fAttr("wrapWidth", 0.0, "Lines break between words to fit this width, cm. 0 breaks only at new lines.", lay, 0.0),
                     fAttr("letterSpacing", 0.0, "Extra space after each character, cm.", lay),
                     fAttr("wordSpacing", 0.0, "Extra space after each space, cm.", lay),
                     fAttr("lineSpacing", 1.0, "Baseline to baseline, in the font's line heights.", lay),
                     eAttr("textCase", {"as typed", "upper", "lower", "title"}, 0, "Changes the letters' case without editing the text.", sty),
                     fAttr("width", 1.0, "Horizontal scale of the glyphs: below 1 condenses, above 1 widens.", sty, 0.01),
-                    fAttr("slant", 0.0, "Oblique slant, degrees; positive leans right. For fonts without an italic.", sty, -60.0, 60.0),
+                    fAttr("slant", 0.0, "Oblique slant, degrees. Positive leans right. For fonts without an italic.", sty, -60.0, 60.0),
                     fAttr("weight", 0.0, "Grows each letter's outline by this much, cm (negative thins it). For fonts without a bolder weight.", sty),
                     bAttr("underline", false, "A bar under each line, joined to the letters it touches.", sty),
                     bAttr("strikethrough", false, "A bar through each line, joined to the letters.", sty),
@@ -540,9 +540,9 @@ void registerSkeletonCommands()
 {
     ops::registerCommand({
         .name = "roof",
-        .doc = "Build a roof over closed footprint curves with live history (Houdini's straight skeleton roof): a plane per footprint "
-               "edge at the pitch (or reaching the given ridge height), hips and valleys between them, ridges where they meet, "
-               "gables on the edges asked for, an overhang and a slab thickness. Returns [mesh, roof].",
+        .doc = "Build a roof over closed footprint curves with live history (Houdini's straight skeleton roof). It makes a plane per "
+               "footprint edge at the pitch (or reaching the given ridge height). There are hips and valleys between them and ridges "
+               "where they meet. It can have gables on chosen edges, an overhang and a slab thickness. Returns [mesh, roof].",
         .positionalDoc = "footprints",
         .flags = withFlags(attrFlagsWithDefaults("roof"), {chFlag(), {"name", "n", T::String, nullptr, "Mesh name; made unique."}}),
         .run = [](const Args& a) -> json {
@@ -566,7 +566,7 @@ void registerSkeletonCommands()
                "parts narrower than twice the distance vanish and loops pinched apart come out as separate curves. steps gives "
                "several evenly spaced insets. Returns [curve, insetCurve].",
         .positionalDoc = "curves",
-        .flags = withFlags(attrFlagsWithDefaults("insetCurve"), {chFlag(), {"name", "n", T::String, nullptr, "Name of the result curve; made unique."}}),
+        .flags = withFlags(attrFlagsWithDefaults("insetCurve"), {chFlag(), {"name", "n", T::String, nullptr, "Name of the result curve, made unique."}}),
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             return curveResult(g, "insetCurve", a, curvesArg(g, a, "insetCurve"), "Inset");
@@ -580,7 +580,7 @@ void registerSkeletonCommands()
         .doc = "Centre lines (the medial axis of the straight skeleton) of the region closed planar curves bound, as poly curves "
                "with live history. Returns [curve, curveCenterLine].",
         .positionalDoc = "curves",
-        .flags = withFlags(attrFlagsWithDefaults("curveCenterLine"), {chFlag(), {"name", "n", T::String, nullptr, "Name of the result curve; made unique."}}),
+        .flags = withFlags(attrFlagsWithDefaults("curveCenterLine"), {chFlag(), {"name", "n", T::String, nullptr, "Name of the result curve, made unique."}}),
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             return curveResult(g, "curveCenterLine", a, curvesArg(g, a, "curveCenterLine"), "CenterLine");
@@ -593,12 +593,12 @@ void registerInsetRegionCommand()
 {
     ops::registerCommand({
         .name = "polyInsetRegion",
-        .doc = "Inset each flat, connected region of the selected faces as one, along the straight skeleton: the band follows the "
-               "region's outline and holes with mitred corners, closes in a ridge where the inset meets itself, and parts it pinches "
+        .doc = "Inset each flat, connected region of the selected faces as one, along the straight skeleton. The band follows the "
+               "region's outline and holes with mitred corners and closes in a ridge where the inset meets itself. Parts it pinches "
                "off become separate faces. The region's faces are replaced by the band and one inner face per part (quad-filled "
                "around holes), which end up selected. UVs carry on from the region. Returns the meshes changed.",
         .flags = {{"distance", "d", T::Float, 1.0, "Inward distance, cm.", {}, {}, 0.0},
-                  {"depth", "", T::Float, 0.0, "Push of the inner faces along the normal, cm; the band ramps to it."},
+                  {"depth", "", T::Float, 0.0, "Push of the inner faces along the normal, cm. The band ramps to it."},
                   {"planarAngle", "", T::Float, 1.0, "Degrees a region's faces may bend and still count as flat.", {}, {}, 0.0, 180.0}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -649,15 +649,15 @@ void registerSvgCommands()
 {
     ops::registerCommand({
         .name = "importSvg",
-        .doc = "Import an SVG file as Bezier curves (paths, rect, circle, ellipse, line, polyline, polygon, with transforms, groups "
-               "and the viewBox) on a plane at a scale. One curve per shape under a group named after the file, or all in one "
-               "curve. Returns the curve names.",
+        .doc = "Import an SVG file as Bezier curves on a plane at a scale. It reads paths, rect, circle, ellipse, line, polyline and "
+               "polygon. Transforms, groups and the viewBox are applied. Makes one curve per shape under a group "
+               "named after the file, or all in one curve. Returns the curve names.",
         .positionalDoc = "path",
         .flags = {{"scale", "s", T::Float, 0.1, "cm per SVG unit (px).", {}, {}, 1e-6},
                   {"plane", "", T::String, "xy", "Plane the drawing lies on: xy (front), xz (ground) or yz (side).", {"xy", "xz", "yz"}},
-                  {"center", "", T::Bool, true, "Centre the drawing on the origin; off puts its top left corner there."},
+                  {"center", "", T::Bool, true, "Centre the drawing on the origin. When off, its top left corner goes there."},
                   {"merge", "", T::Bool, false, "One curve for the whole drawing instead of one per shape."},
-                  {"name", "n", T::String, nullptr, "Name of the group (or the merged curve); the file name by default."}},
+                  {"name", "n", T::String, nullptr, "Name of the group (or the merged curve). Default: the file name."}},
         .run = [](const Args& a) -> json {
             if (a.positional.empty())
                 throw CommandError("importSvg: path required");
@@ -797,7 +797,7 @@ void registerCommandsHere()
         .positionalDoc = "target tools...",
         .flags = withFlags(attrFlagsWithDefaults("curveBoolean"), {chFlag(),
                                                        {"hideInputs", "", T::Bool, false, "Hide the input curves (they still drive the result)."},
-                                                       {"name", "n", T::String, nullptr, "Name of the result curve; made unique."}}),
+                                                       {"name", "n", T::String, nullptr, "Name of the result curve, made unique."}}),
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             std::vector<Node*> curves = curvesArg(g, a, "curveBoolean");
@@ -814,7 +814,7 @@ void registerCommandsHere()
         .doc = "Offset the region closed planar curves bound (holes even-odd) into new curves with live history: loops that run "
                "into each other merge, parts that vanish drop, holes shrink as the outline grows. Returns [curve, offsetRegion].",
         .positionalDoc = "curves",
-        .flags = withFlags(attrFlagsWithDefaults("offsetRegion"), {chFlag(), {"name", "n", T::String, nullptr, "Name of the result curve; made unique."}}),
+        .flags = withFlags(attrFlagsWithDefaults("offsetRegion"), {chFlag(), {"name", "n", T::String, nullptr, "Name of the result curve, made unique."}}),
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             return curveResult(g, "offsetRegion", a, curvesArg(g, a, "offsetRegion"), "Offset");
@@ -825,10 +825,10 @@ void registerCommandsHere()
 
     ops::registerCommand({
         .name = "bevelPlus",
-        .doc = "Bevel Plus (Maya's): closed planar curves into a solid mesh with live history. Loops inside others are holes; "
-               "front and back bevels follow a profile (straight, convex, concave, step or a custom curve) and mitre along the "
-               "straight skeleton, meeting in a ridge where the shape is thinner than the bevel. Quad caps, hard edges by angle, "
-               "UVs (caps planar, sides along the outline). Returns [mesh, bevelPlus].",
+        .doc = "Turn closed planar curves into a solid mesh with live history (Maya's Bevel Plus). Loops inside others are holes. The "
+               "front and back bevels follow a profile (straight, convex, concave, step or a custom curve). They mitre along the "
+               "straight skeleton and meet in a ridge where the shape is thinner than the bevel. The mesh has quad caps, hard edges "
+               "by angle, and UVs (caps planar, sides along the outline). Returns [mesh, bevelPlus].",
         .positionalDoc = "curves",
         .flags = withFlags(attrFlagsWithDefaults("bevelPlus"), {nodeFlag({"profileCurve", "pc", T::String, nullptr, "Curve to use as the custom profile (sets both profiles to custom)."}, "curve"),
                                                    chFlag(),
@@ -860,9 +860,9 @@ void registerCommandsHere()
 
     ops::registerCommand({
         .name = "textMesh",
-        .doc = "Make text as a solid mesh in one step: a curveText node feeding a bevelPlus, both live, so the text, font, layout, "
-               "depth and bevels stay editable. Given or with text curves selected, bevels those instead (the text settings are "
-               "left as they are), the mesh on their transform. Takes every textCurves and bevelPlus setting. "
+        .doc = "Make text as a solid mesh in one step. A curveText node feeds a bevelPlus and both are live. You can still edit the "
+               "text, font, layout, depth and bevels afterwards. If text curves are given or selected, it bevels those instead (the text "
+               "settings don't change) and the mesh goes on their transform. Takes every textCurves and bevelPlus setting. "
                "Returns [mesh, curveText, bevelPlus].",
         .positionalDoc = "textCurves",
         .flags = withFlags(textMeshDefaults(withFlags(attrFlagsWithDefaults("curveText"), attrFlagsWithDefaults("bevelPlus"))),

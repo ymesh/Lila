@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "ui/DockSidebar.h"
+#include "ui/LayoutsUi.h"
 #include "ui/Panels.h"
 
 #include <QApplication>
@@ -656,6 +657,40 @@ TEST_CASE("showing collapsed docks directly and then restoring a state never tou
     for (QWidget* c : w.win.findChildren<QWidget*>())
         if (c->inherits("QToolButton") && c->toolTip().startsWith("Expand "))
             CHECK(c->parentWidget()->isVisible());
+}
+
+TEST_CASE("a second layout restored while a window that opened maximized is still settling")
+{
+    auto fill = [](Window& w, Qt::DockWidgetArea right) {
+        w.add("left", Qt::LeftDockWidgetArea);
+        w.add("right", right);
+        w.add("bottom", Qt::BottomDockWidgetArea);
+    };
+    auto saved = [&](Qt::DockWidgetArea right) {
+        Window big;
+        fill(big, right);
+        big.win.resize(1600, 1000);
+        settle();
+        big.win.resizeDocks({big.docks["left"], big.docks["bottom"]}, {600, 500}, Qt::Horizontal);
+        settle();
+        return big.win.saveState();
+    };
+    const QByteArray first = saved(Qt::RightDockWidgetArea);
+    const QByteArray second = saved(Qt::LeftDockWidgetArea);
+
+    // Too small for the first state, so Qt holds on to it until the window has its maximized size.
+    Window w(false);
+    fill(w, Qt::RightDockWidgetArea);
+    w.win.resize(300, 200);
+    w.win.setWindowState(Qt::WindowMaximized);
+    REQUIRE(restoreDockState(&w.win, first));
+    w.win.show();
+    for (int i = 0; i < 20; ++i)
+        REQUIRE(restoreDockState(&w.win, i % 2 ? first : second));
+    REQUIRE(restoreDockState(&w.win, second));
+    settle();
+    CHECK(w.win.dockWidgetArea(w.docks["right"]) == Qt::LeftDockWidgetArea);
+    CHECK(w.docks["right"]->isVisible());
 }
 
 TEST_CASE("revealing a floating dock that was never sized centres it at a usable size")

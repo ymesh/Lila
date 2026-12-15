@@ -94,7 +94,7 @@ void registerProfileCommands()
     ops::registerCommand({
         .name = "texProfileGraph",
         .doc = "Time a texture set's passes on the CPU at a square size: {nodes: {node: ms}, passes: [{node, ms}], total, backend, size}. "
-               "nodes sums the passes by the node of the graph given (\"Set\" or \"Set/Group\") they run through; a pass fusing "
+               "In nodes, passes are summed by the node of the graph given (\"Set\" or \"Set/Group\") they run through. A pass fusing "
                "several nodes counts toward the one whose output it computes. Compile time is left out.",
         .positionalDoc = "graph",
         .flags = {{"size", "", T::Int, 256, "Width and height to evaluate at."}},

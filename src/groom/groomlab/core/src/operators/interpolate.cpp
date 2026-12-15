@@ -1082,30 +1082,30 @@ public:
                 .soft(1, 8)
                 .adv(),
             ParamSpec{"guideWeight", 1.0, "How strongly each guide pulls the strands around it against its neighbours, "
-                                          "read at its root, 0 or more (mappable: paint where guides pull more or less; "
-                                          "a number alone changes nothing, every guide weighed alike: paint it, Groom "
-                                          "Tools > Paint > + New Map > Guide weight). 0: a guide that shapes only strands "
-                                          "no other guide reaches (2 neighbors or more)"}
+                                          "read at its root, 0 or more (mappable, per guide). A number alone weighs every "
+                                          "guide alike, so paint where guides pull more or less (Groom Tools > Paint > "
+                                          "+ New Map > Guide weight). At 0 a guide shapes only strands no other guide "
+                                          "reaches (2 neighbors or more)"}
                 .atLeast(0)
                 .soft(0, 1)
                 .when("neighbors", {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}),
-            ParamSpec{"blend", std::string("directions"), "How the guides' shapes combine: offsets: their points averaged (guides "
-                                                       "pointing different ways pull the strand in, preserveLength scales it "
-                                                       "back); directions: each segment along their segments' average way, "
-                                                       "at their average length (no pulling in; a strand between two parted "
-                                                       "guides keeps their length)", "", {"offsets", "directions"}}
+            ParamSpec{"blend", std::string("directions"), "How the guides' shapes combine. offsets averages their points (guides "
+                                                       "pointing different ways pull the strand in, and preserveLength scales "
+                                                       "it back). With directions, each segment goes along their segments' "
+                                                       "average way, at their average length. It doesn't pull strands in, so a "
+                                                       "strand between two parted guides keeps their length", "", {"offsets", "directions"}}
                 .when("take", {"shape"})
                 .formerDefault(2, std::string("offsets")),
             ParamSpec{"preserveLength", true, "Scale each blended strand to its guides' blended length (blending guides that "
-                                              "point different ways would shorten it; take shape; blend directions "
-                                              "keeps it already)"}
+                                              "point different ways would shorten it). For take shape. Blend directions "
+                                              "keeps it already"}
                 .adv()
                 .when("blend", {"offsets"}),
-            ParamSpec{"keepClearance", true, "Keep strands out of the skin: where the skin under a strand bulges more "
+            ParamSpec{"keepClearance", true, "Keep strands out of the skin. Where the skin under a strand bulges more "
                                              "than under its guides (an ear, a cheek, the neck), the part that would "
-                                             "sink in is lifted just onto the skin, its length kept, and past the bulge "
+                                             "sink in is lifted just onto the skin and keeps its length. Past the bulge "
                                              "the strand eases back to its groomed path, so hair drapes over an ear "
-                                             "instead of standing off it (take shape; needs the scalp input)"}
+                                             "instead of standing off it (take shape, needs the scalp input)"}
                 .when("take", {"shape"}),
             ParamSpec{"respectParts", true, "Never blend guides from the other side of a part"}.adv(),
             ParamSpec{"followSurface", true, "Measure how far guides reach along the scalp (the scalp input), not in a "
@@ -1121,8 +1121,8 @@ public:
             ParamSpec{"falloff", Ramp::linear(1.0f, 0.0f), "With limitDistance above 0: the guides' influence over it, at "
                                                            "the guide to limitDistance away"}
                 .in("Limit"),
-            ParamSpec{"take", std::string("shape"), "shape: the guides' shape and length; length: each strand keeps its own "
-                                                    "shape and takes the guides' length", "", {"shape", "length"}}
+            ParamSpec{"take", std::string("shape"), "shape takes the guides' shape and length. With length, each strand keeps "
+                                                    "its own shape and takes the guides' length", "", {"shape", "length"}}
                 .adv(),
             ParamSpec{"influenceChannel", std::string("guideInfluence"), "With limitDistance above 0: per-strand channel "
                                                                        "receiving the guides' influence, 0-1 (empty: none)"}
@@ -1130,10 +1130,10 @@ public:
                 .adv()
                 .writesChannel(),
             ParamSpec{"regionMap", std::string(),
-                      "Regions painted on the scalp in colors (empty: none): a strand blends only the guides rooted in "
+                      "Regions painted on the scalp in colors (empty for none). A strand blends only the guides rooted in "
                       "its own region, with a hard edge between regions, like a part. Each color guides are rooted on "
-                      "is a region (soft paint between two joins the nearer); a strand in a color no guide is rooted "
-                      "on blends the nearest guides of any region. A map painted in Groom Tools > Paint by name, a "
+                      "is a region (soft paint between two joins the nearer). A strand in a color no guide is rooted "
+                      "on blends the nearest guides of any region. Use a map painted in Groom Tools > Paint by name, a "
                       "color set of that name on the scalp, or an image file at the scalp's UVs"}
                 .in("Regions"),
             ParamSpec{"regionChannel", std::string("region"),
@@ -1143,19 +1143,19 @@ public:
                 .adv()
                 .writesChannel(),
             ParamSpec{"fillTubes", false,
-                      "Fill the guides' tubes (tube guides: a hierarchy's guides with their sections and shape): a "
+                      "Fill the guides' tubes (tube guides are a hierarchy's guides with their sections and shape). A "
                       "strand rooted inside a guide's tube takes its place in the tube's section there and keeps it to "
-                      "the tip, so it stays inside the tube as it flattens, twists and tapers, and is as long as the "
-                      "guide, instead of blending the nearest guides. Where tubes overlap, the one it lies most "
-                      "centrally in; strands rooted in no tube blend as ever. Writes tubeId, tubeU and tubeV, which "
+                      "the tip, instead of blending the nearest guides. It stays inside the tube as it flattens, twists "
+                      "and tapers, and is as long as the guide. Where tubes overlap, it fills the one it lies most "
+                      "centrally in. Strands rooted in no tube blend as ever. Writes tubeId, tubeU and tubeV, which "
                       "Clump's followTubes clumps inside each tube by (take shape)"}
                 .in("Tubes")
                 .when("take", {"shape"}),
             ParamSpec{"tubeBlend", 0.25,
-                      "With fillTubes: the tubes' soft edge, as a share of each tube's half-width at its root. Strands "
-                      "rooted outside a tube but within this of its outline lean from the guides' blend toward riding "
-                      "the tube, all the way at the outline and not at all at the edge, so no seam shows round a "
-                      "tube; 0: a hard edge", "fraction"}
+                      "With fillTubes, the tubes' soft edge, as a share of each tube's half-width at its root. Strands "
+                      "rooted outside a tube but within this of its outline go from the guides' blend toward following "
+                      "the tube. They follow it fully at the outline and not at all at the edge, so no seam shows round "
+                      "a tube. 0 is a hard edge", "fraction"}
                 .range(0, 1)
                 .in("Tubes")
                 .when("fillTubes", {"true"}),
@@ -1367,7 +1367,7 @@ private:
         };
         if (!guides || guides->empty()) {
             if (incremental) return false;
-            ctx.note("no guides: place some with the guide tools; the strands keep their incoming shape");
+            ctx.note("no guides: place some with the guide tools. The strands keep their incoming shape");
             forget();
             *result = untouched();
             return true;

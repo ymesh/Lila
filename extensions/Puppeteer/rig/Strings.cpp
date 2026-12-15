@@ -677,7 +677,7 @@ json poseJoint(Graph& g, NodeId joint, strings::Mode mode, const PoseInput& in)
     if (fellBack)
     {
         // A joint above the hips has no body to swing or limb to bend: it turns and moves the plain way, and says so.
-        out["fallback"] = std::string(strings::modeName(mode)) + " needs a joint at or below the hips; posed forward";
+        out["fallback"] = std::string(strings::modeName(mode)) + " needs a joint at or below the hips, so it posed forward";
         log::write(LogLevel::Info, "stringsPose: " + bareName(path) + " is above the hips, so it was posed Forward");
     }
     // Glue and attach: what follows a joint of this skeleton bends its limb there, holding the anchors; the rest is placed after.
@@ -782,7 +782,7 @@ json stringsZero(const Args& a)
         in.holds = true;
         if (mode == strings::Mode::Forward || mode == strings::Mode::ForwardAll || mode == strings::Mode::Free)
         {
-            fallback = std::string(strings::modeName(mode)) + " moves nothing to keep what it is relative to still; zeroed backward";
+            fallback = std::string(strings::modeName(mode)) + " moves nothing to keep what it is relative to still, so it zeroed backward";
             mode = strings::Mode::Backward;
             log::write(LogLevel::Info, "stringsZero: " + fallback);
         }
@@ -1887,7 +1887,7 @@ json commitAcross(Graph& g, const std::vector<NodeId>& nodes, const Args& a, con
     }
     if (p.pivotInPlace)
         log::write(LogLevel::Info, std::string("stringsPose: pivot swings only joints the ") + strings::modeName(mode) +
-                                       " mode can move; the rest turned in place");
+                                       " mode can move. The rest turned in place");
     // Auto key would key each value as it is set.
     const bool autoKeyWas = an::autoKey();
     an::setAutoKey(false);
@@ -1963,7 +1963,7 @@ json poseAcrossFrames(Graph& g, const std::vector<NodeId>& nodes, const Args& a,
     std::sort(times.begin(), times.end());
     times.erase(std::unique(times.begin(), times.end(), [](double x, double y) { return std::abs(x - y) < 1e-9; }), times.end());
     if (times.empty())
-        throw CommandError("stringsPose: no frames to pose in the range (no keys there; every or dense poses frames without keys)");
+        throw CommandError("stringsPose: no frames to pose in the range (no keys there, but every or dense poses frames without keys)");
     if (solvesInMemory(g, nodes, in))
         return preview ? previewAcross(g, nodes, a, in, mode, times, ghostTimes, sel, relative, space, pivot)
                        : commitAcross(g, nodes, a, in, mode, times, sel, relative, space, pivot);
@@ -2062,7 +2062,7 @@ json poseAcrossFrames(Graph& g, const std::vector<NodeId>& nodes, const Args& a,
     if (inPlace)
     {
         log::write(LogLevel::Info, std::string("stringsPose: pivot swings only joints the ") + strings::modeName(mode) +
-                                       " mode can move; the rest turned in place");
+                                       " mode can move. The rest turned in place");
         for (json& f : out)
             f["pivot"] = "in place";
     }
@@ -2616,7 +2616,7 @@ std::vector<NodeId> lineJoints(Graph& g, NodeId character, const Args& a, const 
         }
     }
     if (out.empty())
-        throw CommandError("lineOfAction: the character has no lines; give joints=[top, end]");
+        throw CommandError("lineOfAction: the character has no lines. Give joints=[top, end]");
     return out;
 }
 
@@ -2764,7 +2764,7 @@ json lineOfAction(const Args& a)
         sel.end = *std::max_element(times.begin(), times.end());
     }
     if (times.empty())
-        throw CommandError("lineOfAction: no frames to pose in the range (no keys there; dense poses every frame)");
+        throw CommandError("lineOfAction: no frames to pose in the range (no keys there, but dense poses every frame)");
     FrameKeys keys(g);
     const double strokeLen = strings::strokeLength(stroke);
     json frames = json::array();
@@ -3050,7 +3050,7 @@ json stringsTween(const Args& a)
         frames = shown;
     }
     if (frames.empty())
-        throw CommandError("stringsTween: no keys in the range; set the range to key every n frames");
+        throw CommandError("stringsTween: no keys in the range. Set the range to key every n frames");
 
     auto tweenAt = [&](double t) {
         g.evaluate();
@@ -3236,7 +3236,7 @@ json curveRangeEdit(const Args& a)
             nodes.push_back(ch.node);
     std::vector<double> frames = an::timeSelectionFrames(sel, an::keyTimes(g, nodes));
     if (frames.empty())
-        throw CommandError("curveRangeEdit: no keys in the range; set the range to key every n frames");
+        throw CommandError("curveRangeEdit: no keys in the range. Set the range to key every n frames");
     const double f0 = std::round(an::frameOf(sel.start) - sel.before() - 1.0), f1 = std::round(an::frameOf(sel.end) + sel.after() + 1.0);
     auto attrIndex = [](const std::string& attr) {
         return attr == "translate" ? int(Transform::kTranslate) : attr == "rotate" ? int(Transform::kRotate) : int(Transform::kScale);
@@ -3489,7 +3489,7 @@ struct ModeInfo
 
 constexpr ModeInfo kModeInfo[] = {
     {strings::Mode::Default, "puppeteer.strings.default", "Default", "wand",
-     "The rules pick: each joint poses the way its character's rules say; without a rule, moves bend the limb (IK) and turns are Forward."},
+     "Each joint poses the way its character's rules say. Without a rule, moves bend the limb (IK) and turns are Forward."},
     {strings::Mode::Free, "puppeteer.strings.free", "Free", "feather",
      "Drags turn or move the joint alone: its children keep their world rotation (and on a move their place), nothing above it moves."},
     {strings::Mode::Forward, "puppeteer.strings.forward", "Forward", "arrow-down-tail",
@@ -3499,14 +3499,14 @@ constexpr ModeInfo kModeInfo[] = {
     {strings::Mode::Backward, "puppeteer.strings.backward", "Backward", "arrow-up-tail",
      "Drags turn the hierarchy the other way: what is pinned or locked below stays, or the joint itself, and the body swings around it."},
     {strings::Mode::BackwardAll, "puppeteer.strings.backwardAll", "Backward All", "arrow-up-tail",
-     "Backward with nothing else held: the whole body swings rigidly around the anchor."},
+     "Like Backward, but only the anchor is held. The whole body swings rigidly around the anchor."},
     {strings::Mode::Bidirectional, "puppeteer.strings.bidirectional", "Bidirectional", "arrows-down-up",
-     "Both sides give: a turn swings the parts below and the body above half each about the joint; a move carries the body half way "
+     "Both sides move. A turn swings the parts below and the body above half each about the joint. A move takes the body half way "
      "and bends the limb for the rest. Pins outside the parts below hold."},
     {strings::Mode::All, "puppeteer.strings.all", "All", "arrows-down-up",
-     "Bidirectional with nothing held: both sides turn rigidly about the joint, and a move carries the whole body."},
+     "Like Bidirectional, but nothing is held. A turn rotates both sides rigidly about the joint, and a move takes the whole body."},
     {strings::Mode::Ik, "puppeteer.strings.ik", "IK", "hand-grab",
-     "Drags put the joint where you drag it by bending its limb; on the hips, the body moves and pinned feet stay."},
+     "Drags put the joint where you drag it by bending its limb. On the hips, the body moves and pinned feet don't."},
     {strings::Mode::FullBody, "puppeteer.strings.fullBody", "Full Body", "man",
      "Drags pose the whole body to put the joint where you drag it, pins and locked hands and feet holding."},
 };
@@ -3557,7 +3557,7 @@ void registerActions(ext::Context& ctx)
                                viewportTools::requestRedraw();
                            },
                        .doc = "The isolated joints (the head and hands, or what the character's rules say) keep their world "
-                              "rotation while a drag carries them, in Default, Forward, Backward and Bidirectional.",
+                              "rotation while a drag moves them. Works in Default, Forward, Backward and Bidirectional.",
                        .checked = [] { return isolateRef(); },
                        .icon = "compass",
                        .keywords = {"strings", "isolate", "orient", "world orient", "head", "keep orientation"}});
@@ -3676,8 +3676,8 @@ void registerActions(ext::Context& ctx)
     actions::add(ctx, {.id = "puppeteer.strings.glue",
                        .label = "Glue",
                        .category = cat,
-                       .doc = "Glue the selection: whichever you pose, the others keep their place relative to it (hands together, "
-                              "a hand on a prop). Lasts until unglued; never keyed.",
+                       .doc = "Glue the selection. Whichever you pose, the others keep their place relative to it (hands together, "
+                              "a hand on a prop). Lasts until unglued and is never keyed.",
                        .command = "stringsGlue",
                        .icon = "link"});
     actions::add(ctx, {.id = "puppeteer.strings.attach",
@@ -3690,7 +3690,7 @@ void registerActions(ext::Context& ctx)
     actions::add(ctx, {.id = "puppeteer.strings.unglue",
                        .label = "Unglue",
                        .category = cat,
-                       .doc = "Free the selection from glue and attach; with nothing selected, free everything.",
+                       .doc = "Free the selection from glue and attach. With nothing selected, free everything.",
                        .command = "stringsGlue",
                        .call = {{"remove", true}},
                        .icon = "link-off"});
@@ -3835,13 +3835,13 @@ void registerStrings(ext::Context& ctx)
         .positionalDoc = "joints (default the selection)",
         .flags = {
             {"layer", "ly", T::String, nullptr, "Key the edit onto this additive animation layer (made if missing) instead of the base."},
-            {"mode", "m", T::String, nullptr, "The Strings mode; default the current one.", modeChoices()},
+            {"mode", "m", T::String, nullptr, "The Strings mode. Defaults to the current one.", modeChoices()},
             {"by", "by", T::Vec3, nullptr, "World offset, cm."},
             {"axis", "ax", T::Vec3, nullptr, "World axis to turn about."},
             {"angle", "a", T::Float, 0.0, "Degrees about axis."},
             {"anchors", "an", T::List, nullptr, "More joints that hold still for this pose, besides pins and locks."},
             {"holds", "h", T::Bool, true, "False ignores pins and locks."},
-            {"contacts", "ct", T::Bool, nullptr, "The character's contacts (feet, from its rig template) hold too; default the Contacts setting."},
+            {"contacts", "ct", T::Bool, nullptr, "The character's contacts (feet, from its rig template) hold too. Defaults to the Contacts setting."},
             {"chainLength", "cl", T::Int, 0, "ik: how many bones bend, the joint first, through branches; 0 its limb."},
             {"stretch", "st", T::Float, 1.0, "Above 1 lets bones lengthen up to this multiple when turning can't reach."},
             {"autoPose", "ap", T::Bool, false, "fullBody moves: the auto-poser places the unpinned body (UE5 Manny joint names)."},
@@ -3855,13 +3855,13 @@ void registerStrings(ext::Context& ctx)
              {"smooth", "linear", "sharp", "soft", "constant"}},
             {"every", "ev", T::Int, 0, "With range: key every this many frames across it and its falloff, besides its keys; 0 only its keys.",
              {}, {}, 0.0, 100.0},
-            {"rotationType", "rt", T::String, nullptr, "Across frames, relative: local turns each frame about the joint where it is then; "
-             "pivot swings each frame about where the joint is now, so its path turns too. Default the Rotation Type setting.",
+            {"rotationType", "rt", T::String, nullptr, "Across frames, relative: local turns each frame about the joint where it is then. pivot swings each "
+                                                       "frame about where the joint is now, so its path turns too. Default the Rotation Type setting.",
              {"local", "pivot"}},
-            {"preview", "pv", T::Bool, false, "With range or frames: solve without keying, for a drag in progress. Ghosts show the result; returns each frame's joint positions."},
+            {"preview", "pv", T::Bool, false, "With range or frames: solve without keying, for a drag in progress. Ghosts show the result. Returns each frame's joint positions."},
             {"show", "sw", T::List, nullptr, "With preview: more seconds to solve, such as a motion trail's frames."},
             {"relative", "rel", T::Bool, true, "Across frames: offset each frame by the drag. False brings each to where the drag put it now."},
-            {"space", "sp", T::String, "world", "Across frames, relative: what the offset follows: world, parent, or a node (move a hand in head space)."},
+            {"space", "sp", T::String, "world", "Across frames, relative: what the offset follows, which is world, parent or a node (move a hand in head space)."},
         },
         .run = stringsPose,
     });
@@ -3872,8 +3872,8 @@ void registerStrings(ext::Context& ctx)
                "never saved or keyed. Returns every glue and attach.",
         .positionalDoc = "transforms or joints (default the selection)",
         .flags = {
-            {"attach", "at", T::Bool, false, "All but the last follow the last; the last is not moved by them."},
-            {"remove", "rm", T::Bool, false, "Free these from glue and attach; with none given, free everything."},
+            {"attach", "at", T::Bool, false, "All but the last follow the last. The last is not moved by them."},
+            {"remove", "rm", T::Bool, false, "Free these from glue and attach. With none given, free everything."},
             {"query", "q", T::Bool, false, "Only return the glue and attach sets."},
         },
         .run = stringsGlue,
@@ -3885,7 +3885,7 @@ void registerStrings(ext::Context& ctx)
                "Parents first. Returns what each pose did.",
         .positionalDoc = "joints (default the selection)",
         .flags = {
-            {"mode", "m", T::String, nullptr, "The Strings mode; default the current one.", modeChoices()},
+            {"mode", "m", T::String, nullptr, "The Strings mode. Defaults to the current one.", modeChoices()},
             {"holds", "h", T::Bool, true, "False ignores pins and locks."},
             {"stretch", "st", T::Float, 1.0, "Above 1 lets bones lengthen up to this multiple."},
             {"relativeTo", "rt", T::List, nullptr, "Joints that keep their place in the world while the others zero (relative zero)."},
@@ -3894,10 +3894,10 @@ void registerStrings(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "stringsRules",
-        .doc = "A character's Strings rules: its contacts (joints that hold still while you pose the rest, its feet), its "
-               "limbs (what bends together when IK or a hold reaches), its isolated joints (what Isolate Rotation keeps "
-               "level) and the modes Default poses joints in. They come from its rig template or rig elements; contacts, "
-               "addChain, isolate and defaultMode set them on this character instead, reset goes back. Returns the rules "
+        .doc = "A character's Strings rules. Contacts are joints that hold still while you pose the rest (its feet). "
+               "Limbs are what bends together when IK or a hold reaches. Isolated joints are what Isolate Rotation keeps "
+               "level. The rules also have the modes Default poses joints in. They come from its rig template or rig elements. Use contacts, "
+               "addChain, isolate and defaultMode to set them on this character instead, and reset to go back. Returns the rules "
                "and where each came from.",
         .positionalDoc = "character or one of its joints (default the selection)",
         .flags = {
@@ -3907,25 +3907,25 @@ void registerStrings(ext::Context& ctx)
             {"removeChain", "rc", T::String, nullptr, "A joint: the limb it is in goes."},
             {"removeLine", "rl", T::String, nullptr, "The line of action with this name goes."},
             {"isolate", "iso", T::List, nullptr, "Joints that keep their world rotation while Isolate Rotation is on, replacing the inherited ones."},
-            {"defaultMode", "dm", T::List, nullptr, "[joint, mode]: the mode the joint poses in under Default; mode default (or empty) removes it."},
+            {"defaultMode", "dm", T::List, nullptr, "[joint, mode]: the mode the joint poses in under Default. Mode default (or empty) removes it."},
             {"reset", "rs", T::Bool, false, "Forget this character's own rules first."},
         },
         .run = stringsRules,
     });
     ctx.registerCommand({
         .name = "lineOfAction",
-        .doc = "Pose a body path to a stroke's shape (line of action): the path's joints bend along the stroke through a "
-               "full-body solve with each joint's stiffness, contacts and pins holding; bone CVs and spline chain controls on "
+        .doc = "Pose a body path to a stroke's shape (line of action). The path's joints bend along the stroke through a "
+               "full-body solve with each joint's stiffness, and contacts and pins hold. Bone CVs and spline chain controls on "
                "the path move onto it too. The stroke is world points, scaled to the path's length and kept at its first "
-               "joint. With range or frames it poses each frame, travel slides the body along the stroke over the range. "
+               "joint. With range or frames it poses each frame, and travel slides the body along the stroke over the range. "
                "Returns the line, its joints and the error.",
         .positionalDoc = "character or one of its joints (default the selection)",
         .flags = {
             {"layer", "ly", T::String, nullptr, "Key the edit onto this additive animation layer (made if missing) instead of the base."},
             {"stroke", "st", T::List, nullptr, "World points along the stroke, [[x, y, z], ...]."},
-            {"line", "l", T::String, nullptr, "A line of action the character's rules name (body, a limb); default the one nearest the stroke."},
+            {"line", "l", T::String, nullptr, "A line of action the character's rules name (body, a limb). Defaults to the one nearest the stroke."},
             {"joints", "j", T::List, nullptr, "[top joint, end joint] instead of a named line."},
-            {"range", "r", T::List, nullptr, "[start, end] seconds to pose across; default this frame only."},
+            {"range", "r", T::List, nullptr, "[start, end] seconds to pose across. Defaults to this frame only."},
             {"frames", "f", T::List, nullptr, "Times in seconds to pose at, instead of a range."},
             {"falloff", "fo", T::Float, 0.0, "Frames either side of the range the edit eases out over.", {}, {}, 0.0},
             {"dense", "d", T::Bool, false, "Pose every frame of the range, not only its keys."},
@@ -3943,7 +3943,7 @@ void registerStrings(ext::Context& ctx)
         .positionalDoc = "joints or characters (default the selection)",
         .flags = {
             {"layer", "ly", T::String, nullptr, "Key the edit onto this additive animation layer (made if missing) instead of the base."},
-            {"range", "r", T::List, nullptr, "[start, end] seconds; default the time slider's range."},
+            {"range", "r", T::List, nullptr, "[start, end] seconds. Defaults to the time slider's range."},
             {"strength", "s", T::Float, 0.5, "0 leaves the poses, 1 takes the average.", {}, {}, 0.0, 1.0},
             {"radius", "rad", T::Int, 2, "Frames either side averaged.", {}, {}, 1.0, 30.0},
             {"holds", "h", T::Bool, true, "False lets pins, locks and contacts move with the smoothing."},
@@ -3957,8 +3957,8 @@ void registerStrings(ext::Context& ctx)
         .positionalDoc = "joints or characters (default the selection)",
         .flags = {
             {"amount", "a", T::Float, 0.25, "Fraction of the motion since the previous key to carry on by."},
-            {"from", "f", T::Float, nullptr, "Seconds to measure the motion from; default the previous key."},
-            {"mode", "m", T::String, nullptr, "The Strings mode; default the current one.", modeChoices()},
+            {"from", "f", T::Float, nullptr, "Seconds to measure the motion from. Defaults to the previous key."},
+            {"mode", "m", T::String, nullptr, "The Strings mode. Defaults to the current one.", modeChoices()},
             {"holds", "h", T::Bool, true, "False ignores pins and locks."},
         },
         .run = stringsOvershoot,
@@ -3969,10 +3969,10 @@ void registerStrings(ext::Context& ctx)
                "picks rotations, translations (toward zero: bind lengths) or both.",
         .positionalDoc = "joints or characters (default the selection)",
         .flags = {
-            {"time", "t", T::Float, nullptr, "Seconds whose pose to blend toward; leave out for zero."},
+            {"time", "t", T::Float, nullptr, "Seconds whose pose to blend toward. Leave out for zero."},
             {"weight", "w", T::Float, 1.0, "How far: 1 all the way, 0 not at all, past 1 overshoots."},
             {"channels", "ch", T::String, "rotate", "rotate, translate or both.", {"rotate", "translate", "both"}},
-            {"mode", "m", T::String, nullptr, "The Strings mode; default the current one.", modeChoices()},
+            {"mode", "m", T::String, nullptr, "The Strings mode. Defaults to the current one.", modeChoices()},
             {"holds", "h", T::Bool, true, "False ignores pins and locks."},
         },
         .run = stringsBlend,
@@ -3985,26 +3985,26 @@ void registerStrings(ext::Context& ctx)
         .positionalDoc = "joints or a character (default the selection)",
         .flags = {
             {"weight", "w", T::Float, 0.0, "-1 the previous key's pose, 0 now, 1 the next key's."},
-            {"favour", "fv", T::Float, 0.0, "Above 0 the hands, feet and head lag behind the body; below 0 they lead.", {}, {}, -1.0, 1.0},
+            {"favour", "fv", T::Float, 0.0, "Above 0 the hands, feet and head lag behind the body. Below 0 they lead.", {}, {}, -1.0, 1.0},
             {"parts", "pt", T::Any, nullptr, "{joint: weight}: those joints and their children take that weight instead."},
             {"brushed", "br", T::Bool, true, "Parts brushed with the Breakdown Parts tool take their fraction of the weight; False ignores them."},
             {"mode", "m", T::String, nullptr, "The Strings mode: forwardAll, all and free blend every joint in its parent's space, the "
              "others keep the contacts in world and, with Isolate Rotation on, the isolated joints' world rotation. Default the current one.",
              modeChoices()},
             {"all", "al", T::Bool, true, "The whole character; False only the given joints."},
-            nodeFlag({"world", "wo", T::List, nullptr, "Joints that blend in world space; default the character's contacts."}, "joint"),
+            nodeFlag({"world", "wo", T::List, nullptr, "Joints that blend in world space. Defaults to the character's contacts."}, "joint"),
         },
         .run = stringsBreakdown,
     });
     ctx.registerCommand({
         .name = "stringsBreakdownParts",
-        .doc = "Breakdown parts: joints whose part (the joint and its children) takes a fraction of the breakdown weight, as "
-               "the Breakdown Parts tool brushes them over the mesh. 0 holds the part in its pose, 1 follows the slider, "
-               "between lags it. Kept for the session, never keyed. Returns {joint: factor}.",
+        .doc = "Breakdown parts are joints whose part (the joint and its children) takes a fraction of the breakdown weight, as "
+               "the Breakdown Parts tool brushes them over the mesh. At 0 the part holds its pose, at 1 it follows the slider, "
+               "and between it lags. Kept for the session, never keyed. Returns {joint: factor}.",
         .positionalDoc = "joints",
         .flags = {
             {"factor", "f", T::Float, nullptr, "Set the joints' parts to this fraction of the weight.", {}, {}, 0.0, 2.0},
-            {"remove", "rm", T::Bool, false, "Remove the joints' parts; with no joints, all of them."},
+            {"remove", "rm", T::Bool, false, "Remove the joints' parts. With no joints, removes all of them."},
         },
         .undoable = false,
         .run = stringsBreakdownParts,
@@ -4017,10 +4017,10 @@ void registerStrings(ext::Context& ctx)
         .positionalDoc = "joints or a character (default the selection)",
         .flags = {
             {"layer", "ly", T::String, nullptr, "Key the edit onto this additive animation layer (made if missing) instead of the base."},
-            {"range", "r", T::List, nullptr, "[start, end] seconds; default the time slider's range."},
+            {"range", "r", T::List, nullptr, "[start, end] seconds. Defaults to the time slider's range."},
             {"step", "st", T::Int, 1, "1 every frame, 2 on twos, 3 on threes.", {}, {}, 1.0, 4.0},
             {"spacing", "sp", T::String, "easeInOut", "How the inbetweens are spaced.", {"linear", "easeIn", "easeOut", "easeInOut"}},
-            nodeFlag({"world", "wo", T::List, nullptr, "Joints that blend in world space; default the character's contacts."}, "joint"),
+            nodeFlag({"world", "wo", T::List, nullptr, "Joints that blend in world space. Defaults to the character's contacts."}, "joint"),
         },
         .run = stringsFill,
     });
@@ -4033,7 +4033,7 @@ void registerStrings(ext::Context& ctx)
                "source frame] pairs.",
         .positionalDoc = "joints or characters (default the selection)",
         .flags = {
-            {"range", "r", T::List, nullptr, "[start, end] seconds; default the time slider's range."},
+            {"range", "r", T::List, nullptr, "[start, end] seconds. Defaults to the time slider's range."},
             {"easeIn", "ei", T::Float, 0.0, "1 eases into the range (the motion starts still), -1 starts at double speed.", {}, {}, -1.0, 1.0},
             {"easeOut", "eo", T::Float, 0.0, "1 eases out of the range (the motion settles), -1 ends at double speed.", {}, {}, -1.0, 1.0},
             {"warp", "wp", T::List, nullptr, "[[x, y], ...]: the curve through these points instead, x the fraction of the range and y the "
@@ -4050,7 +4050,7 @@ void registerStrings(ext::Context& ctx)
         .positionalDoc = "joints or a character (default the selection)",
         .flags = {
             {"layer", "ly", T::String, nullptr, "Key the edit onto this additive animation layer (made if missing) instead of the base."},
-            {"range", "r", T::List, nullptr, "[start, end] seconds; default the time slider's range."},
+            {"range", "r", T::List, nullptr, "[start, end] seconds. Defaults to the time slider's range."},
             {"falloff", "fo", T::Float, 0.0, "With range: frames either side the tween eases out over."},
             {"falloffType", "fot", T::String, "smooth", "With range: how it eases out.", {"smooth", "linear", "sharp", "soft", "constant"}},
             {"every", "ev", T::Int, 0, "With range: key every this many frames; 0 only its keys.", {}, {}, 0.0, 100.0},
@@ -4059,41 +4059,41 @@ void registerStrings(ext::Context& ctx)
             {"mode", "m", T::String, nullptr, "The Strings mode: forwardAll, all and free blend every joint locally. Default the current one.", modeChoices()},
             {"all", "al", T::Bool, true, "The whole character; False only the given joints."},
             {"preview", "pv", T::Bool, false, "Tween the current frame and the ghosts' frames without keying, for a drag in progress."},
-            nodeFlag({"world", "wo", T::List, nullptr, "Joints that blend in world space; default the character's contacts."}, "joint"),
+            nodeFlag({"world", "wo", T::List, nullptr, "Joints that blend in world space. Defaults to the character's contacts."}, "joint"),
         },
         .run = stringsTween,
     });
     ops::options::setOverride("stringsTween", {.order = {"amount", "spacing"}, .hidden = {"range", "preview", "world", "layer"}});
     ctx.registerCommand({
         .name = "curveRangeEdit",
-        .doc = "Edit curves across a time range, as the Curve Overlay's drags do: offset adds to every frame of the range "
-               "(eased out across its falloff), tween blends every frame toward the line between the values just outside it. "
+        .doc = "Edit curves across a time range, as the Curve Overlay's drags do. Offset adds to each frame of the range "
+               "(eased out across its falloff). Tween blends each frame toward the line between the values just outside it. "
                "Keys the range's keys, or every n frames as the range says. With rotationType pivot, a rotate channel of the "
-               "joint that carries a character turns through stringsPose so its path swings about where it is now. Acts on "
+               "joint that moves a character turns through stringsPose so its path swings about where it is now. Acts on "
                "the time slider's range without one. Returns {channels, pivot, frames}.",
         .flags = {
             {"channels", "ch", T::List, nullptr, "Plugs, one axis each: hips.translateY, spine_01.rotateX."},
             {"offset", "o", T::Float, nullptr, "Added to every frame, in the channel's units (cm, degrees)."},
             {"tween", "tw", T::Float, nullptr, "1 takes the line between the values either side, past 1 overshoots, below 0 exaggerates.", {}, {}, -1.0, 2.0},
-            {"range", "r", T::List, nullptr, "[start, end] seconds; default the time slider's range."},
+            {"range", "r", T::List, nullptr, "[start, end] seconds. Defaults to the time slider's range."},
             {"falloff", "fo", T::Float, 0.0, "With range: frames either side the edit eases out over."},
             {"falloffBefore", "fob", T::Float, nullptr, "With range: frames before it the edit eases out over."},
             {"falloffAfter", "foa", T::Float, nullptr, "With range: frames after it the edit eases out over."},
             {"falloffType", "fot", T::String, "smooth", "With range: how the edit eases out.", {"smooth", "linear", "sharp", "soft", "constant"}},
             {"every", "ev", T::Int, 0, "With range: key every this many frames; 0 only its keys.", {}, {}, 0.0, 100.0},
-            {"rotationType", "rt", T::String, nullptr, "local or pivot; default the Rotation Type setting.", {"local", "pivot"}},
+            {"rotationType", "rt", T::String, nullptr, "local or pivot. Defaults to the Rotation Type setting.", {"local", "pivot"}},
             {"layer", "ly", T::String, nullptr, "Key the edit onto this additive animation layer (made if missing) instead of the base."},
         },
         .run = curveRangeEdit,
     });
     ctx.registerCommand({
         .name = "stringsMirror",
-        .doc = "Mirror in a Strings mode: the joints take their other side's pose (left onto right, centre joints reflected), "
-               "posed through the mode so what holds stays put: in Backward the planted feet stay while the body mirrors. "
-               "Parents first. Returns what each pose did.",
+        .doc = "Mirror in a Strings mode. The joints take their other side's pose (left onto right, centre joints reflected), "
+               "posed through the mode so what holds doesn't move. In Backward the planted feet stay while the body mirrors. "
+               "Parents go first. Returns what each pose did.",
         .positionalDoc = "joints or a character (default the selection)",
         .flags = {
-            {"mode", "m", T::String, nullptr, "The Strings mode; default the current one.", modeChoices()},
+            {"mode", "m", T::String, nullptr, "The Strings mode. Defaults to the current one.", modeChoices()},
             {"mirrorAxis", "ma", T::String, "x", "Axis the mirror plane faces.", {"x", "y", "z"}},
             {"holds", "h", T::Bool, true, "False ignores pins and locks."},
         },
@@ -4101,8 +4101,8 @@ void registerStrings(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "stringsRuleWeb",
-        .doc = "The character's rule web as data for Unreal: its hips, contacts, limbs, lines of action and full-body stiffness, "
-               "by bone name, plus the bones and their parents. Writes it to file as JSON when given. Returns the web.",
+        .doc = "The character's rule web as data for Unreal. It has the hips, contacts, limbs, lines of action and full-body "
+               "stiffness by bone name. It also has the bones and their parents. Writes it to file as JSON when given. Returns the web.",
         .positionalDoc = "character or one of its joints (default the selection)",
         .flags = {{"file", "f", T::String, nullptr, "A .json file to write the web to."}},
         .undoable = false,
@@ -4110,16 +4110,17 @@ void registerStrings(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "unrealStringsRig",
-        .doc = "Pose the character in Unreal the way Strings poses it here: LilaLink makes or updates a Control Rig on its skeletal "
-               "mesh: a control on the hips and the end of each line of action and limb (hands, feet, head) and each contact, each posing its bone through a Lila "
-               "Strings unit given the character's rule web. Each control's Mode and Isolate Rotation channels pick how it poses; Pin, "
-               "Lock and Glue/Attach channels carry pins, locked IK chains and glue, and keyed locks go into a Level Sequence. "
+        .doc = "Pose the character in Unreal the way Strings poses it here. LilaLink makes or updates a Control Rig on its skeletal "
+               "mesh. It has a control on the hips, on the end of each line of action and limb (hands, feet, head) and on each "
+               "contact. Each control poses its bone through a Lila Strings unit given the character's rule web. Its Mode and "
+               "Isolate Rotation channels pick how it poses. Its Pin, Lock and Glue/Attach channels hold pins, locked IK chains and "
+               "glue, and keyed locks go into a Level Sequence. "
                "Returns {rig, skeletalMesh, unreal}, or {rig, skeletalMesh, payload} with dryRun.",
         .positionalDoc = "character or one of its joints (default the selection)",
         .flags = {{"skeletalMesh", "sm", T::String, nullptr, "The skeletal mesh asset. Default: the root's skeletal mapping."},
                   {"rig", "r", T::String, nullptr, "The Control Rig asset to make or update. Default: CR_<mesh>_Strings beside the mesh."},
-                  {"mode", "m", T::String, nullptr, "The mode the controls start in; default the current one.", modeChoices()},
-                  {"isolate", "iso", T::Bool, nullptr, "The controls start with Isolate Rotation on; default the Isolate Rotation setting."},
+                  {"mode", "m", T::String, nullptr, "The mode the controls start in. Defaults to the current one.", modeChoices()},
+                  {"isolate", "iso", T::Bool, nullptr, "The controls start with Isolate Rotation on. Defaults to the Isolate Rotation setting."},
                   {"sequence", "sq", T::String, nullptr,
                    "Level Sequence for the IK chains' lock keys, keyed on the rig's Lock channels. Default: LS_<mesh>_Strings beside the "
                    "rig when a chain's lock is keyed."},

@@ -77,11 +77,11 @@ const std::vector<Builtin>& builtins()
         {"componentMode", "Component Mode", "cube", "Object, Vertex, Edge and Face as one strip."},
         {"shading", "Shading", "sphere", "Wireframe, Shaded and Textured as one strip."},
         {"lighting", "Lighting", "sun", "Lighting mode, environment, light rotation, shadows and exposure."},
-        {"symmetry", "Symmetry", "brackets-contain", "Toggles symmetry; its arrow picks the plane."},
-        {"softSelect", "Soft Select", "ripple", "Toggles soft select; its arrow sets radius and falloff."},
-        {"selectionMasks", "Selection Masks", "filter", "What clicks can select: meshes, curves, joints, lights, locators, other."},
+        {"symmetry", "Symmetry", "brackets-contain", "Toggles symmetry. Its arrow picks the plane."},
+        {"softSelect", "Soft Select", "ripple", "Toggles soft select. Its arrow sets radius and falloff."},
+        {"selectionMasks", "Selection Masks", "filter", "What clicks can select: meshes, collision, curves, joints, lights, locators, other."},
         {"snap", "Snap", "magnet", "Move, rotate and scale increments and what to snap to."},
-        {"overlays", "Overlays", "eye", "Every display toggle for this view."},
+        {"overlays", "Show", "eye", "What draws in this view: object types and whether they can be picked, grid, gates, image planes, aids and HUD."},
         {"renderer", "Renderer", "aperture", "Which renderer draws this view, and its settings."},
         {"camera", "Camera", "camera", "The view's camera: persp, the ortho views, scene cameras, camera settings."},
         {"jointSize", "Joint Size", "bone", "How large joints draw in every view."},
@@ -104,10 +104,11 @@ json defaultConfig()
          {"componentMode", "shading", "lighting", kSeparator, "symmetry", "softSelect", kSeparator, "selectionMasks",
           {{"action", "viewport.toggleHighlightSelection"}}, {{"action", "viewport.togglePreselectObjects"}}, kSeparator,
           {{"menu", "Display"}, {"icon", "adjustments-horizontal"}, {"items",
-            {"viewport.wireOnShaded", "viewport.modifierEdges", "viewport.defaultMaterial", "viewport.greyBaseColor", "viewport.randomColors", kSeparator,
-             "viewport.togglePreselectComponents", kSeparator, "jointSize"}}}}},
+            {"viewport.wireOnShaded", "viewport.modifierEdges", "viewport.defaultMaterial", "viewport.greyBaseColor", "viewport.randomColors",
+             "viewport.toggleVertexColors", "viewport.monotone", "viewport.toggleBackfaceCulling", "viewport.toggleOutline", "viewport.toggleKuwahara",
+             kSeparator, "viewport.togglePreselectComponents", kSeparator, "jointSize"}}}}},
         {"right",
-         {"snap", "overlays", "camera", kSeparator, {{"action", "viewport.isolate"}}, {{"action", "viewport.toggleImagePlanes"}}, kSeparator,
+         {"snap", "overlays", "renderer", "camera", kSeparator, {{"action", "viewport.isolate"}}, {{"action", "viewport.toggleImagePlanes"}}, kSeparator,
           {{"action", "view.drone"}}, {{"action", "view.presenter"}}, {{"action", "viewport.frameSelected"}},
           {{"action", "viewport.frameAll"}}, {{"action", "viewport.toggleQuad"}}, {{"action", "window.toggleMaximizePanel"}}}},
     };
@@ -839,7 +840,7 @@ public:
         });
         right->addWidget(mSource, 1);
         QPushButton* add = pushButton("Add", this);
-        add->setToolTip("Adds the selected command to the bar; dragging it there works too");
+        add->setToolTip("Adds the selected command to the bar. Dragging it there works too");
         connect(add, &QPushButton::clicked, this, [this] {
             if (QTreeWidgetItem* row = mSource->currentItem(); row && row->parent())
                 mTree->insertEntry(rowEntry(row));

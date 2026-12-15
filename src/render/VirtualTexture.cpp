@@ -4,6 +4,7 @@
 #include "core/MainQueue.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "render/PaintGpu.h"
 #include "render/Renderer.h"
 
 #include <algorithm>
@@ -159,6 +160,11 @@ struct Global
     uint64_t dedupeHash = 0;
     compute::Submitter sub;
     bool subReady = false;
+    /** The slice in flight: what its commands read, and how many pages it makes. */
+    std::vector<compute::Buffer> sliceTemps;
+    size_t slicePages = 0;
+    /** GPU time a page was measured to take, high until the first slice has been. */
+    double msPerPage = 3.0;
 };
 
 // Leaked on purpose: textures may be dropped during static destruction.
@@ -391,6 +397,30 @@ bool streamSlice(VulkanContext& vk)
         s.sub.init(vk);
         s.subReady = true;
     }
+    if (s.sub.busy())
+    {
+        // The queue runs a slice before any frame drawn after it, so nothing waits for it but the next slice.
+        bool done = true;
+        try
+        {
+            done = s.sub.poll(vk, 1'000'000);
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("virtual texture: {}", e.what());
+        }
+        if (!done)
+            return false;
+        for (compute::Buffer& b : s.sliceTemps)
+            compute::destroy(vk, b);
+        s.sliceTemps.clear();
+        if (s.slicePages)
+            s.msPerPage = std::clamp(std::max(s.sub.gpuMs() / double(s.slicePages), s.msPerPage * 0.5), 0.005, 100.0);
+        s.slicePages = 0;
+    }
+    // Short while a stroke paints: its next dabs and the frames showing them go between slices.
+    const double budgetMs = paint::strokeRecent() ? 7.0 : 24.0;
+    const size_t sliceJobs = std::clamp<size_t>(size_t(budgetMs / s.msPerPage), 2, kJobsPerSlice);
     struct Work
     {
         Texture::Impl* t;
@@ -407,7 +437,7 @@ bool streamSlice(VulkanContext& vk)
         s.working = true;
         for (auto& [id, t] : s.textures)
         {
-            if (total >= kJobsPerSlice)
+            if (total >= sliceJobs)
                 break;
             if (t->queue.empty() && t->stale.empty())
                 continue;
@@ -421,7 +451,7 @@ bool streamSlice(VulkanContext& vk)
                 continue;
             }
             Work w{t, t->producer, keep, {}, {}, {}};
-            for (uint64_t k : pickJobs(*t, kJobsPerSlice - total))
+            for (uint64_t k : pickJobs(*t, sliceJobs - total))
             {
                 const PageId p = pageOf(k);
                 Job j;
@@ -524,7 +554,7 @@ bool streamSlice(VulkanContext& vk)
                 j.staging = staging.buffer;
                 j.stagingAddress = staging.address;
             }
-        s.sub.run(vk, [&](VkCommandBuffer cmd) {
+        s.sub.launch(vk, [&](VkCommandBuffer cmd) {
             for (size_t i = 0; i < work.size(); ++i)
             {
                 made[i] = work[i].producer->record(vk, cmd, work[i].jobs, temps);
@@ -575,9 +605,17 @@ bool streamSlice(VulkanContext& vk)
         for (auto& m : made)
             m.assign(m.size(), 0);
     }
-    for (compute::Buffer& b : temps)
-        compute::destroy(vk, b);
-    compute::destroy(vk, staging);
+    if (s.sub.busy())
+    {
+        s.sliceTemps = std::move(temps);
+        s.sliceTemps.push_back(staging);
+    }
+    else
+    {
+        for (compute::Buffer& b : temps)
+            compute::destroy(vk, b);
+        compute::destroy(vk, staging);
+    }
 
     bool landed = false;
     {
@@ -597,6 +635,7 @@ bool streamSlice(VulkanContext& vk)
                     continue;
                 }
                 landed = true;
+                ++s.slicePages;
                 ++t.produced;
                 ++s.produced;
                 t.queue.erase(key);
@@ -611,12 +650,16 @@ bool streamSlice(VulkanContext& vk)
         s.working = false;
     }
     if (landed)
-        requestRedraw();
+    {
+        paint::livePagesLanded();
+        Renderer::get().redraw();
+    }
     std::scoped_lock lock(s.mutex);
     bool more = false;
     for (auto& [id, t] : s.textures)
         more = more || !t->queue.empty() || !t->stale.empty();
-    if (more && (landed || preparing))
+    // Once more at least while a slice is in flight, to finish it.
+    if ((more && (landed || preparing)) || s.sub.busy())
         return false;
     s.taskQueued = false;
     return true;

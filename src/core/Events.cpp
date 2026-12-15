@@ -6,6 +6,8 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <string>
+#include <tuple>
 #include <vector>
 
 namespace lila::events
@@ -58,7 +60,10 @@ constexpr const char* kNames[] = {
     "extensionUnloaded",
     "extensionChanged",
     "appIdle",
+    "startupComplete",
     "shutdown",
+    "workspaceChanged",
+    "prefChanged",
 };
 static_assert(std::size(kNames) == size_t(Event::Count));
 } // namespace
@@ -106,19 +111,80 @@ size_t unsubscribeOwned(std::string_view owner)
     return n;
 }
 
+static std::atomic<bool> gStartupCompleted{false};
+
+namespace
+{
+std::mutex gAfterStartupMutex;
+std::vector<std::function<void()>> gAfterStartup;
+
+void runAfterStartup()
+{
+    std::vector<std::function<void()>> pending;
+    {
+        std::lock_guard lock(gAfterStartupMutex);
+        pending.swap(gAfterStartup);
+    }
+    for (std::function<void()>& fn : pending)
+        try
+        {
+            fn();
+        }
+        catch (const std::exception& e)
+        {
+            log::error("startup: a call held until startup completed failed: {}", e.what());
+        }
+}
+} // namespace
+
+bool startupCompleted()
+{
+    return gStartupCompleted.load();
+}
+
+void afterStartup(std::function<void()> fn)
+{
+    {
+        std::lock_guard lock(gAfterStartupMutex);
+        if (!gStartupCompleted.load())
+        {
+            gAfterStartup.push_back(std::move(fn));
+            return;
+        }
+    }
+    fn();
+}
+
+static void deliver(const EventData& data);
+
 void send(const EventData& data)
+{
+    if (data.type == Event::StartupComplete)
+    {
+        {
+            std::lock_guard lock(gAfterStartupMutex);
+            gStartupCompleted = true;
+        }
+        deliver(data);
+        runAfterStartup();
+        return;
+    }
+    deliver(data);
+}
+
+static void deliver(const EventData& data)
 {
     if (data.type >= Event::Count || !hasSubscribers(data.type))
         return;
     Bus& b = bus();
-    std::vector<std::pair<SubscriptionId, std::shared_ptr<Handler>>> targets;
+    std::vector<std::tuple<SubscriptionId, std::shared_ptr<Handler>, std::string>> targets;
     {
         std::lock_guard lock(b.mutex);
         for (auto& [id, s] : b.subs)
             if (s.event == data.type)
-                targets.emplace_back(id, s.handler);
+                targets.emplace_back(id, s.handler, s.owner);
     }
-    for (auto& [id, handler] : targets)
+    for (auto& [id, handler, owner] : targets)
     {
         {
             // Unsubscribed by an earlier handler of this same event.
@@ -132,7 +198,7 @@ void send(const EventData& data)
         }
         catch (const std::exception& e)
         {
-            log::error("{} handler failed: {}", name(data.type), e.what());
+            log::error("{} handler{} failed: {}", name(data.type), owner.empty() ? std::string() : " from " + owner, e.what());
         }
     }
 }

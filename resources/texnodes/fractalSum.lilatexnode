@@ -4,7 +4,7 @@
   "type": "fractalSum",
   "label": "Fractal Sum",
   "category": "Noise",
-  "doc": "Layers of one base noise, each finer and fainter: perlin, value, simplex or cells. Roughness keeps more of the fine layers; Lacunarity spaces them.",
+  "doc": "Layers of one base noise, each finer and fainter: perlin, value, simplex or cells. Roughness keeps more of the fine layers. Lacunarity spaces them.",
   "keywords": [
     "fractal sum",
     "fbm",

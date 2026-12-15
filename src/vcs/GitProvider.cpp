@@ -462,7 +462,7 @@ OpResult GitProvider::sync(const std::vector<fs::path>& files, const fs::path&)
     LILA_ZONE();
 
     if (!files.empty())
-        throw VcsError("git: sync updates the whole repository; call it without files");
+        throw VcsError("git: sync updates the whole repository. Call it without files");
     run({"pull", "--ff-only", "-q"});
     OpResult res;
     res.change = trim(run({"rev-parse", "HEAD"}));

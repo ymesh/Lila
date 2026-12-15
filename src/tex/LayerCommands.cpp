@@ -19,6 +19,8 @@
 #include "tex/NodeDef.h"
 #include "tex/PaintStrokes.h"
 #include "tex/Ports.h"
+#include "tex/States.h"
+#include "scene/Morphs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -110,7 +112,7 @@ Session open(const Args& a, const char* cmd, bool edit = true)
         return s;
     if (s.state.edited)
         throw CommandError(std::string(cmd) + ": " + name +
-                           " was edited as nodes in a way its layer stack can't show; texRebuildLayers rebuilds the graph from the stack "
+                           " was edited as nodes in a way its layer stack can't show. texRebuildLayers rebuilds the graph from the stack "
                            "(dropping those edits)");
     // A graph made by hand joins the stack as its bottom layer.
     json base = json::object();
@@ -298,7 +300,7 @@ std::vector<FlagDef> maskFlags()
             {"values", "", T::Any, nullptr, "Parameter values by id (generator, filter, levels)."},
             {"bindings", "", T::Any, nullptr, "Generator inputs' sources: {input: mesh map role or 'anchor:<name>.<channel>'}. Unlisted inputs use "
                                               "the role of their own name."},
-            {"index", "", T::Int, nullptr, "Position in the mask stack, 0 the bottom; the top when left out.", {}, {}, 0.0}};
+            {"index", "", T::Int, nullptr, "Position in the mask stack, 0 the bottom. Defaults to the top.", {}, {}, 0.0}};
 }
 
 json addMask(Session& s, Layer& l, Mask m, const Args& a)
@@ -332,6 +334,8 @@ template <class X> X patched(const X& x, const json& props, const char* cmd)
     }
 }
 
+bool ownPaint(Layer& l, const paint::PaintData& from, paint::PaintData& into);
+
 json applySmart(const Args& a)
 {
     Session s = open(a, "texApplySmartMaterial");
@@ -348,7 +352,7 @@ json applySmart(const Args& a)
     if (sm.kind == "mask")
     {
         if (!a.has("layer"))
-            throw CommandError("texApplySmartMaterial: " + sm.name + " is a smart mask; give the layer it goes on (layer=)");
+            throw CommandError("texApplySmartMaterial: " + sm.name + " is a smart mask. Give the layer it goes on (layer=)");
         Layer& l = s.layer(a.get<std::string>("layer"));
         std::vector<Mask> masks = instantiateMasks(sm.masks, s.stack());
         json ids = json::array();
@@ -375,6 +379,10 @@ json applySmart(const Args& a)
             l.name = a.get<std::string>("name");
         else if (l.name.empty())
             l.name = sm.name;
+        const paint::PaintPtr current = paint::readPaint(*s.set);
+        auto data = std::make_shared<paint::PaintData>(*current);
+        if (ownPaint(l, *current, *data))
+            paint::writePaint(scene(), *s.set, data);
         out["layer"] = l.id;
         insertLayer(s, std::move(l), a);
     }
@@ -507,6 +515,64 @@ void renamePaint(Layer& l, const std::map<std::string, std::string>& ids)
         renamePaint(c, ids);
 }
 
+/** The buffer a paint reference ("external:paint/<id>/<channel>" or without the prefix) reads; empty for anything else. */
+std::string paintBufferOf(std::string ref)
+{
+    constexpr std::string_view kPrefix = "external:";
+    if (ref.starts_with(kPrefix))
+        ref = ref.substr(kPrefix.size());
+    std::string buffer, channel;
+    return paint::parseExternalName(ref, &buffer, &channel) ? buffer : std::string();
+}
+
+/**
+ * Gives a new layer (and its children) buffers of its own: a copy in into of each buffer from it reads, under the name a
+ * stroke on the layer paints (its id for a paint layer's channels, sel_<id> for a selection mask), and points the
+ * references there. A layer reading another's buffers would otherwise drop that paint at its first stroke. True when
+ * into changed.
+ */
+bool ownPaint(Layer& l, const paint::PaintData& from, paint::PaintData& into)
+{
+    bool changed = false;
+    std::map<std::string, std::string> ids;
+    auto claim = [&](const std::string& src, std::string wanted) {
+        if (src.empty() || ids.contains(src))
+            return;
+        if (wanted.empty() || std::ranges::any_of(ids, [&](const auto& p) { return p.second == wanted; }))
+            wanted = into.uniqueId();
+        ids[src] = wanted;
+    };
+    if (l.kind == LayerKind::Paint && l.paint.is_object())
+        for (const auto& [k, v] : l.paint.items())
+            if (v.is_string())
+                if (const std::string src = paintBufferOf(v.get<std::string>()); src != l.id)
+                    claim(src, l.id);
+    for (const Mask& m : l.masks)
+        if (const std::string src = paintBufferOf(m.image); src != l.id && src != "sel_" + l.id)
+            claim(src, src.starts_with("sel_") ? "sel_" + l.id : std::string());
+    // What a removed layer left under the name goes: the new layer shows only the paint it was made with.
+    for (const auto& [src, dst] : ids)
+        if (const paint::Buffer* b = from.buffer(src))
+        {
+            paint::Buffer copy = *b;
+            into.buffers[dst] = std::move(copy);
+            changed = true;
+        }
+        else
+            changed = into.buffers.erase(dst) > 0 || changed;
+    if (!ids.empty())
+    {
+        Layer own = l;
+        own.children.clear();
+        renamePaint(own, ids);
+        own.children = std::move(l.children);
+        l = std::move(own);
+    }
+    for (Layer& c : l.children)
+        changed = ownPaint(c, from, into) || changed;
+    return changed;
+}
+
 /** Packed binary arrays as plain number arrays: text can't hold binary, and the readers take either form. */
 void unpackArrays(json& j)
 {
@@ -562,32 +628,25 @@ json pasteLayers(const Args& a)
     }
     if (clip.value("format", std::string()) != "lilaLayers")
         throw CommandError("texPasteLayers: the text isn't copied layers (texCopyLayers makes them)");
-    // Paint buffers come along under fresh ids, so the pasted layers paint independently of their originals.
+    // Paint buffers come along under the pasted layers' own ids, so they paint independently of their originals.
     const scene::DataPtr pd = paint::PaintData::fromJson(clip.value("paint", json::object()));
     const auto* pasted = dynamic_cast<const paint::PaintData*>(pd.get());
     auto data = std::make_shared<paint::PaintData>(*paint::readPaint(*s.set));
-    std::map<std::string, std::string> renamed;
+    bool painted = false;
     if (pasted)
-    {
-        for (const auto& [id, buf] : pasted->buffers)
-        {
-            const std::string fresh = data->uniqueId();
-            data->buffers[fresh] = buf;
-            renamed[id] = fresh;
-        }
         for (const auto& [k, img] : pasted->images)
             data->images[k] = img;
-    }
     json out = json::array();
     const json layers = clip.value("layers", json::array());
     for (const json& lj : layers)
     {
         Layer l = instantiateLayer(lj, s.stack());
-        renamePaint(l, renamed);
+        if (pasted)
+            painted = ownPaint(l, *pasted, *data) || painted;
         out.push_back(l.id);
         insertLayer(s, std::move(l), a);
     }
-    if (!renamed.empty())
+    if (painted)
         paint::writePaint(scene(), *s.set, data);
     json r = {{"layers", out}};
     r["warnings"] = s.commit();
@@ -628,7 +687,7 @@ std::map<std::string, image::Image> flattenedImages(Session& s, const std::vecto
         if (channels.contains(ch.name))
             wanted.push_back({ch.name, ch.type});
     if (s.settings.tiles.size() > 1 && warnings)
-        warnings->push_back("only the first UDIM tile is flattened; the others keep showing the stack below");
+        warnings->push_back("only the first UDIM tile is flattened. The others still show the stack below");
     try
     {
         return evaluateGraphOutputs(*s.set, c.graph, materialRequests(c.graph, wanted), s.settings.tiles.front().udim, 0, 0, {}, warnings);
@@ -836,7 +895,7 @@ void registerLayerCommands()
     });
     ops::registerCommand({
         .name = "texRemoveVariant",
-        .doc = "Remove a texture set's variant; the set goes back to the base when it was active.",
+        .doc = "Remove a texture set's variant. The set goes back to the base when it was active.",
         .positionalDoc = "set name",
         .run = [](const Args& a) -> json {
             Session s = open(a, "texRemoveVariant");
@@ -866,8 +925,8 @@ void registerLayerCommands()
     });
     ops::registerCommand({
         .name = "texSetVariant",
-        .doc = "Set or clear a variant's override for one layer without switching to it: props is merged into the override (as "
-               "texSetLayer takes it, plus maskOverrides {mask id: patch}); props null clears the layer's override.",
+        .doc = "Set or clear a variant's override for one layer without switching to it. props is merged into the override (as "
+               "texSetLayer takes it, plus maskOverrides {mask id: patch}). Setting props to null clears the layer's override.",
         .positionalDoc = "set name layer props",
         .run = [](const Args& a) -> json {
             Session s = open(a, "texSetVariant");
@@ -901,9 +960,9 @@ void registerLayerCommands()
     });
     ops::registerCommand({
         .name = "texLayerStack",
-        .doc = "A texture set's layer stack as JSON: layers bottom first (with each channel's resolved enable, mode and opacity), masks, anchors, "
-               "the base values, the mesh maps it reads, and mode: stack, or graph when the graph was edited as nodes beyond what the stack "
-               "can show (or was never layered).",
+        .doc = "A texture set's layer stack as JSON. It has layers bottom first (with each channel's resolved enable, mode and opacity), "
+               "masks, anchors, the base values and the mesh maps it reads. Its mode is stack, or graph when the graph was edited as "
+               "nodes beyond what the stack can show (or was never layered).",
         .positionalDoc = "set",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -926,11 +985,11 @@ void registerLayerCommands()
 
     ops::registerCommand({
         .name = "texAddLayer",
-        .doc = "Add a layer to a texture set's stack (on top unless placed). Kinds: fill (material + mask), paint (placeholder material, paint "
-               "buffers and a painted mask), procedural (a graph with outputs named after channels, optionally mask), folder, instance (another "
-               "layer's values and mask), filter (a filter node applied to the composite below), decal (pictures per channel placed by "
-               "projection), text (words drawn in the material's base colour, placed like a decal) and scatter (copies of a pattern "
-               "over the uvs). A graph made by hand joins the stack as its bottom layer. Returns {id}.",
+        .doc = "Add a layer to a texture set's stack (on top unless placed). The kinds are fill (material + mask), paint (placeholder material, "
+               "paint buffers and a painted mask) and procedural (a graph with outputs named after channels, optionally mask). There are "
+               "also instance (another layer's values and mask), folder, and filter (a filter node applied to the composite below). "
+               "The others are decal (pictures per channel placed by projection), text (words drawn in the material's base colour, "
+               "placed like a decal) and scatter (copies of a pattern over the uvs). A graph made by hand joins the stack as its bottom layer. Returns {id}.",
         .positionalDoc = "set kind",
         .flags = {{"name", "", T::String, nullptr, "Display name."},
                   {"above", "", T::String, nullptr, "Insert right above this layer (in its folder)."},
@@ -943,7 +1002,7 @@ void registerLayerCommands()
                   {"filter", "", T::String, nullptr, "Filter: the node type (blur, hsv, levels...)."},
                   {"values", "", T::Any, nullptr, "Filter: its parameter values."},
                   {"channels", "", T::Any, nullptr, "Per-channel {enabled, mode, opacity}."},
-                  {"projection", "", T::Any, nullptr, "Fill, procedural, decal and text: layerProjection's values {mode, positionX...} in the object space of mesh (a node path; the bake's first low when unset)."},
+                  {"projection", "", T::Any, nullptr, "Fill, procedural, decal and text: layerProjection's values {mode, positionX...} in the object space of mesh (a node path, or the bake's first low when unset)."},
                   {"decal", "", T::Any, nullptr, "Decal: {maps {channel: file}, columns, rows, cell}."},
                   {"text", "", T::Any, nullptr, "Text: {text, font, tracking, outline, outlineColor, resolution}."},
                   {"scatter", "", T::Any, nullptr, "Scatter: {pattern, maps, countX, countY, perCell, size, sizeRandom, rotationRandom, hueRandom, seed, avoidOverlap}."}},
@@ -1043,10 +1102,10 @@ void registerLayerCommands()
 
     ops::registerCommand({
         .name = "texSetLayer",
-        .doc = "Change a layer: props is a merge patch over its JSON (texLayerStack shows it): name, enabled, channels {channel: {enabled, mode, "
+        .doc = "Change a layer. Pass props as a merge patch over its JSON (texLayerStack shows it). Its keys are name, enabled, channels {channel: {enabled, mode, "
                "opacity}}, material {channel: value, or null to drop it}, paint {channel or mask: image}, graph, source, filter, filterValues, "
-               "anchor, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind; params {name: value} "
-               "sets a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.",
+               "anchor, state, heightBlend {enabled, sharpness, influence}, tiling {scale, rotation, offsetX, offsetY}, masks, kind. Use params {name: value} "
+               "to set a procedural layer's exposed settings (its graph's param inputs and the node values they target). Returns the layer.",
         .positionalDoc = "set layer props",
         .run = [](const Args& a) -> json {
             Session s = open(a, "texSetLayer");
@@ -1085,8 +1144,66 @@ void registerLayerCommands()
             }
             else
                 l = std::move(next);
+            if (!out.value("state", std::string()).empty())
+                ensureStateAttr(*s.set, out["state"].get<std::string>());
             s.commit();
             return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "texSetLayerState",
+        .doc = "Make a layer a texture state: it blends in by the set's state_<name> weight (0 to 1) on every channel it writes, so a morph "
+               "or any attribute can drive it. driver connects a plug to the weight; a morph target's weight names the state after "
+               "the target, which Unreal then drives from the morph's curve. Exports keep states out of the base maps and write their "
+               "changed regions into a states atlas. An empty state makes it a plain layer again. Returns {state, weight}.",
+        .positionalDoc = "set layer [state]",
+        .flags = {{"driver", "d", T::String, nullptr, "A plug to drive the weight, such as a morph target's weight."}},
+        .run = [](const Args& a) -> json {
+            const std::string setName = positional(a, 0, "texSetLayerState", "set");
+            const std::string layerId = positional(a, 1, "texSetLayerState", "layer");
+            std::string state = a.positional.size() > 2 && a.positional[2].is_string() ? a.positional[2].get<std::string>() : std::string();
+            const std::string driver = a.get<std::string>("driver", "");
+            scene::Graph& g = scene();
+            if (!driver.empty() && state.empty())
+            {
+                scene::PlugRef plug;
+                try
+                {
+                    plug = g.plug(driver);
+                }
+                catch (const std::exception& e)
+                {
+                    throw CommandError(std::string("texSetLayerState: ") + e.what());
+                }
+                if (scene::Node* n = g.node(plug.node); n && scene::morphs::isTarget(*n))
+                    if (const auto names = scene::morphs::shapeNames(g, n->id()); !names.empty())
+                        state = names.front();
+                if (state.empty())
+                    throw CommandError("texSetLayerState: name the state; only a morph target's weight names it");
+            }
+            if (!state.empty() && !gn::validIdentifier(state))
+                throw CommandError("texSetLayerState: state names are identifiers, not '" + state + "'");
+            std::string old;
+            {
+                Session s = open(a, "texSetLayerState");
+                Layer& l = s.layer(layerId);
+                old = l.state;
+                if (!state.empty())
+                    ensureStateAttr(*s.set, state);
+            }
+            Session s = open(a, "texSetLayerState");
+            s.layer(layerId).state = state;
+            s.commit();
+            if (!old.empty() && old != state && !std::ranges::binary_search(statesIn(readGraph(*s.set)), old))
+                if (s.set->type().attrIndex(stateAttr(old)) >= 0)
+                    ops::execute("deleteAttr", {{"args", {setName + "." + stateAttr(old)}}});
+            if (state.empty())
+                return json{{"state", nullptr}, {"weight", nullptr}};
+            const std::string weight = setName + "." + stateAttr(state);
+            if (!driver.empty())
+                ops::execute("connectAttr", {{"args", {driver, weight}}, {"force", true}});
+            return json{{"state", state}, {"weight", weight}};
         },
     });
 
@@ -1116,9 +1233,9 @@ void registerLayerCommands()
 
     ops::registerCommand({
         .name = "texAddGenerator",
-        .doc = "Add a generator mask to a layer: edge wear, dirt, dust, cavity grime, AO darken, position gradient, thickness, scratches, drips, "
-               "rust spread, moss, wetness, paint chips, sun bleach, ID select, UV island random, polygon fill (genEdgeWear, genDirt, ...; "
-               "texNodeTypes lists the Generator category). Its inputs bind to the set's mesh maps by name. Returns {id}.",
+        .doc = "Add a generator mask to a layer (genEdgeWear, genDirt, ...). The generators are edge wear, dirt, dust, cavity grime, AO darken, "
+               "position gradient, thickness, scratches, drips, rust spread, moss, wetness, paint chips, sun bleach, ID select, UV island "
+               "random and polygon fill. texNodeTypes lists the Generator category. Its inputs bind to the set's mesh maps by name. Returns {id}.",
         .positionalDoc = "set layer type",
         .flags = maskFlags(),
         .run = [](const Args& a) -> json {
@@ -1207,10 +1324,10 @@ void registerLayerCommands()
     ops::registerCommand({
         .name = "texApplySmartMaterial",
         .doc = "Apply a smart material (a saved layer, usually a folder) to a texture set, or a smart mask to one of its layers. By name (built-in, extension pack, "
-               "user or workspace library) or .lilasmart path. Its generators bind to the set's mesh maps by name; the maps it reads that the "
+               "user or workspace library) or .lilasmart path. Its generators bind to the set's mesh maps by name. The maps it reads that the "
                "set's bake project doesn't make are added to it. Returns {layer or masks, maps, addedMaps}.",
         .positionalDoc = "set smartMaterial",
-        .flags = {{"name", "", T::String, nullptr, "Layer name; the smart material's when left out."},
+        .flags = {{"name", "", T::String, nullptr, "Layer name. Defaults to the smart material's."},
                   {"above", "", T::String, nullptr, "Insert right above this layer."},
                   {"below", "", T::String, nullptr, "Insert right below this layer."},
                   {"parent", "", T::String, nullptr, "Folder to put it in."},
@@ -1225,7 +1342,7 @@ void registerLayerCommands()
         .doc = "Save a layer (a folder, usually) as a smart material, or its masks as a smart mask (mask=True). Path optional: the user library "
                "otherwise. Returns the file.",
         .positionalDoc = "set layer [path]",
-        .flags = {{"name", "", T::String, nullptr, "Library name; the layer's when left out."},
+        .flags = {{"name", "", T::String, nullptr, "Library name. Defaults to the layer's."},
                   {"description", "", T::String, nullptr, "Shown in the library."},
                   {"mask", "", T::Bool, false, "Save the layer's mask stack as a smart mask."}},
         .undoable = false,
@@ -1234,8 +1351,8 @@ void registerLayerCommands()
 
     ops::registerCommand({
         .name = "texSmartMaterials",
-        .doc = "The smart materials and masks in the libraries: name, kind, description, tags, tier and file. tags= keeps those with every "
-               "tag given.",
+        .doc = "The smart materials and masks in the libraries, with name, kind, description, tags, tier and file. Use tags= to list those "
+               "with every tag given.",
         .flags = {{"tags", "", T::List, nullptr, "Only those carrying all of these tags."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1287,7 +1404,7 @@ void registerLayerCommands()
         .doc = "Copy layers (with their masks, children and paint) as text for texPasteLayers, into this set or another, in this scene "
                "or another. Returns the text.",
         .positionalDoc = "set [layer]",
-        .flags = {{"layers", "", T::List, nullptr, "The layers to copy, bottom first; else the positional one."}},
+        .flags = {{"layers", "", T::List, nullptr, "The layers to copy, bottom first. Defaults to the positional one."}},
         .undoable = false,
         .run = copyLayers,
     });
@@ -1304,15 +1421,15 @@ void registerLayerCommands()
     });
     ops::registerCommand({
         .name = "texFlattenLayers",
-        .doc = "Flatten root layers into one paint layer: what the stack shows with them (the stack below them included, every channel "
-               "they write, masks baked in) becomes the new layer's pixels, written to folder as EXR. down=True merges the layer into "
-               "the one below it. keep=True leaves the originals hidden under it. Returns {layer, channels, warnings}.",
+        .doc = "Flatten root layers into one paint layer. What the stack shows with them (the stack below them included, every channel "
+               "they write, masks baked in) becomes the new layer's pixels, written to folder as EXR. Use down=True to merge the layer "
+               "into the one below it. With keep=True it leaves the originals hidden under it. Returns {layer, channels, warnings}.",
         .positionalDoc = "set [layer]",
-        .flags = {{"layers", "", T::List, nullptr, "Root layers to flatten together; else the positional one."},
+        .flags = {{"layers", "", T::List, nullptr, "Root layers to flatten together. Defaults to the positional one."},
                   {"down", "", T::Bool, false, "Merge the layer with the one below it."},
                   {"keep", "", T::Bool, false, "Keep the flattened layers, hidden."},
                   {"name", "", T::String, nullptr, "The new layer's name."},
-                  {"folder", "", T::String, nullptr, "Where its pixels go; textures/<set>/flattened by default."}},
+                  {"folder", "", T::String, nullptr, "Where its pixels go. Defaults to textures/<set>/flattened."}},
         .run = flattenLayers,
     });
     ops::registerCommand({
@@ -1320,8 +1437,8 @@ void registerLayerCommands()
         .doc = "Write what flattening root layers would make (the stack with them, every channel they write) as images, leaving the stack "
                "alone. Returns {files, warnings}.",
         .positionalDoc = "set [layer]",
-        .flags = {{"layers", "", T::List, nullptr, "Root layers; else the positional one."},
-                  {"folder", "", T::String, nullptr, "Where the files go; textures/<set> by default."},
+        .flags = {{"layers", "", T::List, nullptr, "Root layers. Defaults to the positional one."},
+                  {"folder", "", T::String, nullptr, "Where the files go. Defaults to textures/<set>."},
                   {"format", "", T::String, "png", "png (16 bit, colour as sRGB) or exr (32 bit linear).", {"png", "exr"}}},
         .undoable = false,
         .run = exportFlattened,
@@ -1333,7 +1450,7 @@ void registerLayerCommands()
                "by an ID Select set to that entry's colour and shaded in it as a placeholder. Bake the id map first. Returns {name: layer id}.",
         .positionalDoc = "set",
         .flags = {{"names", "", T::List, nullptr, "Only these entries of the ID map."},
-                  {"folder", "", T::String, "IDs", "Folder to put the layers in, made when missing; empty puts them at the root."}},
+                  {"folder", "", T::String, "IDs", "Folder to put the layers in, made when missing. Leave empty to put them at the root."}},
         .run = [](const Args& a) -> json {
             scene::Graph& g = scene::Graph::current();
             const std::string set = positional(a, 0, "texAddIdLayers", "texture set");

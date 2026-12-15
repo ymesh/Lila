@@ -463,7 +463,7 @@ void registerRigActions()
     add("rig.bindSkinHeatmap", "Bind Skin (Heat Map)", [] { command("skinCluster", {{"method", "heatmap"}}); },
         "skinCluster(method=\"heatmap\")", "Binds like Bind Skin, but ignores bones hidden behind the surface and smooths the weights.");
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",
-        "Removes the selected mesh's skinning; the mesh returns to its bind shape.");
+        "Removes the selected mesh's skinning. The mesh returns to its bind shape.");
     add("rig.goToBindPose", "Go to Bind Pose", [] { command("goToBindPose"); }, "goToBindPose()",
         "Puts the skinned mesh's joints back where they were when bound.");
     add("rig.paintWeights", "Paint Skin Weights", [] { startWeightPaint(); }, "", "Paint how strongly each joint moves the selected skinned mesh.");
@@ -472,7 +472,7 @@ void registerRigActions()
     add("rig.copySkinWeights", "Copy Skin Weights", [] { command("copySkinWeights"); }, "copySkinWeights()",
         "Copies weights from the first selected skinned mesh to the second by closest surface point.");
     add("rig.normalizeWeights", "Normalize Weights", [] { command("normalizeWeights"); }, "normalizeWeights()",
-        "Scales each point's weights to sum to 1; locked joints keep theirs.");
+        "Scales each point's weights to sum to 1. Locked joints keep theirs.");
     add("rig.pruneWeights", "Prune Small Weights", [] { command("pruneWeights"); }, "pruneWeights()",
         "Drops tiny weights and any beyond the max influences per point, then renormalizes.");
     add("rig.parentConstraint", "Parent Constraint", [] { command("parentConstraint"); }, "parentConstraint()",
@@ -500,7 +500,7 @@ void registerRigActions()
     add("rig.hoseFingers", "Rubber Hose Fingers", [] { command("hoseFingers"); }, "hoseFingers()",
         "Bend-bone fingers: makes the selected finger base joints rubber hose fingers with curl, spread and a hand fist.");
     add("rig.bendBoneCV", "Add Bone CV", [] { command("bendBoneCV"); }, "bendBoneCV()",
-        "Adds a CV halfway along the selected joint's bend bone or spline chain bone, and on the other side's; on a hose limb, picks its bend control.");
+        "Adds a CV halfway along the selected joint's bend bone or spline chain bone, and on the other side's. On a hose limb, picks its bend control.");
     add("rig.mirrorBoneCVs", "Mirror Bone CVs", [] { command("mirrorBendBoneCVs"); }, "mirrorBendBoneCVs()",
         "Moves the other side's bone CVs to mirror the selected ones.");
     add("rig.bakeBendBones", "Bake Bend Bones", [] { command("bakeBendBones"); }, "bakeBendBones()",
@@ -516,16 +516,16 @@ void registerRigActions()
     add("rig.softNetRebind", "Rebind Soft Net", [] { command("softNetRebind"); }, "softNetRebind()",
         "Binds the selected Soft Net again after its Panel Layout changed, keeping knot controls and their keys on the junctions that remain.");
     add("rig.mirrorSoftNetKnots", "Mirror Soft Net Knots", [] { command("mirrorSoftNetKnots"); }, "mirrorSoftNetKnots()",
-        "Copies the selected Soft Net knots' poses to their partners across the mirror; on a whole net, the + side over the - side.");
+        "Copies the selected Soft Net knots' poses to their partners across the mirror. On a whole net, copies the + side over the - side.");
     add("rig.softNetShowAllKnots", "Show All Soft Net Knots", [] { command("softNetKnots", {{"toggleShowAll", true}}); }, "softNetKnots(toggleShowAll=True)",
-        "Shows or hides the selected Soft Net's knots inside lines; junctions and line ends always show.");
+        "Shows or hides the selected Soft Net's knots inside lines. Junctions and line ends always show.");
     add("rig.softNetUnreal", "Soft Net to Unreal", [] { command("softNetUnreal"); }, "softNetUnreal()",
         "Sends the selected mesh's Soft Net to Unreal: baked to knot joints, weights and correctives (default), live as a Deformer Graph, or as a geometry cache.");
     add("rig.softNetLimbStations", "Soft Net Limb Stations", [] { command("softNetLimbStations"); }, "softNetLimbStations()",
         "Lays rings and rails for a Soft Net round the selected mesh's limb, along the selected curve or joint chain (select the mesh, then the chain).");
     actions::add({.id = "rig.editSkeleton", .label = "Edit Skeleton", .category = "Rig", .run = [] { command("editSkeleton"); },
-                  .doc = "Toggles skeleton editing: the skinned skeleton goes to bind pose so joints can be moved and reoriented "
-                         "without deforming the mesh; turning it off rebinds and keeps the animation.",
+                  .doc = "Toggles skeleton editing. The skinned skeleton goes to bind pose so joints can be moved and reoriented "
+                         "without deforming the mesh. Turning it off rebinds and keeps the animation.",
                   .python = "editSkeleton()", .checked = [] { return scene::rig::editingSkeleton(scene::Graph::current()); }});
     cursorBadges::add({"editSkeleton", "bone", [](const ViewportState&) { return scene::rig::editingSkeleton(scene::Graph::current()); },
                        "Editing skeleton: skins hold their shape", {"rig.editSkeleton"}});
@@ -534,6 +534,8 @@ void registerRigActions()
         PrefStore::get().set("general", "/rig/xrayJoints", !on);
         viewportTools::requestRedraw();
     }, "", "Draws joints through meshes so they can be seen and picked inside.");
+    if (Action* xray = actions::registry().find("rig.xrayJoints"))
+        xray->checked = [] { return PrefStore::get().value<bool>("general", "/rig/xrayJoints", false); };
 }
 } // namespace
 

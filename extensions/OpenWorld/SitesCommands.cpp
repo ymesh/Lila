@@ -144,7 +144,7 @@ SiteRef findSite(const std::string& name, const std::string& cmd)
         {
             const std::vector<Node*> all = siteModifiers(g);
             if (all.size() != 1)
-                throw CommandError(cmd + (all.empty() ? ": no site in the scene (make one with siteCreate)" : ": several sites; name one or select it"));
+                throw CommandError(cmd + (all.empty() ? ": no site in the scene (make one with siteCreate)" : ": there are several sites, so name one or select it"));
             mod = all[0];
         }
     }
@@ -171,7 +171,7 @@ bool foldTransform(const SiteRef& r, sites::Spec& s, const std::string& cmd)
         return false;
     const glm::dvec3 x = glm::dvec3(L[0]), y = glm::dvec3(L[1]);
     if (std::abs(glm::length(x) - 1.0) > 1e-6 || std::abs(glm::length(y) - 1.0) > 1e-6 || std::abs(y.y - 1.0) > 1e-6)
-        log::warn("{}: {} keeps only its move and turn about up; tilt and scale are dropped", cmd, r.mesh);
+        log::warn("{}: only the move and turn about up of {} are kept. Tilt and scale are dropped", cmd, r.mesh);
     const glm::dvec4 o = L * glm::dvec4(s.at.x, 0.0, s.at.y, 1.0);
     s.at = {o.x, o.z};
     s.heading = std::remainder(s.heading + glm::degrees(std::atan2(-x.z, x.x)), 360.0);
@@ -387,7 +387,7 @@ GradePlan planGrade(const SiteRef& r, const std::string& terrain, const std::str
     }
     for (const char* need : {"terrainBatch", "terrainStampPad", "terrainAddRoad"})
         if (!ops::find(need))
-            throw CommandError(cmd + ": the Terrain command " + std::string(need) + " is not available; load the Terrain extension");
+            throw CommandError(cmd + ": the Terrain command " + std::string(need) + " is not available. Load the Terrain extension");
     const std::string owner = sites::ownerOf(r.spec.id);
     for (const sites::GroundOp& op : p.layout->ground)
     {
@@ -741,7 +741,7 @@ std::string nameFor(const sites::Spec& s, const std::string& given, const std::s
         if (leaks(n).empty())
             return n;
     }
-    throw CommandError(cmd + ": every name tried matched a real name in the scene; give one");
+    throw CommandError(cmd + ": every name tried matched a real name in the scene, so give one");
 }
 
 std::string newSiteId(const std::string& kind)
@@ -1121,6 +1121,111 @@ json rebuildSiteBuildings(const std::string& cmd)
 
 /** Turns a site's greybox massing off (its buildings come from the Buildings generator) or back on. */
 void setMassing(const SiteRef& r, bool on) { ops::execute("setAttr", {{"args", {r.modifier + ".massing", on}}}); }
+
+std::vector<std::string> settlementModifierPaths(Graph& g)
+{
+    std::vector<std::string> out;
+    for (scene::NodeId id : g.nodes())
+        if (Node* n = g.node(id); n && gn::isGnModifier(*n) && n->type().attrIndex("lotScale") >= 0 && n->type().attrIndex("profile") >= 0 &&
+                                  n->type().attrIndex("edits") >= 0)
+            out.push_back(n->path());
+    return out;
+}
+
+/** Whether a settlement's lots come within reach of an outline: their centres' bounds, grown, against the outline's. */
+bool settlementReaches(const std::string& modifier, const Ring& outline)
+{
+    constexpr double kReach = 2500.0;
+    const json lots = ops::execute("settlementLots", {{"args", {modifier}}, {"limit", 0}});
+    P2 lo(std::numeric_limits<double>::infinity()), hi(-std::numeric_limits<double>::infinity());
+    for (const json& l : lots.value("lots", json::array()))
+        if (const json c = l.value("center", json()); c.is_array() && c.size() >= 2)
+        {
+            lo = glm::min(lo, P2(c[0].get<double>(), c[1].get<double>()));
+            hi = glm::max(hi, P2(c[0].get<double>(), c[1].get<double>()));
+        }
+    if (lo.x > hi.x)
+        return false;
+    P2 olo(std::numeric_limits<double>::infinity()), ohi(-std::numeric_limits<double>::infinity());
+    for (P2 q : outline)
+    {
+        olo = glm::min(olo, q);
+        ohi = glm::max(ohi, q);
+    }
+    return olo.x <= hi.x + kReach && ohi.x >= lo.x - kReach && olo.y <= hi.y + kReach && ohi.y >= lo.y - kReach;
+}
+
+/**
+ * Keeps every settlement clear of a site: one where the site reaches gets an exclusion named after the site matching its
+ * world outline, moved when the outline moves and dropped when the site leaves or is removed (outline null). Returns the
+ * settlements changed.
+ */
+json clearSettlements(const std::string& siteId, const Ring* outline)
+{
+    LILA_ZONE();
+    json changed = json::array();
+    const std::string tag = sites::ownerOf(siteId);
+    for (const std::string& mod : settlementModifierPaths(Graph::current()))
+    {
+        try
+        {
+            const json edits = attrText(mod + ".edits");
+            std::vector<int> mine;
+            json minePoly;
+            for (const json& x : edits.value("exclusions", json::array()))
+                if (x.value("name", std::string()) == tag)
+                {
+                    mine.push_back(x.value("id", 0));
+                    minePoly = x.value("polygon", json());
+                }
+            const bool reaches = outline && settlementReaches(mod, *outline);
+            if (!reaches && mine.empty())
+                continue;
+            if (reaches && mine.size() == 1 && minePoly.is_array() && minePoly.size() == outline->size())
+            {
+                bool same = true;
+                for (size_t i = 0; i < outline->size() && same; ++i)
+                    same = glm::length(P2(minePoly[i][0].get<double>(), minePoly[i][1].get<double>()) - (*outline)[i]) < 1.0;
+                if (same)
+                    continue;
+            }
+            if (!mine.empty())
+                ops::execute("settlementDelete", {{"args", {mod}}, {"ids", mine}});
+            if (reaches)
+                ops::execute("settlementAddExclusion", {{"args", {mod}}, {"polygon", sites::pts(*outline)}, {"margin", 300.0}, {"name", tag}});
+            changed.push_back(mod);
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("Site {}: settlement {} not cleared: {}", siteId, mod, e.what());
+        }
+    }
+    return changed;
+}
+
+/** Moves or drops the zones made from a site (zoneFromSites), in every zone set. */
+void followZones(const std::string& siteId)
+{
+    if (!ops::find("zoneFromSites"))
+        return;
+    try
+    {
+        ops::execute("zoneFromSites", {{"sites", {siteId}}, {"linkedOnly", true}});
+    }
+    catch (const std::exception& e)
+    {
+        log::warn("Site {}: its zones did not follow: {}", siteId, e.what());
+    }
+}
+
+/** A site's outline in world space. */
+Ring worldOutline(const sites::Spec& s)
+{
+    Ring w;
+    for (P2 q : sites::layoutFor(s)->boundary)
+        w.push_back(sites::toWorld(s, q));
+    return w;
+}
 int& transformListener()
 {
     static int id = -1;
@@ -1227,15 +1332,15 @@ void registerSites(ext::Context& ctx)
         kindIds.push_back(k.id);
     std::vector<FlagDef> createFlags = {
         {"kind", "k", AT::String, "port", "What to build: " + sites::kindList() + ".", kindIds},
-        {"name", "n", AT::String, nullptr, "The site's fictional name; left out, one is generated (never a real name)."},
+        {"name", "n", AT::String, nullptr, "The site's fictional name. If left out, one is generated (never a real name)."},
         {"id", "id", AT::String, nullptr, "Stable id: slot ids and terrain ids start with site:<id>. Default <kind><n>."},
         {"culture", "cu", AT::String, "mexican", "Naming culture for every name in the site.", names::cultures()},
         {"seed", "sd", AT::Int, int64_t(0), "Variation seed."},
-        nodeFlag({"terrain", "tr", AT::String, nullptr, "Terrain it stands on and grades; default the selected or only terrain, '' for none."}, "mesh"),
-        {"at", "at", AT::List, nullptr, "Where its origin stands, [x, z] cm; default the selected object's position, else the origin."},
+        nodeFlag({"terrain", "tr", AT::String, nullptr, "Terrain it stands on and grades. Default: the selected or only terrain, '' for none."}, "mesh"),
+        {"at", "at", AT::List, nullptr, "Where its origin stands, [x, z] cm. Default: the selected object's position, else the origin."},
         {"heading", "hd", AT::Float, 0.0, "Turn about up, degrees: its x axis (quay, runway, farm road) turned this far from world x."},
         {"ground", "gr", AT::Bool, true, "Grade the terrain: pads, quays, roads, canals, the airstrip."},
-        {"waterLevel", "wl", AT::Float, nullptr, "Water level its quays, docks and ships sit at, cm; default the terrain's sea level, else 0."},
+        {"waterLevel", "wl", AT::Float, nullptr, "Water level for its quays, docks and ships, cm. Default: the terrain's sea level, else 0."},
         {"params", "pm", AT::Any, nullptr, "Kit settings as one object, as the flags below take them."},
         {"buildings", "bl", AT::Bool, false, "Build its buildings with the Buildings generator (styles, slots, edits) instead of greybox massing."},
     };
@@ -1244,15 +1349,17 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteCreate",
-        .doc = "Make a site kit: a cargo port, cruise terminal, mausoleum cemetery, hidden airstrip, industrial farm, mountain village, walled "
-               "compound, private island or lighthouse, laid out on the terrain and graded into it.\n\n"
-               "The site is a mesh whose Site Kit node lays it out live from its spec: buildings as Settlement-style envelopes with a style tag "
-               "(greybox massing until a building generator builds them; siteEnvelopes lists them), every other part (containers, cranes, crop "
-               "rows, graves, walls, docks, markings) a typed slot with a stable id under site:<id>, so slot rules and overrides swap them. "
+        .doc = "Make a site kit on the terrain and grade the terrain to fit it. It can be a cargo port, cruise terminal, mausoleum cemetery, "
+               "hidden airstrip or industrial farm. It can also be a mountain village, walled compound, private island or lighthouse.\n\n"
+               "The site is a mesh, and its Site Kit node lays it out live from its spec. Buildings are Settlement-style envelopes with a style "
+               "tag. They draw as greybox massing until a building generator builds them, and siteEnvelopes lists them. Each other part "
+               "(containers, cranes, crop rows, graves, walls, docks, markings) is a typed slot with a stable id under site:<id>, so slot rules "
+               "and overrides swap them. "
                "Every name (the site, shipping lines, mausoleum families, businesses, streets) is fictional. The terrain is graded with Terrain "
-               "stamps, roads, canals and the coast airstrip, kept by id so siteEdit and siteGround replace them. Each kind takes its own "
-               "settings (siteKinds lists them). Returns the mesh, modifier, id, names, slot counts by type, envelope count, styles and what the "
-               "grading sent.",
+               "stamps, roads, canals and the coast airstrip. They have ids so siteEdit and siteGround replace them. Each kind takes its own "
+               "settings (siteKinds lists them). A settlement the site reaches into keeps its outline clear with an exclusion named "
+               "site:<id>, which siteEdit moves and siteRemove drops. Returns the mesh, modifier, id and names. It also returns slot "
+               "counts by type, the envelope count, styles, what the grading sent and the settlements cleared.",
         .flags = createFlags,
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1356,6 +1463,10 @@ void registerSites(ext::Context& ctx)
                 r = findSite(host, cmd);
             }
             json out = created(r, groundOut, cmd);
+            {
+                const Ring outline = worldOutline(r.spec);
+                out["settlementsCleared"] = clearSettlements(r.spec.id, &outline);
+            }
             out["terrainFrom"] = terrainFrom;
             out["atFrom"] = atFrom;
             out["waterLevelFrom"] = waterFrom;
@@ -1377,7 +1488,7 @@ void registerSites(ext::Context& ctx)
         {"name", "n", AT::String, nullptr, "A new fictional name."},
         {"culture", "cu", AT::String, nullptr, "Naming culture.", names::cultures()},
         {"seed", "sd", AT::Int, nullptr, "Variation seed."},
-        nodeFlag({"terrain", "tr", AT::String, nullptr, "Move it onto another terrain ('' for none); its grading moves with it."}, "mesh"),
+        nodeFlag({"terrain", "tr", AT::String, nullptr, "Move it onto another terrain ('' for none). Its grading moves with it."}, "mesh"),
         {"at", "at", AT::List, nullptr, "New origin [x, z], cm."},
         {"heading", "hd", AT::Float, nullptr, "New turn, degrees."},
         {"waterLevel", "wl", AT::Float, nullptr, "Water level, cm."},
@@ -1388,11 +1499,11 @@ void registerSites(ext::Context& ctx)
         editFlags.push_back(std::move(f));
     ctx.registerCommand({
         .name = "siteEdit",
-        .doc = "Change a site: its kit settings (the same flags as siteCreate, only its kind's), name, seed, placement, water level or "
-               "terrain. The layout follows live; with ground=True (default) the terrain is graded again and the parts the site no longer "
+        .doc = "Change a site's name, seed, placement, water level or terrain. You can also change its kit settings with the same "
+               "flags as siteCreate (only its kind's). The layout updates live. With ground=True (default) the terrain is graded again and the parts the site no longer "
                "has are taken off it. Slot ids of parts that stay where they were stay the same. Returns the site as siteInfo does with what "
                "the grading sent. A move or turn of the site mesh (the transform gizmo, move, rotate) is folded into at and heading and "
-               "the transform reset; that happens on its own after move and rotate (fromTransform says when it did).",
+               "the transform reset. That happens on its own after move and rotate (fromTransform says when it did).",
         .positionalDoc = "site mesh, modifier or id (default the selected or only site)",
         .flags = editFlags,
         .run = [](const Args& a) -> json {
@@ -1454,6 +1565,11 @@ void registerSites(ext::Context& ctx)
                 r = findSite(r.mesh, cmd);
             }
             json out = created(r, groundOut, cmd);
+            {
+                const Ring outline = worldOutline(r.spec);
+                out["settlementsCleared"] = clearSettlements(r.spec.id, &outline);
+                followZones(r.spec.id);
+            }
             out["fromTransform"] = folded;
             if (!massingOn(r) && s.toJson() != before)
                 out["buildings"] = rebuildSiteBuildings(cmd);
@@ -1468,7 +1584,7 @@ void registerSites(ext::Context& ctx)
                "everything the site put on the terrain off it with remove=True. Lays a culvert where one of its pads stands across a stream. Returns what was sent and removed and the culverts laid.",
         .positionalDoc = "site mesh, modifier or id",
         .flags = {{"remove", "rm", AT::Bool, false, "Take the site's stamps, roads, canals and airstrip off the terrain."},
-                  {"sites", "s", AT::List, nullptr, "Several sites graded in one terrain change (ids or meshes); every site with all=True."},
+                  {"sites", "s", AT::List, nullptr, "Several sites graded in one terrain change (ids or meshes). For every site use all=True."},
                   {"all", "a", AT::Bool, false, "Every site in the scene, in one terrain change."}},
         .run = [](const Args& a) -> json {
             const std::string cmd = "siteGround";
@@ -1488,7 +1604,7 @@ void registerSites(ext::Context& ctx)
                 return grade(r, "", cmd);
             const std::string terrain = r.ground.value("terrain", std::string());
             if (terrain.empty())
-                throw CommandError(cmd + ": " + r.spec.id + " stands on no terrain; give it one with siteEdit(terrain=...)");
+                throw CommandError(cmd + ": " + r.spec.id + " stands on no terrain. Give it one with siteEdit(terrain=...)");
             return grade(r, terrain, cmd);
         },
         .examples = {"siteGround('airstrip1')", "siteGround('port1', remove=True)"},
@@ -1496,7 +1612,7 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteRemove",
-        .doc = "Delete a site: its mesh and everything it put on the terrain. Returns what was removed.",
+        .doc = "Delete a site's mesh and all it put on the terrain. Returns what was removed.",
         .positionalDoc = "site mesh, modifier or id",
         .run = [](const Args& a) -> json {
             const std::string cmd = "siteRemove";
@@ -1525,6 +1641,8 @@ void registerSites(ext::Context& ctx)
             slots::unpublish(r.modifierId);
             sites::forgetSite(r.modifierId);
             json out = {{"site", r.spec.id}, {"mesh", r.mesh}, {"terrainRemoved", removed}, {"errors", errors}};
+            out["settlementsCleared"] = clearSettlements(r.spec.id, nullptr);
+            followZones(r.spec.id);
             if (Graph::current().find(kSiteBuildings))
                 out["buildings"] = rebuildSiteBuildings(cmd);
             return out;
@@ -1534,9 +1652,9 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteInfo",
-        .doc = "A site as laid out: kind, spec, every fictional name, container liveries, slot counts by type (slots=True lists every "
-               "slot id, type and position), its envelopes in world space with style tags, stats, notes and whether the terrain grading is "
-               "stale.",
+        .doc = "Describe a site as laid out. Returns its kind, spec, fictional names and container liveries, with slot counts by "
+               "type. With slots=True it lists each slot's id, type and position. It also returns the envelopes in world space with style tags, "
+               "the stats and notes, and whether the terrain grading is stale.",
         .positionalDoc = "site mesh, modifier or id",
         .flags = {{"slots", "sl", AT::Bool, false, "List every slot."}},
         .undoable = false,
@@ -1550,12 +1668,12 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteEnvelopes",
-        .doc = "Every building the site kits want, as Settlement-style envelopes in world space (footprint, base, top, height, floors, use, "
-               "roof, roofHeight, front, entrances, program, name) with a style tag (colonial, seafront, resortTower, modernCommercial, "
-               "mansion, civic, warehouse, packingPlant, portShed, adobe, ruralShack, church, mausoleum, hangar, lighthouse, "
-               "terminal) and a stable id under site:<id>. This is what a building generator builds from; until one does they draw as "
+        .doc = "List the buildings the site kits want, as Settlement-style envelopes in world space (footprint, base, top, height, floors, "
+               "use, roof, roofHeight, front, entrances, program, name). Each has a stable id under site:<id> and a style tag (colonial, "
+               "seafront, resortTower, modernCommercial, mansion, civic, warehouse, packingPlant, portShed, adobe, ruralShack, church, "
+               "mausoleum, hangar, lighthouse, terminal). A building generator builds from these. Until one does they draw as "
                "greybox massing. sites= limits it to some sites.",
-        .flags = {{"sites", "s", AT::List, nullptr, "Site ids or meshes; default every site."}},
+        .flags = {{"sites", "s", AT::List, nullptr, "Site ids or meshes. Default: every site."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             const std::string cmd = "siteEnvelopes";
@@ -1584,13 +1702,13 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteBuildings",
-        .doc = "Build site kits' buildings with the Buildings generator: each envelope (siteEnvelopes) becomes a procedural building "
+        .doc = "Build site kits' buildings with the Buildings generator. Each envelope (siteEnvelopes) becomes a procedural building "
                "in its kit's style (portShed, warehouse, packingPlant, mausoleum, hangar, mansion, church, civic, colonial, "
-               "adobe, ruralShack, terminal, lighthouse), under the group SiteBuildings, and the site's greybox massing turns "
-               "off. Building ids are stable per envelope, so edits, slot overrides and pins carry over; siteEdit rebuilds them when "
+               "adobe, ruralShack, terminal, lighthouse). They go under the group SiteBuildings, and the site's greybox massing turns "
+               "off. Building ids are stable per envelope, so edits, slot overrides and pins are kept. siteEdit rebuilds them when "
                "the layout changes. remove=True turns massing back on and drops those buildings. Returns the group, building count, "
                "styles and slots.",
-        .positionalDoc = "sites (ids or meshes; default every site)",
+        .positionalDoc = "sites (ids or meshes, default every site)",
         .flags = {{"remove", "rm", AT::Bool, false, "Back to greybox massing."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1613,7 +1731,7 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteList",
-        .doc = "The sites in the scene: id, kind, name, mesh, terrain, slot and envelope counts.",
+        .doc = "List the sites in the scene. Returns each one's id, kind, name, mesh and terrain. Slot and envelope counts are included, and the outline in world space.",
         .undoable = false,
         .run = [](const Args&) -> json {
             json out = json::array();
@@ -1625,6 +1743,7 @@ void registerSites(ext::Context& ctx)
                     const auto L = sites::layoutFor(r.spec);
                     e["slots"] = L->slots.size();
                     e["envelopes"] = L->envelopes.size();
+                    e["outline"] = sites::pts(worldOutline(r.spec));
                 }
                 catch (const std::exception& ex)
                 {
@@ -1639,8 +1758,8 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteKinds",
-        .doc = "The site kits: id, label, what each builds, and its settings with type, default, range and doc; plus the slot types the "
-               "kits publish and the envelope style tags.",
+        .doc = "List the site kits. Each has its id, label, what it builds, and its settings with type, default, range and doc. Also "
+               "returns the slot types the kits publish and the envelope style tags.",
         .undoable = false,
         .run = [](const Args&) -> json {
             json kinds = json::array();
@@ -1674,10 +1793,11 @@ void registerSites(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "siteCheck",
-        .doc = "Check sites (one, or every site): names that match a real name (imports in the scene or the brand blocklist), buildings "
-               "overlapping each other, bulky parts inside buildings, sites overlapping sites, land parts and buildings standing in water, "
-               "berths, piers and docks without the water depth they need, ground too steep for unpaved fields and plots, pads cutting "
-               "too far into a slope, airstrip corridors without clearance, grading older than the site, and parts that did not fit. "
+        .doc = "Check one site or every site for problems. Names are checked against real ones (imports in the scene or the brand "
+               "blocklist). Reports buildings or sites that overlap and bulky parts inside buildings. On water, it reports land parts "
+               "and buildings standing in it, and berths, piers and docks without the depth they need. On land, it reports ground too "
+               "steep for unpaved fields and plots, pads cutting too far into a slope and airstrip corridors without clearance. "
+               "Grading older than the site and parts that did not fit are reported too. "
                "Returns ok, issues ({kind, site, part, what, at}), counts by kind and notes.",
         .positionalDoc = "site mesh, modifier or id (default every site)",
         .undoable = false,

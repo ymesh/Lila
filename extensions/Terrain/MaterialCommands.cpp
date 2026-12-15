@@ -363,7 +363,7 @@ SurfLook surfLookOf(const LayerRule& l, std::vector<std::string>& warnings)
     {
         look.color = l.color;
         look.colorFrom = "default";
-        warnings.push_back("layer " + l.name + ": " + look.material + "'s colour isn't known; it takes the default for " + l.name + " (give color= to set it)");
+        warnings.push_back("layer " + l.name + ": " + look.material + "'s colour isn't known, so it takes the default for " + l.name + " (give color= to set it)");
     }
     else
     {
@@ -566,9 +566,9 @@ void registerRuleCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainBiomes",
-        .doc = "Work out climate and biomes over a terrain: temperature (colder with height at lapseRate per 100 m, warmer on "
-               "slopes facing the sun), moisture (rain, less in the lee of ranges along the wind, more on windward slopes and "
-               "where water gathers), and a weight mask biome_<name> per biome, summing to 1 everywhere. Biomes fit by ranges "
+        .doc = "Work out climate and biomes over a terrain. Temperature is colder with height at lapseRate per 100 m and warmer on "
+               "slopes facing the sun. Moisture is rain, less in the lee of ranges along the wind and more on windward slopes and "
+               "where water gathers. Each biome gets a weight mask biome_<name>, and the masks sum to 1 everywhere. Biomes fit by ranges "
                "over temperature (C), moisture, height, slope or any mask, follow a painted mask (paint=), or an imported "
                "landcover mask (ESA WorldCover classes by default). Layer rules and ground cover read the biomes by name.\n\n"
                "Adds a Terrain Biomes node to the terrain's group (before Terrain Layers), or updates it. Returns each biome's "
@@ -654,18 +654,18 @@ void registerRuleCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainMaterialRules",
-        .doc = "Set a terrain's material layers: grass, rock, dirt, sand, snow, gravel, road, riverbed or your own, each placed "
-               "by rules over masks and derived fields, with noise to break up its edges. Layers go bottom first; the first is "
-               "the base and takes whatever the others leave, and each layer above covers its rule's share of what is left "
+        .doc = "Set a terrain's material layers (grass, rock, dirt, sand, snow, gravel, road, riverbed or your own). Rules over masks "
+               "and derived fields place each layer, with noise to break up its edges. Layers go bottom first. The first is "
+               "the base and takes whatever the others leave. Each layer above covers its rule's share of what is left "
                "under the ones above it, so the weights (masks layer_<name>) always sum to 1.\n\n"
-               "A layer is {name, material (a library id; Meadowlight's by default for the usual names), color ([r, g, b] "
+               "A layer is {name, material (a library id, Meadowlight's by default for the usual names), color ([r, g, b] "
                "linear, else the material's mean colour), roughness, tileSize (cm), opacity, when: {input: [min, max] or "
-               "{range, fade, invert, blur (cm)}, biome: name(s)}, noise: {amount, scale (cm)}}. Inputs: height (cm), slope and aspect "
-               "(degrees), curvature, nearCliff, temperature (C), moisture, flow, wear, deposit, lakes, wet and every other "
-               "mask, painted ones included. With no layers it uses defaults fitted to the terrain (sand only with seaLevel=).\n\n"
+               "{range, fade, invert, blur (cm)}, biome: name(s)}, noise: {amount, scale (cm)}}. The inputs are height (cm), slope "
+               "and aspect (degrees), curvature, nearCliff and temperature (C). Moisture, flow, wear, deposit, lakes, wet and every other "
+               "mask are inputs too, painted ones included. With no layers it uses defaults fitted to the terrain (sand only with seaLevel=).\n\n"
                "Adds a Terrain Layers node at the end of the terrain's group, or updates it. Returns each layer's coverage "
-               "(mean weight, the share of the terrain), area in m2, where it dominates, its material and colour, the largest "
-               "error of the weight sum, and any inputs the rules named that the terrain lacks (those ranges read 0). The layers also "
+               "(mean weight, the share of the terrain), area in m2, where it dominates, and its material and colour. It also returns "
+               "the largest error of the weight sum and any inputs the rules named that the terrain lacks (those ranges read 0). The layers also "
                "become the heightfield draw's paint layers (terrainDisplayLayers), each layer_<name> in its colour, returned as displayLayers.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"layers", "l", MT::Any, nullptr, "The layers, bottom first; 'default' for the defaults."},
@@ -673,7 +673,7 @@ void registerRuleCommands(ext::Context& ctx)
                   {"remove", "rm", MT::List, nullptr, "Layer names to drop."},
                   {"seed", "sd", MT::Int, nullptr, "Moves the edge noise."},
                   {"seaLevel", "sea", MT::Float, nullptr, "Defaults: height of the sea, cm, for a sand layer at the shore."},
-                  {"query", "q", MT::Bool, false, "Change nothing; return the current layers and coverage."}},
+                  {"query", "q", MT::Bool, false, "Return, without changing anything, the current layers and coverage."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
             const char* cmd = "terrainMaterialRules";
@@ -762,13 +762,13 @@ void registerImageCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainMaskImages",
-        .doc = "Write a terrain's masks (layer and biome weights, flow, wear, deposit, moisture, painted ones...) as grey "
-               "images, to read in texture graphs (an Image node) or another tool. layout='uv' lays them over the terrain "
-               "mesh's uv set 0, as its texture sets read them; 'map' puts the -Z edge at the top. Returns {files: {mask: "
+        .doc = "Write a terrain's masks as grey images. They include layer and biome weights, flow, wear, deposit, moisture and "
+               "painted ones. You can read them in texture graphs (an Image node) or another tool. layout='uv' lays them over the terrain "
+               "mesh's uv set 0, as its texture sets read them. layout='map' puts the -Z edge at the top. Returns {files: {mask: "
                "file}, resolution, layout}.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"masks", "m", MT::List, nullptr, "Masks to write; default every one."},
-                  {"folder", "f", MT::String, "", "Where; defaults to the bake folder's masks/."},
+        .flags = {{"masks", "m", MT::List, nullptr, "Masks to write. Default is all of them."},
+                  {"folder", "f", MT::String, "", "Folder to write to. Default is the bake folder's masks/."},
                   {"layout", "lo", MT::String, "uv", "uv or map.", {"uv", "map"}},
                   {"resolution", "r", MT::Int, int64_t(0), "Pixels along the longer side; 0 is one per sample.", {}, {}, 0.0, 16384.0},
                   {"bits", "b", MT::Int, int64_t(16), "8 or 16.", {}, {}, 8.0, 16.0}},
@@ -810,12 +810,12 @@ void registerImageCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainSatmap",
-        .doc = "Bake a terrain's colour from its material layers: each sample the layers' colours mixed by their weights "
-               "(a layer's colour is its rule's, else its material's mean, else a default for its name), as an sRGB PNG for "
-               "distant views, minimaps and far LODs. shade= multiplies in soft light from the sun direction. Returns the file "
+        .doc = "Bake a terrain's colour from its material layers to an sRGB PNG for distant views, minimaps and far LODs. "
+               "Each sample mixes the layers' colours by their weights. A layer's colour is its rule's, else its material's mean, "
+               "else a default for its name. shade= multiplies in soft light from the sun direction. Returns the file "
                "and each layer's colour and where it came from.",
         .positionalDoc = "terrain mesh or its modifier",
-        .flags = {{"file", "f", MT::String, "", "PNG to write; defaults to <bake folder>/<terrain>_satmap.png."},
+        .flags = {{"file", "f", MT::String, "", "PNG to write. Default is <bake folder>/<terrain>_satmap.png."},
                   {"resolution", "r", MT::Int, int64_t(0), "Pixels along the longer side; 0 is one per sample.", {}, {}, 0.0, 16384.0},
                   {"layout", "lo", MT::String, "map", "map (-Z edge at the top) or uv (over the mesh's uv set 0).", {"map", "uv"}},
                   {"shade", "sh", MT::Float, 0.0, "0 to 1: how much hillshade to multiply in.", {}, {}, 0.0, 1.0}},
@@ -827,7 +827,7 @@ void registerImageCommands(ext::Context& ctx)
             const Heightfield& h = *f.local;
             const std::optional<MaterialRules> rules = rulesOf(f);
             if (!rules)
-                throw CommandError("terrainSatmap: the terrain has no material layers; set them with terrainMaterialRules");
+                throw CommandError("terrainSatmap: the terrain has no material layers. Set them with terrainMaterialRules");
             std::vector<std::string> warnings, masks;
             std::vector<glm::dvec3> colors;
             json layers = json::array();
@@ -879,9 +879,9 @@ void registerImageCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "terrainMaterialPreview",
-        .doc = "Show a terrain's material layers in the viewport through its own material: a texture set on the terrain whose "
-               "layer stack has one layer per terrain layer (its library material, tiled to its real size, or its colour), each "
-               "masked by its weight so the stack mixes them exactly as the weights do. Rebuilt on every call; the masks are "
+        .doc = "Show a terrain's material layers in the viewport through its own material. It makes a texture set on the terrain whose "
+               "layer stack has one layer per terrain layer (its library material, tiled to its real size, or its colour). Each is "
+               "masked by its weight so the stack mixes them exactly as the weights do. Every call rebuilds it. The masks are "
                "images in the bake folder, so run it again after changing the terrain or its rules. Tiling is capped at "
                "resolution/32 repeats so a texel stays visible (said in the result when it was). Returns the material, texture "
                "set and its layers.",
@@ -896,7 +896,7 @@ void registerImageCommands(ext::Context& ctx)
                 throw CommandError("terrainMaterialPreview: the terrain has no mesh to put a material on");
             const std::optional<MaterialRules> rules = rulesOf(f);
             if (!rules)
-                throw CommandError("terrainMaterialPreview: the terrain has no material layers; set them with terrainMaterialRules");
+                throw CommandError("terrainMaterialPreview: the terrain has no material layers. Set them with terrainMaterialRules");
             const Heightfield& h = *f.local;
             Graph& g = Graph::current();
             const std::string stem = surfName(f);
@@ -913,7 +913,7 @@ void registerImageCommands(ext::Context& ctx)
                 SurfGroup t = surfGroup(f, cmd);
                 gn::GNode* layers = surfNodeOfType(t.group, "TerrainLayers");
                 if (!layers)
-                    throw CommandError("terrainMaterialPreview: the terrain has no Terrain Layers node; run terrainMaterialRules");
+                    throw CommandError("terrainMaterialPreview: the terrain has no Terrain Layers node. Run terrainMaterialRules");
                 if (layers->values.value("material", json()) != json(material))
                 {
                     layers->values["material"] = material;
@@ -990,30 +990,30 @@ void registerCoverCommand(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "terrainGroundCover",
-        .doc = "Scatter ground cover over a terrain by rules: rocks on scree (the deposit mask), trees by moisture or in the "
-               "forest biome, grass on the grass layer, debris below cliffs, or your own. Each rule is {name, items, density "
-               "(per m2 where it fits fully), footprint (cm kept clear; default the item's size across), when: {input: [min, "
+        .doc = "Scatter ground cover over a terrain by rules. They can put rocks on scree (the deposit mask), trees by moisture or in "
+               "the forest biome, grass on the grass layer or debris below cliffs, or be your own. Each rule is {name, items, density "
+               "(per m2 where it fits fully), footprint (cm kept clear, by default the item's size across), when: {input: [min, "
                "max], biome: name(s), layer: name(s)}, scale: [min, max], align (0 upright, 1 on the normal), turn (degrees), "
-               "sink (cm), solid (later rules keep clear of it), minFit, faceDownhill (turn +Z downhill)}, or a slope band preset by "
-               "name: scree (the cliffTalus band below cliffs), ledgePlants (flat spots near cliffs) or hangingRoots (cliff tops, "
-               "facing downhill), also as {preset, ...overrides}. Instances carry rule, item, fit, random, slope and downhill. "
-               "Pieces go where they fit, kept with probability equal "
-               "to the fit, and never inside another piece's footprint.\n\n"
-               "items= maps each item name to a mesh; an item no mesh stands for gets a hidden placeholder (said in the "
-               "result). The scatter is live: a new mesh <terrain>_GroundCover whose geometry nodes (Terrain Ground Cover) "
-               "follow the terrain and the item meshes; settle=True drops the pieces with Set Dressing's physics. Send it to "
+               "sink (cm), solid (later rules keep clear of it), minFit, faceDownhill (turn +Z downhill), inTowns (also grow inside settlements, the cityFootprint and landcover_urban masks; off by default)}. A rule can also be a "
+               "slope band preset by name, or {preset, ...overrides}. The presets are "
+               "scree (the cliffTalus band below cliffs), ledgePlants (flat spots near cliffs) and hangingRoots (cliff tops, "
+               "facing downhill). Instances have rule, item, fit, random, slope and downhill. Pieces go where they fit, with a "
+               "probability equal to the fit, and never inside another piece's footprint.\n\n"
+               "items= maps each item name to a mesh. An item without a mesh gets a hidden placeholder (said in the "
+               "result). The scatter is a live new mesh <terrain>_GroundCover whose geometry nodes (Terrain Ground Cover) "
+               "follow the terrain and the item meshes. settle=True drops the pieces with Set Dressing's physics. Send it to "
                "Unreal as foliage-style instances with unrealPlaceInstances(<mesh>, mode='hism'), or sendToUnreal=True. "
-               "Returns the mesh, group and per rule the pieces placed, per hectare, those blocked by footprints, and the "
-               "thinning when maxCount was reached.",
+               "Returns the mesh and group. For each rule it returns the pieces placed, per hectare, those blocked by footprints, "
+               "and the thinning when maxCount was reached.",
         .positionalDoc = "terrain mesh or its modifier",
         .flags = {{"rules", "r", MT::Any, nullptr, "The rules (or preset names: scree, ledgePlants, hangingRoots); 'default' (the default) for rocks, trees, debris and grass. A rule's slot field names the slot type its pieces get (\"tree.palm\"); without one it is plant.<rule name>."},
                   {"items", "it", MT::Any, nullptr, "{item name: mesh} for the rules' items."},
                   {"seed", "sd", MT::Int, int64_t(1), "Another seed gives another scatter."},
                   {"density", "d", MT::Float, 1.0, "Multiplies every rule's density.", {}, {}, 0.0},
-                  {"maxCount", "mc", MT::Int, int64_t(200000), "Most pieces; past it every rule thins by the same factor.", {}, {}, 0.0},
+                  {"maxCount", "mc", MT::Int, int64_t(200000), "Most pieces. Past it every rule thins by the same factor.", {}, {}, 0.0},
                   {"settle", "st", MT::Bool, false, "Drop the pieces with physics (Set Dressing's Settle Instances)."},
                   {"sendToUnreal", "ue", MT::Bool, false, "Then send it to Unreal as HISM instances."},
-                  {"name", "n", MT::String, "", "The ground cover mesh; defaults to <terrain>_GroundCover."}},
+                  {"name", "n", MT::String, "", "The ground cover mesh. Default is <terrain>_GroundCover."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
             const char* cmd = "terrainGroundCover";
@@ -1072,24 +1072,21 @@ void registerCoverCommand(ext::Context& ctx)
             const bool settle = a.get<bool>("settle", false);
             if (settle && !gn::findDecl("SettleInstances"))
                 throw CommandError("terrainGroundCover: settle needs the Stagehand extension (Set Dressing), which isn't loaded");
-            json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"position", json::array({-400, 0})}, {"props", {{"object", f.mesh->path()}}}},
+            json nodes = json::array({{{"name", "Terrain"}, {"type", "ObjectInfo"}, {"props", {{"object", f.mesh->path()}}}},
                                       {{"name", kCoverNode},
                                        {"type", "TerrainGroundCover"},
-                                       {"position", json::array({0, 0})},
                                        {"props", {{"rules", spec.toJson().dump()}, {"terrain", "Terrain"}}}}});
-            int row = 1;
             for (const auto& [item, mesh] : items)
                 nodes.push_back({{"name", "Item_" + surfIdentifier(item)},
                                  {"type", "ObjectInfo"},
-                                 {"position", json::array({-400, 140 * row++})},
                                  {"props", {{"object", mesh}}}});
             json links = json::array({"GroupInput.seed -> Cover.seed", "GroupInput.density -> Cover.density"});
             std::string last = std::string(kCoverNode) + ".instances";
             if (settle)
             {
-                nodes.push_back({{"name", "Colliders"}, {"type", "ObjectInfo"}, {"position", json::array({0, -300})},
+                nodes.push_back({{"name", "Colliders"}, {"type", "ObjectInfo"},
                                  {"props", {{"object", f.mesh->path()}, {"transformSpace", "world"}}}});
-                nodes.push_back({{"name", "Settle"}, {"type", "SettleInstances"}, {"position", json::array({300, 0})}});
+                nodes.push_back({{"name", "Settle"}, {"type", "SettleInstances"}});
                 links.push_back(last + " -> Settle.instances");
                 links.push_back("Colliders.geometry -> Settle.colliders");
                 last = "Settle.instances";
@@ -1097,17 +1094,17 @@ void registerCoverCommand(ext::Context& ctx)
             // Every piece becomes a slot: its rule picks the type, the rule's grid cell is its stable path.
             {
                 const json raw = a.flags.value("rules", json());
+                const json listed = raw.is_array() ? raw : raw.is_object() && raw.contains("rules") && raw["rules"].is_array() ? raw["rules"] : json::array();
                 std::string types;
                 for (size_t r = 0; r < spec.rules.size(); ++r)
                 {
                     std::string type = "plant." + surfIdentifier(spec.rules[r].name);
-                    if (raw.is_object() && raw.contains("rules") && raw["rules"].is_array() && r < raw["rules"].size() && raw["rules"][r].contains("slot"))
-                        type = raw["rules"][r]["slot"].get<std::string>();
+                    if (r < listed.size() && listed[r].is_object() && listed[r].contains("slot") && listed[r]["slot"].is_string())
+                        type = listed[r]["slot"].get<std::string>();
                     types += (types.empty() ? "" : ",") + type;
                 }
                 nodes.push_back({{"name", "Slots"},
                                  {"type", "Slots"},
-                                 {"position", json::array({600, 0})},
                                  {"values",
                                   {{"type", types.empty() ? std::string("plant") : types},
                                    {"owner", "terrain:" + stem + "/cover"},
@@ -1255,8 +1252,8 @@ json sendSurfaceMaterial(const std::shared_ptr<link::RpcClient>& client, const j
     const json features = link::Link::get().status().value("features", json::array());
     if (!features.is_array() || std::find(features.begin(), features.end(), json("terrainMaterial")) == features.end())
     {
-        log::warn("terrainSendToUnreal: the LilaLink plugin predates terrain materials; layers went without the generated material. Rebuild it from Lila's ue/LilaLink");
-        return {{"error", "the LilaLink plugin predates terrain materials; rebuild it from Lila's ue/LilaLink"}};
+        log::warn("terrainSendToUnreal: the LilaLink plugin predates terrain materials, so layers went without the generated material. Update it with File > Install LilaLink in Project...");
+        return {{"error", "the LilaLink plugin predates terrain materials. Update it with File > Install LilaLink in Project..."}};
     }
     link::RpcResult r = client->call("setTerrainMaterial", surface, timeoutMs);
     if (!r.ok)

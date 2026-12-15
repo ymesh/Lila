@@ -1,6 +1,7 @@
 #include "render/PathTracer.h"
 
 #include "core/Log.h"
+#include "render/DriverGuard.h"
 #include "render/Environment.h"
 #include "render/GpuImage.h"
 #include "render/VulkanContext.h"
@@ -189,10 +190,12 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     if (m->tried || !vk.rayQuery || !bindlessLayout)
         return false;
     m->tried = true;
+    if (driverGuard::blocked(kPathTracerGuard))
+        return false;
     const std::vector<uint32_t> code = compute::loadSpirv("pathtrace.spv");
     if (code.empty())
     {
-        log::warn("render: pathtrace.spv is missing; the path-traced view is off");
+        log::warn("render: pathtrace.spv is missing, so the path-traced view is off");
         return false;
     }
     VkDescriptorSetLayoutBinding b[7]{};
@@ -214,8 +217,11 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     VkShaderModule module = compute::shaderModule(vk, code);
     if (module && m->layout)
     {
+        driverGuard::begin(kPathTracerGuard);
         m->trace = compute::computePipeline(vk, m->layout, module, "traceCS");
         m->resolve = compute::computePipeline(vk, m->layout, module, "resolveCS");
+        driverGuard::end(kPathTracerGuard);
+        driverGuard::setOutcome(kPathTracerGuard, m->trace && m->resolve);
     }
     if (module)
         vkDestroyShaderModule(vk.device, module, nullptr);
@@ -230,7 +236,7 @@ bool PathTracer::init(VulkanContext& vk, VkDescriptorSetLayout bindlessLayout)
     vkCreateDescriptorPool(vk.device, &pci, nullptr, &m->pool);
     if (!ready() || !m->pool)
     {
-        log::warn("render: the path tracer's pipelines were rejected; the path-traced view is off");
+        log::warn("render: the path tracer's pipelines were rejected, so the path-traced view is off");
         destroy(vk);
         m->tried = true;
         return false;

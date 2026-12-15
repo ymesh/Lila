@@ -6,6 +6,8 @@
 #include "ui/CreditsDialog.h"
 #include "ui/DocsUi.h"
 #include "ui/FileDialog.h"
+#include "ui/BasicRenderer.h"
+#include "ui/GpuDriverCheck.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/LicensesDialog.h"
 #include "ui/MenuSets.h"
@@ -92,8 +94,8 @@ void MainWindow::buildMenus()
         });
     });
     menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
-                        "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send", "animated.sendOptions", "unreal.sync", "unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "groom.sendToUnreal",
-                        "deform.exportMLDeformer", "unreal.expressionRig", "unreal.connect","#Workspace", "file.openFolder"});
+                        "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send", "animated.sendOptions", "unreal.sync", "unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "unreal.sendSplat", "groom.sendToUnreal",
+                        "deform.exportMLDeformer", "unreal.expressionRig", "unreal.connect", "unreal.installPlugin", "unreal.installBuildTools", "unreal.addProject", "#Workspace", "file.openFolder"});
     addSubmenu("File", "Recent Folders", [this](QMenu* recent) {
         recent->setProperty(menuSearch::kNoSearchProperty, true);
         mRecentMenu = recent;
@@ -102,17 +104,19 @@ void MainWindow::buildMenus()
     menus::addActions("File", {"file.closeFolder", "", "file.welcome", "", "file.exit"});
 
     menu("Edit", "Edit", Area::MenuBar, {}, "duplicate");
-    menus::addActions("Edit", {"#History", "edit.undo", "edit.redo", "edit.repeatLast", "tool.repeatLast", "adjustLastOp.show", "edit.flushUndo", "edit.flushRedo", "edit.flushAll", "#Selection",
+    menus::addActions("Edit", {"#History", "edit.undo", "edit.redo", "edit.repeatLast", "tool.repeatLast", "adjustLastOp.show", "edit.flushUndo", "edit.flushRedo", "edit.flushAll", "edit.recordHistory", "edit.bringBack", "edit.deleteHistory", "#Selection",
                         "edit.selectAll", "edit.deselect", "edit.invertSelection", "edit.delete"});
     addSubmenu("Edit", "Quick Select Sets", [](QMenu* m) { sets::attachQuickSelectMenu(m); });
     menus::addActions("Edit", {"#Hierarchy", "edit.duplicate", "edit.duplicateWithTransform", "edit.instance", "edit.instanceReference", "edit.array", "edit.bakeArray",
-                        "edit.makeUnique", "edit.convertToInstance", "select.instances", "select.instanceSource", "edit.group", "edit.lodGroup", "edit.generateLods", "edit.parent", "edit.parentChain", "edit.unparent", "#Naming", "edit.rename", "edit.batchRename", "edit.conformNames", "#Settings",
+                        "edit.makeUnique", "edit.convertToInstance", "select.instances", "select.instanceSource", "edit.group", "edit.lodGroup", "edit.generateLods", "edit.parent", "edit.parentChain", "edit.unparent", "#Naming", "edit.rename", "edit.batchRename", "edit.removeNumberSuffix", "edit.conformNames", "#Settings",
                         "window.preferences", "window.hotkeyEditor", "window.extensionManager"});
 
     menu("Modify", "Modify");
     menus::addActions("Modify", {"#Transforms", "modify.freezeTransforms", "modify.findUnfrozenTransforms", "modify.resetTransforms", "modify.centerPivot", "modify.resetPivot", "modify.zeroPivot", "modify.zeroPivotX", "modify.zeroPivotY", "modify.zeroPivotZ", "modify.zeroPivotRotation", "modify.bakePivot", "modify.matchPivot", "modify.matchPivotPosition", "modify.matchPivotOrient", "modify.orientPivot", "modify.pinComponentPivot", "modify.resetComponentPivot",
                                  "#Snapping", "snapSurface.set", "snapSurface.clear", "snapSurface.toggle", "snapSurface.alignToNormal"});
     addSubmenu("Modify", "Scene Origin");
+    addSubmenu("Modify", "Gaussian Splat");
+    menus::addActions("Modify/Gaussian Splat", {"splat.level", "splat.clipBox", "splat.collision", "", "unreal.sendSplat"});
     menus::addActions("Modify/Scene Origin", {"modify.relocateScene", "modify.setDisplayOrigin", "modify.clearDisplayOrigin"});
     addSubmenu("Modify", "Turntable");
     menus::addActions("Modify/Turntable", {"turntable.putOn", "turntable.takeOff", "", "turntable.spin", "turntable.stepBack", "turntable.stepNext",
@@ -122,9 +126,14 @@ void MainWindow::buildMenus()
     addSubmenu("Create", "Polygon Primitives");
     menus::addActions("Create/Polygon Primitives", {"create.cube", "create.sphere", "create.cylinder", "create.capsule", "create.cone", "create.plane", "create.torus",
                                              "create.disc", "create.pipe", "create.quadSphere", "create.icoSphere"});
-    menus::addActions("Create", {"create.locator", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
+    menus::addActions("Create", {"create.locator", "measure.annotate", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
     addSubmenu("Create", "Reference Images");
-    menus::addActions("Create/Reference Images", {"create.imagePlane", "imagePlane.cut", "imagePlane.guides", "reference.addImages", "referenceOverlay.addImage", "", "referenceOverlay.adjust",
+    menus::addActions("Create/Reference Images", {"create.imagePlane", "imagePlane.cut", "imagePlane.guides"});
+    addSubmenu("Create/Reference Images", "Image Plane Views");
+    menus::addActions("Create/Reference Images/Image Plane Views", {"imagePlane.view.persp", "imagePlane.view.top", "imagePlane.view.bottom", "imagePlane.view.front",
+                                                                    "imagePlane.view.back", "imagePlane.view.left", "imagePlane.view.right", "",
+                                                                    "imagePlane.thisViewOnly", "imagePlane.allViews"});
+    menus::addActions("Create/Reference Images", {"reference.addImages", "referenceOverlay.addImage", "", "referenceOverlay.adjust",
                                                    "referenceOverlay.toggle", "referenceOverlay.next", ""});
     menus::addItem({.menu = "Create/Reference Images", .action = docs::pageAction("reference-images")});
     addSubmenu("Create", "Sets");
@@ -149,31 +158,32 @@ void MainWindow::buildMenus()
                           "select.edgesByCenter", "select.facesByCenter"});
 
     menu("Mesh", "Mesh", Area::MenuBar, {}, "", {"Model", "Sculpt", "Level"});
-    menus::addActions("Mesh", {"#Combine", "mesh.combine", "mesh.smartJoin", "mesh.separate", "mesh.tile", "mesh.splitMeshTool", "mesh.extract", "mesh.duplicateFaces", "mesh.boundingMesh", "mesh.collisionHull", "mesh.multiBoxBounds",
+    menus::addActions("Mesh", {"#Combine", "mesh.combine", "mesh.smartJoin", "mesh.separate", "mesh.tile", "mesh.splitMeshTool", "mesh.extract", "mesh.duplicateFaces", "mesh.boundingMesh", "mesh.collisionHull", "mesh.multiBoxBounds", "splat.collision",
                                "#Booleans", "mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection", "#Construct"});
     addSubmenu("Mesh", "Clay");
     menus::addActions("Mesh/Clay", {"clay.create", "clay.tool", "clay.addShape", "clay.addCut", "clay.group", "", "clay.refresh", "clay.convert"});
-    addSubmenu("Mesh", "Plating");
-    menus::addActions("Mesh/Plating", {"layout.pencil", "layout.plates", "layout.fasteners", "layout.patterns", "", "layout.loosen", "layout.deleteLines", "layout.clear"});
+    addSubmenu("Mesh", "Panels");
+    menus::addActions("Mesh/Panels", {"layout.pencil", "layout.random", "layout.plates", "layout.fasteners", "layout.patterns", "", "layout.loosen", "layout.deleteLines", "layout.clear"});
     menus::addActions("Mesh", {"#Mirror", "mesh.mirror"});
     addSubmenu("Mesh", "Symmetry");
     menus::addActions("Mesh/Symmetry", {"mesh.toggleSymmetry", "mesh.symmetryX", "mesh.symmetryY", "mesh.symmetryZ", "mesh.symmetryRadial", "mesh.symmetryOff", "viewport.toggleSymmetryLine", "",
                                  "mesh.symmetryCheck", "mesh.symmetrizePositive", "mesh.symmetrizeNegative", "mesh.symmetryRebuild", "mesh.symmetrizeRadial",
                                  "mesh.symmetryRepair", "mesh.symmetryRebuildTopological"});
     menus::addActions("Mesh", {"#Tessellation", "mesh.triangulate", "mesh.quadrangulate", "mesh.subdivide", "#Edge Weights",
-                               "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "#Attributes",
+                               "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "mesh.inkMarkEdges", "mesh.inkUnmarkEdges", "#Attributes",
                                "mesh.transferAttributes"});
-    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
+    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "mesh.debevel", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
     menu("Topology", "Topology", Area::MenuBar, syncChecks, "topology", {"Model", "Sculpt"});
-    menus::addActions("Topology", {"#Session", "retopo.setReference", "window.topologyToolkit", "#Draw", "retopo.draw", "topo.pencil", "topo.patch",
-                                   "topo.strip", "topo.stroke", "topo.cylinder", "topo.cap", "#Shape", "topo.handles", "topo.relax", "topo.settle", "mesh.relax",
-                                   "#Auto Retopo", "topo.region", "topo.runRegion", "mesh.quadRemesh", "retopo.poles", "mesh.voxelRemesh",
-                                   "#Constructs", "topo.freezeAll", "#Display", "topo.qualityOverlay", "topo.xrayReference", "topo.referenceWire"});
+    menus::addActions("Topology", {"#Session", "retopo.newMesh", "retopo.editExisting", "retopo.pickReference", "retopo.pickMesh",
+                                   "retopo.setReference", "retopo.conform", "retopo.smartConform", "retopo.smartInterior", "retopo.smartBorders", "window.topologyToolkit", "#Draw", "retopo.draw", "topo.pencil", "topo.patch",
+                                   "topo.strip", "topo.loops", "topo.stroke", "topo.cylinder", "topo.cap", "#Shape", "topo.handles", "topo.relax", "topo.settle", "mesh.relax",
+                                   "#Auto Retopo", "topo.fillRest", "topo.region", "topo.runRegion", "mesh.quadRemesh", "retopo.poles", "mesh.voxelRemesh",
+                                   "#Constructs", "topo.freezeAll", "#Display", "topo.qualityOverlay", "topo.xrayReference", "topo.referenceWire", "topo.showGuides"});
 
     menu("Model", "Model", Area::MenuBar, {}, "", {"Model"});
     menus::addActions("Model", {"#Components", "mesh.extrude", "mesh.inset", "mesh.insetRegion", "mesh.bevel", "mesh.insertLoop", "mesh.splitRings", "mesh.offsetLoop", "mesh.knife", "mesh.bridge",
-                                "mesh.fillHole", "mesh.gridFill", "mesh.poke", "#Merge", "mesh.merge", "mesh.mergeCenter", "mesh.targetWeld", "mesh.collapse", "#Edges", "mesh.dissolve",
+                                "mesh.fillHole", "mesh.gridFill", "mesh.poke", "#Merge", "mesh.merge", "mesh.mergeCenter", "mesh.targetWeld", "mesh.collapse", "#Edges", "mesh.slide", "mesh.dissolve",
                                 "mesh.spin", "#Shape", "mesh.editEdgeFlow", "mesh.straighten", "mesh.circularize", "mesh.spherize", "mesh.flatten", "mesh.conformShape",
                                 "mesh.conformToObject"});
 
@@ -208,19 +218,19 @@ void MainWindow::buildMenus()
     addSubmenu("Curves/Groom", "Style");
     menus::addActions("Curves/Groom/Style", {"groom.style.split", "groom.style.clump", "groom.style.curl", "groom.style.wave", "groom.style.frizz",
                                              "groom.style.noise", "groom.style.length", "groom.style.cut", "groom.style.flyaways"});
-    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.shell", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
+    menus::addActions("Curves/Groom", {"", "groom.settle", "groom.colliders", "groom.shell", "groom.stylizedHair", "", "curve.groomSurface", "curve.groomGuides", "curve.hairCards"});
     menus::addActions("Curves", {"#Handles", "curve.handleAuto", "curve.handleVector", "curve.handleAligned", "curve.handleFree", "#Convert",
                                  "curve.toBezier", "curve.toNurbs", "curve.toPoly", "#Display", "curve.toggleComb", "#Unreal", "curve.sendToUnreal"});
 
     menu("Surface", "Surface", Area::MenuBar, syncChecks, "", {"Model", "Texture"});
     menus::addActions("Surface", {"#Normals", "mesh.softenEdges", "mesh.hardenEdges", "mesh.setNormalAngle", "mesh.flip", "mesh.conform",
-                                  "mesh.softFoliageNormals", "#Vertex Colors", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
+                                  "mesh.softFoliageNormals", "mesh.proxyNormals", "mesh.outlineNormals", "mesh.outlineMesh", "#Vertex Colors", "window.vertexColorToolkit", "vcolor.paint", "vcolor.createSet", "vcolor.fill", "vcolor.gradient",
                                   "vcolor.invert", "vcolor.levels", "vcolor.blur", "#Bake to Vertex Colors", "vcolor.bakeAO", "vcolor.bakeCavity",
-                                  "vcolor.bakeCurvature", "vcolor.bakeHeight", "vcolor.masks", "viewport.bakeRandomColors", "#Display", "viewport.vertexColors.off", "viewport.vertexColors.shaded",
+                                  "vcolor.bakeCurvature", "vcolor.bakeHeight", "vcolor.bakeMaterial", "vcolor.masks", "viewport.bakeRandomColors", "#Display", "viewport.vertexColors.off", "viewport.vertexColors.shaded",
                                   "viewport.vertexColors.unlit", "viewport.toggleBackfaceCulling"});
 
     menu("Sculpt", "Sculpt", Area::MenuBar, {}, "", {"Sculpt"});
-    menus::addActions("Sculpt", {"#Sculpt", "sculpt.tool", "sculpt.enter", "sculpt.exit", "sculpt.cancel", "sculpt.toggleSeeThrough", "viewport.toggleSculptLighting", "window.sculpt", "#Levels",
+    menus::addActions("Sculpt", {"#Sculpt", "sculpt.tool", "sculpt.enter", "sculpt.exit", "sculpt.toggleSeeThrough", "viewport.toggleSculptLighting", "window.sculpt", "#Levels",
                                  "sculpt.levelUp", "sculpt.levelDown", "sculpt.addLevel", "sculpt.reconstruct", "sculpt.deleteLower", "sculpt.deleteHigher",
                                  "sculpt.deleteLevels", "#Duplicate", "sculpt.duplicate", "sculpt.duplicateHide", "#Shape", "sculpt.remesh",
                                  "mesh.relaxKeepForm", "mesh.reproject", "mesh.transferShape", "#Hard Surface", "layout.pencil", "layout.plates", "layout.fasteners", "layout.patterns"});
@@ -229,7 +239,8 @@ void MainWindow::buildMenus()
     menu("Modifiers", "Modifiers", Area::MenuBar, [](QMenu* m) { fillAddModifierMenu(m, false); }, "", {"Model", "Level"});
     menus::addActions("Modifiers", {"#Stack", "window.modifierStack", "modifier.applyAll", "mesh.bakeModifierStack", "modifier.showExportMesh", "#Auto Bevel",
                                     "select.foldEdges", "bevel.editEdges", "bevel.applyEdges", "bevel.cancelEdges", "bevel.measureThin",
-                                    "bevel.clearOverrides", "bevel.showEdges"});
+                                    "bevel.clearOverrides", "bevel.showEdges", "#Debevel", "mesh.debevel", "debevel.editStrips",
+                                    "debevel.applyStrips", "debevel.cancelStrips", "debevel.selectSkipped", "debevel.clearOverrides"});
 
     menu("UV", "UV", Area::MenuBar, {}, "", {"UV", "Texture"});
     menus::addActions("UV", {"window.uvEditor", "uv.auto", "uv.autoSeams", "uv.unwrap", "uv.projectPlanar", "uv.projectBox", "uv.projectSpherical", "uv.hose",
@@ -247,7 +258,7 @@ void MainWindow::buildMenus()
 
     menu("Rig", "Rig", Area::MenuBar, {}, "", rigAnim);
     menus::addActions("Rig", {"#Skeleton", "rig.jointTool", "rig.orientJoint", "rig.mirrorJoints", "rig.insertJoint", "rig.rerootSkeleton", "rig.centerJoint",
-                       "rig.snapToComponentCenter", "#Skin", "rig.bindSkin",
+                       "rig.snapToComponentCenter", "#Skin", "window.skinToolkit", "rig.bindSkin",
                        "rig.bindSkinHeatmap", "rig.unbindSkin", "rig.goToBindPose", "rig.editSkeleton", "#Weights", "rig.paintWeights", "rig.mirrorSkinWeights",
                        "rig.copySkinWeights", "rig.normalizeWeights", "rig.pruneWeights", "rig.relaxWeights", "rig.settleWeights", "rig.settleWeightsSimulate", "rig.selectAutomaticWeights", "rig.acceptWeights", "#Constraints", "rig.parentConstraint", "rig.pointConstraint",
                        "rig.orientConstraint", "rig.aimConstraint", "rig.removeConstraint", "rig.pin", "rig.bakePin", "#Curve Controls", "curve.controls",
@@ -267,7 +278,7 @@ void MainWindow::buildMenus()
     menus::addActions("Deform", {"#Morph Targets", "deform.morph", "deform.addMorphTarget", "window.morphTargets"});
     addSubmenu("Deform", "Morph Tools");
     menus::addActions("Deform/Morph Tools", {"deform.editMorphTarget", "deform.extractMorphTarget", "deform.setMorphTarget", "deform.addInBetween",
-                                             "", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "", "deform.removeMorphTarget"});
+                                             "", "deform.flipMorphTarget", "deform.symmetrizeMorphTarget", "deform.transferMorphTargets", "", "deform.showMorphPaths", "", "deform.removeMorphTarget"});
     addSubmenu("Deform", "Correctives");
     menus::addActions("Deform/Correctives", {"deform.sculptCorrective", "deform.addCorrective", "", "deform.poseDriver", "deform.setPoseDriverTarget"});
     menus::addActions("Deform", {"deform.driveChannel", "window.drivenChannels", "#Deformers", "deform.lattice"});
@@ -325,7 +336,10 @@ void MainWindow::buildMenus()
     menus::addActions("Display/Antialiasing Samples", {"viewport.aaSamples2", "viewport.aaSamples4", "viewport.aaSamples8"});
     addSubmenu("Display", "Environment", [](QMenu* env) { connect(env, &QMenu::aboutToShow, env, [env] { fillEnvironmentMenu(env); }); });
     menus::addActions("Display", {"viewport.toggleEnvBackground", "#Visibility", "display.toggleVisibility", "display.hide", "display.show", "display.showLastHidden", "display.showAll",
-                           "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove"});
+                           "viewport.isolate", "viewport.isolateAdd", "viewport.isolateRemove",
+                           "#Object", "display.lock", "display.lockObject", "display.unlockAll", "display.template", "display.boundingBox"});
+    addSubmenu("Display", "Rendering", syncChecks);
+    menus::addActions("Display/Rendering", {"display.castShadows", "display.receiveShadows", "display.renderable", "display.alwaysInTimelapse"});
     addSubmenu("Display", "Level of Detail", syncChecks);
     menus::addActions("Display/Level of Detail", {"viewport.lod.screenSize", "viewport.lod.all", "", "viewport.lod.level0", "viewport.lod.level1",
                                                   "viewport.lod.level2", "viewport.lod.level3", "viewport.lod.level4", "viewport.lod.level5",
@@ -340,7 +354,7 @@ void MainWindow::buildMenus()
     addSubmenu("Display", "Measure", syncChecks);
     menus::addActions("Display/Measure", {"measure.selection", "measure.copyDistance", "measure.copyDiameter", "measure.copyLength", "",
                                    "measure.distanceTool", "measure.angleTool", "measure.radiusTool", "", "measure.distanceFromSelection",
-                                   "measure.angleFromSelection", "measure.radiusFromSelection", "", "measure.toggleShow"});
+                                   "measure.angleFromSelection", "measure.radiusFromSelection", "measure.annotate", "", "measure.toggleShow"});
     menus::addActions("Display", {"#Layers"});
     addSubmenu("Display", "Display Layers");
     menus::addActions("Display/Display Layers", {"window.displayLayers", "layers.create", "layers.createFromSelected", "layers.addSelected",
@@ -365,9 +379,9 @@ void MainWindow::buildMenus()
     menus::addActions("Animation", {"#Retarget", "anim.retarget", "anim.characterize", "window.retargeter"});
 
     menu("Render", "Render", Area::MenuBar, syncChecks, "", {"Texture", "Render", "Level", "Animate", "Effects"});
-    menus::addActions("Render", {"window.renderToolkit", "#Output", "render.frame", "render.sequence", "render.turntable", "render.openLast", "render.showFolder",
+    menus::addActions("Render", {"window.renderToolkit", "#Output", "render.frame", "render.sequence", "render.turntable", "render.timelapse", "render.openLast", "render.showFolder",
                                  "window.renderSettings", "#Look",
-                                 "render.postProcess", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
+                                 "render.postProcess", "render.inkSet", "render.inkBake", "render.skyAtmosphere", "render.colorManagement", "render.exportGradeLut", "window.scopes", "render.lightRig.threePoint", "render.lightRig.rim", "render.lightRig.product", "viewport.toggleRtShadows", "viewport.togglePostEffects", "viewport.toggleTAA", "viewport.toggleDepthOfField", "viewport.toggleMotionBlur", "camera.pickFocus"});
     addSubmenu("Render", "Reflections", syncChecks);
     menus::addActions("Render/Reflections", {"viewport.reflections.off", "viewport.reflections.screenSpace", "viewport.reflections.rayTraced"});
     menus::addActions("Render", {"#Framing", "viewport.toggleResolutionGate",
@@ -382,17 +396,17 @@ void MainWindow::buildMenus()
     addItem({.id = "Windows/layouts", .menu = "Windows", .kind = Kind::Custom, .setup = [this](QMenu* m) { m->addMenu(mLayouts->menu()); }});
     menus::addActions("Windows", {"window.resetLayout", "window.expandPanels", "window.toggleMaximizePanel", "#Menu Set", "menuSet.follow", "menuSet.model",
                                   "menuSet.uv", "menuSet.sculpt", "menuSet.texture", "menuSet.render", "menuSet.rig", "menuSet.animate", "menuSet.level", "#Tools",
-                                  "window.modelingToolkit", "window.topologyToolkit", "window.curveToolkit", "window.uvToolkit", "window.levelToolkit", "window.renderToolkit",
+                                  "window.modelingToolkit", "window.topologyToolkit", "window.curveToolkit", "window.vertexColorToolkit", "window.skinToolkit", "window.uvToolkit", "window.levelToolkit", "window.renderToolkit",
                                   "#Show", "window.toggleToolBox",
                            "window.toggleChannelBox", "window.toggleUvEditor", "window.commandPalette", "view.presenter", "reference.addImages", "reference.clickable", "#Customize",
                            "viewport.customizeHeader", "window.customizeToolBox", "window.markingMenuEditor", "window.userMenuEditor", "window.extensionManager"});
 
     menu("Help", "Help");
-    menus::addActions("Help", {"#Learn", "help.docs"});
+    menus::addActions("Help", {"#Learn", "help.guide", "help.docs"});
     addSubmenu("Help", "Docs Topics", [](QMenu* m) { docs::attachTopicsMenu(m); });
     menus::addActions("Help", {"help.hotkeyCheatSheet", "viewport.toggleKeys", "help.updateDocs", "#Search", "window.searchMenus", "window.searchScene", "window.searchTearOffs",
                                "#Feedback", "help.reportIssue", "help.requestFeature", "help.myReports", "help.roadmap", "#Problems", "help.perfTrace", "help.supportBundle", "help.copyLastCrash",
-                               "help.crashReports", "#Setup", "help.agentSetup", "help.telemetry", "help.checkUpdates", "help.reinstall", "help.prefsFolder", "",
+                               "help.crashReports", "help.gpuDriver", "#Setup", "help.agentSetup", "help.telemetry", "help.checkUpdates", "help.reinstall", "help.prefsFolder", "",
                                "help.licenses", "help.credits", "help.about"});
 
     buildPanelMenus();
@@ -533,8 +547,8 @@ void MainWindow::buildPanelMenus()
                                  "", "display.smoothOff", "display.smoothCage", "display.smoothOn", "viewport.smoothSubdivisions",
                                  "viewport.modifierEdges"});
     menus::addActions("panel.Show", {"display.hide", "display.show", "display.showLastHidden", "display.showAll", "", "viewport.isolate", "viewport.isolateAdd",
-                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.joint", "viewport.show.light",
-                              "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
+                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.show.joint",
+                              "viewport.show.light", "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
                               "viewport.toggleImagePlanes", "referenceOverlay.toggle", "", "viewport.toggleDebugDraw", "viewport.clearDebugDraw"});
     menus::addActions("panel.Renderer", {"window.renderSettings"});
     menus::addActions("panel.Panels", {"viewport.lookThroughSelected"});
@@ -605,8 +619,21 @@ void MainWindow::buildStatusBar()
             mWorkspaceLabel->showMenu();
     });
     refreshWorkspaceLabel();
-    mTopBar = new TopBar(menuBar(), mLayouts->tabs(), mWorkspaceLabel, modes::createSwitcher(this), this);
+    auto state = [this](const std::string& id) { return viewportActionState(id, mViewports->active()); };
+    mTopBar = new TopBar(menuBar(), mLayouts->tabs(), mWorkspaceLabel, modes::createSwitcher(this), state, this);
     menuBar()->setCornerWidget(mTopBar, Qt::TopRightCorner);
+
+    auto* items = new iconBars::IconBar(iconBars::kStatusBar, Qt::Horizontal, 16, state, this);
+    items->setObjectName("statusBarItems");
+    items->setHideWhenEmpty(true);
+    statusBar()->addPermanentWidget(items);
+
+    mTitleLabel = new QLabel(this);
+    mTitleLabel->setObjectName("sceneTitle");
+    mTitleLabel->setStyleSheet("color: #9a9a9a;");
+    mTitleLabel->hide();
+    statusBar()->addPermanentWidget(mTitleLabel);
+    refreshTitle();
 
     mSourceLabel = new QLabel(this);
     mSourceLabel->setStyleSheet("color: #9a9a9a;");
@@ -636,6 +663,8 @@ void MainWindow::buildStatusBar()
     connect(prefs, &QToolButton::clicked, this, [] { actions::run(nlohmann::json("window.preferences")); });
     statusBar()->addPermanentWidget(prefs);
     progressui::install(this);
+    gpuDriver::install(this);
+    basicRenderer::install(this);
 }
 
 void MainWindow::refreshWorkspaceLabel()

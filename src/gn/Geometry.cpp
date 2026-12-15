@@ -345,6 +345,15 @@ void Instances::add(const glm::dmat4& xf, int ref)
     attrs.resize(transforms.size());
 }
 
+const std::vector<double>& Geometry::detailValue(const std::string& key) const
+{
+    static const std::vector<double> none;
+    if (!detail)
+        return none;
+    auto it = detail->find(key);
+    return it == detail->end() ? none : it->second;
+}
+
 bool Geometry::empty() const
 {
     return (!mesh || mesh->numPoints() == 0) && (!points || points->numPoints() == 0) && (!curves || curves->numPoints() == 0) &&
@@ -424,6 +433,7 @@ Geometry transformed(const Geometry& g, const glm::dmat4& xf)
 
     Geometry out;
     out.name = g.name;
+    out.detail = g.detail;
     if (g.mesh)
     {
         geo::Mesh m = *g.mesh;
@@ -512,6 +522,17 @@ Geometry join(std::span<const GeometryPtr> parts)
         if (out.name.empty())
             out.name = g->name;
         out.keepInstances = out.keepInstances || g->keepInstances;
+        if (g->detail)
+        {
+            if (!out.detail)
+                out.detail = g->detail;
+            else if (out.detail != g->detail)
+            {
+                auto combined = std::make_shared<std::map<std::string, std::vector<double>>>(*out.detail);
+                combined->insert(g->detail->begin(), g->detail->end());
+                out.detail = std::move(combined);
+            }
+        }
         if (g->volume)
         {
             if (!out.volume)
@@ -619,6 +640,7 @@ Geometry realize(const Geometry& g)
     {
         Geometry out = realizeJoined(*g.instances);
         out.name = g.name;
+        out.detail = g.detail;
         return out;
     }
     const Instances& inst = *g.instances;
@@ -676,7 +698,7 @@ geo::Mesh toOutputMesh(const Geometry& g)
     if (r.heightfield && !r.heightfield->empty())
     {
         // Past this a terrain is drawn, not edited, as a mesh: Heightfield to Mesh gives the full grid when that's wanted.
-        constexpr size_t kMaxPoints = size_t(4) << 20;
+        constexpr size_t kMaxPoints = size_t(8) << 20;
         const geo::Heightfield& h = *r.heightfield;
         geo::HeightfieldMeshOptions o;
         while (size_t((h.nx + o.step - 1) / o.step) * size_t((h.nz + o.step - 1) / o.step) > kMaxPoints)

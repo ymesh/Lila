@@ -648,8 +648,8 @@ private:
         mLostReported = true;
         static int losses = 0;
         const bool retry = ++losses <= 3;
-        const std::string note = retry ? "Hydra's GPU device was lost (a GPU fault in the render delegate); restarting the Hydra viewport"
-                                       : "Hydra's GPU device keeps getting lost; the viewport is back on Lila's renderer";
+        const std::string note = retry ? "Hydra's GPU device was lost (a GPU fault in the render delegate). Restarting the Hydra viewport"
+                                       : "Hydra's GPU device keeps getting lost, so the viewport is back on Lila's renderer";
         log::error("{}", note);
         LILA_MESSAGE(note.c_str(), note.size());
         forgetHgi(mHgi);

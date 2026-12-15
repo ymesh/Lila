@@ -70,8 +70,8 @@ public:
                       "which an affect map, an expression or a Split reads"}
                 .writesChannel(),
             {"by", std::string("sphere"),
-             "What makes the group: the roots inside a sphere or a box; where the value (a map, or an expression bound "
-             "to it) passes the threshold; or near the guides of hierarchy groups",
+             "What makes the group. It is the roots inside a sphere or a box, where the value (a map, or an expression "
+             "bound to it) passes the threshold, or near the guides of hierarchy groups",
              "", {"sphere", "box", "map", "guideGroup"}},
             ParamSpec{"center", Vec3f{0.0f, 0.0f, 0.0f}, "The sphere's or box's center (world space)", "length"}.when("by", region),
             ParamSpec{"radius", 1.0, "The sphere's radius", "length"}.atLeast(0).soft(0, 10).when("by", {"sphere"}),

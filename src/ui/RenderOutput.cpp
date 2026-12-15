@@ -11,6 +11,7 @@
 #include "core/VideoWriter.h"
 #include "io/SceneFile.h"
 #include "ops/Command.h"
+#include "io/UndoRecord.h"
 #include "render/Ocio.h"
 #include "render/Renderer.h"
 #include "scene/ColorManagement.h"
@@ -20,9 +21,11 @@
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
+#include "scene/ObjectDisplay.h"
 #include "scene/RenderSettings.h"
 #include "scene/Transform.h"
 #include "scene/Turntable.h"
+#include "sculpt/SculptSession.h"
 #include "ui/Camera.h"
 #include "ui/TextureCache.h"
 #include "ui/ViewportWidget.h"
@@ -80,9 +83,15 @@ const scene::Node* cameraNode(const scene::Graph& g, const Options& o, const Vie
 }
 
 /** What a turntable turns around: the selection's bounds, else everything shown. */
-geo::Bounds subjectBounds(scene::Graph& g)
+geo::Bounds subjectBounds(scene::Graph& g, const Options& o)
 {
     geo::Bounds b;
+    if (o.fixedSubject)
+    {
+        b.extend(o.subjectMin);
+        b.extend(o.subjectMax);
+        return b;
+    }
     auto add = [&](scene::NodeId id) {
         const scene::Node* n = g.node(id);
         if (n && n->type().isA("mesh") && scene::effectivelyVisible(g, id, true))
@@ -105,9 +114,10 @@ geo::Bounds subjectBounds(scene::Graph& g)
 }
 
 /** cam orbiting the subject at yaw and pitch, framed so it fits at aspect. */
-void orbitCamera(Camera& cam, scene::Graph& g, double yaw, double pitch, double aspect)
+void orbitCamera(Camera& cam, scene::Graph& g, const Options& o, double aspect)
 {
-    const geo::Bounds b = subjectBounds(g);
+    const double yaw = o.orbitYaw, pitch = o.orbitPitch;
+    const geo::Bounds b = subjectBounds(g, o);
     cam.ortho = false;
     cam.yaw = yaw;
     cam.pitch = std::clamp(pitch, -89.0, 89.0);
@@ -123,10 +133,11 @@ void orbitCamera(Camera& cam, scene::Graph& g, double yaw, double pitch, double 
  * Turns the environment and the scene's lights by degrees around the up axis through the subject's centre, as a
  * turntable spinning the light does. The lights' shadow maps stay fit to the scene, which turns inside them.
  */
-void spinLighting(render::FrameState& s, scene::Graph& g, double degrees)
+void spinLighting(render::FrameState& s, scene::Graph& g, const Options& o)
 {
+    const double degrees = o.environmentSpin;
     s.envRotation += float(degrees);
-    const geo::Bounds b = subjectBounds(g);
+    const geo::Bounds b = subjectBounds(g, o);
     const glm::dvec3 centre = b.valid() ? glm::dvec3(b.center()) : glm::dvec3(0.0);
     const glm::dvec3 up = s.zUp ? glm::dvec3(0, 0, 1) : glm::dvec3(0, 1, 0);
     // The environment turns the other way round the up axis from a rotation of the world by the same angle.
@@ -253,6 +264,19 @@ std::string withSuffix(std::string path, const std::string& suffix)
     return path;
 }
 
+std::string shotKey(const std::string& key, const std::string& shot)
+{
+    return shot == "turntable" || shot == "timelapse" ? shot + (key == "video" ? "Video" : "Path") : key;
+}
+
+std::string shotPath(const std::string& key, const std::string& shot, bool defaultOnly)
+{
+    const json& o = scene::renderSettings().output;
+    if (auto it = o.find(shotKey(key, shot)); !defaultOnly && it != o.end() && it->is_string() && !it->get<std::string>().empty())
+        return it->get<std::string>();
+    return withSuffix(key == "video" ? defaultVideo() : defaultPattern(), shotKey(key, shot) == key ? "" : "_" + shot);
+}
+
 namespace
 {
 /** A flag's value, else the Render panel's setting for it (saved with the scene), else fallback. */
@@ -266,17 +290,17 @@ json setting(const Args& a, const char* key, const json& fallback)
     return fallback;
 }
 
-/** Where a run of frames goes: path and video when the call names either, else the Render panel's by its Write choice. */
-std::pair<std::string, std::string> targets(const Args& a, const std::string& suffix)
+/** Where a shot's frames go: path and video when the call names either, else the Render panel's by its Write choice. */
+std::pair<std::string, std::string> targets(const Args& a, const std::string& shot)
 {
     if (a.has("path") || a.has("video"))
         return {a.get<std::string>("path", ""), a.get<std::string>("video", "")};
     const std::string what = setting(a, "write", "video").get<std::string>();
     std::pair<std::string, std::string> out;
     if (what != "video")
-        out.first = withSuffix(setting(a, "path", defaultPattern()).get<std::string>(), suffix);
+        out.first = shotPath("path", shot);
     if (what != "images")
-        out.second = withSuffix(setting(a, "video", defaultVideo()).get<std::string>(), suffix);
+        out.second = shotPath("video", shot);
     return out;
 }
 } // namespace
@@ -593,7 +617,7 @@ Frame render(const Options& o, double seconds)
         view.height = h;
         view.camera = vp->camera();
         if (o.orbit)
-            orbitCamera(view.camera, g, o.orbitYaw, o.orbitPitch, double(w) / double(h));
+            orbitCamera(view.camera, g, o, double(w) / double(h));
         else if (const scene::Node* cam = cameraNode(g, o, *vp))
         {
             view.camera.lookThrough(*cam, cam->as<glm::dmat4>(scene::Transform::kWorldMatrix));
@@ -601,14 +625,16 @@ Frame render(const Options& o, double seconds)
         }
         render::FrameState s = vp->renderFrame(view);
         if (o.environmentSpin != 0.0)
-            spinLighting(s, g, o.environmentSpin);
+            spinLighting(s, g, o);
         if (o.pass == "id")
             makeIdPass(s, g);
-        else if (o.pass == "wireframe")
+        else if (o.pass == "wireframe" || o.pass == "wireOnly")
             for (render::MeshDraw& d : s.meshes.edit())
             {
-                d.flags |= render::DrawWire;
-                d.wireColor = glm::vec4(0.02f, 0.02f, 0.02f, 1.0f);
+                if (o.plainBackdrop && o.pass == "wireframe" && scene::objectDisplay::source(g, d.node, scene::objectDisplay::State::InTimelapse) != scene::kNoNode)
+                    continue;
+                d.flags = (o.pass == "wireOnly" ? d.flags & ~uint32_t(render::DrawShaded) : d.flags) | render::DrawWire;
+                d.wireColor = glm::vec4(o.wireColor, 1.0f);
             }
         s.taa = true;
         s.accumulateOnly = true;
@@ -813,7 +839,8 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
  * renderTurntable with spin=turntable: the turntable node turns its members (and the lights, with lightsFollow) one loop
  * through the view's own camera, as a presenter framed it. Its live state is put back afterwards.
  */
-json renderTurntableNode(const Args& a, Options o, const Sequence& seq, int frames, double turns, double seconds)
+/** The turntable spin=turntable turns: the one named, else the selected one, else the first. */
+scene::turntable::Turntable& pickTurntable(const Args& a, const std::string& cmd)
 {
     namespace tt = scene::turntable;
     scene::Graph& g = scene::Graph::current();
@@ -823,7 +850,7 @@ json renderTurntableNode(const Args& a, Options o, const Sequence& seq, int fram
         scene::Node* n = g.find(a.get<std::string>("turntable"));
         t = n ? tt::get(g, n->id()) : nullptr;
         if (!t)
-            throw CommandError("renderTurntable: no turntable called '" + a.get<std::string>("turntable") + "'");
+            throw CommandError(cmd + ": no turntable called '" + a.get<std::string>("turntable") + "'");
     }
     for (scene::NodeId id : g.selection())
         if (!t)
@@ -832,29 +859,41 @@ json renderTurntableNode(const Args& a, Options o, const Sequence& seq, int fram
     if (!t && !tt::all(g).empty())
         t = tt::all(g).front();
     if (!t)
-        throw CommandError("renderTurntable: spin=turntable needs a turntable; put the model on one first");
+        throw CommandError(cmd + ": spin=turntable needs a turntable. Put the model on one first");
     if (!t->as<bool>(tt::Turntable::kIncludeInRenders))
-        throw CommandError("renderTurntable: " + t->path() + " has includeInRenders off");
+        throw CommandError(cmd + ": " + t->path() + " has includeInRenders off");
+    return *t;
+}
+
+/** Stops a turntable for a render and puts its angle and playing state back afterwards. */
+struct TurntableHold
+{
+    scene::NodeId id;
+    double angle;
+    bool playing;
+    explicit TurntableHold(scene::turntable::Turntable& t) : id(t.id()), angle(t.angle), playing(t.playing) { t.playing = false; }
+    ~TurntableHold()
+    {
+        scene::Graph& g = scene::Graph::current();
+        if (scene::turntable::Turntable* t = scene::turntable::get(g, id))
+        {
+            scene::turntable::setAngle(g, id, angle);
+            t->playing = playing;
+        }
+    }
+    TurntableHold(const TurntableHold&) = delete;
+    TurntableHold& operator=(const TurntableHold&) = delete;
+};
+
+json renderTurntableNode(const Args& a, Options o, const Sequence& seq, int frames, double turns, double seconds)
+{
+    namespace tt = scene::turntable;
+    scene::Graph& g = scene::Graph::current();
+    tt::Turntable* t = &pickTurntable(a, "renderTurntable");
     o.orbit = false;
     const double angle0 = t->angle;
-    const bool playing = t->playing;
     const scene::NodeId id = t->id();
-    t->playing = false;
-    struct Restore
-    {
-        scene::Graph& g;
-        scene::NodeId id;
-        double angle;
-        bool playing;
-        ~Restore()
-        {
-            if (tt::Turntable* t = tt::get(g, id))
-            {
-                tt::setAngle(g, id, angle);
-                t->playing = playing;
-            }
-        }
-    } restore{g, id, angle0, playing};
+    TurntableHold restore(*t);
     const double sign = tt::cruiseSpeed(*t) < 0.0 ? -1.0 : 1.0;
     return writeSequence(seq, [&](int i) {
         tt::setAngle(g, id, angle0 + sign * 360.0 * turns * double(i) / double(frames));
@@ -868,17 +907,19 @@ void registerCommands()
     using T = ArgType;
     auto renderFlags = [] {
         return std::vector<FlagDef>{
-            nodeFlag({"camera", "c", T::String, nullptr, "Camera to render through; the active view's camera when left out."}, "camera"),
-            {"width", "w", T::Int, nullptr, "Pixels; the scene's render resolution when left out.", {}, {}, 16.0, 16384.0},
-            {"height", "h", T::Int, nullptr, "Pixels; the scene's render resolution when left out.", {}, {}, 16.0, 16384.0},
+            nodeFlag({"camera", "c", T::String, nullptr, "Camera to render through. Default is the active view's camera."}, "camera"),
+            {"width", "w", T::Int, nullptr, "Pixels. Default is the scene's render resolution.", {}, {}, 16.0, 16384.0},
+            {"height", "h", T::Int, nullptr, "Pixels. Default is the scene's render resolution.", {}, {}, 16.0, 16384.0},
             {"scale", "", T::Float, nullptr, "Percent of the resolution (screen percentage); 100 by default.", {}, {}, 5.0, 800.0},
             {"samples", "s", T::Int, nullptr, "Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default.", {}, {}, 1.0,
              4096.0},
             {"motionBlur", "mb", T::Bool, nullptr, "Blur what moves across the camera's shutter."},
             {"transparent", "tr", T::Bool, nullptr, "No backdrop: alpha is coverage (png, tif, exr, psd)."},
-            {"renderPass", "rp", T::String, "beauty",
-             "beauty; wireframe (beauty with every edge drawn, for breakdowns); or id (each object a flat colour from its path, for compositing mattes).",
-             {"beauty", "wireframe", "id"}},
+            {"renderPass", "rp", T::String, nullptr,
+             "beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each "
+             "object a flat colour from its path, for compositing mattes). The Render panel's choice by default.",
+             {"beauty", "wireframe", "wireOnly", "id"}},
+            {"wireColor", "wc", T::List, nullptr, "Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default."},
             {"passes", "ps", T::String, nullptr,
              "Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, "
              "cryptoMaterial, or all."},
@@ -893,7 +934,9 @@ void registerCommands()
         o.samples = setting(a, "samples", 64).get<int>();
         o.motionBlur = setting(a, "motionBlur", false).get<bool>();
         o.transparent = setting(a, "transparent", false).get<bool>();
-        o.pass = a.get<std::string>("renderPass", "beauty");
+        o.pass = setting(a, "renderPass", "beauty").get<std::string>();
+        if (const json c = setting(a, "wireColor", json()); c.is_array() && c.size() == 3)
+            o.wireColor = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>()};
         std::vector<std::string> names;
         {
             std::string list = setting(a, "passes", "").get<std::string>(), item;
@@ -924,8 +967,8 @@ void registerCommands()
         .doc = "What an OpenColorIO config offers: its displays, the views of a display, looks and colour spaces, and the colour space "
                "Lila's scene-linear Rec.709 maps to. The scene's config (or the built-in one) when config is left out.",
         .flags = {
-            {"config", "cfg", T::String, nullptr, "An .ocio file or ocio:// URI; the scene's when left out."},
-            {"display", "dsp", T::String, nullptr, "The display whose views to list; the default display when left out."},
+            {"config", "cfg", T::String, nullptr, "An .ocio file or ocio:// URI. Default is the scene's."},
+            {"display", "dsp", T::String, nullptr, "The display whose views to list. Uses the default display when left out."},
         },
         .run = [](const Args& a) -> json {
             namespace cm = scene::colorManagement;
@@ -947,7 +990,7 @@ void registerCommands()
     std::vector<FlagDef> single = renderFlags();
     single.push_back({"path", "p", T::String, nullptr,
                       "Image to write: png, jpg, tga, tif, exr (linear light) or psd. The Render panel's images, numbered, when left out."});
-    single.push_back({"frame", "f", T::Float, nullptr, "Frame to render; the current one when left out."});
+    single.push_back({"frame", "f", T::Float, nullptr, "Frame to render. Default is the current one."});
     ops::registerCommand({
         .name = "render",
         .doc = "Render one frame of the scene through a camera, with the post process and lens, and write it. Returns the path.",
@@ -982,8 +1025,8 @@ void registerCommands()
     seq.push_back(writeFlag);
     seq.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc.", {"h264", "hevc"}});
     seq.push_back({"quality", "q", T::Float, nullptr, "Video quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
-    seq.push_back({"start", "st", T::Float, nullptr, "First frame; the playback range's when left out."});
-    seq.push_back({"end", "en", T::Float, nullptr, "Last frame; the playback range's when left out."});
+    seq.push_back({"start", "st", T::Float, nullptr, "First frame. Default is the playback range's."});
+    seq.push_back({"end", "en", T::Float, nullptr, "Last frame. Default is the playback range's."});
     seq.push_back({"step", "by", T::Float, nullptr, "Frames between renders (1 by default).", {}, {}, 0.01});
     ops::registerCommand({
         .name = "renderSequence",
@@ -991,7 +1034,7 @@ void registerCommands()
         .flags = seq,
         .undoable = false,
         .run = [optionsFrom](const Args& a) -> json {
-            const auto [pattern, videoPath] = targets(a, "");
+            const auto [pattern, videoPath] = targets(a, "range");
             if (pattern.empty() && videoPath.empty())
                 throw CommandError("renderSequence: give path= (images), video= (.mp4) or both");
             Options o = optionsFrom(a);
@@ -1032,7 +1075,7 @@ void registerCommands()
                   "object (the model turns in fixed light), camera (the camera circles, the light stays), lights, or turntable (a "
                   "turntable node turns its members through the view's own camera).",
                   {"object", "camera", "lights", "turntable"}});
-    tt.push_back({"turntable", "tt", T::String, nullptr, "With spin=turntable: the turntable; the selected one or the first by default."});
+    tt.push_back({"turntable", "tt", T::String, nullptr, "The turntable for spin=turntable. Default is the selected one or the first."});
     tt.push_back({"pitch", "", T::Float, nullptr, "Camera elevation, degrees (negative looks down); -15 by default.", {}, {}, -89.0, 89.0});
     tt.push_back({"yaw", "", T::Float, nullptr, "Starting angle around the up axis, degrees; 35 by default.", {}, {}, -360.0, 360.0});
     ops::registerCommand({
@@ -1042,8 +1085,7 @@ void registerCommands()
         .flags = tt,
         .undoable = false,
         .run = [optionsFrom](const Args& a) -> json {
-            // The Render panel's paths get their own turntable names, so a turntable never overwrites the shot.
-            const auto [pattern, videoPath] = targets(a, "_turntable");
+            const auto [pattern, videoPath] = targets(a, "turntable");
             if (pattern.empty() && videoPath.empty())
                 throw CommandError("renderTurntable: give path= (images), video= (.mp4) or both");
             Options o = optionsFrom(a);
@@ -1074,6 +1116,171 @@ void registerCommands()
                 f.environmentSpin = spin == "camera" ? 0.0 : -angle;
                 return std::pair{render(f, now), i};
             });
+        },
+    });
+
+    std::vector<FlagDef> tl = renderFlags();
+    tl.push_back({"path", "p", T::String, nullptr, "Images to write, #### standing for the frame number."});
+    tl.push_back({"video", "v", T::String, nullptr, "An .mp4 to encode the timelapse into."});
+    tl.push_back(writeFlag);
+    tl.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc.", {"h264", "hevc"}});
+    tl.push_back({"quality", "q", T::Float, nullptr, "Video quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
+    tl.push_back({"framesPerStep", "fs", T::Int, nullptr, "Frames each recorded state shows for, 2 by default. Ignored with duration.", {}, {}, 1.0, 1000.0});
+    tl.push_back({"duration", "du", T::Float, nullptr,
+                  "Seconds the build takes in the video, skipping or holding states to fit. 0 (the default) uses framesPerStep.", {}, {}, 0.0, 3600.0});
+    tl.push_back({"undone", "", T::Bool, nullptr, "Show work that was later undone too, as it happened. Off by default, so the video builds straight to the result."});
+    tl.push_back({"look", "", T::String, nullptr,
+                  "final (default) keeps lights, post processes and render settings as they are now for the whole video. recorded uses each "
+                  "state's own. Cameras and turntables always stay as they are now.",
+                  {"final", "recorded"}});
+    tl.push_back({"spin", "", T::String, nullptr,
+                  "none (default) renders through the camera. object, camera and lights circle the finished model's bounds as renderTurntable "
+                  "does. turntable turns a turntable node through the view's camera.",
+                  {"none", "object", "camera", "lights", "turntable"}});
+    tl.push_back({"turns", "", T::Float, nullptr, "Turns over the build with spin, 1 by default.", {}, {}, 0.0, 100.0});
+    tl.push_back({"turntable", "tt", T::String, nullptr, "The turntable for spin=turntable. Default is the selected one or the first."});
+    tl.push_back({"pitch", "", T::Float, nullptr, "Orbit elevation in degrees (negative looks down), -15 by default.", {}, {}, -89.0, 89.0});
+    tl.push_back({"yaw", "", T::Float, nullptr, "Starting orbit angle around the up axis in degrees, 35 by default.", {}, {}, -360.0, 360.0});
+    tl.push_back({"hold", "", T::Float, nullptr, "Seconds the finished model holds at the end, 1 by default.", {}, {}, 0.0, 60.0});
+    tl.push_back({"finale", "", T::Float, nullptr,
+                  "Seconds of one closing turn around the finished model after the hold, 0 (the default) for none. Uses spin, or object with spin=none.",
+                  {}, {}, 0.0, 120.0});
+    tl.push_back({"finaleWireframe", "", T::Bool, nullptr, "Draw the model's edges over it during the closing turn, to show its topology. Off by default."});
+    ops::registerCommand({
+        .name = "renderTimelapse",
+        .doc = "Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's "
+               "lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was "
+               "afterwards. Returns {frames, rendered, states, path, video}. rendered is lower than frames where the picture doesn't change.",
+        .flags = tl,
+        .undoable = false,
+        .run = [optionsFrom](const Args& a) -> json {
+            namespace ur = io::undoRecord;
+            namespace tt = scene::turntable;
+            if (!ur::recording())
+                throw CommandError("renderTimelapse: this scene isn't recording its undo history. Turn on Record History first");
+            if (sculpt::active())
+                throw CommandError("renderTimelapse: leave sculpt mode first");
+            const auto [pattern, videoPath] = targets(a, "timelapse");
+            if (pattern.empty() && videoPath.empty())
+                throw CommandError("renderTimelapse: give path= (images), video= (.mp4) or both");
+            const ur::Latest latest;
+            scene::Graph& g = scene::Graph::current();
+            Options o = optionsFrom(a);
+            o.hdr = !pattern.empty() && lower(paths::fromUtf8(pattern).extension().string()) == ".exr";
+            // The Render panel keeps these under names of their own, since a turntable has a spin and turns too.
+            const auto option = [&](const char* flag, const char* stored, const json& fallback) {
+                return a.has(flag) ? a.flags[flag] : setting(a, stored, fallback);
+            };
+            const std::string spin = option("spin", "timelapseSpin", "none").get<std::string>();
+            const double turns = option("turns", "timelapseTurns", 1.0).get<double>();
+            const double yaw0 = setting(a, "yaw", 35.0).get<double>();
+            o.orbitPitch = setting(a, "pitch", -15.0).get<double>();
+            // The finished model's bounds frame every frame, so the orbit doesn't zoom as the model grows.
+            if (const geo::Bounds b = subjectBounds(g, o); b.valid())
+            {
+                o.fixedSubject = true;
+                o.subjectMin = b.min;
+                o.subjectMax = b.max;
+            }
+
+            ur::flush();
+            const std::vector<size_t> states = ur::progression(option("undone", "timelapseUndone", false).get<bool>());
+            if (states.empty())
+                throw CommandError("renderTimelapse: nothing recorded yet");
+            const double fps = scene::anim::playback().fps;
+            const double duration = option("duration", "timelapseDuration", 0.0).get<double>();
+            const int perStep = std::max(option("framesPerStep", "timelapseFramesPerStep", 2).get<int>(), 1);
+            const int build = duration > 0.0 ? std::max(1, int(std::lround(duration * fps))) : int(states.size()) * perStep;
+            const int hold = int(std::lround(option("hold", "timelapseHold", 1.0).get<double>() * fps));
+            const int finale = int(std::lround(option("finale", "timelapseFinale", 0.0).get<double>() * fps));
+
+            const bool wireFinale = option("finaleWireframe", "timelapseFinaleWireframe", false).get<bool>();
+
+            tt::Turntable* table = spin == "turntable" ? &pickTurntable(a, "renderTimelapse") : nullptr;
+            std::optional<TurntableHold> holdTable;
+            double angle0 = 0.0, sign = 1.0;
+            if (table)
+            {
+                angle0 = table->angle;
+                sign = tt::cruiseSpeed(*table) < 0.0 ? -1.0 : 1.0;
+                holdTable.emplace(*table);
+            }
+            const scene::NodeId tableId = table ? table->id() : scene::kNoNode;
+            const double now = g.time();
+
+            Sequence seq;
+            seq.command = "renderTimelapse";
+            seq.pattern = pattern;
+            seq.video = videoPath;
+            seq.codec = setting(a, "codec", "h264").get<std::string>();
+            seq.quality = setting(a, "quality", 0.6).get<double>();
+            seq.fps = fps;
+            seq.count = build + hold + finale;
+            seq.transparent = o.transparent;
+
+            // A recorded look brings its own resolution, and a video's frames all have to be one size.
+            o.plainBackdrop = true;
+            o.width = o.width > 0 ? o.width : scene::renderSettings().width;
+            o.height = o.height > 0 ? o.height : scene::renderSettings().height;
+            std::optional<ur::Replay> replay;
+            try
+            {
+                replay.emplace(option("look", "timelapseLook", "final").get<std::string>() != "recorded");
+            }
+            catch (const std::runtime_error& e)
+            {
+                throw CommandError(std::string("renderTimelapse: ") + e.what());
+            }
+            // Frames that show the same picture are rendered once.
+            std::string drawn;
+            Frame last;
+            int rendered = 0;
+            json out = writeSequence(seq, [&](int i) {
+                double angle = 0.0;
+                size_t entry = states.back();
+                std::string mode = spin;
+                Options f = o;
+                if (i < build)
+                {
+                    entry = states[std::min(states.size() - 1, size_t(i) * states.size() / size_t(build))];
+                    angle = 360.0 * turns * double(i) / double(build);
+                }
+                else
+                {
+                    angle = 360.0 * turns;
+                    if (i >= build + hold)
+                    {
+                        angle += 360.0 * double(i - build - hold) / double(std::max(finale, 1));
+                        if (mode == "none")
+                            mode = "object";
+                        if (wireFinale)
+                            f.pass = "wireframe";
+                    }
+                }
+                if (mode == "turntable")
+                    tt::setAngle(g, tableId, angle0 + sign * angle);
+                else if (mode != "none")
+                {
+                    f.orbit = true;
+                    // Turning the model in fixed light is the camera and the light circling together.
+                    f.orbitYaw = mode == "lights" ? yaw0 : yaw0 + angle;
+                    f.environmentSpin = mode == "camera" ? 0.0 : -angle;
+                }
+                const std::string picture = std::format("{} {} {} {} {}", replay->picture(entry), f.pass, f.orbit ? f.orbitYaw : 0.0,
+                                                        f.environmentSpin, mode == "turntable" ? angle : 0.0);
+                if (picture != drawn)
+                {
+                    replay->show(entry);
+                    last = render(f, now);
+                    drawn = picture;
+                    ++rendered;
+                }
+                return std::pair{last, i};
+            });
+            replay.reset();
+            out["states"] = states.size();
+            out["rendered"] = rendered;
+            return out;
         },
     });
 }

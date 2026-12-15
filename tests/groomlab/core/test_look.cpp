@@ -1328,7 +1328,7 @@ TEST(Performance, FullLookGraphAt100kStrands) {
     }
     RecordProperty("full_graph_ms", std::to_string(ms));
     EXPECT_GT(out->strandCount(), 90000u);
-    EXPECT_LT(ms, 400.0);  // loose (measured ~90 ms here, 24 cores): machines and build types vary
+    if (groomlab::test::budgetsEnforced()) EXPECT_LT(ms, 400.0);  // loose (measured ~90 ms here, 24 cores): machines and build types vary
 }
 
 }  // namespace

@@ -7,6 +7,8 @@
 #include <lila/Tasks.h>
 
 #include <tbb/enumerable_thread_specific.h>
+#include <tbb/parallel_for.h>
+#include <tbb/task_group.h>
 
 #include <algorithm>
 #include <cmath>
@@ -916,6 +918,9 @@ std::vector<double> streetAccess(const StreetGraph& g)
     for (size_t b0 = 0; b0 < sources.size(); b0 += kBatch)
     {
         const size_t nb = std::min(kBatch, sources.size() - b0);
+        // Its own context: inside the graph's parallel evaluation, a cancelled sibling would otherwise skip these runs
+        // and leave the sums below reading empty buffers.
+        tbb::task_group_context isolated(tbb::task_group_context::isolated);
         tbb::parallel_for(size_t(0), nb, [&](size_t i) {
             Scratch& w = scratch.local();
             if (w.dist.size() != nNodes)
@@ -931,7 +936,7 @@ std::vector<double> streetAccess(const StreetGraph& g)
             r.dist.resize(r.order.size());
             for (size_t k = 0; k < r.order.size(); ++k)
                 r.dist[k] = w.dist[size_t(r.order[k])];
-        });
+        }, isolated);
         for (size_t i = 0; i < nb; ++i)
         {
             const Run& r = runs[i];

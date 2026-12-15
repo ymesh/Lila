@@ -59,11 +59,11 @@ void registerUnreal(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "buildingSend",
-        .doc = "Send building meshes to Unreal: shells as Nanite static meshes placed where they stand (one per cell mesh, inside "
-               "Settlement's World Partition cells), modules as slots keyed by slot id (actors of a slot's Unreal class, instances "
-               "of its Unreal mesh, or its placeholder), the HLOD and far proxies as World Partition Custom HLOD actors (proxies=True), and MF_LilaBuildingVariation with "
-               "M_LilaBuilding and MI_Bld_<style> per style, assigned to the shells' building slots. Per-building colour and dirt "
-               "travel in vertex colour. dryRun returns what would be sent. Returns the placement plan and the materials.",
+        .doc = "Send building meshes to Unreal. Shells become Nanite static meshes placed where they stand (one per cell mesh, inside "
+               "Settlement's World Partition cells). Modules become slots keyed by slot id (actors of a slot's Unreal class, instances "
+               "of its Unreal mesh, or its placeholder). The HLOD and far proxies become World Partition Custom HLOD actors (proxies=True). "
+               "It also sends MF_LilaBuildingVariation with M_LilaBuilding and MI_Bld_<style> per style, and assigns them to the shells' "
+               "building slots. Per-building colour and dirt are in vertex colour. dryRun returns what would be sent. Returns the placement plan and the materials.",
         .positionalDoc = "building meshes (default every one)",
         .flags = {{"folder", "f", ArgType::String, "/Game/Lila/Buildings", "Content folder for the shells and module meshes."},
                   {"proxies", "px", ArgType::Bool, true, "Make and send the HLOD and far proxies too."},
@@ -75,7 +75,7 @@ void registerUnreal(ext::Context& ctx)
                    "of its own in World Partition levels), their actors on a runtime data layer, or not sent.",
                    {"levelInstance", "dataLayer", "none"}},
                   {"hlodProxyLayer", "hpl", ArgType::String, "/Game/Lila/HLOD/HL_LilaBuildings",
-                   "Custom HLOD Actor layer for the proxies (made when missing); the far proxies go in the same path + Far, linked to the "
+                   "Custom HLOD Actor layer for the proxies (made when missing). The far proxies go in the same path + Far, linked to the "
                    "level's default HLOD layer so they show once its HLODs unload."},
                   {"dryRun", "dr", ArgType::Bool, false, "Only return what would be sent."}},
         .undoable = false,
@@ -147,7 +147,7 @@ void registerUnreal(ext::Context& ctx)
             }
             const json features = link::Link::get().status().value("features", json::array());
             if (!features.is_array() || std::find(features.begin(), features.end(), json("buildings")) == features.end())
-                throw CommandError("buildingSend: this LilaLink has no buildings feature; update the plugin");
+                throw CommandError("buildingSend: this LilaLink has no buildings feature. Update the plugin");
             json args = json::array();
             for (const std::string& m : send)
                 args.push_back(m);
@@ -175,7 +175,7 @@ void registerUnreal(ext::Context& ctx)
             if (!nearProxies.empty() || !farProxies.empty())
             {
                 if (std::find(features.begin(), features.end(), json("customHlod")) == features.end())
-                    hlods["warning"] = "this LilaLink has no Custom HLOD actors; proxies not sent; rebuild the plugin";
+                    hlods["warning"] = "this LilaLink has no Custom HLOD actors, so the proxies were not sent. Rebuild the plugin";
                 else
                 {
                     auto sendProxies = [&](const json& list, const std::string& layer, const std::string& linked) {
@@ -225,7 +225,7 @@ void registerUnreal(ext::Context& ctx)
             const bool canInteriors = std::find(features.begin(), features.end(), json("buildingInteriors")) != features.end();
             if (!canInteriors)
             {
-                out["interiorsNote"] = "this LilaLink has no buildingInteriors feature: interiors and window glass were not sent; update the plugin";
+                out["interiorsNote"] = "this LilaLink has no buildingInteriors feature, so interiors and window glass were not sent. Update the plugin";
                 return out;
             }
             json entries = json::array();

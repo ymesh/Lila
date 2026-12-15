@@ -143,7 +143,7 @@ void keyContacts(bool on)
     Graph& g = Graph::current();
     const std::vector<std::string> contacts = targetContacts(g);
     if (contacts.empty())
-        return log::write(LogLevel::Warning, "Grapple: no contacts; drag from one character onto another with the Grapple tool");
+        return log::write(LogLevel::Warning, "Grapple: no contacts. Drag from one character onto another with the Grapple tool");
     const NodeId grapple = gp::grappleOf(g, g.find(contacts.front())->id());
     runCommand("grappleKey", {{"args", contacts}, {"on", on}, {"blend", blendSeconds()}});
     if (settings().autoBake)
@@ -431,7 +431,7 @@ public:
         label("Kind", 0);
         form->addWidget(mKind, 0, 1);
         mLead = new controls::Segmented(contactBox);
-        mLead->add("Auto", {}, "Lead: by mass, the heavier character moving less; push and lift let the source lead", 0);
+        mLead->add("Auto", {}, "Lead by mass, so the heavier character moves less. Push and lift let the source lead.", 0);
         mLead->add("Source", {}, "Lead: the source brings the other body to it", 1);
         mLead->add("Target", {}, "Lead: the source reaches all the way", 2);
         mLead->add("Even", {}, "Lead: both close half the gap", 3);
@@ -524,7 +524,7 @@ public:
         connect(mAutoPose, &QCheckBox::clicked, this, [this](bool on) { setGrappleFlag("autoPose", on); });
         mStatus = new QLabel(solveBox);
         mStatus->setForegroundRole(QPalette::PlaceholderText);
-        mStatus->setToolTip("Gap: the largest contact gap left at this frame. Overlap: the deepest the bodies pass into each other.");
+        mStatus->setToolTip("Gap is the largest contact gap left at this frame. Overlap is the deepest the bodies pass into each other.");
         sv->addWidget(mStatus);
         v->addWidget(controls::section("Solve", solveBox, this, kSections));
         v->addStretch();
@@ -761,8 +761,8 @@ void registerGrapple(ext::Context& ctx)
                        .label = "Grapple Tool",
                        .category = cat,
                        .run = [] { viewportTools::activate(kToolId); },
-                       .doc = "Drag from a hand (or any body part) of one character onto another's body: the two are held there and "
-                              "solved together, each yielding its share, kept from passing through each other.",
+                       .doc = "Drag from a hand (or any body part) of one character onto another's body. The two are held there and "
+                              "solved together so they each move their share and don't pass through each other.",
                        .icon = "hand-grab",
                        .keywords = keywords});
     actions::add(ctx, {.id = "puppeteer.grapple.keyOn",
@@ -811,7 +811,7 @@ void registerGrapple(ext::Context& ctx)
                                if (Node* s = g.node(id); s && s->type().name == "physicsSolver")
                                    if (Node* target = named(g, textOf(*s, "grapple")); target && target->id() == gr)
                                        return void(runCommand("recordPhysics", {{"args", {s->path()}}}));
-                           log::write(LogLevel::Warning, "Grapple: no ragdoll for this grapple yet; run Grapple Ragdoll first");
+                           log::write(LogLevel::Warning, "Grapple: no ragdoll for this grapple yet. Run Grapple Ragdoll first");
                        },
                        .enabled = [] { return currentGrapple(Graph::current()) != kNoNode && ops::find("recordPhysics"); },
                        .doc = "Bake the grapple's ragdoll onto an additive layer as plain keys.",

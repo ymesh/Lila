@@ -59,6 +59,8 @@ public:
 
     /** Per point capacity of the mesh it was made from. Invalid points stay where they are. */
     std::span<const glm::dvec3> positions() const { return mX; }
+    /** Whether a border point slides along its border; the others on it stay put. */
+    bool slides(Index p) const;
     void setPosition(Index p, const glm::dvec3& at);
 
     /** Pinned points never move. */
@@ -87,7 +89,6 @@ private:
 
     void buildSymmetry();
     double mobility(Index p) const;
-    bool slides(Index p) const;
     /** Slides a border point along its border, then lands it on the surface. */
     glm::dvec3 place(Index p, const glm::dvec3& at) const;
     /** Makes p and its mirror partner (or p and the plane) exact in x. */

@@ -1,0 +1,29 @@
+{
+  "goals": [
+    {"id": "sculpt.start", "area": "sculpt", "title": "Sculpt a mesh", "summary": "Sculpt detail with brushes, then add levels and masks as you go.", "keywords": ["sculpt", "zbrush", "brush", "organic", "character", "creature", "detail"], "layout": "Sculpt", "panel": "sculptPanel", "docs": "sculpting",
+     "steps": [
+       {"action": "sculpt.enter", "why": "Start sculpting the selected mesh."},
+       {"action": "sculpt.remesh", "why": "Even out the mesh first so the brushes have polygons to move."},
+       {"action": "sculpt.addLevel", "why": "Add subdivision levels for finer detail.", "docs": "sculpting?id=subdivision-levels"},
+       {"action": "sculpt.brush.clay", "why": "Build up forms. The brush grid in the Sculpt panel has the rest.", "docs": "sculpt-brushes"},
+       {"action": "sculpt.brush.mask", "why": "Paint a mask to protect areas from the brushes."}
+     ]},
+    {"id": "sculpt.highToLow", "area": "sculpt", "title": "Sculpt detail for a game mesh", "summary": "Keep a low level for the game, sculpt the detail higher up and bake it down.", "keywords": ["normal map", "high poly", "low poly", "game ready", "bake"], "layout": "Sculpt", "panel": "sculptPanel", "docs": "sculpting?id=low-and-high-poly",
+     "steps": [
+       {"action": "sculpt.addLevel", "why": "Add levels above your game mesh and sculpt on them."},
+       {"action": "sculpt.levelDown", "why": "Step down to check the low level still reads."},
+       {"action": "window.baker", "why": "Bake the sculpted detail into normal and other maps.", "docs": "baking"}
+     ]},
+    {"id": "sculpt.polypaint", "area": "sculpt", "title": "Paint colour while sculpting", "summary": "Paint colour on the sculpt's vertices, or straight into a texture.", "keywords": ["polypaint", "vertex color", "vertex colour", "paint", "colour", "color"], "layout": "Sculpt", "panel": "sculptPanel", "docs": "sculpting?id=polypaint",
+     "steps": [
+       {"action": "sculpt.brush.paint", "why": "Paint colour with the sculpt brushes."},
+       {"action": "sculpt.colorFill", "why": "Fill the mesh or the masked area with one colour."},
+       {"action": "sculpt.texturePaint", "why": "Paint into a texture instead.", "docs": "sculpting?id=texture-painting"}
+     ]},
+    {"id": "sculpt.zbrush", "area": "sculpt", "title": "Round trip with ZBrush", "summary": "Send meshes to ZBrush and bring them back.", "keywords": ["zbrush", "goz", "pixologic", "maxon"], "docs": "zbrush", "extension": "GoZ",
+     "steps": [
+       {"action": "goz.send", "why": "Send the selected meshes to ZBrush."},
+       {"action": "goz.receive", "why": "Bring the edited meshes back."}
+     ]}
+  ]
+}

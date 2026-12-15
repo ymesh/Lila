@@ -15,8 +15,8 @@ Rotator angles mean what they mean in Unreal on those axes: yaw turns forward to
 turns forward toward up, roll turns up toward right. Quat, axis-angle and rotate_angle_axis are
 plain right-handed math. Transform and Matrix compose like Unreal: a * b applies a, then b.
 
-to_unreal / from_unreal convert vectors, quats, rotators, transforms, matrices and boxes to and
-from Unreal space (left-handed Z-up, X forward, Y right): FORWARD -> +X, RIGHT -> +Y, UP -> +Z.
+to_unreal and from_unreal convert vectors, quats, rotators and transforms to and from Unreal space.
+They also convert matrices and boxes. Unreal space is left-handed Z-up, with X forward and Y right: FORWARD -> +X, RIGHT -> +Y, UP -> +Z.
 """
 
 from _lila.math import *  # noqa: F401,F403
@@ -24,7 +24,7 @@ from _lila.math import Rotator, Transform, Vector
 
 
 def has_numpy():
-    """True if numpy imports; the *_array helpers need it."""
+    """True if numpy imports. The *_array helpers need it."""
     try:
         import numpy  # noqa: F401
     except ImportError:

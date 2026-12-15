@@ -11,6 +11,7 @@
 #include "ui/DrawOverrides.h"
 #include "ui/Hotkeys.h"
 #include "ui/LevelToolkit.h"
+#include "ui/MaterialDraw.h"
 #include "ui/Menus.h"
 #include "ui/MeshCache.h"
 #include "ui/Panels.h"
@@ -491,10 +492,14 @@ struct CachedDraw
     struct Batch
     {
         std::shared_ptr<const render::RenderMesh> mesh;
+        std::shared_ptr<const geo::Mesh> source;
         std::shared_ptr<const std::vector<glm::mat4>> instances;
         std::shared_ptr<const std::vector<glm::vec4>> colors; // null when no slot of it carries a colour
     };
     std::vector<Batch> batches;
+    /** A draw per batch with its materials as of materialsEpoch `drawsAt`; the frame sets flags and wire colour. */
+    std::vector<render::MeshDraw> draws;
+    uint64_t drawsAt = ~uint64_t(0);
     std::vector<glm::dvec3> points;
 };
 std::unordered_map<scene::NodeId, CachedDraw>& drawCache()
@@ -507,17 +512,19 @@ const CachedDraw& cachedDraw(scene::NodeId id)
 {
     scene::Graph& g = scene::Graph::current();
     CachedDraw& c = drawCache()[id];
-    if (c.graphVersion == g.version() && c.revision == slots::revision() && c.graphVersion != 0)
+    // Edits, not recomputes: view-dependent modifiers recompute on every camera move.
+    if (c.graphVersion == g.editVersion() && c.revision == slots::revision() && c.graphVersion != 0)
         return c;
-    c.graphVersion = g.version();
+    c.graphVersion = g.editVersion();
     c.revision = slots::revision();
     c.batches.clear();
+    c.draws.clear();
     c.points.clear();
     for (slots::DrawBatch& b : slots::drawBatches(g, id))
     {
         for (const glm::mat4& m : b.transforms)
             c.points.push_back(glm::dvec3(m[3]));
-        c.batches.push_back({renderMeshFor(b.mesh), std::make_shared<const std::vector<glm::mat4>>(std::move(b.transforms)),
+        c.batches.push_back({renderMeshFor(b.mesh), b.mesh, std::make_shared<const std::vector<glm::mat4>>(std::move(b.transforms)),
                              b.colors.empty() ? nullptr : std::make_shared<const std::vector<glm::vec4>>(std::move(b.colors))});
     }
     return c;
@@ -525,24 +532,47 @@ const CachedDraw& cachedDraw(scene::NodeId id)
 
 void drawSlotSet(drawOverrides::DrawContext& c)
 {
-    const int on = c.node.type().attrIndex("drawSlots");
-    if (on >= 0 && !c.node.as<bool>(on))
+    static std::unordered_map<const scene::NodeType*, int> drawSlotsAttr;
+    auto [attr, added] = drawSlotsAttr.try_emplace(&c.node.type(), -1);
+    if (added)
+        attr->second = c.node.type().attrIndex("drawSlots");
+    if (attr->second >= 0 && !c.node.as<bool>(attr->second))
         return;
-    const CachedDraw& d = cachedDraw(c.node.id());
+    CachedDraw& d = const_cast<CachedDraw&>(cachedDraw(c.node.id()));
     const bool selected = c.highlight == drawOverrides::Highlight::Selected || c.highlight == drawOverrides::Highlight::UnderSelected;
-    for (const CachedDraw::Batch& b : d.batches)
+    // Materials change rarely: each batch's draw is kept while they stay as they were, checked once a frame.
+    static uint64_t epochAt = ~uint64_t(0), epoch = 0;
+    if (const uint64_t v = scene::Graph::current().version(); v != epochAt)
     {
-        if (!b.mesh || b.instances->empty())
+        epochAt = v;
+        epoch = materialsEpoch();
+    }
+    if (d.drawsAt != epoch || d.draws.size() != d.batches.size())
+    {
+        d.draws.clear();
+        for (const CachedDraw::Batch& b : d.batches)
+        {
+            render::MeshDraw m;
+            m.mesh = b.mesh;
+            m.instances = b.instances;
+            m.instanceColors = b.colors;
+            m.baseColor = glm::vec3(0.55f);
+            if (b.source)
+                m.materials = drawMaterials(*b.source);
+            m.node = c.node.id();
+            d.draws.push_back(std::move(m));
+        }
+        d.drawsAt = epoch;
+    }
+    const uint32_t flags = render::DrawShaded | (c.highlight != drawOverrides::Highlight::None ? render::DrawWire : 0u);
+    const glm::vec4 wire = selected || c.highlight == drawOverrides::Highlight::Preselected ? c.color : glm::vec4(0.0f);
+    for (const render::MeshDraw& m : d.draws)
+    {
+        if (!m.mesh || !m.instances || m.instances->empty())
             continue;
-        render::MeshDraw m;
-        m.mesh = b.mesh;
-        m.instances = b.instances;
-        m.instanceColors = b.colors;
-        m.baseColor = glm::vec3(0.55f);
-        m.flags = render::DrawShaded | (c.highlight != drawOverrides::Highlight::None ? render::DrawWire : 0u);
-        m.wireColor = selected || c.highlight == drawOverrides::Highlight::Preselected ? c.color : glm::vec4(0.0f);
-        m.node = c.node.id();
-        c.frame.meshes.push_back(std::move(m));
+        render::MeshDraw& out = c.frame.meshes.push_back(m);
+        out.flags = flags;
+        out.wireColor = wire;
     }
 }
 

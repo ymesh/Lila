@@ -307,7 +307,7 @@ bool sweepCurve(Builder& b, const Curve& c, const Surface& wall, const Surface& 
     {
         if (!profileRow(r, wall, floor, o, profile))
         {
-            *why = "no surface to land on";
+            *why = "no surface found for it";
             return false;
         }
         for (const ProfilePoint& q : profile)

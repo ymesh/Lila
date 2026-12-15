@@ -41,6 +41,8 @@ struct CoverConstraints {
      * is: the two sides of a corner too sharp for the field to lie along both.
      */
     const std::unordered_set<size_t>* forcedCorners = nullptr;
+    /** Share of the free integers rounded per pass (MixedIntegerLeastSquares::setRoundingFraction); 0 all at once. */
+    double roundingFraction = 0.0;
 };
 
 class QuadParameterizer {

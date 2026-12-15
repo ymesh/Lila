@@ -4,7 +4,7 @@
   "type": "compare",
   "label": "Compare",
   "category": "Utility",
-  "doc": "A before-and-after wipe for looking at two versions side by side: a left of the line, b right of it. For previewing; wire a or b on, not this.",
+  "doc": "A before-and-after wipe for looking at two versions side by side: a left of the line, b right of it. It's for previewing, so wire a or b on.",
   "inputs": [
     {
       "id": "a",
@@ -56,7 +56,7 @@
       "default": 0.004,
       "min": 0,
       "max": 0.05,
-      "doc": "The line's width; 0 hides it."
+      "doc": "The line's width. 0 hides it."
     }
   ],
   "cost": 1,

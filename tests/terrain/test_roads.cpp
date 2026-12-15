@@ -489,6 +489,23 @@ TEST_CASE("roads: commands lay, list, route, build, export and protect roads on 
     const std::string surface = built[0]["surface"];
     json data = run("meshData", {{"args", {surface}}, {"worldSpace", true}});
     REQUIRE(data["points"].size() > 100);
+    // Its top faces face up.
+    int up = 0, down = 0;
+    for (const json& f : data["faces"])
+    {
+        glm::dvec3 n(0.0);
+        for (size_t k = 0; k < f.size(); ++k)
+        {
+            const json &a = data["points"][f[k].get<size_t>()], &b = data["points"][f[(k + 1) % f.size()].get<size_t>()];
+            const glm::dvec3 p(a[0].get<double>(), a[1].get<double>(), a[2].get<double>()), q(b[0].get<double>(), b[1].get<double>(), b[2].get<double>());
+            n += glm::cross(p, q);
+        }
+        const double ny = glm::length(n) > 0.0 ? n.y / glm::length(n) : 0.0;
+        up += ny > 0.9 ? 1 : 0;
+        down += ny < -0.9 ? 1 : 0;
+    }
+    CHECK(up > 0);
+    CHECK(down == 0);
     json detail = run("terrainRoads", {{"args", {mesh}}, {"detail", true}});
     const json& pass = detail["layers"]["Roads"][0];
     size_t banked = 0;
@@ -553,6 +570,10 @@ TEST_CASE("roads: commands lay, list, route, build, export and protect roads on 
     json removed = run("terrainRoadRemove", {{"args", {mesh}}, {"ids", {"farm", "trail"}}});
     CHECK(removed.size() == 2);
     CHECK(run("terrainRoads", {{"args", {mesh}}})["layers"]["Roads"].size() == 1);
+    // A removed road's built meshes go with it.
+    CHECK(run("objExists", {{"args", {surface}}}).get<bool>());
+    run("terrainRoadRemove", {{"args", {mesh}}, {"ids", {"pass"}}});
+    CHECK(!run("objExists", {{"args", {surface}}}).get<bool>());
     fs::remove_all(dir);
 }
 

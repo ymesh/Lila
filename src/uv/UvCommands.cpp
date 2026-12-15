@@ -328,16 +328,16 @@ std::vector<FlagDef> packFlags()
     using T = ArgType;
     return {presetFlag({"resolution", "", T::Int, 1024, "Target texture size, px. Padding and margin are in its texels.", {}, {}, 4.0}, kTextureSizePresets),
             {"padding", "", T::Float, 4.0, "Texels between islands, held exactly (the search never lets two islands closer).", {}, {}, 0.0},
-            {"margin", "", T::Float, -1.0, "Texels from the tile (or region) border; negative is half the padding."},
-            {"paddingMips", "", T::Int, 0, "Padding and margin survive this many mip levels: both are multiplied by 2^paddingMips.", {}, {}, 0.0, 12.0},
+            {"margin", "", T::Float, -1.0, "Texels from the tile (or region) border. Negative is half the padding."},
+            {"paddingMips", "", T::Int, 0, "Padding and margin last this many mip levels. Both are multiplied by 2^paddingMips.", {}, {}, 0.0, 12.0},
             {"rotateStep", "", T::Int, 90, "Rotation step to try, degrees: 0 none, 90 quarter turns, smaller for more.", {}, {}, 0.0, 180.0},
             {"angles", "", T::List, nullptr, "Exact angles to try, degrees (replaces rotateStep), e.g. [0, 90, 45]."},
             {"freeRotation", "", T::Bool, false, "Any angle: each island also tries its three best-fitting angles (smallest bounding box) and their quarter turns."},
             {"flip", "", T::Bool, false, "Also try islands mirrored (the texture then reads mirrored on them)."},
             {"orient", "", T::Bool, true, "Turn islands to their smallest bounding rectangle first."},
             {"scaleMode", "", T::String, "normalize",
-             "normalize: even texel density across islands and objects (world space). keep: islands keep their relative uv sizes. "
-             "lock: islands keep their exact uv size and are only moved and turned.",
+             "normalize evens texel density across islands and objects (world space). With keep, islands keep their relative uv "
+             "sizes. With lock, islands keep their exact uv size and are only moved and turned.",
              {"normalize", "keep", "lock"}},
             {"normalize", "", T::Bool, true, "Same as scaleMode=normalize when on, keep when off."},
             {"stack", "", T::Bool, false, "Islands with the same shape (within stackTolerance) share one spot."},
@@ -346,9 +346,9 @@ std::vector<FlagDef> packFlags()
             {"tilesU", "", T::Int, 1, "UDIM tiles across.", {}, {}, 1.0},
             {"tilesV", "", T::Int, 1, "UDIM tiles up.", {}, {}, 1.0},
             {"region", "", T::List, nullptr, "Pack into [uMin, vMin, uMax, vMax] of each tile instead of all of it."},
-            {"texelsPerUnit", "", T::Float, 0.0, "Pack at this density (px/cm) instead of filling the tiles; overflow spills into further tiles.", {}, {}, 0.0},
+            {"texelsPerUnit", "", T::Float, 0.0, "Pack at this density (px/cm) instead of filling the tiles. Overflow spills into further tiles.", {}, {}, 0.0},
             {"effort", "", T::Int, 1, "Search effort 0-3: island orders tried per scale (1, 3, 6, 12). Higher packs denser, slower.", {}, {}, 0.0, 3.0},
-            {"timeLimit", "", T::Float, 0.0, "Stop refining after this many seconds (0 never); results can then vary between runs.", {}, {}, 0.0},
+            {"timeLimit", "", T::Float, 0.0, "Stop refining after this many seconds (0 never). Results can then vary between runs.", {}, {}, 0.0},
             {"workingResolution", "", T::Int, 0, "Search raster cells across a tile; 0 uses the resolution up to 4096.", {}, {}, 0.0}};
 }
 
@@ -357,16 +357,16 @@ std::vector<FlagDef> packLayoutFlags()
 {
     using T = ArgType;
     return {{"layout", "", T::String, "fill",
-             "fill: fill the UDIM tiles in order. groupTiles: one tile per group. groupRegions: one part of tile 1001 per group, "
-             "sized by its area. keepTile: islands stay in the tile they are in. groupLayouts: each group packs on its own into the "
-             "full tiles, overlapping the others (a texture set per material).",
+             "fill fills the UDIM tiles in order. groupTiles gives one tile per group. groupRegions gives one part of tile 1001 per "
+             "group, sized by its area. With keepTile, islands stay in the tile they are in. With groupLayouts, each group packs on "
+             "its own into the full tiles, overlapping the others (a texture set per material).",
              {"fill", "groupTiles", "groupRegions", "keepTile", "groupLayouts"}},
             {"groupBy", "", T::String, "none", "What makes a group: object, material slot, or the face int attribute groupAttr.",
              {"none", "object", "material", "attribute"}},
             {"groupAttr", "", T::String, "uvGroup", "Face int attribute holding each face's group, for groupBy=attribute."},
             {"keep", "", T::String, "none",
-             "selected: the selected islands stay where they are and the rest pack around them. unselected: only the selection packs, "
-             "around the rest.",
+             "With selected, the selected islands stay where they are and the rest pack around them. With unselected, only the "
+             "selection packs, around the rest.",
              {"none", "selected", "unselected"}},
             {"fixPinned", "", T::Bool, false, "Islands with pinned uvs stay where they are."},
             {"perObject", "", T::Bool, false, "Pack each selected mesh into a layout of its own instead of one shared layout."}};
@@ -404,7 +404,7 @@ void addSeamViewAttr(const std::string& path, double weight)
                              {"minValue", -1.0},
                              {"maxValue", 4.0},
                              {"keyable", true},
-                             {"doc", "How hard Auto UV keeps seams out of this view's sight; negative draws them towards it."}});
+                             {"doc", "How hard Auto UV keeps seams out of this view's sight. Negative draws them towards it."}});
     graph().setValue(graph().plug(path + "." + kSeamViewAttr), weight);
 }
 
@@ -542,7 +542,7 @@ AutoSeamOptions seamsIn(AutoSeamOptions o, Node& node, const geo::Mesh& m, const
     if (o.useHardEdges && normalsDropHardEdges(node))
     {
         o.useHardEdges = false;
-        log::info("{}: hard edges not used for seams; its Weighted Normals modifier smooths them over (Keep Hard Edges off)", node.name());
+        log::info("{}: hard edges not used for seams, because its Weighted Normals modifier smooths them over (Keep Hard Edges off)", node.name());
     }
     if (map)
     {
@@ -590,7 +590,7 @@ json reportOverride(json r, const std::string& overridden)
 FlagDef viewsFlag()
 {
     return nodeFlag({"views", "", ArgType::List, nullptr,
-                     "Cameras, locators or planes seams hide from; every seam view in the scene when not given. A plane (any mesh) "
+                     "Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) "
                      "sees along its normal, like an orthographic camera."},
                     "transform");
 }
@@ -609,7 +609,7 @@ std::vector<FlagDef> seamFlagDefs()
              "split (hard edges, open to disks, split where stretched) or optcuts (Auto Seams 2: seams and distortion optimised together).",
              {"split", "optcuts"}},
             {"distortionBound", "", T::Float, 0.05, "optcuts: stretch (symmetric Dirichlet excess, all islands) to get under.", {}, {}, 0.0},
-            {"seamWeight", "", T::Float, 0.5, "optcuts: price of seam length against stretch; higher keeps seams shorter.", {}, {}, 0.0},
+            {"seamWeight", "", T::Float, 0.5, "optcuts: price of seam length against stretch. Higher keeps seams shorter.", {}, {}, 0.0},
             {"useViews", "", T::Bool, true, "Keep seams out of sight of the seam views (uvSeamView)."},
             viewsFlag()};
 }
@@ -1302,7 +1302,7 @@ void registerCommands()
                 });
                 if (r.closed)
                     throw CommandError("uvUnwrap: " + std::to_string(r.closed) + (r.closed == 1 ? " island is" : " islands are") +
-                                       " closed or holed and cannot unfold; cut seams on " + n.name() + " or unwrap with openIslands=True");
+                                       " closed or holed and cannot unfold. Cut seams on " + n.name() + " or unwrap with openIslands=True");
                 json out = {{"islands", r.islands}, {"failed", r.failed}, {"seamsAdded", r.seamsAdded + mirrored}};
                 if (refine)
                 {
@@ -1368,8 +1368,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "uvProject",
         .doc = "Project uvs onto the selected faces: planar, box, cylindrical, spherical or camera (matrix=object to clip, 16 numbers). "
-               "Camera uses camera=, else the active view, unless matrix= is given. The frame is fitted to the faces unless given; "
-               "returns the frame used.",
+               "Camera uses camera=, else the active view, unless matrix= is given. The frame is fitted to the faces unless given. "
+               "Returns the frame used.",
         .flags = {uvSetFlag(),
                   {"type", "", T::String, "planar", "planar, box, cylindrical, spherical or camera.", {"planar", "box", "cylindrical", "spherical", "camera"}},
                   {"axis", "", T::String, "best", "x, y, z or best (fitted to the faces).", {"best", "x", "y", "z"}},
@@ -1382,18 +1382,18 @@ void registerCommands()
                   {"depth", "", T::Float, 0.0, "Box size along Z; 0 fits the faces.", {}, {}, 0.0},
                   {"radius", "", T::Float, 0.0, "Cylinder and sphere radius; 0 fits the faces.", {}, {}, 0.0},
                   {"seamAngle", "", T::Float, nullptr,
-                   "Degrees about the axis where U wraps; unset places it where it cuts fewest faces, away from the camera."},
+                   "Degrees about the axis where U wraps. Unset places it where it cuts fewest faces, away from the camera."},
                   {"scaleU", "", T::Float, 1.0, "U scale, applied after the projection."},
                   {"scaleV", "", T::Float, 1.0, "V scale, applied after the projection."},
                   {"offsetU", "", T::Float, 0.0, "U offset, applied after the scale."},
                   {"offsetV", "", T::Float, 0.0, "V offset, applied after the scale."},
-                  {"viewDir", "", T::Vec3, nullptr, "World direction the camera looks along, for the seam; the UI passes the active view's."},
+                  {"viewDir", "", T::Vec3, nullptr, "World direction the camera looks along, for the seam. The UI passes the active view's."},
                   {"normalize", "", T::Bool, true, "Fit into 0-1 keeping proportions."},
-                  {"keepSeams", "", T::Bool, false, "Keep the seams already cut inside the faces; off joins the faces into the projection's islands."},
+                  {"keepSeams", "", T::Bool, false, "Keep the seams already cut inside the faces. Off joins the faces into the projection's islands."},
                   nodeFlag({"camera", "", T::String, nullptr,
-                            "Camera node to project through, for type=camera; the active view when not given. UVs span its resolution gate."},
+                            "Camera node to project through, for type=camera. Uses the active view when not given. UVs span its resolution gate."},
                            "camera"),
-                  {"matrix", "", T::List, nullptr, "Object to clip, column major, for type=camera; overrides camera."},
+                  {"matrix", "", T::List, nullptr, "Object to clip, column major, for type=camera. Overrides camera."},
                   {"pack", "", T::Bool, false, "Pack the resulting islands afterwards."}},
         .run = [](const Args& a) -> json {
             ProjectOptions o;
@@ -1557,7 +1557,7 @@ void registerCommands()
                "get auto seams. Works from the quad topology, so any swept tube qualifies.",
         .flags = join({uvSetFlag(),
                        {"maxAspect", "", T::Float, 8.0, "Longest strip as a multiple of its circumference; 0 never cuts across.", {}, {}, 0.0, 64.0},
-                       {"maxLength", "", T::Float, 0.0, "Longest strip in cm; replaces maxAspect when set.", {}, {}, 0.0},
+                       {"maxLength", "", T::Float, 0.0, "Longest strip in cm. Replaces maxAspect when set.", {}, {}, 0.0},
                        {"visibility", "", T::Bool, true, "Hide cuts where they are least visible: occluded, concave and downward facing."},
                        {"keepSeams", "", T::Bool, false, "Keep the seams already there."},
                        {"useViews", "", T::Bool, true, "Keep seams out of sight of the views."},
@@ -1601,16 +1601,16 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "uvSeamView",
-        .doc = "Create a seam view: a locator that uvAuto, uvAutoSeams and uvHose keep seams out of sight of, such as where a first "
+        .doc = "Create a seam view, a locator that uvAuto, uvAutoSeams and uvHose keep seams out of sight of, such as where a first "
                "person camera sits or where a character's face is seen from. With normal it is a plane instead, seeing along its local "
                "direction like an orthographic camera (a game's fixed side or top view). Move or rotate it and run Auto UV again to see "
-               "the seams move. Its seamView attribute is the weight: higher hides seams harder, negative draws them towards it. "
+               "the seams move. Its seamView attribute is the weight. Higher hides seams harder, negative draws them towards it. "
                "Returns its path.",
         .flags = {{"position", "p", T::Vec3, nullptr, "World position."},
                   {"normal", "nm", T::Vec3, nullptr, "Makes it a plane through position with this world normal: it sees along that axis from its own side, like an orthographic camera."},
-                  {"weight", "w", T::Float, 1.0, "How hard seams avoid what it sees; negative draws them towards it.", {}, {}, -1.0, 4.0},
+                  {"weight", "w", T::Float, 1.0, "How hard seams avoid what it sees. Negative draws them towards it.", {}, {}, -1.0, 4.0},
                   {"override", "o", T::Bool, false, "Make it the seam view override (uvSeamViewOverride)."},
-                  {"name", "n", T::String, "seamView", "Name; made unique among its siblings."}},
+                  {"name", "n", T::String, "seamView", "Name, made unique among its siblings."}},
         .run = [](const Args& a) -> json {
             json call = {{"name", a.get<std::string>("name", "seamView")}};
             if (a.has("position"))
@@ -1626,7 +1626,7 @@ void registerCommands()
                 ops::execute("addAttr", {{"args", {path}},
                                          {"longName", kSeamViewNormalAttr},
                                          {"attributeType", "double3"},
-                                         {"doc", "Local direction this plane view faces; seams hide from that side of it."}});
+                                         {"doc", "Local direction this plane view faces. Seams hide from that side of it."}});
                 // The new locator is unrotated, so its local axes are the world's.
                 graph().setValue(graph().plug(path + "." + kSeamViewNormalAttr), glm::normalize(n));
             }
@@ -1734,7 +1734,7 @@ void registerCommands()
         .name = "uvPack",
         .doc = "Pack the uv islands of the selected faces (or whole meshes) into 0-1 with padding for a texture size. Every selected "
                "mesh goes into one shared layout, or each into its own with perObject. Islands are packed by their real shapes, into the holes of other islands, with "
-               "rotations, optional mirroring and stacking of identical islands; the densest of several island orders wins. Returns "
+               "rotations, optional mirroring and stacking of identical islands. The densest of several island orders wins. Returns "
                "the density reached (percent of the used tiles covered) and the texel density. Runs on worker threads and can be "
                "cancelled from the progress bar.",
         .flags = join({uvSetFlag(), finalMeshFlag()}, packFlags(), packLayoutFlags()),
@@ -1781,7 +1781,7 @@ void registerCommands()
                 if (r.cancelled)
                     throw CommandError("uvPack: cancelled");
                 if (!r.ok)
-                    throw CommandError("uvPack: the islands do not fit; lower the padding, add tiles or lower texelsPerUnit");
+                    throw CommandError("uvPack: the islands do not fit. Lower the padding, add tiles or lower texelsPerUnit");
                 return r;
             };
             json result;
@@ -1957,8 +1957,8 @@ void registerCommands()
                 return skipped ? json{{"density", r}, {"skippedTrimFaces", skipped}} : r;
             }, true, true);
             if (editedAll == 0 && skippedAll > 0)
-                throw CommandError("uvTexelDensity: these faces are mapped onto a trim sheet, whose texel density is the sheet's pxPerM; "
-                                   "change the sheet (trimSheetEdit(values={'pxPerM': ...})) or pass trims='rescale' to take them off it");
+                throw CommandError("uvTexelDensity: these faces are mapped onto a trim sheet, whose texel density is the sheet's pxPerM. "
+                                   "Change the sheet (trimSheetEdit(values={'pxPerM': ...})) or pass trims='rescale' to take them off it");
             return out;
         },
     });
@@ -1970,7 +1970,7 @@ void registerCommands()
                   {"source", "", T::String, "uv0", "Set whose islands to reuse (auto seams when missing)."},
                   presetFlag({"resolution", "", T::Int, 64, "Lightmap resolution in Unreal.", {}, {}, 4.0}, std::vector<double>{16, 32, 64, 128, 256, 512, 1024}),
                   {"padding", "", T::Float, 2.0, "Texels between charts, held exactly at the lightmap resolution.", {}, {}, 0.0},
-                  {"effort", "", T::Int, 2, "Packing search effort 0-3; higher packs denser, slower.", {}, {}, 0.0, 3.0},
+                  {"effort", "", T::Int, 2, "Packing search effort 0-3. Higher packs denser, slower.", {}, {}, 0.0, 3.0},
                   {"rotateStep", "", T::Int, 90, "Rotation step for the charts, degrees (0 keeps their orientation).", {}, {}, 0.0, 180.0}},
         .run = [](const Args& a) -> json {
             std::string target = a.get<std::string>("uvSet", "uv1"), source = a.get<std::string>("source", "uv0");
@@ -1984,7 +1984,7 @@ void registerCommands()
             return editUv("Lightmap UVs", K::Face, [&](geo::Mesh& m, const Ids&, Node&) -> json {
                 LightmapResult r = generateLightmapUvs(m, o);
                 if (!r.ok)
-                    throw CommandError("uvLightmap: the charts do not fit at this resolution; raise it or lower the padding");
+                    throw CommandError("uvLightmap: the charts do not fit at this resolution. Raise it or lower the padding");
                 json j = packJson(r.pack);
                 j["islands"] = r.islands;
                 j["rewrapped"] = r.rewrapped;
@@ -1996,7 +1996,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "uvLayout",
         .doc = "UV report for the selection: islands, overlapping and folded faces, distortion and texel density. Faces mapped onto a "
-               "trim sheet share texels on purpose: their overlaps count in trimOverlapFaces, not overlappingFaces (trimCheck checks "
+               "trim sheet share texels on purpose, so their overlaps count in trimOverlapFaces, not overlappingFaces (trimCheck checks "
                "them against their sheet).",
         .flags = {uvSetFlag(), presetFlag({"resolution", "", T::Int, 1024, "Texture size for the density, px.", {}, {}, 1.0}, kTextureSizePresets),
                   finalMeshFlag()},
@@ -2057,7 +2057,7 @@ void registerCommands()
                "or moving one renumbers the sets after it. Returns {sets} for the last mesh, and for copy {created}: each mesh's new set, which differs between meshes with different set counts.",
         .positionalDoc = "meshes",
         .flags = {{"delete", "", T::Bool, false, "Remove uvSet."},
-                  {"copy", "", T::Bool, false, "Copy uvSet into newUvSet (made or overwritten); a new set at the end when empty."},
+                  {"copy", "", T::Bool, false, "Copy uvSet into newUvSet (made or overwritten). Makes a new set at the end when empty."},
                   {"query", "", T::Bool, false, "Only report the sets."},
                   uvSetFlag(),
                   {"newUvSet", "", T::String, "", "copy: the set to write."},

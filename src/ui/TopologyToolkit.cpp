@@ -28,6 +28,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QScrollArea>
@@ -51,11 +52,7 @@ constexpr const char* kTopologyCollapsed = "/topologyToolkit/collapsed";
 /** The reference and retopo mesh name the toolkit shows: the running tool's, else the ones the selection resolves to. */
 std::optional<retopo::RetopoDrawTargets> toolkitTargets()
 {
-    if (TopologyTool* tool = activeTopologyTool())
-        return retopo::RetopoDrawTargets{tool->reference(), tool->retopoName()};
-    if (RetopoDrawTool* draw = activeRetopoDraw())
-        return retopo::RetopoDrawTargets{draw->reference(), draw->retopoName()};
-    return retopo::resolveRetopoDraw(scene::Graph::current(), scene::Graph::current().selection());
+    return retopoSession();
 }
 
 /** The retopo mesh the toolkit shows, null until it exists. */
@@ -100,20 +97,36 @@ std::vector<Field> fieldsFor(ConstructKind k)
         return {{"divisions", "Along", 'i', 0, 999, 0, 0, "Edges along when neither side is an existing border; 0 from the length."},
                 {"rows", "Across", 'i', 0, 999, 0, 1, "Edges across the gap; 0 from its width."}};
     case ConstructKind::Sweep:
-        return {{"span", "Span", 'i', -999, 999, 1, -1, "Border edges carried along; negative takes the other side of the anchor."},
+        return {{"span", "Span", 'i', -999, 999, 1, -1, "Border edges taken along. Negative takes the other side of the anchor."},
                 {"rows", "Rows", 'i', 0, 999, 0, 0, "Rows along the stroke; 0 from its length."}};
     case ConstructKind::Cylinder:
         return {{"points", "Points", 'i', 3, 512, 8, -1, "Points around each ring."},
                 {"rotate", "Rotate", 'd', -360, 360, 0, -1, "Turns where the rings start.", "°", true},
                 {"twist", "Twist", 'd', -180, 180, 0, -1, "Extra turn per ring.", "°", true},
-                {"rowDensity", "Row Density", 'd', 0.1, 10, 1, -1, "Rows between rings; 1 keeps quads near square.", "", true},
+                {"rowDensity", "Row Density", 'd', 0.1, 10, 1, -1, "Rows between rings. 1 keeps quads near square.", "", true},
                 {"capStart", "Cap Start", 'b', 0, 1, 0, -1, "Fill the first ring with a patch."},
                 {"capEnd", "Cap End", 'b', 0, 1, 0, -1, "Fill the last ring with a patch."}};
+    case ConstructKind::Loops:
+        return {{"points", "Points", 'i', 0, 999, 0, 0, "Points round every ring, kept even; 0 from the spacing."},
+                {"rings", "Rings", 'i', 0, 50, 3, -1, "Rings out from the line, splitting Width between them.", "", true},
+                {"width", "Width", 'd', 0.0, 1e5, 0, -1, "How far the rings reach out from the line; 0 is Rings times Spacing.", "cm"},
+                {"inner", "Inner", 'i', 0, 20, 0, -1, "Rings in from the line, toward the opening's middle.", "", true},
+                {"cornerPoints", "Corner Points", 'i', 0, 20, 0, -1, "Extra points either side of every corner, so more edges fan out of it. Shift-wheel over a knot adds them there only.", "", true},
+                {"spacing", "Spacing", 'd', 0.01, 1e5, 1, -1, "Distance between rings.", "cm"},
+                {"pinchCorners", "Pinch Corners", 'b', 0, 1, 0, -1, "Every ring closes onto the line's corners, like the corner of a mouth or eye, instead of rounding them off."},
+                {"wedgeCorners", "Wedge Corners", 'b', 0, 1, 0, -1, "Two edges leave each corner in a V and the rings cross between them, as at the corner of a mouth."},
+                {"wedgeSubdivisions", "Wedge Subdivisions", 'i', 0, 50, 0, -1, "Extra edges fanning out of each wedge corner. Ctrl+Shift-wheel over the loops steps it.", "", true}};
     case ConstructKind::Region:
-        return {{"targetFaces", "Faces", 'i', 0, 50000, 0, 0, "Faces the region aims for (Ctrl-wheel over it to step); editing Edge Length switches back to that."},
+        return {{"targetFaces", "Faces", 'i', 0, 50000, 0, 0, "Faces the region aims for (Ctrl-wheel over it to step). Editing Edge Length switches back to that."},
                 {"edgeLength", "Edge Length", 'd', 0.01, 1e5, 1, -1, "Edge length the region aims for while Faces is on auto.", "cm"}};
     }
     return {};
+}
+
+/** A field that does nothing while the setting it belongs to is off. */
+bool toolkitFieldEnabled(const retopo::ConstructRecord& r, const Field& f)
+{
+    return std::string_view(f.key) != "wedgeSubdivisions" || r.spec.value("wedgeCorners", false);
 }
 
 /** The value a construct's field shows: the spec's, else its generated count while the spec leaves it on auto. */
@@ -205,10 +218,29 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     QFormLayout* session = topologyForm(sessionBox);
     mReference = topologyHint({}, sessionBox);
     mRetopo = topologyHint({}, sessionBox);
-    session->addRow("Reference", mReference);
-    session->addRow("Retopo", mRetopo);
-    if (QToolButton* b = push("retopo.setReference", "Set Reference", sessionBox))
-        session->addRow(QString(), b);
+    session->addRow(topologyGroup({tile("retopo.newMesh", "plus", "New Mesh", sessionBox),
+                                   tile("retopo.editExisting", "pencil", "Edit Selected", sessionBox)},
+                                  {}, 2, sessionBox));
+    auto pickRow = [&](const char* label, QLabel* value, const char* action) {
+        auto* row = new QWidget(sessionBox);
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(4);
+        layout->addWidget(value, 1);
+        if (QToolButton* pick = push(action, "Pick", row))
+        {
+            pick->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+            pick->setMinimumWidth(pick->fontMetrics().horizontalAdvance(pick->text()) + 56);
+            layout->addWidget(pick);
+        }
+        session->addRow(label, row);
+    };
+    pickRow("Reference", mReference, "retopo.pickReference");
+    pickRow("Retopo", mRetopo, "retopo.pickMesh");
+    mConform = {tile("retopo.conform", "arrow-down-to-arc", "Conform", sessionBox), tile("retopo.smartConform", "sparkles", "Smart", sessionBox),
+                tile("retopo.smartInterior", "grid-dots", "Interior", sessionBox),
+                tile("retopo.smartBorders", "border-corners", "Borders", sessionBox)};
+    session->addRow(topologyGroup(mConform, {}, 2, sessionBox));
     mSymmetry = new controls::Segmented(sessionBox);
     mSymmetry->setObjectName("topologySymmetry");
     for (auto [text, id] : {std::pair{"Off", 0}, {"X", 1}, {"Y", 2}, {"Z", 3}})
@@ -242,6 +274,12 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     setCheckDefault(mReferenceWire, false);
     connect(mReferenceWire, &QCheckBox::toggled, this, [](bool on) { setReferenceWire(on); });
     session->addRow("Wireframe", mReferenceWire);
+    mGuides = new QCheckBox(sessionBox);
+    mGuides->setObjectName("topologyGuides");
+    mGuides->setToolTip("Show Guides: draws the Pencil guides while a topology tool runs. The Pencil shows them either way");
+    setCheckDefault(mGuides, true);
+    connect(mGuides, &QCheckBox::toggled, this, [](bool on) { setShowGuides(on); });
+    session->addRow("Guides", mGuides);
     mDrawOffset = controls::valueField(0.0, 100.0, 2, "cm", sessionBox);
     mDrawOffset->setObjectName("topologyDrawOffset");
     mDrawOffset->setKeyboardTracking(false);
@@ -256,7 +294,8 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     add("Session", sessionBox);
 
     add("Draw", topologyGroup({tile("retopo.draw", "pencil", "Draw", body), tile("topo.patch", "square-plus", "Patch", body),
-                               tile("topo.strip", "road", "Strip", body), tile("topo.stroke", "line", "Stroke", body),
+                               tile("topo.strip", "road", "Strip", body), tile("topo.loops", "target", "Loops", body),
+                               tile("topo.stroke", "line", "Stroke", body),
                                tile("topo.cylinder", "cylinder", "Cylinder", body), tile("topo.cap", "grid-pattern", "Cap", body),
                                tile("topo.pencil", "pencil-plus", "Pencil", body),
                                tile("topo.handles", "hand-move", "Handles", body), tile("topo.relax", "wave-sine", "Relax", body)},
@@ -268,11 +307,17 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     form->addRow("Brush", prefField("/topology/brush", 40.0, 4.0, 600.0, 0, "px", true,
                                     "Brush radius on screen: strip width, region and relax brushes, handle reach (Shift-wheel)", settingsBox));
     form->addRow("Edge Length", prefField("/topology/edgeLength", 0.0, 0.0, 1e5, 2, "cm", false,
-                                          "Edge length new constructs aim for; 0 matches the retopo mesh's own", settingsBox));
+                                          "Edge length new constructs aim for. 0 matches the retopo mesh's own", settingsBox));
     form->addRow("Strip Rows", prefField("/topology/stripRows", 1, 1, 50, 0, {}, true, "Quads across a new strip", settingsBox));
+    form->addRow("Loop Rings", prefField("/topology/loopsRings", 3, 0, 50, 0, {}, true, "Loops: rings out from a new line", settingsBox));
+    form->addRow("Inner Rings", prefField("/topology/loopsInner", 0, 0, 20, 0, {}, true, "Loops: rings in from a new line, toward the opening's middle", settingsBox));
     form->addRow("Cylinder Points", prefField("/topology/cylinderPoints", 8, 3, 512, 0, {}, true, "Points around a new cylinder's rings", settingsBox));
+    form->addRow("Pencil Width", prefField("/topology/pencil/width", 0.0, 0.0, 400.0, 0, "px", true,
+                                           "Pencil: new guides are drawn as bands this wide, to block out loop flow (Shift-wheel or B-drag with the Pencil). 0 draws a line", settingsBox));
+    form->addRow("Guide Opacity", prefField("/topology/pencil/opacity", 1.0, 0.0, 1.0, 2, {}, true,
+                                            "Pencil: how solid guides draw, so the reference shows through them", settingsBox));
     form->addRow("Lazy Radius", prefField("/topology/pencil/lazy", 10.0, 0.0, 200.0, 0, "px", true,
-                                          "Pencil: the line trails the cursor by this much, steadying it; 0 draws at the cursor", settingsBox));
+                                          "Lines you draw trail the cursor by this much, steadying them. 0 draws at the cursor", settingsBox));
     form->addRow("Smoothing", prefField("/topology/pencil/smoothing", 0.3, 0.0, 1.0, 2, {}, true,
                                         "Pencil: how much a finished stroke is smoothed", settingsBox));
     form->addRow("Even Size", prefField("/topology/relax/evenSize", 0.5, 0.0, 1.0, 2, {}, true,
@@ -301,7 +346,7 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
         if (t && t->activeConstruct())
             runUi("retopoConstructFreeze", {{"mesh", t->retopoName()}, {"ids", {t->activeConstruct()}}});
     });
-    QToolButton* remove = topologyPush("Delete", "Delete: remove the active construct and its faces; the next one up becomes active (Delete in the list)", activeBox);
+    QToolButton* remove = topologyPush("Delete", "Delete: remove the active construct and its faces. The next one up becomes active (Delete in the list)", activeBox);
     connect(remove, &QToolButton::clicked, this, [this] { deleteActiveConstruct(); });
     freeze->setObjectName("topologyFreeze");
     remove->setObjectName("topologyDelete");
@@ -315,7 +360,7 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     listLayout->setSpacing(4);
     mList = new QListWidget(listBox);
     mList->setMinimumHeight(90);
-    mList->setToolTip("Live constructs on the retopo mesh; click one to make it active");
+    mList->setToolTip("Live constructs on the retopo mesh. Click one to make it active");
     connect(mList, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         int id = item->data(Qt::UserRole).toInt();
         if (TopologyTool* t = activeTopologyTool())
@@ -333,7 +378,7 @@ TopologyToolkit::TopologyToolkit(QWidget* parent) : QWidget(parent)
     listLayout->addWidget(topologyGroup({push("topo.freezeAll", "Freeze All", listBox), clearGuides}, {}, 2, listBox));
     add("Constructs", listBox, false);
 
-    add("Auto Retopo", topologyGroup({push("topo.runRegion", "Retopo Region", body), push("topo.region", "Region Brush", body),
+    add("Auto Retopo", topologyGroup({push("topo.fillRest", "Fill Rest", body), push("topo.runRegion", "Retopo Region", body), push("topo.region", "Region Brush", body),
                                       push("mesh.quadRemesh", "Quad Remesh", body), push("mesh.voxelRemesh", "Voxel Remesh", body),
                                       push("topo.settle", "Settle", body), push("mesh.relax", "Relax Mesh", body)},
                                      {"retopo.poles"}, 2, body));
@@ -411,6 +456,7 @@ QDoubleSpinBox* TopologyToolkit::prefField(const char* key, double def, double l
             PrefStore::get().set("general", key, int(std::lround(v)));
         else
             PrefStore::get().set("general", key, v);
+        viewportTools::requestRedraw();
     });
     return s;
 }
@@ -463,8 +509,21 @@ void TopologyToolkit::refreshState()
     scene::NodeId refId = scene::kNoNode;
     scene::Node* retopo = sessionRetopo(&refId);
     scene::Node* ref = scene::Graph::current().node(refId);
-    mReference->setText(ref ? QString::fromStdString(ref->path()) : QString("None. Select a mesh and click Set Reference."));
-    mRetopo->setText(retopo ? QString::fromStdString(retopo->path()) : QString("None yet"));
+    mReference->setText(ref ? QString::fromStdString(ref->path()) : QString("None"));
+    const std::optional<retopo::RetopoDrawTargets> targets = toolkitTargets();
+    mRetopo->setText(retopo    ? QString::fromStdString(retopo->path())
+                     : targets ? QString::fromStdString(targets->retopo) + " (new)"
+                               : QString("None"));
+    if (const RetopoPick pick = activeRetopoPick(); pick != RetopoPick::None)
+    {
+        scene::Node* partner = scene::Graph::current().node(retopoPickPartner());
+        const bool picksReference = pick == RetopoPick::Reference;
+        (picksReference ? mReference : mRetopo)->setText("Click in view or Outliner");
+        (picksReference ? mRetopo : mReference)->setText(partner ? QString::fromStdString(partner->path()) : QString("None"));
+    }
+    for (QToolButton* b : mConform)
+        if (b)
+            b->setEnabled(ref && retopo);
     {
         // Until the retopo mesh exists it will take the reference's symmetry, so that is what shows.
         const scene::Node* symmetrySource = retopo ? retopo : ref;
@@ -479,6 +538,10 @@ void TopologyToolkit::refreshState()
     {
         QSignalBlocker block(mReferenceWire);
         mReferenceWire->setChecked(referenceWire());
+    }
+    {
+        QSignalBlocker block(mGuides);
+        mGuides->setChecked(showGuides());
     }
     if (!mDrawOffset->hasFocus())
     {
@@ -555,6 +618,8 @@ void TopologyToolkit::rebuildConstructPanel()
             for (const Field& f : fieldsFor(active->kind))
             {
                 QWidget* w = mConstructPanel->findChild<QWidget*>(QString("construct/") + f.key);
+                if (w)
+                    w->setEnabled(toolkitFieldEnabled(*active, f));
                 if (!w || w->hasFocus() || w->isAncestorOf(QApplication::focusWidget()))
                     continue;
                 QSignalBlocker block(w);
@@ -629,6 +694,9 @@ void TopologyToolkit::rebuildConstructPanel()
             }
             else
                 s = controls::valueField(f.min, f.max, decimals, f.unit, form);
+            // Lengths scrub in tenths: a whole centimetre per step is too coarse to tune a ring's width.
+            if (f.type == 'd' && std::string_view(f.unit) == "cm")
+                s->setSingleStep(0.1);
             s->setValue(value);
             // Typing applies on Enter, not per keystroke: every change regenerates the construct.
             s->setKeyboardTracking(false);
@@ -641,6 +709,7 @@ void TopologyToolkit::rebuildConstructPanel()
         }
         w->setToolTip(f.tip);
         w->setObjectName(QString("construct/") + f.key);
+        w->setEnabled(toolkitFieldEnabled(*active, f));
         layout->addRow(f.label, w);
     }
     if (active->kind == ConstructKind::Patch)

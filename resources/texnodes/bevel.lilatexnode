@@ -4,7 +4,7 @@
   "type": "bevel",
   "label": "Bevel",
   "category": "Filter",
-  "doc": "A height that rises from a mask's edges to full inside over Width, for chamfered panels, rounded tiles and raised lettering. Feed it a shape's mask; link the result into Height to Normal for its normals.",
+  "doc": "A height that rises from a mask's edges to full inside over Width, for chamfered panels, rounded tiles and raised lettering. Feed it a shape's mask. Link the result into Height to Normal for its normals.",
   "keywords": [
     "chamfer",
     "round edges",

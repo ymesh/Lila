@@ -175,6 +175,26 @@ test("extra attachments keep a safe name of their own", async () => {
   assert.deepEqual(rec.files, ["file-perf_trace.zip"]);
 });
 
+test("a trace over the form limit follows the report in its own request", async () => {
+  const e = env();
+  const gh = fakeGitHub();
+  const size = 40 * 1024 * 1024;
+  const res = await (await handleIssues(reportRequest({ ...META, traceBytes: size }), e, gh.fetcher)).json();
+  assert.equal(res.traceUpload, true);
+  assert.match(gh.issues.get(1).body, /performance trace \(40\.0 MB\)/);
+  const send = (token, bytes) =>
+    handleIssues(new Request("https://w.example/issues/trace", { method: "POST", headers: { "X-Report-Number": "1", Authorization: `Bearer ${token}`, "Content-Length": String(bytes.length) }, body: bytes }), e, gh.fetcher);
+  assert.equal((await send("wrong", new Uint8Array(size))).status, 404);
+  assert.equal((await send(res.token, new Uint8Array(5))).status, 400);
+  assert.equal((await send(res.token, new Uint8Array(size))).status, 200);
+  const rec = await (await e.REPORTS.get("issues/1.json")).json();
+  assert.deepEqual(rec.files, ["trace.zip"]);
+  assert.equal(rec.pendingTrace, undefined);
+  assert.equal(e.REPORTS.items.get(`files/${rec.id}/trace.zip`).bytes.length, size);
+  assert.equal((await send(res.token, new Uint8Array(size))).status, 409);
+  assert.equal((await handleIssues(reportRequest({ ...META, traceBytes: 200 * 1024 * 1024 }), e, gh.fetcher)).status, 413);
+});
+
 test("attachments download only with the admin token", async () => {
   const e = env();
   const gh = fakeGitHub();

@@ -19,6 +19,7 @@
 #include "tex/Generators.h"
 #include "tex/Layers.h"
 #include "tex/Sequence.h"
+#include "tex/States.h"
 #include "tex/ShadingChannels.h"
 
 #include <algorithm>
@@ -106,7 +107,7 @@ uint64_t fileStamp(const fs::path& p)
 
 struct External
 {
-    image::Image image;
+    std::shared_ptr<const image::Image> image;
     uint64_t hash = 0;
 };
 
@@ -114,29 +115,34 @@ struct External
 std::map<std::string, External> gatherExternals(scene::Node& set, const SetSettings& s, const Plan& plan, int udim)
 {
     std::map<std::string, External> out;
+    std::map<const image::Image*, uint64_t> hashes;
     for (const BufferDesc& b : plan.buffers)
     {
         if (b.kind != BufferKind::External || out.contains(b.name))
             continue;
         External e;
         if (externalSource())
-            if (image::Image img = externalSource()(set, b.name, udim); img.width > 0)
+            if (std::shared_ptr<const image::Image> img = externalSource()(set, b.name, udim); img && img->width > 0)
             {
-                e.hash = mixBytes(mix(1, b.name), img.rgba.data(), img.rgba.size() * sizeof(float));
+                // Buffers sharing an image share its hash too, computed once.
+                auto known = hashes.find(img.get());
+                if (known == hashes.end())
+                    known = hashes.emplace(img.get(), mixBytes(1, img->rgba.data(), img->rgba.size() * sizeof(float))).first;
+                e.hash = mix(mix(1, b.name), known->second);
                 e.image = std::move(img);
             }
-        if (e.image.width <= 0)
+        if (!e.image)
             if (image::Image img = readLiveMeshMap(s.bakeProject, b.name, udim); img.width > 0)
             {
                 e.hash = mixBytes(mix(3, b.name), img.rgba.data(), img.rgba.size() * sizeof(float));
-                e.image = std::move(img);
+                e.image = std::make_shared<const image::Image>(std::move(img));
             }
-        if (e.image.width <= 0)
+        if (!e.image)
             if (const fs::path file = bakedMapFile(scene::Graph::current(), s.bakeProject, bakeMapName(b.name), udim); !file.empty())
                 if (image::Image img = image::read(file); img.width > 0)
                 {
                     e.hash = mix(mix(2, paths::toUtf8(file)), fileStamp(file));
-                    e.image = std::move(img);
+                    e.image = std::make_shared<const image::Image>(std::move(img));
                 }
         out.emplace(b.name, std::move(e));
     }
@@ -151,7 +157,7 @@ EvalOptions evalOptionsFor(const std::map<std::string, External>& externals, con
     opts.uvOffset[1] = float(v);
     for (const BufferDesc& b : plan.buffers)
         if (b.kind == BufferKind::External)
-            if (auto it = externals.find(b.name); it != externals.end() && it->second.image.width > 0)
+            if (auto it = externals.find(b.name); it != externals.end() && it->second.image)
                 opts.externals[b.name] = it->second.image;
     return opts;
 }
@@ -531,6 +537,10 @@ json exportSet(scene::Node& set, const ExportOptions& options)
     Graph g = readGraph(set);
     followLiveFrame(g, s);
     sequence::followTime(g, scene::Graph::current(), set, scene::Graph::current().time());
+    // The base maps are the set with every state off; the states go to their atlas.
+    const std::vector<std::string> stateNames = statesIn(g);
+    const Graph withStates = g;
+    setStateWeights(g, {}, 0.0);
     const std::string presetName = options.preset.empty() ? s.exportPreset : options.preset;
     std::optional<bake::TargetProfile> target = bake::findTarget(presetName);
     if (!target)
@@ -649,6 +659,40 @@ json exportSet(scene::Node& set, const ExportOptions& options)
         return m;
     };
 
+    // A job's file as the preset lays it out, from the evaluated channels: OpenGL normals flipped as the job asks, not yet sRGB.
+    const auto compose = [&](const MapJob& j, const std::map<std::string, image::Image>& outs, const image::Image& detail, int w, int h) {
+        image::Image out{w, h, std::vector<float>(size_t(w) * size_t(h) * 4, 0.0f)};
+        for (size_t c = 0; c < 4 && c < j.layout.size(); ++c)
+        {
+            const bake::PackChannel& pc = j.layout[c];
+            const image::Image* src = pc.map.empty() ? nullptr : splits(j) && pc.map == "normal" ? &detail : &outs.at(pc.map);
+            for (size_t i = 0; i < size_t(w) * size_t(h); ++i)
+            {
+                float v = src ? src->rgba[i * 4 + size_t(pc.channel)] : pc.constant;
+                if (src && pc.invert)
+                    v = 1.0f - v;
+                out.rgba[i * 4 + c] = v;
+            }
+        }
+        if (j.flipGreen)
+            for (size_t i = 0; i < size_t(w) * size_t(h); ++i)
+                out.rgba[i * 4 + 1] = 1.0f - out.rgba[i * 4 + 1];
+        return out;
+    };
+    const auto pathOf = [&](const MapJob& j, const Tile& t, int w, int h, bool udims) {
+        bake::NameTokens tokens;
+        tokens.project = set.name();
+        tokens.material = set.name();
+        tokens.map = j.suffix;
+        tokens.ext = j.format;
+        tokens.udim = t.udim;
+        tokens.udimStyle = udimStyle;
+        tokens.width = w;
+        tokens.height = h;
+        tokens.variant = options.variant;
+        return folder / bake::expandName(tmpl, tokens, udims);
+    };
+
     const fs::path manifestPath = exportManifestPath(folder, set.name(), target->name);
     const json previous = readJsonFile(manifestPath).value("files", json::object());
     json next = json::object();
@@ -694,17 +738,7 @@ json exportSet(scene::Node& set, const ExportOptions& options)
         std::vector<Pending> dirty;
         for (const MapJob& j : jobs)
         {
-            bake::NameTokens tokens;
-            tokens.project = set.name();
-            tokens.material = set.name();
-            tokens.map = j.suffix;
-            tokens.ext = j.format;
-            tokens.udim = t.udim;
-            tokens.udimStyle = udimStyle;
-            tokens.width = all.width;
-            tokens.height = all.height;
-            tokens.variant = options.variant;
-            const fs::path path = folder / bake::expandName(tmpl, tokens, s.tiles.size() > 1);
+            const fs::path path = pathOf(j, t, all.width, all.height, s.tiles.size() > 1);
             const std::string file = paths::toUtf8(path);
             uint64_t key = mix(mix(mix(0, file), uint64_t(j.bits)), uint64_t(j.flipGreen));
             if (splits(j))
@@ -758,22 +792,7 @@ json exportSet(scene::Node& set, const ExportOptions& options)
                 if (!pc.map.empty())
                     any = &er.outputs.at(pc.map);
             const int w = any ? any->width : plan.width, h = any ? any->height : plan.height;
-            image::Image out{w, h, std::vector<float>(size_t(w) * size_t(h) * 4, 0.0f)};
-            for (size_t c = 0; c < 4 && c < j.layout.size(); ++c)
-            {
-                const bake::PackChannel& pc = j.layout[c];
-                const image::Image* src = pc.map.empty() ? nullptr : splits(j) && pc.map == "normal" ? &detail : &er.outputs.at(pc.map);
-                for (size_t i = 0; i < size_t(w) * size_t(h); ++i)
-                {
-                    float v = src ? src->rgba[i * 4 + size_t(pc.channel)] : pc.constant;
-                    if (src && pc.invert)
-                        v = 1.0f - v;
-                    out.rgba[i * 4 + c] = v;
-                }
-            }
-            if (j.flipGreen)
-                for (size_t i = 0; i < size_t(w) * size_t(h); ++i)
-                    out.rgba[i * 4 + 1] = 1.0f - out.rgba[i * 4 + 1];
+            image::Image out = compose(j, er.outputs, detail, w, h);
             if (!j.linear && encodesSrgb(j.format, j.bits))
                 encodeSrgb(out);
 
@@ -800,11 +819,139 @@ json exportSet(scene::Node& set, const ExportOptions& options)
         }
     }
 
+    json states;
+    if (options.states && !stateNames.empty() && !jobs.empty())
+    {
+        const Tile& t = s.tiles.front();
+        if (s.tiles.size() > 1)
+            warnings.push_back("texture states export from the first UDIM tile (" + std::to_string(t.udim) + ") only");
+        auto [tw, th] = s.tileSize(t);
+        PlanRequest req;
+        req.width = options.width > 0 ? options.width : tw;
+        req.height = options.height > 0 ? options.height : th;
+        const bool splitting = std::ranges::any_of(jobs, splits);
+        for (const OutputRequest& r : requests)
+            if ((splitting && r.name == "height") || std::ranges::any_of(jobs, [&](const MapJob& j) {
+                    return std::ranges::any_of(j.layout, [&](const bake::PackChannel& pc) { return pc.map == r.name; });
+                }))
+                req.outputs.push_back(r);
+        const auto composeAll = [&](const Graph& graph) {
+            const Plan plan = buildPlan(graph, req);
+            if (!plan.error.empty())
+                throw std::invalid_argument(plan.error);
+            const auto externals = gatherExternals(set, s, plan, t.udim);
+            const EvalResult er = evaluate(plan, evalOptionsFor(externals, plan, t.udim), options.backend, &backend);
+            const image::Image detail = splitting ? bake::detailNormals(er.outputs.at("normal"), er.outputs.at("height"), s.heightSlope(), s.normalFade, true)
+                                                  : image::Image{};
+            std::vector<image::Image> images;
+            for (const MapJob& j : jobs)
+                images.push_back(compose(j, er.outputs, detail, plan.width, plan.height));
+            return images;
+        };
+        const std::vector<image::Image> base = composeAll(g);
+        struct Found
+        {
+            std::string name;
+            PixelRect rect;
+            std::vector<image::Image> crops;
+        };
+        std::vector<Found> found;
+        for (const std::string& name : stateNames)
+        {
+            Graph one = withStates;
+            setStateWeights(one, {{name, 1.0}}, 0.0);
+            const std::vector<image::Image> images = composeAll(one);
+            std::vector<std::pair<const image::Image*, const image::Image*>> pairs;
+            for (size_t k = 0; k < images.size(); ++k)
+                pairs.push_back({&base[k], &images[k]});
+            // Padded past the change so the atlas carries its surroundings into the mips; aligned for block compression.
+            const std::optional<PixelRect> rect = changedRect(pairs, 0.5f / 255.0f, 8, 4);
+            if (!rect)
+            {
+                warnings.push_back("texture state " + name + " changes nothing in the exported maps");
+                continue;
+            }
+            Found f{name, *rect, {}};
+            const auto [x0, y0, x1, y1] = *rect;
+            for (const image::Image& img : images)
+            {
+                image::Image crop{x1 - x0, y1 - y0, std::vector<float>(size_t(x1 - x0) * size_t(y1 - y0) * 4)};
+                for (int y = y0; y < y1; ++y)
+                    std::copy_n(img.rgba.begin() + ptrdiff_t((size_t(y) * size_t(img.width) + size_t(x0)) * 4), size_t(x1 - x0) * 4,
+                                crop.rgba.begin() + ptrdiff_t(size_t(y - y0) * size_t(x1 - x0) * 4));
+                f.crops.push_back(std::move(crop));
+            }
+            found.push_back(std::move(f));
+        }
+        if (!found.empty())
+        {
+            std::vector<PixelRect> rects;
+            for (const Found& f : found)
+                rects.push_back(f.rect);
+            const AtlasLayout layout = packAtlas(rects, 0);
+            const int aw = layout.width, ah = layout.height;
+            json stateOutputs = json::array();
+            for (size_t k = 0; k < jobs.size(); ++k)
+            {
+                const MapJob& j = jobs[k];
+                image::Image atlas{aw, ah, std::vector<float>(size_t(aw) * size_t(ah) * 4, 0.0f)};
+                for (size_t f = 0; f < found.size(); ++f)
+                {
+                    const image::Image& crop = found[f].crops[k];
+                    const AtlasPlacement at = layout.placements[f];
+                    for (int y = 0; y < crop.height; ++y)
+                        std::copy_n(crop.rgba.begin() + ptrdiff_t(size_t(y) * size_t(crop.width) * 4), size_t(crop.width) * 4,
+                                    atlas.rgba.begin() + ptrdiff_t((size_t(at.y + y) * size_t(aw) + size_t(at.x)) * 4));
+                }
+                if (!j.linear && encodesSrgb(j.format, j.bits))
+                    encodeSrgb(atlas);
+                fs::path path = pathOf(j, t, req.width, req.height, false);
+                path = path.parent_path() / (paths::toUtf8(path.stem()) + "_States" + paths::toUtf8(path.extension()));
+                const std::string file = paths::toUtf8(path);
+                const std::string content = hex(mix(mixBytes(0, atlas.rgba.data(), atlas.rgba.size() * sizeof(float)), uint64_t(j.bits)));
+                const json* before = previous.contains(file) ? &previous[file] : nullptr;
+                const bool same = options.incremental && before && before->value("content", std::string()) == content && fs::exists(path);
+                if (!same)
+                {
+                    bake::prepareOutputs({path});
+                    image::WriteOptions wo;
+                    wo.bits = j.bits;
+                    image::write(path, atlas, wo);
+                    writtenPaths.push_back(path);
+                    written.push_back(file);
+                }
+                next[file] = {{"content", content}};
+                stateOutputs.push_back({{"file", file}, {"map", j.map}, {"udim", t.udim}, {"width", aw}, {"height", ah}, {"format", j.format},
+                                        {"bits", j.bits}, {"colorSpace", j.linear ? "linear" : "srgb"}, {"normalFormat", normalFormatOf(j)},
+                                        {"changed", !same}, {"meta", metaOf(j)}});
+            }
+            json list = json::array();
+            for (size_t f = 0; f < found.size(); ++f)
+            {
+                const auto [x0, y0, x1, y1] = found[f].rect;
+                const AtlasPlacement at = layout.placements[f];
+                const double W = req.width, H = req.height;
+                list.push_back({{"name", found[f].name},
+                                {"attr", stateAttr(found[f].name)},
+                                {"rect", {x0, y0, x1, y1}},
+                                {"uv", {x0 / W, y0 / H, x1 / W, y1 / H}},
+                                {"atlas", {double(at.x) / aw, double(at.y) / ah, double(at.x + x1 - x0) / aw, double(at.y + y1 - y0) / ah}}});
+            }
+            states = {{"set", set.name()}, {"size", {req.width, req.height}}, {"atlasSize", {aw, ah}}, {"states", list}, {"outputs", stateOutputs}};
+            const fs::path statesManifest = folder / (set.name() + "_states.json");
+            bake::prepareOutputs({statesManifest});
+            if (std::ofstream f(statesManifest, std::ios::binary); f)
+                f << states.dump(1);
+            writtenPaths.push_back(statesManifest);
+            states["manifest"] = paths::toUtf8(statesManifest);
+        }
+    }
+
     fs::create_directories(manifestPath.parent_path(), ec);
     if (std::ofstream f(manifestPath, std::ios::binary); f)
         f << json{{"set", set.name()}, {"preset", target->name}, {"files", next}}.dump(1);
     bake::addOutputs(writtenPaths);
     return {{"files", files},       {"outputs", outputs}, {"written", written}, {"unchanged", unchanged},
-            {"warnings", warnings}, {"preset", target->name}, {"backend", backend}};
+            {"warnings", warnings}, {"preset", target->name}, {"backend", backend}, {"states", states}};
 }
 } // namespace lila::tex

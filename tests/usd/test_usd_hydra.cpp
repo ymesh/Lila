@@ -668,6 +668,9 @@ TEST_CASE("hydra: a progressive delegate (Embree) delivers frames as it converge
     }
     CHECK(frames.size() == before);
     CHECK(!newer.empty());
+    // Frames still refining post to the main queue up to the session's close: run them while frames and newer exist.
+    session.reset();
+    mainq::drain();
 }
 
 TEST_CASE("hydra: delegates other than Storm get smooth preview meshes subdivided, and their render settings")

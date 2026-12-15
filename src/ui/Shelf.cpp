@@ -11,6 +11,7 @@
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
 #include "ui/Icons.h"
+#include "ui/Panels.h"
 #include "ui/Theme.h"
 #include "ui/TokenCompleter.h"
 #include "ui/UiCommon.h"
@@ -1583,9 +1584,115 @@ void registerBuiltInShelves()
 }
 } // namespace
 
+namespace
+{
+constexpr const char* kShelfGridDock = "shelfGrid";
+
+/** A dockable panel showing one shelf as the floating shelf's grid, with a picker for which shelf. */
+class ShelfGridPanel : public QWidget
+{
+public:
+    explicit ShelfGridPanel(QWidget* parent) : QWidget(parent)
+    {
+        auto* v = new QVBoxLayout(this);
+        v->setContentsMargins(2, 2, 2, 2);
+        v->setSpacing(2);
+        auto* top = new QHBoxLayout;
+        top->setSpacing(1);
+        mPicker = new QComboBox(this);
+        mPicker->setObjectName("shelfGridPicker");
+        mPicker->setToolTip("Shelf");
+        top->addWidget(mPicker, 1);
+        auto tool = [&](const char* iconName, const QString& tip) {
+            auto* b = new QToolButton(this);
+            b->setIcon(icon(iconName));
+            b->setIconSize({16, 16});
+            b->setAutoRaise(true);
+            b->setToolTip(tip);
+            top->addWidget(b);
+            return b;
+        };
+        QToolButton* add = tool("code-plus", "Add a button from Python, a command or an action");
+        QToolButton* edit = tool("pencil", "Edit this shelf: rename, reorder, edit buttons");
+        v->addLayout(top);
+
+        auto* scroll = new QScrollArea(this);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        mPage = new ShelfPage(PrefStore::get().value<std::string>("general", "/shelfGrid/shelf", ""), true, scroll);
+        scroll->setWidget(mPage);
+        v->addWidget(scroll, 1);
+
+        reload();
+        connect(mPicker, &QComboBox::currentIndexChanged, this, [this](int) { show(mPicker->currentText().toStdString()); });
+        auto* addMenu = new QMenu(this);
+        connect(addMenu, &QMenu::aboutToShow, this, [this, addMenu] {
+            addMenu->clear();
+            mPage->fillAddMenu(addMenu);
+        });
+        add->setMenu(addMenu);
+        add->setPopupMode(QToolButton::InstantPopup);
+        connect(edit, &QToolButton::clicked, this, [this] {
+            show(editShelf(this, mPage->shelf()));
+            reload();
+        });
+        mPrefListener = PrefStore::get().onChanged([this](const std::string& file) {
+            if (file == "general" || file.starts_with("shelves/"))
+                reload();
+        });
+    }
+    ~ShelfGridPanel() override { PrefStore::get().removeOnChanged(mPrefListener); }
+
+private:
+    void show(const std::string& shelf)
+    {
+        if (shelf.empty() || shelf == mPage->shelf())
+            return;
+        mPage->setShelf(shelf);
+        PrefStore::get().set("general", "/shelfGrid/shelf", shelf);
+    }
+
+    /** Lists the shelves, keeping the one shown unless it is gone. */
+    void reload()
+    {
+        std::vector<std::string> names = shelves::names();
+        QStringList wanted;
+        for (const std::string& n : names)
+            wanted.push_back(QString::fromStdString(n));
+        QStringList have;
+        for (int i = 0; i < mPicker->count(); ++i)
+            have.push_back(mPicker->itemText(i));
+        std::string shown = mPage->shelf();
+        if (std::ranges::find(names, shown) == names.end())
+            shown = names.empty() ? std::string() : names.front();
+        QSignalBlocker block(mPicker);
+        if (have != wanted)
+        {
+            mPicker->clear();
+            mPicker->addItems(wanted);
+        }
+        mPicker->setCurrentText(QString::fromStdString(shown));
+        if (shown != mPage->shelf())
+            mPage->setShelf(shown);
+    }
+
+    QComboBox* mPicker = nullptr;
+    ShelfPage* mPage = nullptr;
+    int mPrefListener = 0;
+};
+} // namespace
+
 void registerShelfActions()
 {
     registerBuiltInShelves();
+    panels::add({.id = kShelfGridDock,
+                 .title = "Shelf Grid",
+                 .create = [](QWidget* p) -> QWidget* { return new ShelfGridPanel(p); },
+                 .area = Qt::RightDockWidgetArea,
+                 .icon = "layout-grid",
+                 .open = false,
+                 .toggleAction = "window.shelfGrid",
+                 .keywords = {"dockable shelf", "shelf panel", "docked shelf", "shelf window"}});
     actions::add({.id = "shelf.floatingToggle", .label = "Toggle Floating Shelf", .category = "Windows", .run = [] { FloatingShelf::toggle(); },
                   .doc = "Open the floating shelf, pinned until toggled again."});
     actions::add({.id = "shelf.floatingOpen", .label = "Floating Shelf", .category = "Windows", .run = [] { FloatingShelf::popup(); },

@@ -66,7 +66,7 @@ def _home(modules, commands):
         "",
         "# Python API",
         "",
-        "Every command is a Python function. In the script editor and the command palette (**Ctrl+\\`**) commands are available by bare name; in a module, `import lila` and call `lila.ops.<command>`.",
+        "Every command is a Python function. In the script editor and the command palette (**Ctrl+\\`**) commands are available by bare name. In a module, `import lila` and call `lila.ops.<command>`.",
         "",
         "```python",
         'polyCube(name="crate", width=2)               # script editor, command palette, MCP',
@@ -89,7 +89,7 @@ def _ops_page(commands):
     groups = {}
     for spec in commands:
         groups.setdefault(spec.get("owner") or "", []).append(spec)
-    lines = [_HEADER, "", f"# {OPS}", "", "Every command, by bare name or as `lila.ops.<name>`. Flags are keyword arguments; most also take a short form.", ""]
+    lines = [_HEADER, "", f"# {OPS}", "", "Every command, by bare name or as `lila.ops.<name>`. Flags are keyword arguments, and most also take a short form.", ""]
     for owner in sorted(groups, key=lambda o: (o != "", o.lower())):
         lines += [f"## {'Built-in commands' if not owner else owner + ' extension'}", ""]
         if owner:
@@ -179,7 +179,7 @@ def _is_code(line):
 
 def _text(doc):
     """
-    A docstring as markdown. Indented runs and paragraphs of Python become code blocks; prose paragraphs are unwrapped
+    A docstring as markdown. Indented runs and paragraphs of Python become code blocks. Prose paragraphs are unwrapped
     to one line each.
     """
     out = []

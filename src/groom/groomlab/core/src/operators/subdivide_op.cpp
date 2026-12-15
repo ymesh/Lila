@@ -35,8 +35,8 @@ public:
             notAnimatable({"levels", std::int64_t{2}, "Renders and exports: each level doubles the segments, a smooth curve "
                                                       "through the points (0: as they come)"})
                 .range(0, kMaxLevels),
-            notAnimatable({"viewportLevels", std::int64_t{1}, "The viewport's levels (fewer draws faster; while a param is "
-                                                              "dragged none, so the GPU previews the nodes before it)"})
+            notAnimatable({"viewportLevels", std::int64_t{1}, "The viewport's levels (fewer draws faster). None while a param "
+                                                              "is dragged, so the GPU previews the nodes before it"})
                 .range(0, kMaxLevels),
         };
     }

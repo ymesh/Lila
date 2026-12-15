@@ -30,6 +30,10 @@ LILA_UI_API std::shared_ptr<const render::RenderMesh> renderMeshFor(const scene:
  * for a frame about to draw thousands of new meshes, which renderMeshFor would otherwise build one at a time.
  */
 LILA_UI_API void prewarmRenderMeshes(const std::vector<std::pair<scene::MeshPtr, bool>>& meshes);
+/** A render copy built on any thread, for adoptRenderMesh on the main thread. Null for an empty mesh. */
+LILA_UI_API std::shared_ptr<void> buildRenderMeshDetached(const scene::MeshPtr& mesh, bool tangents);
+/** Caches a buildRenderMeshDetached result for mesh, unless one is there already. Main thread. */
+LILA_UI_API void adoptRenderMesh(const scene::MeshPtr& mesh, const std::shared_ptr<void>& built);
 /**
  * Drops the render copies (whole, static and masked) of meshes that no longer exist. Lookups drop them only when they
  * cache something new, so after a scene is replaced the old one's copies (gigabytes) would stay until then.

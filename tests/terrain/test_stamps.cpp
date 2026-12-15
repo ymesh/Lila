@@ -4,6 +4,7 @@
 #include "Stamps.h"
 #include "Terrain.h"
 
+#include "core/FileBytes.h"
 #include "extensions/ExtensionManager.h"
 #include "geo/Heightfield.h"
 #include "geo/Primitives.h"
@@ -301,7 +302,7 @@ TEST_CASE("terrain commands: stamps sit after erosion, follow their object live,
     std::error_code ec;
     fs::remove_all(moved, ec);
     run("newScene");
-    fs::rename(file.parent_path(), moved);
+    REQUIRE_FALSE(lila::renameRetrying(file.parent_path(), moved));
     run("openScene", {{"args", {(moved / "Stamps.lila").generic_string()}}});
     CHECK(heightAt(t, 10000.0, 20000.0) == doctest::Approx(heights[0]).epsilon(1e-5));
     run("newScene");

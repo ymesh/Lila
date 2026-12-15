@@ -26,6 +26,7 @@ struct EvalContext
 };
 
 class Node;
+struct NodePaging;
 
 struct LILA_SCENE_API NodeType
 {
@@ -33,6 +34,19 @@ struct LILA_SCENE_API NodeType
     const NodeType* base = nullptr;
     bool dag = false; // lives in the transform hierarchy
     bool timeDependent = false; // recomputed whenever the graph's time changes
+    /** Its nodes take outputs added with addAttr(output=True), which their compute sets, as a pythonExpression's code does. */
+    bool userOutputs = false;
+    /**
+     * Computed on the thread that evaluates, never spread over workers: Python nodes, since that thread may hold the
+     * interpreter lock while it waits for the workers.
+     */
+    bool evaluatingThread = false;
+    /**
+     * Its compute starts with Transform::compute and changes no transform attribute after it (meshes, curves). Its transform
+     * evaluates ahead of the rest, so children and readers of its matrices wait only for that: joints parented under a
+     * mesh can deform it.
+     */
+    bool shapeAfterTransform = false;
     std::string owner; // extension that registered it; empty = built in
     /** What the node does and when to use it, one or two sentences. Tooltips, menus and the API reference show it. */
     std::string doc;
@@ -107,7 +121,17 @@ public:
     /** Reference this node was loaded from; 0 for nodes owned by the scene. */
     uint32_t referenceId() const { return mReference; }
 
-    const PlugValue& value(int attr) const { return mValues[attr]; }
+    /** A transient node belongs to the session: it and everything under it are left out of saved scenes (Graph::unsaved). */
+    bool transient() const { return mTransient; }
+    void setTransient(bool on) { mTransient = on; }
+
+    /** A paged mesh (see MeshPaging.h) is read from disk here the first time. */
+    const PlugValue& value(int attr) const
+    {
+        if (mPaged) [[unlikely]]
+            pageIn(attr);
+        return mValues[attr];
+    }
     /** An array's elements (index, value), by ascending index: connected ones carry what was pulled. Empty for other attrs. */
     LILA_SCENE_API const std::vector<std::pair<int, PlugValue>>& elements(int attr) const;
     /** One element's value, or null when the array has no such element. */
@@ -120,7 +144,7 @@ public:
     }
     /** Locked parts of an attr: bit 0 for a scalar, bits 0-2 for a Vec3's components. See Graph::setLocked. */
     uint8_t lockMask(int attr) const { return size_t(attr) < mLocks.size() ? mLocks[size_t(attr)] : uint8_t(0); }
-    template <class T> const T& as(int attr) const { return std::get<T>(mValues[attr]); }
+    template <class T> const T& as(int attr) const { return std::get<T>(value(attr)); }
     /** Graph::evaluationPass() when this node last computed; 0 before it ever has. */
     uint64_t evaluatedPass() const { return mEvaluatedPass; }
     static constexpr uint32_t kUnknownCost = ~0u;
@@ -151,14 +175,42 @@ public:
         kModifier = 1, // a ModifierNode
         kDeformer = 2, // a DeformerNode
     };
+    /**
+     * Called by Graph::setValue just before an edit changes a plug of this node (p, or one component of it) to v, never
+     * by undo or evaluation. Edits it makes record undo with the one that caused it.
+     */
+    virtual void beforeSet(Graph& g, const PlugRef& p, const PlugValue& v)
+    {
+        (void)g;
+        (void)p;
+        (void)v;
+    }
+
     /** Trait bits, so code can tell a node's C++ base without dynamic_cast, which fails across libraries on some platforms. */
     virtual uint32_t traits() const { return 0; }
 
 protected:
-    template <class T> void setOutput(int attr, T v) { mValues[attr] = std::move(v); }
+    template <class T> void setOutput(int attr, T v)
+    {
+        if (mPaged) [[unlikely]]
+            unpage(attr);
+        mValues[attr] = std::move(v);
+    }
 
 private:
     friend class Graph;
+    friend struct PagingAccess;
+
+    LILA_SCENE_API void pageIn(int attr) const;
+    /** The attr stops paging: what is written next is its value. */
+    LILA_SCENE_API void unpage(int attr);
+    /** The slot to write a new value into, no longer paged. */
+    PlugValue& writable(int attr)
+    {
+        if (mPaged) [[unlikely]]
+            unpage(attr);
+        return mValues[attr];
+    }
 
     NodeId mId = kNoNode;
     const Graph* mGraph = nullptr;
@@ -171,9 +223,12 @@ private:
     std::shared_ptr<NodeType> mOwnType; // the private type copy holding user attrs, once one is added
     std::vector<uint8_t> mLocks; // per attr, empty until something is locked
     bool mDirty = true;
+    bool mTransient = false;
     /** In the pass it last evaluated in, with cached playback on: 0 restored, 1 computed and kept, 2 computed, not kept. */
     uint8_t mPlayback = 0;
     uint64_t mEvaluatedPass = 0;
     uint32_t mComputeUs = kUnknownCost;
+    /** Set once one of its attrs pages (MeshPaging.h). */
+    std::shared_ptr<NodePaging> mPaged;
 };
 } // namespace lila::scene

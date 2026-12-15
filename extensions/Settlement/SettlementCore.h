@@ -1,5 +1,6 @@
 #pragma once
 
+#include <lila/Heightfield.h>
 #include <lila/Mesh.h>
 
 #include <nlohmann/json.hpp>
@@ -7,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <numbers>
@@ -107,6 +109,10 @@ public:
      * 10 km terrain keeps cells near 2.5 m); past that the cells widen.
      */
     static Ground fromMesh(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
+    /** Every sample of a heightfield, bilinear between them: the ground a terrain's engine landscape is made from. */
+    static Ground fromHeightfield(const geo::Heightfield& h);
+    /** fromMesh without its cache of recent grounds. */
+    static Ground fromMeshUncached(const geo::Mesh& mesh, double cell = 100.0, int maxSide = 4096);
 
     double height(Vec2 p) const;
     /** The mesh's own top surface at p (a raycast), else the grid height. For draping ribbons and outlines. */
@@ -368,6 +374,8 @@ struct Profile
     std::string blockType = "auto"; // the type ordinary blocks take (blockTypeName), auto chooses by era and block shape
     std::string lotMethod = "auto"; // how ordinary blocks are cut into lots (lotMethodName), auto chooses by block type and era
     double windAngle = 0.0;         // degrees: the prevailing wind blows toward this heading (0 is +X); industry goes downwind
+    // Road profiles (cross-sections) each street class takes, by class; empty takes defaultRoadProfile.
+    std::string roadArterial, roadCollector, roadLocal, roadAlley, roadPath;
     SitingRules siting;
 
     // Ranges the street metrics should land in (Boeing 2019 measures), checked by targetReport.
@@ -896,6 +904,9 @@ struct MeshParts
     geo::Mesh lots;      // lot outlines as loose edges, edge attr lot
     geo::Mesh envelopes; // closed volumes, face attrs lot, use, floors
     geo::Mesh water;     // river ribbons, face attr water
+    /** Per street graph edge: how far its strips stop short of its a and b ends (cm), and its carriageway half width. */
+    std::vector<std::array<double, 2>> trims;
+    std::vector<double> carriageHalf;
     std::vector<std::string> warnings; // what the meshes fell back to and why
 };
 
@@ -914,6 +925,63 @@ inline constexpr double kRoadRise = 6.0, kCurbHeight = 12.0;
 inline constexpr double kRoadTop = OutputOptions{}.lift + kRoadRise, kSidewalkTop = kRoadTop + kCurbHeight;
 
 MeshParts toMeshes(const Layout& l, const Ground& ground, const OutputOptions& o = {});
+
+/** Bare ground inside streets, in plan (x, z): where the carriageway should be, and the rest of the streets' width. */
+struct StreetGaps
+{
+    std::vector<std::vector<Vec2>> carriageway, sidewalk; // outlines, no holes
+    std::vector<std::vector<Vec2>> carriagewayPieces, sidewalkPieces; // the same cut into pieces no larger than cell
+};
+
+/**
+ * The footprint (every street at its full width) less what is covered, split by the carriageway. Rings in any winding;
+ * gaps under minArea (cm2) are dropped. Pieces are cut on a grid of cell (cm), so draping their corners follows the ground.
+ */
+StreetGaps streetGaps(const std::vector<std::vector<Vec2>>& footprint, const std::vector<std::vector<Vec2>>& carriageway,
+                      const std::vector<std::vector<Vec2>>& covered, double minArea, double cell);
+
+/** What a street mesh's flat tops are cut from, in plan (x, z): rings in any winding. */
+struct StreetRegionInput
+{
+    std::vector<std::vector<Vec2>> carriage, footprint; // carriageways; every street at its full width
+    std::vector<std::vector<Vec2>> filletZones;         // where the carriageway is closed round its corners (junctions)
+    double fillet = 300.0;                              // cm: the curb return radius there
+    /** In order of precedence: a surface and where it lies; carriageway outside them all takes defaultSurface. */
+    std::vector<std::pair<int32_t, std::vector<std::vector<Vec2>>>> surfaces;
+    int32_t defaultSurface = 0;
+    double islandArea = 0.0; // cm2: a hole in the footprint smaller than this is an island, raised to the sidewalk
+    double plantInset = 150.0, plantArea = 1e4; // an island planted inside this margin where that leaves this much (cm2)
+    double sliver = 40.0;    // cm: sidewalk narrower than twice this is cut back
+    double cell = 100.0;     // cm: every triangle lies inside one cell of this grid from origin
+    int diagonal = 0;        // 1 or 2: each cell also cut on the ground's diagonal (Ground::Lattice::mainDiagonal or not)
+    Vec2 origin{0.0};
+    double tile = 20000.0;   // cm: a bigger town is cut in tiles this size (whole cells), in parallel; 0 cuts it in one piece
+};
+
+/** Street tops as counter-clockwise triangles in plan: the carriageway per surface, and sidewalks and islands. */
+struct StreetRegions
+{
+    std::vector<std::array<Vec2, 3>> road, walk;
+    std::vector<int32_t> roadSurface;
+    std::vector<uint8_t> walkGrass;
+};
+
+StreetRegions streetRegions(const StreetRegionInput& in);
+
+/** The largest piece of a that lies inside within (counter-clockwise, no tags); empty when none does. */
+Polygon largestInside(const Polygon& a, const Polygon& within);
+/** Every piece of a inside within (no holes): pieces of neighbouring areas clipped this way only meet, never overlap. */
+std::vector<Polygon> piecesInside(const Polygon& a, const Polygon& within);
+/** The largest piece of a left once every ring in cut is taken away (counter-clockwise, no tags); empty when none is. */
+Polygon largestOutside(const Polygon& a, const std::vector<std::vector<Vec2>>& cut);
+
+/**
+ * Building envelopes kept off the streets and off each other: a dead-end street reaching into a block, a street added
+ * after a pinned plan was made, or imported footprints drawn over each other would otherwise stand them in the road. Each
+ * is cut back to its largest piece clear of every street at full width (and of a larger envelope); one keeping under half
+ * of itself is left out. Lots stay as they are: their ground lies under the street mesh.
+ */
+void keepOffStreets(Layout& l);
 
 /** A material the street and ground meshes name by slot: its name (Settlement_Asphalt, ...), colour and roughness. */
 struct SurfaceMaterial

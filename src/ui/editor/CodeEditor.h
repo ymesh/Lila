@@ -134,6 +134,11 @@ public:
      * (the command palette). The host handles Enter itself.
      */
     bool singleLine = false;
+    /**
+     * Set: the names completion offers after a dotted base (empty for bare names), in place of the interpreter's
+     * globals, for code that runs in a scope of its own.
+     */
+    std::function<QList<CompletionEntry>(const QString& base)> completer;
     /** Tried before everything but the completion popup: a modal keymap such as VimBinding. */
     std::function<bool(QKeyEvent*)> modalKeyHandler;
 

@@ -67,7 +67,7 @@ void registerBooleanModifier()
         param("quadBand", PlugType::Bool, false, "Remesh a band around the seam into quads that follow it. Slower: it reruns as the cutter moves."),
         param("bandRings", PlugType::Int, int64_t(1), "Rings of faces past the seam the quad band takes in.", 0.0, 8.0),
         param("timeout", PlugType::Float, 2.0, "Seconds the quad band may take before the n-gon split runs instead.", 0.0),
-        param("filletWidth", PlugType::Float, 0.0, "Width of a rounded strip along the seam, cm; 0 keeps it sharp.", 0.0),
+        param("filletWidth", PlugType::Float, 0.0, "Width of a rounded strip along the seam, cm. 0 keeps it sharp.", 0.0),
         param("filletSegments", PlugType::Int, int64_t(2), "Rows of faces across the fillet.", 1.0, 64.0),
         param("hardAngle", PlugType::Float, 30.0, "New edges sharper than this many degrees are marked hard.", 0.0, 180.0),
         {.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden},

@@ -130,7 +130,7 @@ ContourResult contour(std::span<const geo::SectionMesh> meshes, const ContourOpt
     {
         if (o.count > o.maxPlanes)
         {
-            r.warnings.push_back(std::format("{} planes asked for; at most {}", o.count, o.maxPlanes));
+            r.warnings.push_back(std::format("{} planes asked for, but the limit is {}", o.count, o.maxPlanes));
             return r;
         }
         for (int k = 0; k < o.count; ++k)
@@ -147,14 +147,14 @@ ContourResult contour(std::span<const geo::SectionMesh> meshes, const ContourOpt
         const double first = base + std::ceil((lo + eps - base) / o.spacing) * o.spacing;
         if ((hi - first) / o.spacing > double(o.maxPlanes))
         {
-            r.warnings.push_back(std::format("a spacing of {} cm makes over {} planes; raise it or set a count", o.spacing, o.maxPlanes));
+            r.warnings.push_back(std::format("a spacing of {} cm makes over {} planes. Raise it or set a count", o.spacing, o.maxPlanes));
             return r;
         }
         for (double d = first; d < hi - eps; d += o.spacing)
             r.planes.push_back(d);
     }
     if (r.planes.empty())
-        r.warnings.push_back("no plane falls inside the meshes; lower the spacing");
+        r.warnings.push_back("no plane falls inside the meshes. Lower the spacing");
     for (double d : r.planes)
         for (Spline& s : sectionCurves(meshes, n * d, n, o.slice))
             r.curves.push_back(std::move(s));

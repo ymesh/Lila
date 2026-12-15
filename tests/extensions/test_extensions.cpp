@@ -302,7 +302,10 @@ TEST_CASE("python extension: load, call, errors, unload")
                       "ruff = set(tomllib.loads(_stubgen._render_ruff_builtins())['builtins'])\n"
                       "stub = set(re.findall(r' as (\\w+)', _stubgen._render_builtins()))\n"
                       "assert ruff == stub, (ruff ^ stub)\n"
-                      "assert {'lila', 'ops', 'Node', 'pyDocs'} <= ruff\n")
+                      "assert {'lila', 'ops', 'Node', 'pyDocs'} <= ruff\n"
+                      // The stamp that lets a start skip rewriting unchanged stubs.
+                      "key = _stubgen._registry_key(_stubgen._lila.commands())\n"
+                      "assert len(key) == 40 and key == _stubgen._registry_key(_stubgen._lila.commands())\n")
               .ok);
     CHECK(python::run("assert extension.unregister_command('pyDocs')").ok);
 
@@ -335,6 +338,31 @@ TEST_CASE("python extension: load, call, errors, unload")
     g.deleteNode(p->id());
     python::shutdown();
 }
+
+#ifdef _WIN32
+TEST_CASE("python extension: a folder junctioned onto a search path is listed and loads" * doctest::skip())
+{
+    isolate();
+    REQUIRE(python::init({"lila_extensions_tests"}));
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / ("lila_junction_" + std::to_string(std::random_device()()));
+    const fs::path target = root / "real" / "junction_py", search = root / "search";
+    fs::create_directories(target);
+    fs::create_directories(search);
+    std::ofstream(target / "__init__.py") << "def initialize_extension():\n    pass\n";
+    const std::string mklink = "cmd /c mklink /J \"" + (search / "junction_py").string() + "\" \"" + target.string() + "\" >nul";
+    REQUIRE(std::system(mklink.c_str()) == 0);
+
+    ExtensionManager& pm = ExtensionManager::get();
+    pm.addSearchPath(search);
+    CHECK(std::ranges::any_of(pm.available(), [](const extensions::ExtensionInfo& i) { return i.name == "junction_py"; }));
+    CHECK(pm.load("junction_py") == "junction_py");
+    pm.unload("junction_py");
+    std::error_code ec;
+    fs::remove(search / "junction_py", ec);
+    fs::remove_all(root, ec);
+}
+#endif
 
 TEST_CASE("python extension: reloading one that rebuilds a geometry-nodes group keeps the group's modifiers" * doctest::skip())
 {

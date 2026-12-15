@@ -175,7 +175,7 @@ std::vector<glm::dvec2> pointsArg(const json& pts, const char* what)
  */
 std::string selectionBuffer(Node& set, const std::string& layer)
 {
-    const tex::StackState st = tex::readStack(tex::readGraph(set), tex::readSettings(set));
+    const tex::StackState st = *tex::readStack(set);
     const tex::Layer* l = st.stack.find(layer);
     if (!l)
         throw CommandError("texSelectionMask: no layer " + layer);
@@ -309,9 +309,9 @@ void registerPickCommands()
 {
     ops::registerCommand({
         .name = "texSampleChannels",
-        .doc = "Pick a texture set's channel values at a point: uv=[u, v], or mesh= and position=[x, y, z] in its object space. source=set "
-               "reads every channel as the stack evaluates it; source=layer reads one paint layer's own paint (layer=, else the "
-               "active one), leaving out channels it didn't paint there. Values are linear: [r, g, b] for colour and vector channels, "
+        .doc = "Pick a texture set's channel values at a point, given as uv=[u, v], or mesh= and position=[x, y, z] in its object space. "
+               "Use source=set to read every channel as the stack evaluates it. Use source=layer to read one paint layer's own paint "
+               "(layer=, else the active one), leaving out channels it didn't paint there. Values are linear: [r, g, b] for colour and vector channels, "
                "a number for gray ones. Returns {uv, udim, source, channels}.",
         .positionalDoc = "set",
         .flags = {{"uv", "", ArgType::List, nullptr, "[u, v]."},
@@ -324,10 +324,10 @@ void registerPickCommands()
     });
     ops::registerCommand({
         .name = "texSelectionMask",
-        .doc = "Make a layer's selection mask from a shape: a lasso or polygon (points, screen pixels) or a rectangle (rect [x0, y0, x1, y1]) "
-               "through view, projected into the texels the view sees (occlusion=False reaches hidden ones too); a polygon in uv space "
-               "(uvPoints, the triangles whose middle is inside); or a face group (group). mode replace, add or subtract. A paint layer's "
-               "own mask takes it; any other layer gets a paint mask named Selection. Returns texPaintStroke's result.",
+        .doc = "Make a layer's selection mask from a shape. A lasso or polygon (points, screen pixels) or a rectangle (rect [x0, y0, x1, y1]) "
+               "goes through view and is projected into the texels the view sees (occlusion=False reaches hidden ones too). You can also "
+               "give a polygon in uv space (uvPoints, the triangles whose middle is inside) or a face group (group). mode is replace, "
+               "add or subtract. A paint layer's own mask takes it. Any other layer gets a paint mask named Selection. Returns texPaintStroke's result.",
         .positionalDoc = "set layer",
         .flags = {{"points", "", ArgType::List, nullptr, "Lasso or polygon, [[x, y], ...] screen pixels."},
                   {"rect", "", ArgType::List, nullptr, "[x0, y0, x1, y1] screen pixels."},
@@ -345,8 +345,8 @@ void registerPickCommands()
                "Groups make selection masks (texSelectionMask group=), fill targets (fillBy group) and locks (the paint tool's Lock). "
                "Returns every group.",
         .positionalDoc = "set name",
-        .flags = {{"faces", "", ArgType::List, nullptr, "Face indices; else the mesh's selected faces."},
-                  {"mesh", "", ArgType::String, nullptr, "The mesh; else the selected one."},
+        .flags = {{"faces", "", ArgType::List, nullptr, "Face indices. Defaults to the mesh's selected faces."},
+                  {"mesh", "", ArgType::String, nullptr, "The mesh. Defaults to the selected one."},
                   {"remove", "", ArgType::Bool, false, "Remove the group."}},
         .run = pick::faceGroup,
     });

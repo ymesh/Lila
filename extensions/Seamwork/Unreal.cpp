@@ -285,15 +285,16 @@ void registerExportCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "seamSend",
-        .doc = "Send a seam node's contacts to Unreal through LilaLink: the contact materials (MF_LilaContactMask, MF_LilaSeamStrip, "
-               "MF_LilaSkirtBlend and their materials), each contact as a spline actor tagged with its facts (lila.kind:ground, "
-               "lila.a:Wall, lila.angle:90.00 ...), the points and splines as a PCG data asset for a PCG graph to spawn along, and "
-               "each object's contactBlendId in custom primitive data for screen-space blenders. Returns what was sent.",
+        .doc = "Send a seam node's contacts to Unreal through LilaLink. It sends the contact materials (MF_LilaContactMask, "
+               "MF_LilaSeamStrip, MF_LilaSkirtBlend and their materials). Each contact is sent as a spline actor tagged with its "
+               "facts (lila.kind:ground, lila.a:Wall, lila.angle:90.00 ...). The points and splines are sent as a PCG data asset "
+               "for a PCG graph to spawn along, and each object's contactBlendId is sent in custom primitive data for "
+               "screen-space blenders. Returns what was sent.",
         .positionalDoc = "seam node",
         .flags = {{"materials", "m", T::Bool, true, "Build the contact material functions and materials."},
                   {"splines", "sp", T::Bool, true, "A spline actor per contact."},
                   {"pcg", "pc", T::Bool, true, "Points and splines as PCG data (needs the LilaLinkPCG plugin)."},
-                  {"pcgAsset", "pa", T::String, nullptr, "PCG data asset path; default /Game/LilaLink/Contacts/PCG_<seam>."},
+                  {"pcgAsset", "pa", T::String, nullptr, "PCG data asset path. Defaults to /Game/LilaLink/Contacts/PCG_<seam>."},
                   {"folder", "fo", T::String, "Lila/Contacts", "Outliner folder for the spline actors."},
                   {"blendIds", "bi", T::Bool, true, "Give each object a contactBlendId in custom primitive data."}},
         .run = [](const Args& a) -> json {

@@ -1,0 +1,210 @@
+{
+  "author": "",
+  "chapters": [
+    {
+      "id": "ch1",
+      "steps": [
+        {
+          "checks": [
+            {
+              "id": "c1",
+              "params": {
+                "node": "box"
+              },
+              "state": "accepted",
+              "type": "meshExists"
+            },
+            {
+              "id": "c2",
+              "params": {
+                "anywhere": true,
+                "node": "box",
+                "tolerance": 0.05
+              },
+              "state": "accepted",
+              "type": "shape"
+            },
+            {
+              "id": "c3",
+              "params": {
+                "max": 9,
+                "min": 4,
+                "node": "box"
+              },
+              "state": "accepted",
+              "type": "faceCount"
+            }
+          ],
+          "end": "checkpoints/001.lila",
+          "endTime": 0.0135995,
+          "id": "s1",
+          "solution": [
+            {
+              "call": {
+                "name": "box"
+              },
+              "command": "polyCube",
+              "source": "agent",
+              "time": 0.0072964
+            }
+          ],
+          "start": "checkpoints/000.lila",
+          "startTime": 0.0066772,
+          "targets": [
+            {
+              "accepted": true,
+              "id": "polyCube",
+              "kind": "command"
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "id": "c1",
+              "params": {
+                "anywhere": true,
+                "node": "box",
+                "tolerance": 0.05
+              },
+              "state": "accepted",
+              "type": "shape"
+            },
+            {
+              "id": "c2",
+              "params": {
+                "max": 15,
+                "min": 7,
+                "node": "box"
+              },
+              "state": "accepted",
+              "type": "faceCount"
+            }
+          ],
+          "end": "checkpoints/002.lila",
+          "endTime": 0.022259,
+          "id": "s2",
+          "solution": [
+            {
+              "call": {
+                "args": [
+                  "box"
+                ],
+                "faces": [
+                  0
+                ]
+              },
+              "command": "selectComponents",
+              "source": "agent",
+              "time": 0.0149286
+            },
+            {
+              "call": {
+                "thickness": 0.5
+              },
+              "command": "polyExtrude",
+              "source": "agent",
+              "time": 0.0159093
+            }
+          ],
+          "start": "checkpoints/001.lila",
+          "startTime": 0.0135995,
+          "targets": [
+            {
+              "accepted": true,
+              "id": "polyExtrude",
+              "kind": "command"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "steps": [
+        {
+          "checks": [
+            {
+              "id": "c1",
+              "params": {
+                "node": "box"
+              },
+              "state": "accepted",
+              "type": "hasUVs"
+            },
+            {
+              "id": "c2",
+              "params": {
+                "max": 6.46,
+                "node": "box"
+              },
+              "state": "accepted",
+              "type": "uvStretch"
+            },
+            {
+              "id": "c3",
+              "params": {
+                "maxFaces": 1,
+                "node": "box"
+              },
+              "state": "accepted",
+              "type": "uvOverlap"
+            }
+          ],
+          "end": "checkpoints/003.lila",
+          "endTime": 0.0298456,
+          "id": "s3",
+          "solution": [
+            {
+              "call": {
+                "args": [
+                  "box"
+                ]
+              },
+              "command": "select",
+              "source": "agent",
+              "time": 0.0224891
+            },
+            {
+              "call": {},
+              "command": "uvAutoSeams",
+              "source": "agent",
+              "time": 0.0234544
+            },
+            {
+              "call": {},
+              "command": "uvUnwrap",
+              "source": "agent",
+              "time": 0.0238206
+            }
+          ],
+          "start": "checkpoints/002.lila",
+          "startTime": 0.022259,
+          "targets": [
+            {
+              "accepted": true,
+              "id": "uvAutoSeams",
+              "kind": "command"
+            },
+            {
+              "accepted": true,
+              "id": "uvUnwrap",
+              "kind": "command"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "extensions": [],
+  "format": 1,
+  "id": "test-cube",
+  "licence": "",
+  "minLila": "0.27.0",
+  "minutes": 2,
+  "summary": "A cube, an extrude and an unwrap: the pipeline's test lesson.",
+  "testedWith": "0.27.0",
+  "thumbnail": "",
+  "title": "Test Cube",
+  "version": "1.0.0"
+}

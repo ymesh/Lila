@@ -211,7 +211,7 @@ DrivePopover::DrivePopover(std::string target, QWidget* parent)
         mExpressionNote->setWordWrap(true);
         mExpressionNote->setStyleSheet(QString("color: %1;").arg(themeColor("dimText").name()));
         mExpressionNote->setText("Arithmetic, comparisons, if/else, math functions, noise, random, time, frame and other plugs by name "
-                                 "compile to rig math nodes, which evaluate as fast as nodes and go to Unreal Control Rig. Anything else "
+                                 "compile to rig math nodes. They evaluate as fast as nodes and go to Unreal Control Rig. Anything else "
                                  "runs as Python.");
         pv->addWidget(mExpressionNote);
         pv->addStretch(1);

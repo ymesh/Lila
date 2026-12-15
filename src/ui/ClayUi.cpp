@@ -119,7 +119,7 @@ QWidget* clayPanel(NodeId id)
     };
     check("Mirror X", surface->as<int64_t>(at("symmetry")) == 1, attrDefault("symmetry") == 1, "Mirror the clay across the object's YZ plane.",
           [setAttr](bool on) { setAttr("symmetry", on ? "x" : "off"); });
-    check("Sharp Edges", surface->as<bool>(at("sharpEdges")), attrDefault("sharpEdges") == true, "Keep hard joins and box edges sharp. For hard-surface clay; slower.",
+    check("Sharp Edges", surface->as<bool>(at("sharpEdges")), attrDefault("sharpEdges") == true, "Keep hard joins and box edges sharp. For hard-surface clay. Slower.",
           [setAttr](bool on) { setAttr("sharpEdges", on); });
     check("Colors", surface->as<bool>(at("colors")), attrDefault("colors") == true, "Write each shape's color to the clay color set.", [setAttr](bool on) { setAttr("colors", on); });
     v->addLayout(form);
@@ -147,7 +147,7 @@ QWidget* clayPanel(NodeId id)
 void registerClayUi()
 {
     clayAction("clay.create", "Create Clay", "createClay", json::object(), "droplet",
-               "Creates a clay object: shapes that melt into each other with smooth joins, shown as one mesh. Starts with a sphere.");
+               "Creates a clay object. Its shapes blend together with smooth joins and show as one mesh. Starts with a sphere.");
     clayAction("clay.addShape", "Add Clay Shape", "addClayPrimitive", json::object(), "circle-plus",
                "Adds a sphere, capsule, box or other shape to the selected clay object, after its other shapes. Pick the shape and join "
                "in the option box.");

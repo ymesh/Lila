@@ -45,12 +45,22 @@ UndoStack& UndoStack::get()
 
 void UndoStack::openChunk(std::string label)
 {
+    if (mCapture)
+    {
+        ++mCaptureDepth;
+        return;
+    }
     if (mDepth++ == 0)
         mOpen = Chunk{std::move(label), {}};
 }
 
 void UndoStack::closeChunk()
 {
+    if (mCapture)
+    {
+        mCaptureDepth = std::max(0, mCaptureDepth - 1);
+        return;
+    }
     if (mDepth == 0 || --mDepth > 0)
         return;
     if (mOpen.actions.empty())
@@ -172,6 +182,7 @@ void UndoStack::trim()
             mBaseId = mDone.front().id;
         account(mDone.front(), false);
         mDone.pop_front();
+        ++mTrimmed;
     }
 }
 
@@ -238,9 +249,9 @@ std::vector<UndoStack::Step> UndoStack::steps() const
     std::vector<Step> out;
     out.reserve(mDone.size() + mUndone.size());
     for (const Chunk& c : mDone)
-        out.push_back({c.label, c.selectionOnly});
+        out.push_back({c.label, c.selectionOnly, c.id});
     for (const Chunk& c : std::views::reverse(mUndone))
-        out.push_back({c.label, c.selectionOnly});
+        out.push_back({c.label, c.selectionOnly, c.id});
     return out;
 }
 
@@ -271,8 +282,36 @@ void UndoStack::notify()
     events::send({.type = events::Event::UndoStackChanged});
 }
 
+void UndoStack::beginCapture(std::vector<std::shared_ptr<UndoAction>>* sink)
+{
+    mCapture = sink;
+    mCaptureDepth = 0;
+}
+
+void UndoStack::endCapture()
+{
+    mCapture = nullptr;
+    mCaptureDepth = 0;
+}
+
+bool UndoStack::pushStep(std::string label, std::unique_ptr<UndoAction> action)
+{
+    if (mDepth > 0 || !action)
+        return false;
+    Chunk c;
+    c.label = std::move(label);
+    c.actions.push_back(std::move(action));
+    push(std::move(c));
+    return true;
+}
+
 void UndoStack::record(std::unique_ptr<UndoAction> action)
 {
+    if (mCapture)
+    {
+        mCapture->push_back(std::move(action));
+        return;
+    }
     if (!mEnabled || mReplaying)
         return;
     if (mDepth > 0)
@@ -343,6 +382,8 @@ void UndoStack::clear()
 {
     mDone.clear();
     mUndone.clear();
+    // A chunk still open would otherwise undo edits to what is gone.
+    mOpen.actions.clear();
     resetAccounting();
     mBaseId = mNextId++;
     ++mSerial;

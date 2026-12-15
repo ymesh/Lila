@@ -1008,7 +1008,7 @@ void bindSurface(Graph& graph, DeformerNode& d)
     else
     {
         if (driver->numFaces() == 0)
-            throw CommandError(d.name() + ": the driver has no faces; use mode points");
+            throw CommandError(d.name() + ": the driver has no faces. Use mode points");
         auto s = std::make_shared<SurfaceData>();
         s->bind = deform::surfaceBind(*driver, targets, int(d.integer("maxFaces")), d.num("falloff"), d.as<std::string>(d.attr("uvSet")));
         data = std::move(s);
@@ -1300,12 +1300,12 @@ void registerPinType()
     NodeType t;
     t.name = "surfacePin";
     t.icon = "pin";
-    t.doc = "A frame riding a mesh's final surface at a uv or a bound surface point; drives a pin locator that objects and joints are "
+    t.doc = "A frame that follows a mesh's final surface at a uv or a bound surface point. It drives a pin locator that objects and joints are "
             "constrained to.";
     t.ownAttrs = {
         connected("inMesh", PlugType::Mesh, MeshPtr(), "The mesh's outMesh."),
         connected("meshMatrix", PlugType::Matrix, glm::dmat4(1.0), "The mesh's worldMatrix."),
-        enumAttr("mode", 0, {"uv", "nearest"}, "uv finds the point by uv every evaluation (survives topology changes); nearest keeps the triangle bound when made."),
+        enumAttr("mode", 0, {"uv", "nearest"}, "uv finds the point by uv every evaluation, so it works after topology changes. nearest keeps the triangle bound when made."),
         stored("uvSet", PlugType::String, std::string("uv0"), "The uv set the pin reads."),
         keyable("u", PlugType::Float, 0.5, "U of the pin, uv mode."),
         keyable("v", PlugType::Float, 0.5, "V of the pin, uv mode."),
@@ -1388,7 +1388,7 @@ json bakePins(const Args& a)
         const NodeId mesh = meshSrc->node;
         const NodeId skinId = skin::find(graph, mesh);
         if (skinId == kNoNode)
-            throw CommandError("bakeSurfacePin: " + graph.node(mesh)->name() + " isn't skinned, so no joint carries the pin");
+            throw CommandError("bakeSurfacePin: " + graph.node(mesh)->name() + " isn't skinned, so no joint moves the pin");
         deform::SurfacePoint sp;
         bool found = false;
         if (pin.as<int64_t>(SurfacePinNode::kMode) == 0)
@@ -1457,8 +1457,8 @@ void registerSurfaceTypes()
     data::registerKind("surfacePoint", &PinData::fromJson);
 
     registerDeformer({"shrinkwrap", "magnet",
-                      "Moves the mesh onto another mesh's surface: nearest point, projection along an axis or the normals, nearest "
-                      "vertex or along the target's normals; on, inside, outside or above it by an offset. Smoothing with keep detail "
+                      "Moves the mesh onto another mesh's surface by nearest point, projection along an axis or the normals, nearest "
+                      "vertex or along the target's normals. It can be on, inside, outside or above it by an offset. Smoothing with keep detail "
                       "wraps the broad shape and keeps the fine detail.",
                       {connected("target", PlugType::Mesh, MeshPtr(), "The target's outMesh."),
                        connected("targetMatrix", PlugType::Matrix, glm::dmat4(1.0), "The target's worldMatrix."), geomMatrixAttr(),
@@ -1469,17 +1469,17 @@ void registerSurfaceTypes()
                        keyable("offset", PlugType::Float, 0.0, "Distance kept from the surface, cm."),
                        enumAttr("projectAxis", 0, {"normal", "x", "y", "z"}, "Project mode: along each point's normal or one of the mesh's own axes."),
                        stored("positive", PlugType::Bool, true, "Project mode: cast along the axis."),
-                       stored("negative", PlugType::Bool, false, "Project mode: cast against the axis too; the nearer hit wins."),
+                       stored("negative", PlugType::Bool, false, "Project mode: cast against the axis too. The nearer hit is used."),
                        enumAttr("cullFaces", 0, {"off", "front", "back"}, "Project mode: ignore target faces facing the ray (front) or facing away (back)."),
-                       keyable("projectLimit", PlugType::Float, 0.0, "Project mode: farthest a point moves, cm; 0 for no limit.", 0.0),
+                       keyable("projectLimit", PlugType::Float, 0.0, "Project mode: farthest a point moves, cm. 0 for no limit.", 0.0),
                        keyable("smoothIterations", PlugType::Int, int64_t(0), "Smooth the mesh this many passes before wrapping it.", 0.0, 1000.0),
                        keyable("smoothStep", PlugType::Float, 0.5, "How far each smoothing pass moves a point, 0 to 1.", 0.0, 1.0),
-                       stored("keepDetail", PlugType::Bool, false, "Put the detail smoothing removed back on after wrapping, so it survives.")},
+                       stored("keepDetail", PlugType::Bool, false, "Put the detail smoothing removed back on after wrapping, so it isn't lost.")},
                       [] { return std::make_unique<ShrinkwrapNode>(); }});
 
     registerDeformer({"surfaceDeform", "topology-star-ring-3",
-                      "Makes the mesh follow a driver of any topology: each point binds to nearby driver polygons (or, in points mode, "
-                      "to driver points, like Houdini's Point Deform) and rides them. Use it to carry detail meshes on a simulated or "
+                      "Makes the mesh follow a driver of any topology. Each point binds to nearby driver polygons (or, in points mode, "
+                      "to driver points, like Houdini's Point Deform) and moves with them. Use it to move detail meshes with a simulated or "
                       "sculpted driver.",
                       {connected("driver", PlugType::Mesh, MeshPtr(), "The driver's outMesh."),
                        connected("driverMatrix", PlugType::Matrix, glm::dmat4(1.0), "The driver's worldMatrix."), geomMatrixAttr(),
@@ -1491,7 +1491,7 @@ void registerSurfaceTypes()
                        stored("neighbours", PlugType::Int, int64_t(8), "Points mode: neighbours each driver point fits its rotation from. Used when binding.", 2.0, 64.0),
                        enumAttr("rebind", 0, {"none", "restAttribute", "uv"},
                                 "When the driver's topology changes: stop with an error, rebind against its 'rest' point attribute, or "
-                                "carry the binding over by uv (polygons mode)."),
+                                "transfer the binding by uv (polygons mode)."),
                        stored("uvSet", PlugType::String, std::string("uv0"), "The driver uv set rebinding by uv reads."),
                        hiddenStored("binding", PlugType::Data, DataPtr(), "Each point's driver polygons or capture points.")},
                       [] { return std::make_unique<SurfaceDeformNode>(); }});
@@ -1508,12 +1508,12 @@ void registerSurfaceTypes()
         element("drivers.matrix", PlugType::Matrix, glm::dmat4(1.0), false, "Each driver's worldMatrix.", "driverMatrix#"),
         geomMatrixAttr(),
         stored("maxDrivers", PlugType::Int, int64_t(4), "Driver triangles each point follows, 1 to 32, across all drivers. Used when binding.", 1.0, 32.0),
-        stored("falloff", PlugType::Float, 2.0, "Triangles within this many times the nearest distance count; higher is smoother. Used when binding.", 1.0),
+        stored("falloff", PlugType::Float, 2.0, "Triangles within this many times the nearest distance count. Higher is smoother. Used when binding.", 1.0),
         stored("smoothInfluences", PlugType::Int, int64_t(0), "Passes spreading each point's influences to its neighbours, for smoother results from coarse drivers. Used when binding.", 0.0, 100.0),
         stored("smoothAmount", PlugType::Float, 0.5, "How much each spreading pass takes from the neighbours, 0 to 1. Used when binding.", 0.0, 1.0),
         enumAttr("wrapMode", 0, {"offset", "surface", "snap"},
-                 "offset: points keep their offset from the driver, turning with it. surface: the driver's movement is added without "
-                 "turning the offset. snap: points land on the driver."),
+                 "With offset, points keep their offset from the driver and turn with it. With surface, the driver's movement is added "
+                 "without turning the offset. With snap, points go onto the driver."),
         keyable("scaleCompensation", PlugType::Float, 0.0, "0 to 1: offsets grow and shrink with the driver's local scale.", 0.0, 1.0),
         hiddenStored("binding", PlugType::Data, DataPtr(), "Each point's driver triangles and offsets."),
     };
@@ -1527,7 +1527,7 @@ void registerSurfaceTypes()
         keyable("offset", PlugType::Float, 0.0, "Distance points keep from each collider, cm.", 0.0),
         keyable("falloff", PlugType::Float, 0.0, "Points within this much more than the offset ease out softly instead of stopping hard, cm.", 0.0),
         keyable("volumeKeep", PlugType::Float, 0.0, "0 to 1: the pushed amount bulges out around the contact.", 0.0, 1.0),
-        keyable("bulgeRadius", PlugType::Float, 0.0, "How far the bulge spreads, cm; 0 is four times the deepest push.", 0.0),
+        keyable("bulgeRadius", PlugType::Float, 0.0, "How far the bulge spreads, cm. 0 is four times the deepest push.", 0.0),
         enumAttr("side", 0, {"outside", "inside"}, "Push points out of the colliders, or hold them inside."),
     };
     // Grouped arrays, one element per collider; older scenes' collider0, capsuleMatrix0 ... load into them.
@@ -1559,9 +1559,9 @@ void registerSurfaceTypes()
         element("drivers.matrix", PlugType::Matrix, glm::dmat4(1.0), false, "Each driver's worldMatrix.", ""),
         geomMatrixAttr(),
         stored("maxDrivers", PlugType::Int, int64_t(4), "Driver triangles each point follows, 1 to 32, across all drivers. Used when binding.", 1.0, 32.0),
-        stored("falloff", PlugType::Float, 2.0, "Triangles within this many times the nearest distance count; higher is smoother. Used when binding.", 1.0),
+        stored("falloff", PlugType::Float, 2.0, "Triangles within this many times the nearest distance count. Higher is smoother. Used when binding.", 1.0),
         keyable("normalOffset", PlugType::Float, 0.0, "Moves every piece along the surface normal, cm."),
-        keyable("rotationStrength", PlugType::Float, 1.0, "0 to 1: how far pieces turn with the surface; 0 keeps their rest orientation.", 0.0, 1.0),
+        keyable("rotationStrength", PlugType::Float, 1.0, "0 to 1: how far pieces turn with the surface. 0 keeps their rest orientation.", 0.0, 1.0),
         keyable("tangentBlend", PlugType::Float, 0.0, "0 to 1: pieces turn only to follow the normal, ignoring twist and shear along the surface.", 0.0, 1.0),
         keyable("rotationSmoothing", PlugType::Float, 0.5, "0 to 1: each piece turns with the surface under it and its neighbours rather than only its own patch, which stays steady where the surface folds.", 0.0, 1.0),
         keyable("relaxation", PlugType::Float, 0.0, "0 to 1: pieces slide along the surface to keep their rest spacing.", 0.0, 1.0),
@@ -1577,14 +1577,14 @@ void registerSurfaceTypes()
         keyable("thickness", PlugType::Float, 0.0, "Gap kept between pieces that were apart at rest, cm.", 0.0),
         stored("collideDriver", PlugType::Bool, true, "Pieces never sink deeper into the drivers than they sat at rest."),
         keyable("reach", PlugType::Float, 0.5, "Farthest relaxation and collision move a piece from its place on the surface, as a fraction of the piece's size; 0 for no limit.", 0.0),
-        keyable("maxSlide", PlugType::Float, 0.0, "Farthest a piece slides from its wrapped place, cm; 0 for no limit.", 0.0),
+        keyable("maxSlide", PlugType::Float, 0.0, "Farthest a piece slides from its wrapped place, cm. 0 for no limit.", 0.0),
         keyable("maxLift", PlugType::Float, 0.0, "Farthest a piece lifts off its wrapped place, cm; 0 for no limit.", 0.0),
         hiddenStored("binding", PlugType::Data, DataPtr(), "Each point's driver triangles, and each piece's rest normal and height."),
         hiddenStored("rest", PlugType::Data, DataPtr(), "The rest shape captured at bind time."),
     };
     registerDeformer({"rigidBind", "puzzle",
-                      "Makes separate pieces (scales, armour plates, shingles, strips) ride a deforming driver without bending: each "
-                      "piece moves by the best rigid fit to the surface under it, then neighbours relax their spacing and push apart "
+                      "Makes separate pieces (scales, armour plates, shingles, strips) move with a deforming driver without bending. Each "
+                      "piece moves by the best rigid fit to the surface under it. Then neighbours relax their spacing and push apart "
                       "where they would pass through each other or the driver. Pieces are the mesh's int point attribute 'piece', "
                       "else its connected parts.",
                       std::move(rigidBind), [] { return std::make_unique<RigidBindNode>(); }});
@@ -1683,12 +1683,12 @@ void registerSurfaceCommands()
 
     ops::registerCommand({
         .name = "wrap",
-        .doc = "Make meshes follow one or more driver meshes (proximity wrap): each point binds to its nearest driver triangles. Give "
-               "the meshes to deform first and the driver last; more drivers with drivers=. Returns the deformers.",
+        .doc = "Make meshes follow one or more driver meshes (proximity wrap). Each point binds to its nearest driver triangles. Give "
+               "the meshes to deform first and the driver last. Add more drivers with drivers=. Returns the deformers.",
         .positionalDoc = "meshes..., driver",
         .flags = {nodeFlag({"drivers", "", T::List, nullptr, "More driver meshes, up to 8 in all."}, "mesh"),
                   {"maxDrivers", "", T::Int, 4, "Driver triangles each point follows, 1 to 32.", {}, {}, 1.0, 32.0},
-                  {"falloff", "", T::Float, 2.0, "Triangles within this many times the nearest distance count; higher is smoother.", {}, {}, 1.0},
+                  {"falloff", "", T::Float, 2.0, "Triangles within this many times the nearest distance count. Higher is smoother.", {}, {}, 1.0},
                   {"smoothInfluences", "", T::Int, 0, "Passes spreading influences to neighbouring points.", {}, {}, 0.0, 100.0},
                   {"wrapMode", "", T::String, "offset", "offset | surface | snap", {"offset", "surface", "snap"}},
                   {"scaleCompensation", "", T::Float, 0.0, "0 to 1: offsets follow the driver's local scale.", {}, {}, 0.0, 1.0},
@@ -1751,8 +1751,8 @@ void registerSurfaceCommands()
 
     ops::registerCommand({
         .name = "collision",
-        .doc = "Add a collision deformer: the meshes are pushed out of the colliders (meshes, or transforms as capsules along their "
-               "Y). Give the meshes first and a collider last; more with colliders=. Returns the deformers.",
+        .doc = "Add a collision deformer, which pushes the meshes out of the colliders (meshes, or transforms as capsules along their "
+               "Y). Give the meshes first and a collider last. Add more with colliders=. Returns the deformers.",
         .positionalDoc = "meshes..., collider",
         .flags = {{"colliders", "", T::List, nullptr, "More colliders, up to 4 meshes and 4 capsules in all."},
                   {"offset", "", T::Float, 0.0, "Distance kept from each collider, cm.", {}, {}, 0.0},
@@ -1907,14 +1907,14 @@ void registerSurfaceCommands()
 
     ops::registerCommand({
         .name = "rigidBind",
-        .doc = "Add a rigid bind: separate pieces (scales, plates, shingles) ride the driver's surface without bending, relaxing "
-               "their spacing and pushing apart where they would pass through each other or the driver. Pieces are the int "
-               "point attribute 'piece', else each mesh's connected parts. Give the piece meshes first and the driver last; "
-               "more drivers with drivers=. Returns the deformers.",
+        .doc = "Add a rigid bind, so separate pieces (scales, plates, shingles) move with the driver's surface without bending. They "
+               "relax their spacing and push apart where they would pass through each other or the driver. Pieces are the int "
+               "point attribute 'piece', else each mesh's connected parts. Give the piece meshes first and the driver last. "
+               "Add more drivers with drivers=. Returns the deformers.",
         .positionalDoc = "meshes..., driver",
         .flags = {nodeFlag({"drivers", "", T::List, nullptr, "More driver meshes, up to 8 in all."}, "mesh"),
                   {"maxDrivers", "", T::Int, 4, "Driver triangles each point follows, 1 to 32.", {}, {}, 1.0, 32.0},
-                  {"falloff", "", T::Float, 2.0, "Triangles within this many times the nearest distance count; higher is smoother.", {}, {}, 1.0},
+                  {"falloff", "", T::Float, 2.0, "Triangles within this many times the nearest distance count. Higher is smoother.", {}, {}, 1.0},
                   {"collisionShape", "", T::String, "box", "off | sphere | capsule | box", {"off", "sphere", "capsule", "box"}},
                   {"params", "", T::Any, nullptr, "{param: value} for any other attribute."},
                   {"name", "", T::String, nullptr, "Name for the deformer."}},
@@ -1953,9 +1953,9 @@ void registerSurfaceCommands()
 
     ops::registerCommand({
         .name = "rigidBindToSkin",
-        .doc = "Turn a rigid bind into skin weights for games: every point of a piece takes the driver's skin weights where the "
-               "piece sits, so each piece moves with the driver's joints as one rigid-looking part, with no extra joints and no "
-               "bake. Relaxation and collision are dropped. The driver must be skinned; the rigid bind is replaced by a "
+        .doc = "Turn a rigid bind into skin weights for games. Every point of a piece takes the driver's skin weights where the "
+               "piece is, so each piece moves with the driver's joints as one rigid-looking part. It needs no extra joints or "
+               "bake. Relaxation and collision are dropped. The driver must be skinned. The rigid bind is replaced by a "
                "skinCluster bound like the driver's. Returns the skinClusters.",
         .positionalDoc = "rigid binds or meshes (default the selection)",
         .flags = {{"maxInfluences", "", T::Int, 4, "Joints per piece.", {}, {}, 1.0, 16.0}},
@@ -2003,9 +2003,9 @@ void registerSurfaceCommands()
 
     ops::registerCommand({
         .name = "surfacePin",
-        .doc = "Pin objects or joints to a mesh's final surface (after its whole stack): each gets a pin locator riding the surface at a "
-               "uv (uvPin) or its nearest point (proximityPin) and is parent-constrained to it, keeping its offset. Give the objects "
-               "first and the mesh last; with no objects one pin is made. Returns the pin locators. Short for pin with source "
+        .doc = "Pin objects or joints to a mesh's final surface (after its whole stack). Each gets a pin locator that follows the surface at a "
+               "uv (uvPin) or its nearest point (proximityPin), and is parent-constrained to it with its offset. Give the objects "
+               "first and the mesh last. With no objects one pin is made. Returns the pin locators. Short for pin with source "
                "surface, whose other options it leaves at their defaults.",
         .positionalDoc = "objects..., mesh",
         .flags = {{"mode", "", T::String, "uv", "uv | nearest", {"uv", "nearest"}},

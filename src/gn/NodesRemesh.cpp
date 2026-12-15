@@ -664,13 +664,13 @@ void remeshNode()
         .type = "IsotropicRemesh",
         .label = "Isotropic Remesh",
         .category = "Mesh",
-        .doc = "Rebuilds the surface as even triangles of the target edge length, kept on the original shape. Sharp, hard, seam and border edges "
+        .doc = "Rebuilds the surface as even triangles of the target edge length that follow the original shape. Sharp, hard, seam and border edges "
                "stay as lines in the new mesh. Adaptivity makes triangles smaller where the surface curves. Attributes and uvs are sampled from "
                "the original.",
         .sockets = {.inputs = {geoIn("mesh"), bounded(in("edgeLength", T::Float, 0.0, "Target edge length in cm; 0 keeps the mean edge length."), 0.0),
                                bounded(in("iterations", T::Int, 8), 1, 100),
-                               bounded(in("featureAngle", T::Float, 45.0, "Edges sharper than this many degrees are kept; negative off."), -1.0, 180.0),
-                               in("keepHardEdges", T::Bool, true), in("keepSeams", T::Bool, true, "Uv seams stay as lines, so uvs carry over cleanly."),
+                               bounded(in("featureAngle", T::Float, 45.0, "Edges sharper than this many degrees are kept. Negative is off."), -1.0, 180.0),
+                               in("keepHardEdges", T::Bool, true), in("keepSeams", T::Bool, true, "Uv seams stay as lines, so uvs transfer cleanly."),
                                bounded(in("adaptivity", T::Float, 0.0, "0 even, 1 down to a fifth of the length where curved."), 0.0, 1.0)},
                     .outputs = {geoOut("mesh")}},
         .exec =
@@ -709,10 +709,10 @@ void triangulate2dNode()
         .label = "Triangulate 2D",
         .category = "Mesh",
         .doc = "Triangulates points, curves and mesh outlines (open borders and loose edges) in a plane, keeping each as triangle edges. Inside fills only what closed "
-               "curves enclose, with curves inside others making holes; hull fills the whole outline. Points keep their height off the plane, so "
+               "curves enclose, with curves inside others making holes. Hull fills the whole outline. Points keep their height off the plane, so "
                "scattered heights make a terrain surface.",
         .props = {prop("fill", {"inside", "hull"}, "inside", "Inside falls back to the hull when there are no closed curves.")},
-        .sockets = {.inputs = {geoIn(), in("normal", T::Vector, vec(0, 1, 0), "The plane's up; triangles face it.")},
+        .sockets = {.inputs = {geoIn(), in("normal", T::Vector, vec(0, 1, 0), "The plane's up, which triangles face.")},
                     .outputs = {geoOut("mesh"), out("lostEdges", T::Int, "Curve or edge segments that could not be kept, such as ones crossing another.")}},
         .exec =
             [](ExecContext& c) {
@@ -1068,7 +1068,7 @@ TetResult tetrahedralize(const geo::Mesh& m, double spacing, const std::string& 
         glm::ivec3 n = glm::max(glm::ivec3(1), glm::ivec3(glm::floor(b.size() / spacing)));
         double count = double(n.x) * n.y * n.z;
         if (count > 2.0e6)
-            throw ExecError(node + ": a spacing of " + std::to_string(spacing) + " cm puts about " + std::to_string(int64_t(count)) + " points in the bounds; raise it");
+            throw ExecError(node + ": a spacing of " + std::to_string(spacing) + " cm puts about " + std::to_string(int64_t(count)) + " points in the bounds. Raise it");
         D3 start = b.center() - D3(n - 1) * spacing * 0.5;
         for (int z = 0; z < n.z; ++z)
             for (int y = 0; y < n.y; ++y)

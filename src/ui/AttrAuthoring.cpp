@@ -275,8 +275,17 @@ AddPopover::AddPopover(std::vector<scene::NodeId> nodes, std::string category, Q
     mType = typeCombo(typeRow);
     mArray = new QCheckBox("Array", typeRow);
     mArray->setObjectName("array");
+    mOutput = new QCheckBox("Output", typeRow);
+    mOutput->setObjectName("output");
+    mOutput->setToolTip("Set by the node's code, read-only in editors");
+    bool outputs = !mNodes.empty();
+    for (scene::NodeId id : mNodes)
+        if (const scene::Node* n = Graph::current().node(id))
+            outputs = outputs && n->type().registered().userOutputs;
+    mOutput->setVisible(outputs);
     th->addWidget(mType, 1);
     th->addWidget(mArray);
+    th->addWidget(mOutput);
     f->addRow("Type", typeRow);
     mDefault = field("default", "Default", mForm);
     f->addRow("Default", mDefault);
@@ -305,6 +314,7 @@ AddPopover::AddPopover(std::vector<scene::NodeId> nodes, std::string category, Q
     connect(mCategory->lineEdit(), &QLineEdit::returnPressed, this, [this] { commitNew(); });
     connect(create, &QPushButton::clicked, this, [this] { commitNew(); });
     connect(mType, &QComboBox::currentIndexChanged, this, [this] { updateFormForType(); });
+    connect(mOutput, &QCheckBox::toggled, this, [this] { updateFormForType(); });
     connect(mSearch, &QLineEdit::textChanged, this, [this] { refill(); });
     connect(mList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) { activate(item); });
     connect(mList, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
@@ -318,9 +328,13 @@ AddPopover::AddPopover(std::vector<scene::NodeId> nodes, std::string category, Q
 void AddPopover::updateFormForType()
 {
     const std::string t = mType->currentText().toStdString();
-    mMin->parentWidget()->setEnabled(numericType(t));
+    const bool output = mOutput->isChecked();
+    if (output)
+        mArray->setChecked(false);
+    mArray->setEnabled(!output);
+    mMin->parentWidget()->setEnabled(numericType(t) && !output);
     mEnum->setEnabled(t == "enum");
-    mDefault->setEnabled(t != "matrix");
+    mDefault->setEnabled(t != "matrix" && !output);
     mDefault->setPlaceholderText(t == "vector" || t == "color" ? "x y z" : t == "bool" ? "true or false" : "Default");
 }
 
@@ -455,6 +469,8 @@ bool AddPopover::commitNew()
     }
     json call = addAttrFlags(type, mArray->isChecked());
     call["args"] = pathsOf(mNodes);
+    if (mOutput->isChecked())
+        call["output"] = true;
     call["longName"] = name;
     if (!mCategory->currentText().trimmed().isEmpty())
         call["category"] = mCategory->currentText().trimmed().toStdString();

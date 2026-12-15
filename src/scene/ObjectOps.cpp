@@ -125,7 +125,7 @@ void xformops::bakeIntoGeometry(Graph& g, NodeId id, const glm::dmat4& bake)
     {
         // The points are shared with other objects that keep their own transforms, so this one stops sharing.
         if (instancing::makeUnique(g, id))
-            log::warn("{} shared its mesh; it has a copy of its own now", n->path());
+            log::warn("{} shared its mesh, so it was given a copy of its own", n->path());
         PlugRef base = modifiers::editPlug(g, id);
         if (MeshPtr m = std::get<MeshPtr>(g.storedValue(base)))
         {
@@ -151,7 +151,7 @@ void registerObjectCommands()
 
     ops::registerCommand({
         .name = "centerPivot",
-        .doc = "Move pivots to the centre of each object's bounding box (mesh points, curve points and handles, and everything "
+        .doc = "Move pivots to the centre of each object's bounding box (mesh points, curve points and handles, and objects "
                "parented under it, so a group centres on its children) without moving the object.",
         .positionalDoc = "objects",
         .run = [](const Args& a) -> json {
@@ -174,7 +174,7 @@ void registerObjectCommands()
     ops::registerCommand({
         .name = "freezeTransforms",
         .doc = "Bake translate/rotate/scale into mesh or curve points, leaving identity values. World positions don't change. "
-               "With hierarchy (the default, like Maya) everything parented under the objects is frozen too; without it the "
+               "With hierarchy (the default, like Maya) everything parented under the objects is frozen too. Without it the "
                "children's transforms absorb what their parent gives up. Joints keep their translate and take their rotation "
                "into jointOrient, or with jointOrient line up with the world.",
         .positionalDoc = "objects",
@@ -377,7 +377,7 @@ void registerObjectCommands()
     ops::registerCommand({
         .name = "ungroup",
         .doc = "Move each group's children up to the group's parent, keeping where they are, then delete the group. "
-               "Defaults to the selection; returns the children.",
+               "Defaults to the selection. Returns the children.",
         .positionalDoc = "groups",
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -427,7 +427,7 @@ void registerObjectCommands()
         .doc = "List the objects whose translate, rotate or scale is not identity (0, 0, 0 and 1, 1, 1), with their values.\n\n"
                "Checks the objects given or selected, or with scene every mesh, curve and group (joints, cameras, lights and "
                "locators are placed by their transforms and are left out). With rotateStep, rotations that are whole "
-               "multiples of the step count as frozen; invert lists only rotations on the step instead. Returns one "
+               "multiples of the step count as frozen. invert lists only rotations on the step instead. Returns one "
                "{name, translate, rotate, scale, unfrozen} per object listed, unfrozen naming the channels that put it there.",
         .positionalDoc = "objects",
         .flags = {{"scene", "", T::Bool, false, "Check the whole scene instead of the objects."},

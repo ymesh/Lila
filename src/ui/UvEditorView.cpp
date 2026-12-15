@@ -141,7 +141,7 @@ void UvView::packShown()
     uv::PackResult r = uv::packMeshes(targets, mMeshes.empty() ? std::string() : mMeshes.front().set, p);
     if (!r.ok)
     {
-        log::warn("UV Editor: Pack Preview could not pack the shown islands; showing the real uvs");
+        log::warn("UV Editor: Pack Preview could not pack the shown islands, so it shows the real uvs");
         mPackFailed = true;
         return;
     }
@@ -205,11 +205,14 @@ void UvView::frameUnderCursor()
 {
     const glm::dvec2 at = toUv(mapFromGlobal(QCursor::pos().toPointF()));
     PrefStore& prefs = PrefStore::get();
-    const double zoom = prefs.value<bool>("general", "/viewport/frameUnderCursor/zoom", true)
-                            ? std::max(prefs.value<double>("general", "/viewport/frameUnderCursor/zoomFactor", 8.0), 0.01)
-                            : 1.0;
     mFit.reset();
-    mZoom = std::clamp(mZoom * zoom, 1.0, 1e7);
+    if (prefs.value<bool>("general", "/viewport/frameUnderCursor/zoom", true))
+    {
+        // Relative to the 0-1 tile, so pressing again keeps the same zoom.
+        const double tile = std::min(width() - 40.0, height() - 60.0);
+        const double zoom = std::max(prefs.value<double>("general", "/viewport/frameUnderCursor/zoomFactor", 8.0), 0.01);
+        mZoom = std::clamp(std::max(mZoom, tile * zoom), 1.0, 1e7);
+    }
     mPan = glm::dvec2(width() * 0.5 - at.x * mZoom, height() * 0.5 + at.y * mZoom);
     update();
 }

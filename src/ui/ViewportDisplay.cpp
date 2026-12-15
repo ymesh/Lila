@@ -17,6 +17,8 @@
 #include "scene/NodeBounds.h"
 #include "scene/Transform.h"
 #include "scene/PostProcess.h"
+#include "scene/Ink.h"
+#include "ui/InkStrokes.h"
 #include "scene/SkyAtmosphere.h"
 #include "render/Atmosphere.h"
 #include "scene/ColorManagement.h"
@@ -36,6 +38,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <optional>
+#include <bit>
+#include <unordered_map>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -43,12 +48,19 @@
 
 namespace lila::ui::viewportDisplay
 {
+int msaaSamples()
+{
+    const PrefStore& p = PrefStore::get();
+    const bool aa = p.value<bool>("general", kAaEnabled, true);
+    return aa && temporalAa() ? 1 : render::msaaSamples(aa, p.value<int>("general", kAaSamples, kDefaultSamples), 0xFFu);
+}
+
 void apply(render::FrameState& s)
 {
     const PrefStore& p = PrefStore::get();
     const bool aa = p.value<bool>("general", kAaEnabled, true);
     const bool temporal = aa && temporalAa();
-    s.msaaSamples = temporal ? 1 : render::msaaSamples(aa, p.value<int>("general", kAaSamples, kDefaultSamples), 0xFFu);
+    s.msaaSamples = msaaSamples();
     s.taa = temporal || p.value<bool>("general", kTaa, true);
     s.accumulate = std::clamp(p.value<int>("general", kAccumulate, 16), 1, 256);
     s.frameCap = frameCap();
@@ -66,8 +78,6 @@ void apply(render::FrameState& s)
     s.gamma = p.value<float>("general", kGamma, 1.0f);
     s.kuwahara = p.value<bool>("general", kKuwahara, false);
     s.kuwaharaRadius = p.value<float>("general", kKuwaharaRadius, 4.0f);
-    s.outline = p.value<bool>("general", kOutline, false);
-    s.outlineWidth = p.value<float>("general", kOutlineWidth, 1.0f);
     s.gridColor = glm::vec3(themeLinear("grid", glm::vec4(s.gridColor, 1.0f)));
     s.gridAxisX = glm::vec3(themeLinear("gridAxisX", glm::vec4(s.gridAxisX, 1.0f)));
     s.gridAxisZ = glm::vec3(themeLinear("gridAxisZ", glm::vec4(s.gridAxisZ, 1.0f)));
@@ -580,6 +590,138 @@ namespace
 std::mutex gColorNoteMutex;
 std::string gColorNote;
 } // namespace
+
+namespace
+{
+render::InkSet inkSet(const scene::Node& n)
+{
+    namespace ik = scene::ink;
+    using render::InkSet;
+    InkSet out;
+    const auto flag = [&](int attr, uint32_t bit) { return n.as<bool>(attr) ? bit : 0u; };
+    const auto num = [&](int attr) { return float(n.as<double>(attr)); };
+    out.types = flag(ik::kOutline, InkSet::Outline) | flag(ik::kContour, InkSet::Contour) | flag(ik::kCrease, InkSet::Crease) |
+                flag(ik::kMaterialEdges, InkSet::MaterialEdge) | flag(ik::kIntersections, InkSet::Intersection) |
+                flag(ik::kObjectEdges, InkSet::ObjectEdge);
+    out.creaseAngle = num(ik::kCreaseAngle);
+    out.depthStep = num(ik::kContourThreshold);
+    out.width = num(ik::kWidth);
+    out.worldWidth = n.as<int64_t>(ik::kWidthUnits) == 1;
+    out.maxWidth = num(ik::kMaxWidth);
+    out.innerWidth = num(ik::kInnerWidth);
+    out.lightWidth = num(ik::kLightThinning);
+    out.taperDistance = num(ik::kTaperDistance);
+    out.taperMin = num(ik::kTaperMin);
+    out.color = glm::vec3(n.as<glm::dvec3>(ik::kColor));
+    out.opacity = num(ik::kOpacity);
+    out.surface = num(ik::kSurfaceTint);
+    out.darken = num(ik::kSurfaceDarken);
+    out.wobble = num(ik::kWobble);
+    out.wobbleScale = num(ik::kWobbleScale);
+    return out;
+}
+
+/** An object's ink attributes (inkObject), or nothing when it has none. */
+std::optional<render::InkObject> inkOverrides(const scene::Node& n)
+{
+    namespace ik = scene::ink;
+    const int lines = n.type().attrIndex(ik::kObjectLines);
+    if (lines < 0)
+        return std::nullopt;
+    render::InkObject o;
+    o.node = uint64_t(n.id());
+    o.sets = n.as<bool>(lines) ? ~0u : 0u;
+    if (const int w = n.type().attrIndex(ik::kObjectWidth); w >= 0)
+        o.width = float(n.as<double>(w));
+    const int c = n.type().attrIndex(ik::kObjectColor), m = n.type().attrIndex(ik::kObjectColorMix);
+    if (c >= 0 && m >= 0)
+        o.color = glm::vec4(glm::vec3(n.as<glm::dvec3>(c)), float(n.as<double>(m)));
+    return o;
+}
+} // namespace
+
+void applyInk(render::FrameState& s, bool rendering, glm::vec2 pixels)
+{
+    LILA_ZONE();
+    s.ink = {};
+    const PrefStore& p = PrefStore::get();
+    if (!rendering && !p.value<bool>("general", kOutline, false))
+        return;
+    scene::Graph& g = scene::Graph::current();
+    std::vector<scene::Node*> sets = scene::ink::sets(g);
+    if (sets.size() > render::kMaxInkSets)
+        sets.resize(render::kMaxInkSets);
+    if (sets.empty())
+    {
+        if (rendering)
+            return;
+        render::InkSet plain;
+        plain.worldWidth = p.value<std::string>("general", kOutlineUnits, "cm") == "cm";
+        plain.width = std::max(p.value<float>("general", kOutlineWidth, plain.worldWidth ? 0.5f : 1.5f), 0.0f);
+        if (const json c = p.value("general", kOutlineColor, json()); c.is_array() && c.size() == 3)
+            plain.color = glm::vec3(c[0].get<float>(), c[1].get<float>(), c[2].get<float>());
+        s.ink.sets.push_back(plain);
+        s.ink.defaultSets = 1;
+        s.ink.on = true;
+        return;
+    }
+    s.ink.defaultSets = 0;
+    bool everyAll = true;
+    for (size_t i = 0; i < sets.size(); ++i)
+    {
+        s.ink.sets.push_back(inkSet(*sets[i]));
+        if (scene::ink::coversAll(*sets[i]))
+            s.ink.defaultSets |= 1u << i;
+        else
+            everyAll = false;
+    }
+    std::vector<inkStrokes::Style> styles(sets.size());
+    uint32_t strokeSets = 0;
+    for (size_t i = 0; i < sets.size(); ++i)
+        if (sets[i]->as<bool>(scene::ink::kStrokes))
+        {
+            styles[i] = inkStrokes::styleOf(*sets[i]);
+            strokeSets |= 1u << i;
+        }
+    // Objects whose sets or overrides differ from the default get their own entry.
+    std::unordered_map<uint64_t, uint32_t> masks;
+    std::vector<inkStrokes::Entry> strokeEntries;
+    for (const render::MeshDraw& d : s.meshes)
+    {
+        if (!d.node || !(d.flags & render::DrawShaded))
+            continue;
+        auto [known, fresh] = masks.try_emplace(d.node, 0u);
+        if (fresh)
+        {
+            const scene::Node* n = g.node(scene::NodeId(d.node));
+            if (!n)
+                continue;
+            std::optional<render::InkObject> o = inkOverrides(*n);
+            uint32_t mask = s.ink.defaultSets;
+            if (!everyAll)
+            {
+                mask = 0;
+                for (size_t i = 0; i < sets.size(); ++i)
+                    if (scene::ink::includes(g, *sets[i], n->id()))
+                        mask |= 1u << i;
+            }
+            if (o || mask != s.ink.defaultSets)
+            {
+                if (!o)
+                    o = render::InkObject{.node = d.node, .sets = ~0u};
+                o->sets &= mask;
+                s.ink.objects.push_back(*o);
+                mask = o->sets;
+            }
+            known->second = mask;
+        }
+        for (uint32_t bits = known->second & strokeSets; bits; bits &= bits - 1)
+            strokeEntries.push_back({&d, &styles[size_t(std::countr_zero(bits))]});
+    }
+    std::ranges::sort(s.ink.objects, {}, &render::InkObject::node);
+    inkStrokes::build(s, g, strokeEntries, pixels);
+    s.ink.on = true;
+}
 
 void applyColorManagement(render::FrameState& s)
 {

@@ -46,7 +46,7 @@ public:
     {
         mRadius = routePref("radius", 5.0);
         mPlacer.onSurface(true, 0.0);
-        log::info("Pipe Route: click the start and the end; the run goes round the selected meshes");
+        log::info("Pipe Route: click the start and the end. The run goes round the selected meshes");
     }
 
     void deactivate() override { viewportTools::requestRedraw(); }
@@ -196,8 +196,8 @@ void registerPipeLevelTools()
     actions::add({.id = "curve.carveChannel",
                   .label = "Carve Channel",
                   .category = "Curves",
-                  .doc = "Carves a channel along the selected curves into the selected mesh: U channel, V groove, half round or stepped, "
-                         "kept live as a modifier on the mesh.",
+                  .doc = "Carves a channel along the selected curves into the selected mesh. It can be a U channel, V groove, half round or "
+                         "stepped, and is a live modifier on the mesh.",
                   .python = ops::toPython("carveChannel", json::object()),
                   .command = "carveChannel",
                   .call = json::object()});

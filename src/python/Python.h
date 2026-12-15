@@ -28,6 +28,15 @@ LILA_SCENE_API Result runFile(const std::filesystem::path& path);
 /** Evaluates one expression in __main__ and returns it as JSON text, or the error, without printing either. */
 LILA_SCENE_API Result evalJson(std::string_view expression);
 
+struct ScopeName
+{
+    std::string name;
+    bool isClass = false; // one of lila.math's types
+    bool callable = false;
+};
+/** The names every pythonExpression's code can use: math's, lila.math's types and the builtins. Empty until Python runs. */
+LILA_SCENE_API std::vector<ScopeName> expressionScope();
+
 /**
  * Takes the pending Python exception (GIL held): its traceback goes to the log and its message comes back, as
  * str(exception), or the type name when that is empty. Empty when no exception is pending.

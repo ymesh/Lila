@@ -1,6 +1,7 @@
 {
     "name": "House of Chores",
     "description": "Blender 4.3's splash scene by Blender Studio: a ramshackle storybook house by a pond, painted-look shading.",
+    "category": "scenes",
     "files": [
         {
             "url": "https://download.blender.org/demo/splash/blender-4.3-splash.blend",

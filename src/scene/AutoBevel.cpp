@@ -410,12 +410,12 @@ void registerTypes()
     NodeType t;
     t.name = "autoBevelModifier";
     t.icon = "stack-2";
-    t.doc = "Bevels the fold edges it finds live on its input by angle, side and length rules, plus edges picked by hand. Use "
+    t.doc = "Finds the fold edges of its input by angle, side and length rules and bevels them, plus edges picked by hand. Use "
             "it for game-art bevels that keep following the mesh as you edit it.";
     auto modeAttr = bevelParam("mode", PlugType::Enum, int64_t(kAuto),
-                          "auto: fold edges by the rule. autoOverrides: the rule plus edges added and removed by hand. manual: only "
-                          "the hand-picked edges. angle: every edge sharper than minAngle (Blender's angle limit). weight: edges "
-                          "whose bevelWeight is above weightThreshold.");
+                          "With auto, fold edges by the rule. With autoOverrides, the rule plus edges added and removed by hand. With manual, "
+                          "only the hand-picked edges. With angle, every edge sharper than minAngle (Blender's angle limit). With "
+                          "weight, edges whose bevelWeight is above weightThreshold.");
     modeAttr.enumNames = kModeNames;
     auto sideAttr = bevelParam("side", PlugType::Enum, int64_t(0), "Which folds: both, outside (convex) or inside (concave).");
     sideAttr.enumNames = kBevelSideNames;
@@ -434,7 +434,7 @@ void registerTypes()
         bevelParam("segments", PlugType::Int, int64_t(2), "Edges across each bevel, 1 to 32. More is rounder.", AttrKeyable, 1.0, 32.0),
         bevelParam("profile", PlugType::Float, 0.5, "Profile shape: 0.5 is a round arc, 0.25 a straight chamfer.", AttrKeyable, 0.0, 1.0),
         bevelParam("clamp", PlugType::Bool, true, "Keep the width under half the shortest neighbouring edge."),
-        bevelParam("smoothingAngle", PlugType::Float, 30.0, "New edges sharper than this are hard; negative leaves them soft.", AttrKeyable, {}, 180.0),
+        bevelParam("smoothingAngle", PlugType::Float, 30.0, "New edges sharper than this are hard. Negative leaves them soft.", AttrKeyable, {}, 180.0),
         bevelParam("showEdges", PlugType::Bool, false, "Highlight the picked edges in the viewport even when the modifier isn't selected.", 0),
         bevelParam("editing", PlugType::Bool, false, "Edit Edges is in progress.", AttrHidden),
         {.name = "overrides", .type = PlugType::Data, .defaultValue = DataPtr(), .flags = AttrInput | AttrStorable | AttrHidden,
@@ -479,7 +479,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "autoBevel",
-        .doc = "Add an autoBevel modifier to the top of each mesh's stack: bevels fold edges found live on its input mesh. Returns the "
+        .doc = "Add an autoBevel modifier to the top of each mesh's stack. It finds and bevels fold edges of its input mesh live. Returns the "
                "modifier names.",
         .positionalDoc = "meshes",
         .flags = createFlags,
@@ -505,7 +505,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "bevelEdgeInfo",
         .doc = "The edges an autoBevel modifier picks on its input mesh: {edges, count, lost, editing, offset, applied, limiting}. "
-               "applied is the offset after the clamp; limiting lists the edges holding it there.",
+               "applied is the offset after the clamp, and limiting lists the edges that limit it.",
         .positionalDoc = "modifier or mesh",
         .undoable = false,
         .run = [](const Args& a) -> json {

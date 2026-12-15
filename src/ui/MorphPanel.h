@@ -51,6 +51,7 @@ private:
     QTreeWidget* mTree = nullptr;
     std::string mMorph;
     int mGraphListener = 0;
+    int mPrefListener = 0;
     bool mPending = false;
 };
 

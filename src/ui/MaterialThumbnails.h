@@ -7,6 +7,9 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
+
+class QImage;
 
 /**
  * Material thumbnails: a library material, smart material or texture set rendered offscreen on the preview ball (a stepped
@@ -55,6 +58,26 @@ LILA_UI_API void renderAsync(const std::string& material, const Options& o, Done
  * Throws std::runtime_error.
  */
 LILA_UI_API Result render(const std::string& material, const Options& o = {});
+
+/** The shapes renderSceneAsync draws on, by name: ball, sphere, cube, plane, cylinder. */
+LILA_UI_API const std::vector<std::string>& sceneShapes();
+
+/** Where renderSceneAsync draws a scene material. */
+struct SceneOptions
+{
+    int size = 256;
+    /** One of sceneShapes(). */
+    std::string shape = "ball";
+    /** A mesh object of the scene to draw on instead of the shape. */
+    std::string mesh;
+};
+
+/**
+ * Renders a material node of the scene as the viewport draws it (every input, its maps and its shading model) on the
+ * shape or mesh. Prepares on the main thread, renders on a worker; done runs on the main thread with the image, or an
+ * empty image and an error. Maps still loading are left out, as in the viewport.
+ */
+LILA_UI_API void renderSceneAsync(const std::string& material, const SceneOptions& o, std::function<void(const QImage&, const std::string&)> done);
 
 /** renderMaterialThumbnail. */
 LILA_UI_API void registerCommands();

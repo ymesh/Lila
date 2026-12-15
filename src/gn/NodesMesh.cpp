@@ -132,7 +132,7 @@ void meshPrimitives()
     primitive(
         "MeshQuadSphere", "Quad Sphere", {bounded(in("radius", T::Float, 50.0), 0.0), bounded(in("subdivisions", T::Int, 3), 1, 200), heightFraction()}, {},
         [](ExecContext& c) { return geo::makeQuadSphere({c.f("radius"), clampInt(c.i("subdivisions"), 1, 200), fraction(c)}); },
-        "All-quad sphere, no poles.");
+        "All-quad sphere without poles.");
     primitive(
         "MeshCylinder", "Cylinder",
         {bounded(in("vertices", T::Int, 32), 3, 1000), bounded(in("sideSegments", T::Int, 1), 1, 1000), bounded(in("fillSegments", T::Int, 0), 0, 1000),
@@ -502,7 +502,7 @@ void distribute()
         .label = "Distribute Points on Faces",
         .category = "Point",
         .doc = "Scatters points over the surface. Density is points per square metre (10000 cm2). Each point gets a stable \"id\", "
-               "so Random Value stays put as the surface changes.",
+               "so Random Value doesn't change when the surface changes.",
         .props = {prop("distributeMethod", {"random", "poissonDisk"}, "random")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {

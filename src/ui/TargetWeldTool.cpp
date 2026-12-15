@@ -126,8 +126,16 @@ public:
         };
         const bool valid = [&] {
             for (const std::optional<Pick>* k : {&mSource, &mHover})
-                if (*k && (!mTargets.contains((*k)->node) || !mTargets.at((*k)->node).mesh))
+            {
+                if (!*k)
+                    continue;
+                auto it = mTargets.find((*k)->node);
+                if (it == mTargets.end() || !it->second.mesh)
                     return false;
+                const geo::Mesh& m = *it->second.mesh;
+                if (edgeMode() ? !m.edgeValid((*k)->id) : !m.pointValid((*k)->id))
+                    return false;
+            }
             return true;
         }();
         if (valid && mSource)
@@ -175,6 +183,13 @@ private:
     {
         LILA_ZONE();
 
+        // Pick ids are points or edges by the mode they were picked in.
+        if (edgeMode() != mEdgeMode)
+        {
+            mEdgeMode = edgeMode();
+            mSource.reset();
+            mHover.reset();
+        }
         scene::Graph& g = scene::Graph::current();
         g.evaluate();
         std::set<scene::NodeId> ids(g.selection().begin(), g.selection().end());
@@ -291,6 +306,7 @@ private:
     std::map<scene::NodeId, Target> mTargets;
     std::optional<Pick> mSource;
     std::optional<Pick> mHover;
+    bool mEdgeMode = false;
     QPointF mCursor;
     std::string mCursorView;
 };

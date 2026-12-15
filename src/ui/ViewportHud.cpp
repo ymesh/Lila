@@ -1,4 +1,5 @@
 #include "ui/ViewportHud.h"
+#include "scene/MeshPaging.h"
 
 #include "core/PrefStore.h"
 #include "core/Profile.h"
@@ -71,7 +72,7 @@ bool itemDefault(std::string_view item)
         return PrefStore::get().value<bool>("general", "/viewport/polyCount", true);
     if (item == "viewSwitcher")
         return viewportDisplay::viewSwitcherDefault();
-    return item == "cameraNames" || item == "viewAxis" || item == "viewCube" || item == "symmetry";
+    return item == "cameraNames" || item == "viewAxis" || item == "viewCube" || item == "symmetry" || item == "softSelect";
 }
 
 /** Whether a part of the item being built is on, by part id. */
@@ -462,6 +463,39 @@ Block georefBlock(scene::Graph& g, const Context& ctx, const PartOn& on)
     return b;
 }
 
+QString megabytes(double bytes)
+{
+    return fixed(bytes / 1048576.0, 0) + " MB";
+}
+
+/** What streaming uses: meshes read in from the file and the textures' resident levels. */
+Block streamingBlock(const Context& ctx, const PartOn& on)
+{
+    Block b;
+    if (on("meshes"))
+    {
+        const scene::paging::Stats s = scene::paging::stats();
+        b.push_back({"Mesh Memory:", {megabytes(double(s.residentBytes)), QString::number(s.resident) + " of " + QString::number(s.paged)}});
+    }
+    if (on("textures"))
+        b.push_back({"Texture Memory:", {megabytes(double(ctx.streamedBytes)), QString::number(ctx.streamedTextures)}});
+    return b;
+}
+
+/** Shown whatever the HUD settings while meshes or textures are still being read, so boxes and blur read as loading. */
+Block readingBlock(const Context& ctx)
+{
+    const size_t meshes = scene::paging::pendingReads();
+    if (!meshes && !ctx.textureReads)
+        return {};
+    QStringList parts;
+    if (meshes)
+        parts << QString::number(meshes) + (meshes == 1 ? " mesh" : " meshes");
+    if (ctx.textureReads)
+        parts << QString::number(ctx.textureReads) + (ctx.textureReads == 1 ? " texture" : " textures");
+    return {{"Reading:", {parts.join(", ")}}};
+}
+
 Block frameBlock(scene::Graph& g)
 {
     double frame = scene::anim::frameOf(g.time());
@@ -520,10 +554,12 @@ const std::vector<Item>& items()
         {"frameRate", "Frame Rate", "How many frames per second the view draws, with the GPU time of the last frame and its ambient occlusion share.",
          {{"fps", "Frame Rate"}, {"gpu", "GPU Time"}, {"ao", "AO Time"}, {"post", "Post Times"}}},
         {"currentFrame", "Current Frame", "The current frame of the time slider."},
+        {"streaming", "Streaming Memory", "Memory used by meshes read in from the scene file and by streamed textures.",
+         {{"meshes", "Mesh Memory"}, {"textures", "Texture Memory"}}},
         {"georeference", "Georeference", "Where the cursor and the selected object are on the Earth: projected grid coordinates and latitude, longitude and height, from the scene's georeference.",
          {{"cursor", "Cursor"}, {"selection", "Selection"}, {"projected", "Projected"}, {"geographic", "Latitude and Longitude"}}},
         {"viewAxis", "View Axis", "The axis triad in the bottom-left corner."},
-        {"viewCube", "View Cube", "A cube in the top-right corner turning with the view; click a face to look at that side."},
+        {"viewCube", "View Cube", "A cube in the top-right corner that turns with the view. Click a face to look at that side."},
         {"viewSwitcher", "View Switcher", "Persp, Front, Side and Top buttons under the view cube, with the scene's cameras. Click the current view again for its opposite side."},
         {"originAxis", "Origin Axis", "The world axes drawn at the origin."},
     };
@@ -814,6 +850,10 @@ bool draw(OverlayPainter& p, const Context& ctx)
     }
     if (on("currentFrame"))
         bottomBlocks.push_back(frameBlock(g));
+    if (on("streaming"))
+        bottomBlocks.push_back(streamingBlock(ctx, parts("streaming")));
+    if (Block reading = readingBlock(ctx); !reading.empty())
+        bottomBlocks.push_back(std::move(reading));
     Stack bottomRight{.right = true, .upward = true, .edge = ctx.view.height - 8.0, .width = ctx.view.width};
     if (on("cameraNames"))
     {

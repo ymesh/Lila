@@ -74,6 +74,16 @@ public:
     /** Dropped silently while undoing/redoing or when recording is off. */
     void record(std::unique_ptr<UndoAction> action);
 
+    /**
+     * Sends every edit recorded until endCapture to sink instead of the stack, even while undoing, redoing or with
+     * recording off; chunks opened meanwhile only nest. For an action that replays the primitive edits it made itself.
+     */
+    void beginCapture(std::vector<std::shared_ptr<UndoAction>>* sink);
+    void endCapture();
+    bool capturing() const { return mCapture != nullptr; }
+    /** Pushes a ready-made step as if a command had recorded it, without running it. False while a chunk is open. */
+    bool pushStep(std::string label, std::unique_ptr<UndoAction> action);
+
     bool undo();
     bool redo();
     /**
@@ -116,6 +126,7 @@ public:
     {
         std::string label;
         bool selectionOnly = false;
+        uint64_t id = 0;
     };
     /** Undo steps oldest first, then redo steps in the order redo would replay them. */
     std::vector<Step> steps() const;
@@ -127,6 +138,8 @@ public:
 
     /** Changes whenever the stack does (a step pushed, undone, redone or cleared), so callers can tell if theirs is still on top. */
     uint64_t serial() const { return mSerial; }
+    /** Oldest steps dropped so far by the limit or the byte budget. */
+    uint64_t trimmed() const { return mTrimmed; }
 
     /** Identifies the scene state the stack sits at: equal ids mean undo/redo brought the scene back to the same state. */
     uint64_t stateId() const;
@@ -174,6 +187,9 @@ private:
     std::unordered_map<const void*, SharedEntry> mShared;
     bool mQuiet = false;
     uint64_t mSerial = 0;
+    uint64_t mTrimmed = 0;
+    std::vector<std::shared_ptr<UndoAction>>* mCapture = nullptr;
+    int mCaptureDepth = 0;
     uint64_t mNextId = 1;
     uint64_t mBaseId = 0;
     std::vector<std::function<void()>> mListeners;

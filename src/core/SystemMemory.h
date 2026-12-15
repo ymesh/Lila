@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,14 @@ namespace lila
 {
 /** The machine's physical memory in bytes; 0 when it can't be read. */
 LILA_FOUNDATION_API size_t physicalMemoryBytes();
+
+/** The calling thread's stack as "f < caller < ...", depth frames after skip; empty where symbols can't be read. For diagnostics. */
+LILA_FOUNDATION_API std::string callStack(int skip, int depth);
+LILA_FOUNDATION_API unsigned long currentProcessId();
+/** True while a process with that id runs (or exists but can't be queried). */
+LILA_FOUNDATION_API bool processRunning(unsigned long pid);
+/** Marks a file hidden where the platform has the attribute (Windows); dot names hide it elsewhere. */
+LILA_FOUNDATION_API void hideFile(const std::filesystem::path& path);
 
 /** This process's private commit and working set in bytes. */
 struct ProcessMemory

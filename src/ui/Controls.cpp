@@ -95,6 +95,7 @@ QToolButton* bindAction(QToolButton* b, const std::string& actionId, const QStri
     b->setText(labelFor(actionId, label));
     b->setToolTip(QString::fromStdString(actions::tooltip(actionId)));
     b->setAccessibleName(b->text());
+    b->setProperty(kActionProperty, QString::fromStdString(actionId));
     QObject::connect(b, &QToolButton::clicked, b, [actionId] { actions::run(nlohmann::json(actionId)); });
     if (const Action* a = actions::find(actionId); a && a->checked)
     {
@@ -279,7 +280,7 @@ QToolButton* overflow(const std::vector<std::string>& actionIds, QWidget* parent
     b->setText(QString("%1 more").arg(actionIds.size()));
     b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     b->setPopupMode(QToolButton::InstantPopup);
-    b->setToolTip("More commands; every one is also in the menus and Ctrl+T search");
+    b->setToolTip("More commands, also in the menus and Ctrl+T search");
     b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     b->setFixedHeight(kRowHeight);
     setRole(b, "overflow");

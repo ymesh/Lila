@@ -131,7 +131,7 @@ def hooks():
 
 def add_draw_override(id, node_type, draw=None, pick=None, owner=None):
     """Draw and pick every node of node_type (and types derived from it).
-    draw({"node", "world": [16], "highlight": 0-3, "color": [r, g, b, a], "view"}) returns lines and labels; use
+    draw({"node", "world": [16], "highlight": 0-3, "color": [r, g, b, a], "view"}) returns lines and labels. Use
     "color" to follow Lila's selection shading. pick({"node", "world", "a", "b", "click", "view"}) returns the
     distance in pixels for a click hit, any number for a node inside a marquee, or None."""
     return _call("drawOverride.add", [draw, pick], id=id, nodeType=node_type, owner=_owner(owner))

@@ -52,17 +52,18 @@ json schemaJson()
     auto flagsOr = [](const char* d) { return json{{"type", {"object", "boolean"}}, {"description", d}}; };
     json props = {
         {"name", {{"type", "string"}, {"default", "Terrain"}, {"description", "Name of the terrain mesh."}}},
-        {"description", {{"type", "string"}, {"description", "What the terrain is, in words. Kept with the spec; not read by the build."}}},
+        {"description", {{"type", "string"}, {"description", "What the terrain is, in words. Kept with the spec. The build doesn't read it."}}},
         {"size", {{"type", "array"}, {"items", {{"type", "number"}}}, {"default", {200000, 200000}}, {"description", "[width, depth] on the ground plane, cm."}}},
         {"resolution", {{"type", "integer"}, {"default", 513}, {"description", "Samples along the longer side (noise and flat sources). Build at 257 or 513 to iterate."}}},
         {"seed", {{"type", "integer"}, {"default", 0}, {"description", "Seed for the noise and the erosion preset, unless their own seed is given."}}},
         {"center", {{"type", "array"}, {"items", {{"type", "number"}}}, {"description", "Centre [x, y, z]; its up coordinate is the base height."}}},
         {"source",
          {{"type", "object"},
-          {"description", "Where the heights start. type noise (terrainCreate flags: amplitude, featureSize, octaves, roughness, ridged, warp), "
-                          "flat, image (terrainImport flags: file, mode guide|height|uplift|mask|sketch, low, high, erosion; spans size[0]) or "
-                          "dem (terrainImportDem flags: place, bbox or file, source, projection, cellSize, bareEarth, amplify) or existing (mesh: a terrain already in the scene, such as a World Remix; the "
-                          "steps run on it and nothing is created)."},
+          {"description", "Where the heights start, by type. noise (terrainCreate flags: amplitude, featureSize, octaves, "
+                          "roughness, ridged, warp), flat, image (terrainImport flags: file, mode "
+                          "guide|height|uplift|mask|sketch, low, high, erosion, and it spans size[0]), dem (terrainImportDem "
+                          "flags: place, bbox or file, source, projection, cellSize, bareEarth, amplify) or existing (a terrain "
+                          "already in the scene in mesh, such as a World Remix, which the steps run on)."},
           {"properties", {{"type", {{"type", "string"}, {"enum", {"noise", "flat", "image", "dem", "existing"}}, {"default", "noise"}}}}}}},
         {"constraints", list("terrainConstrain calls: {kind: ridge|valley|cliff|river|flat, path, height, width, strength, id}. Held while erosion runs.")},
         {"sculpt", list("terrainStroke calls: {brush, points|path, radius, strength, stage, ...}. stage base (the default) erodes with the terrain.")},
@@ -84,15 +85,15 @@ json schemaJson()
                         "terrainVolumeStamp or terrainSplit}. Path points may be 'region:<name>'.")},
         {"cliffs",
          {{"type", {"object", "boolean"}},
-          {"description", "Cliffs after the volume: terrainCliffs flags ({slope, minArea, minHeight, mergeDistance, strataDip}) plus mesh (true, or "
-                          "terrainCliffMesh flags: {region, mode: proud|inset, depth, strataHeight, undercut, ledges, noise, overhang, ...}), "
-                          "extrude (a list of terrainCliffExtrude calls: {curve | region, height, profile, ...}) and kits (a list of "
-                          "terrainCliffKit calls: {region, kit, ...}); or true to find the cliffs and mesh them with the defaults. Later "
+          {"description", "Cliffs after the volume. Takes terrainCliffs flags ({slope, minArea, minHeight, mergeDistance, strataDip}) plus mesh, "
+                          "extrude and kits. For mesh, give true or terrainCliffMesh flags: {region, mode: proud|inset, depth, strataHeight, undercut, "
+                          "ledges, noise, overhang, ...}. For extrude, give a list of terrainCliffExtrude calls: {curve | region, height, profile, ...}. "
+                          "For kits, give a list of terrainCliffKit calls: {region, kit, ...}. Give true to find the cliffs and mesh them with the defaults. Later "
                           "steps refer to them as 'region:cliff_1', ..."}}},
         {"biomes", flagsOr("terrainBiomes flags, or true for the defaults.")},
         {"materials", flagsOr("terrainMaterialRules flags ({layers, set, seaLevel, seed}), or true for layers fitted to the terrain. Also sets the viewport's paint layers.")},
         {"groundCover", flagsOr("terrainGroundCover flags ({rules, items, density, seed}), or true for the default rules with placeholders.")},
-        {"check", flagsOr("terrainCheck flags, or false to skip. Runs by default; the result's ok says whether the terrain passed.")},
+        {"check", flagsOr("terrainCheck flags, or false to skip. Runs by default. The result's ok says whether the terrain passed.")},
         {"export", {{"type", {"object", "array"}}, {"description", "terrainExport flags {target: unreal|unity|godot|files|mesh, folder, ...}, or a list of them."}}},
         {"graph", obj("Read back only: the terrain's node group as saved (gnBuildGroup's format). With graph, the build restores it instead of running steps.")},
         {"inputs", obj("Read back only, with graph: the modifier's input values by name.")},
@@ -104,7 +105,7 @@ json schemaJson()
     return {{"$schema", "http://json-schema.org/draft-07/schema#"},
             {"$id", "lila://schema/terrain-spec"},
             {"title", "Lila terrain spec"},
-            {"description", "One JSON that builds a whole terrain with terrainSpec(spec=...). Lengths and heights are cm in world space; points are [x, z] "
+            {"description", "One JSON that builds a whole terrain with terrainSpec(spec=...). Lengths and heights are cm in world space. Points are [x, z] "
                             "on the ground ([x, y] on a Z-up scene) or [x, y, z]. Every step is the flags of one terrain command, so that command's doc "
                             "(help(lila.ops.<command>)) is the full reference. Steps run in the order of the keys listed here."},
             {"type", "object"},
@@ -616,7 +617,7 @@ nlohmann::json buildTerrainSpec(const nlohmann::json& spec, bool replace, bool s
     if (Node* old = existing ? nullptr : g.find(name))
     {
         if (!replace)
-            throw CommandError("terrainSpec: there is a node named " + name + " already; replace=True rebuilds it, or give the spec another name");
+            throw CommandError("terrainSpec: there is a node named " + name + " already. replace=True rebuilds it, or give the spec another name");
         std::vector<std::string> gone = {old->path()};
         for (const std::string& extra : {name + "_water", name + "_GroundCover"})
             if (Node* n = g.find(extra))
@@ -744,15 +745,16 @@ void registerSpec(ext::Context& ctx)
     ctx.registerCommand({
         .name = "terrainSpec",
         .doc = "Build a whole terrain from one JSON spec, or read a terrain back as one.\n\n"
-               "spec= (or preset= with overrides=) runs the terrain commands in order: source (noise, flat, image, dem, or existing: an existing terrain the steps run on), "
-               "constraints, sculpt, erosion, landforms, water (sea, rivers, lakes), regions (terrainQuery, stored by name for "
-               "'region:<name>' references), roads, stamps, volume, biomes, materials, ground cover, keys other extensions add "
-               "(seams, with Seamwork), check, export. Each step is "
-               "that command's flags; lila://schema/terrain-spec lists them. Returns ok (every step ran and terrainCheck passed), "
-               "the terrain, each step's command, result (big lists counted), warnings, error and time, the check, the exports "
-               "and the final stats with the revision. A failed step stops the build unless stopOnError=False.\n\n"
-               "With a terrain and no spec it returns a spec that rebuilds it: the spec it was built from while the terrain is "
-               "unchanged since, else its node group, inputs and placement (from: graph). list=True lists the presets; "
+               "With spec= (or preset= with overrides=) it runs the terrain commands in order. It starts with the source (noise, flat, "
+               "image, dem, or existing for a terrain already in the scene). Constraints, sculpt, erosion and landforms are next. Then "
+               "come water (sea, rivers, lakes) and regions (terrainQuery, stored by name for 'region:<name>' references). Roads, "
+               "stamps and volume follow, then biomes, materials, and ground cover. Keys other extensions add (seams, with Seamwork) "
+               "come before check and export. Each step is that command's flags, listed in lila://schema/terrain-spec. Returns ok "
+               "when every step ran and terrainCheck passed. It also returns the terrain, the check, the exports and the final stats with the revision. "
+               "Each step has its command, result (big lists counted), warnings, error and time. A failed step stops the build unless "
+               "stopOnError=False.\n\n"
+               "With a terrain and no spec it returns a spec that rebuilds it. That is the spec it was built from if the terrain is "
+               "unchanged since. Otherwise it is its node group, inputs and placement (from: graph). list=True lists the presets. "
                "build=False returns the preset or spec without building.",
         .positionalDoc = "[terrain mesh or its modifier, to read back]",
         .flags = {{"spec", "s", T::Any, nullptr, "The spec, a dict (see lila://schema/terrain-spec)."},

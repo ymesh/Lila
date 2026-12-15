@@ -100,7 +100,7 @@ void shadeCS(uint3 id: SV_DispatchThreadID)
             writeOut(i, float4(0.0), false);
             break;
         }
-        CornerFloats c = ((CornerFloats*)pc.extra)[h.high];
+        CornerFloats c = ((CornerFloats*)uint64_t(pc.extra))[h.high];
         float k = 0.0;
         if (c.present != 0)
         {
@@ -125,7 +125,7 @@ void shadeCS(uint3 id: SV_DispatchThreadID)
     }
     case kMapVertexColor:
     {
-        CornerColors c = hit ? ((CornerColors*)pc.extra)[h.high] : CornerColors();
+        CornerColors c = hit ? ((CornerColors*)uint64_t(pc.extra))[h.high] : CornerColors();
         if (!hit || c.present == 0)
         {
             writeOut(i, float4(0.0), false);
@@ -142,7 +142,7 @@ void shadeCS(uint3 id: SV_DispatchThreadID)
             writeOut(i, float4(0.0), false);
             break;
         }
-        CornerColors c = ((CornerColors*)pc.extra)[h.high];
+        CornerColors c = ((CornerColors*)uint64_t(pc.extra))[h.high];
         if (c.present == 0)
         {
             writeOut(i, float4(1.0), true);
@@ -166,7 +166,7 @@ void shadeCS(uint3 id: SV_DispatchThreadID)
         }
         HighInfo hi = pc.highs[h.high];
         uint slot = min(h.triangle < hi.triangles ? hi.materials[h.triangle] : 0u, hi.materialCount);
-        MaterialSlot m = ((MaterialSlot*)pc.extra)[hi.materialBase + slot];
+        MaterialSlot m = ((MaterialSlot*)uint64_t(pc.extra))[hi.materialBase + slot];
         bool mapped = m.texture.width != 0;
         float4 t = mapped ? sampleTexture(m.texture, hitUv(h.high, h)) : float4(1.0);
         float4 v = float4(1.0);

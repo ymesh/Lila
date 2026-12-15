@@ -147,7 +147,7 @@ NodeId setRotationKey(Graph& g, const PlugRef& rotate, double time, const glm::d
             throw std::invalid_argument(g.plugName(whole) + " is driven by a connection");
         for (int c = 0; c < 3; ++c)
             if (g.source({whole.node, whole.attr, c}))
-                throw std::invalid_argument(g.plugName({whole.node, whole.attr, c}) + " has Euler curves; convertRotationCurves first");
+                throw std::invalid_argument(g.plugName({whole.node, whole.attr, c}) + " has Euler curves. Run convertRotationCurves first");
         curve = g.createNode(*types::find("animCurveRQ"), curveName(g, rotate.node, "rotate"), kNoNode, false)->id();
         auto mode = RotationInterpolation(n->as<int64_t>(Transform::kRotationInterpolation));
         rc.interp = mode == RotationInterpolation::Slerp ? RotInterp::Slerp : RotInterp::Smooth;

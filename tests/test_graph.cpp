@@ -83,6 +83,47 @@ TEST_CASE("undoing a connection puts back the value the plug had before it")
     CHECK(vec(run("getAttr", {{"args", {"dst.translate"}}})) == glm::dvec3(4, 5, 6));
 }
 
+TEST_CASE("a channel keeps the value it was driven to when its driver goes, read or not")
+{
+    for (const char* how : {"disconnect", "delete"})
+    {
+        CAPTURE(how);
+        run("newScene");
+        run("spaceLocator", {{"name", "src"}});
+        run("spaceLocator", {{"name", "dst"}});
+        run("setAttr", {{"args", {"src.ty", 7}}});
+        run("connectAttr", {{"args", {"src.ty", "dst.rz"}}});
+        if (std::string(how) == "disconnect")
+            run("disconnectAttr", {{"args", {"src.ty", "dst.rz"}}});
+        else
+            run("delete", {{"args", {"src"}}});
+        CHECK(run("getAttr", {{"args", {"dst.rz"}}}).get<double>() == doctest::Approx(7.0));
+        run("undo");
+        run("setAttr", {{"args", {"src.ty", 3}}});
+        CHECK(run("getAttr", {{"args", {"dst.rz"}}}).get<double>() == doctest::Approx(3.0));
+    }
+}
+
+TEST_CASE("parenting a driver under what it drives keeps both evaluating")
+{
+    run("newScene");
+    run("joint", {{"name", "j"}});
+    run("select", {{"clear", true}});
+    run("spaceLocator", {{"name", "drv"}});
+    run("connectAttr", {{"args", {"drv.sx", "j.rotateOrder"}}});
+    run("setAttr", {{"args", {"drv.scale", json::array({1, 4, 3})}}});
+    run("parent", {{"args", {"drv", "j"}}});
+    run("setAttr", {{"args", {"j.ty", 2.5}}});
+    CHECK(run("getAttr", {{"args", {"j.rotateOrder"}}}).get<int>() == 1);
+    CHECK(run("getAttr", {{"args", {"j.matrix"}}})[13].get<double>() == doctest::Approx(2.5));
+    run("setAttr", {{"args", {"drv.sx", 2}}});
+    CHECK(run("getAttr", {{"args", {"j.rotateOrder"}}}).get<int>() == 2);
+    run("undo");
+    run("undo");
+    run("setAttr", {{"args", {"j.ty", 1.0}}});
+    CHECK(run("getAttr", {{"args", {"j.matrix"}}})[13].get<double>() == doctest::Approx(1.0));
+}
+
 TEST_CASE("pivots don't move the object")
 {
     run("newScene");
@@ -626,4 +667,18 @@ TEST_CASE("cached playback never keeps a placeholder result")
     CHECK(late.as<double>(0) == doctest::Approx(3.0));
     CHECK(x() == doctest::Approx(3.0));
     run("cachedPlayback", {{"state", false}});
+}
+
+TEST_CASE("a transient node takes everything under it out of the save")
+{
+    run("newScene");
+    run("group", {{"name", "temp"}, {"empty", true}});
+    run("spaceLocator", {{"name", "kid"}});
+    run("parent", {{"args", {"kid", "temp"}}});
+    Graph& g = Graph::current();
+    const NodeId temp = g.findAll("temp").front(), kid = g.findAll("kid").front();
+    CHECK_FALSE(g.unsaved(kid));
+    g.node(temp)->setTransient(true);
+    CHECK(g.unsaved(temp));
+    CHECK(g.unsaved(kid));
 }

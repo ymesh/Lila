@@ -47,7 +47,7 @@ ColorWheel::ColorWheel(const QString& title, double reach, QWidget* parent) : QW
 {
     setMinimumSize(72, 92);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setToolTip(title + ": drag the puck toward a colour; double-click to reset.");
+    setToolTip(title + ": drag the puck toward a colour. Double-click to reset.");
 }
 
 glm::dvec3 ColorWheel::chroma(const glm::dvec3& c)
@@ -181,6 +181,13 @@ void CurveEditor::setPoints(std::vector<glm::vec2> points, bool periodic, float 
     update();
 }
 
+void CurveEditor::setHistogram(std::vector<float> bins, const QColor& color)
+{
+    mBins = std::move(bins);
+    mBinColor = color;
+    update();
+}
+
 QRectF CurveEditor::plot() const
 {
     return QRectF(6, 6, width() - 12, height() - 12);
@@ -235,6 +242,18 @@ void CurveEditor::paintEvent(QPaintEvent*)
             g.setColorAt(h, c);
         }
         p.fillRect(QRectF(r.left(), r.bottom() - 6, r.width(), 6), g);
+    }
+    if (!mBins.empty())
+    {
+        const float peak = std::max(1.0f, *std::max_element(mBins.begin(), mBins.end()));
+        QColor fill = mBinColor.isValid() ? mBinColor : themeColor("dimText");
+        fill.setAlphaF(0.3f);
+        const double w = r.width() / double(mBins.size());
+        for (size_t i = 0; i < mBins.size(); ++i)
+        {
+            const double h = std::sqrt(double(mBins[i]) / peak) * r.height();
+            p.fillRect(QRectF(r.left() + w * double(i), r.bottom() - h, w + 0.5, h), fill);
+        }
     }
     p.setPen(QPen(themeColor("border"), 1.0));
     for (int i = 1; i < 4; ++i)

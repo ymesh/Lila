@@ -9,6 +9,7 @@
 #include "scene/TransformOps.h"
 #include "ui/Actions.h"
 #include "ui/DockSidebar.h"
+#include "ui/MenuColumns.h"
 #include "ui/Icons.h"
 #include "ui/OptionBox.h"
 #include "ui/Panels.h"
@@ -91,10 +92,10 @@ bool inTearOffRow(QMenu* menu, QPoint pos)
 {
     if (!menu->isTearOffEnabled() || !menu->rect().contains(pos))
         return false;
-    for (QAction* a : menu->actions())
-        if (a->isVisible())
-            return pos.y() < menu->actionGeometry(a).top();
-    return false;
+    // Measured from the style, not the first row: a scrolled menu keeps the tear-off row at its top while its rows move.
+    const QStyle* s = menu->style();
+    const int top = s->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, menu) + s->pixelMetric(QStyle::PM_MenuVMargin, nullptr, menu);
+    return pos.y() < top + s->pixelMetric(QStyle::PM_MenuTearoffHeight, nullptr, menu);
 }
 
 /** The titled separator under the click, whose section tears off on its own. */
@@ -358,10 +359,31 @@ QString dockNameFor(QMenu* menu, const QString& section)
     return QString::fromStdString(dockName(path));
 }
 
-/** The top-left that puts a window of this size at `pos`, kept on the screen under it. */
-QPoint onScreen(QPoint pos, QSize size)
+/** The screen under `pos`, or the nearest one when `pos` is past every screen's edge. */
+QScreen* nearestScreen(QPoint pos)
 {
     if (QScreen* screen = QGuiApplication::screenAt(pos))
+        return screen;
+    QScreen* best = nullptr;
+    int bestDistance = 0;
+    for (QScreen* s : QGuiApplication::screens())
+    {
+        const QRect g = s->geometry();
+        const QPoint inside(std::clamp(pos.x(), g.left(), g.right()), std::clamp(pos.y(), g.top(), g.bottom()));
+        const int distance = (inside - pos).manhattanLength();
+        if (!best || distance < bestDistance)
+        {
+            best = s;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
+/** The top-left that puts a window of this size at `pos`, kept on the screen nearest it. */
+QPoint onScreen(QPoint pos, QSize size)
+{
+    if (QScreen* screen = nearestScreen(pos))
     {
         QRect avail = screen->availableGeometry();
         pos.setX(std::clamp(pos.x(), avail.left(), std::max(avail.left(), avail.right() - size.width())));
@@ -479,15 +501,19 @@ QDockWidget* makeDock(QMainWindow* window, QMenu* menu, const QString& name, con
     return dock;
 }
 
-/** Big enough for every row, up to a cap past which the panel scrolls. */
+/** Big enough for every row: past a height cap the rows go into more columns, as the menu does. */
 QSize fittedSize(TearOffPanel* panel)
 {
-    QSize body = panel->preferredSize();
-    int height = body.height() + 28;
-    // A clamped height brings in the vertical scroll bar, which would otherwise cover the option box column.
-    if (height > 640)
-        body.rwidth() += panel->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, panel);
-    return QSize(std::clamp(body.width(), 160, 360), std::clamp(height, 80, 640));
+    constexpr int kTitle = 28, kMaxHeight = 640;
+    const QRect screen = panel->screen() ? panel->screen()->availableGeometry() : QRect(0, 0, 1920, 1080);
+    QSize body = panel->sizeFor(std::min(kMaxHeight, screen.height()) - kTitle);
+    // Columns wider than the screen: one column that scrolls, with room for the scroll bar.
+    if (body.width() > screen.width())
+    {
+        body = panel->preferredSize();
+        body.rwidth() = std::min(body.width() + panel->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, panel), 360);
+    }
+    return QSize(std::max(160, body.width()), std::clamp(body.height() + kTitle, 80, kMaxHeight));
 }
 
 constexpr QSize kMaxFloating(400, 700);
@@ -565,9 +591,10 @@ QDockWidget* tearOff(QMenu* menu, std::optional<QPoint> at, const QString& secti
             revealDock(existing);
             // A floating size the panel never asked for (another window's placement, a layout saved elsewhere) is refitted.
             auto* panel = qobject_cast<TearOffPanel*>(existing->widget());
-            if (panel && existing->isFloating() && (existing->width() > kMaxFloating.width() || existing->height() > kMaxFloating.height()))
+            const QSize size = panel ? fittedSize(panel) : QSize();
+            if (panel && existing->isFloating() &&
+                (existing->width() > std::max(kMaxFloating.width(), size.width()) || existing->height() > std::max(kMaxFloating.height(), size.height())))
             {
-                const QSize size = fittedSize(panel);
                 existing->setGeometry(QRect(onScreen(at.value_or(QCursor::pos()) - kCursorInDock, size), size));
             }
             return existing;
@@ -695,20 +722,25 @@ void registerDropHandler()
 
 // ------------------------------------------------------------------- TearOffPanel
 
+namespace
+{
+constexpr int kColumnGap = 8;
+}
+
 TearOffPanel::TearOffPanel(QMenu* menu, const QString& section, QWidget* parent) : QWidget(parent), mMenu(menu), mSection(section)
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    auto* scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    mBody = new QWidget(scroll);
-    mRows = new QVBoxLayout(mBody);
-    mRows->setContentsMargins(2, 2, 2, 2);
-    mRows->setSpacing(0);
-    scroll->setWidget(mBody);
-    root->addWidget(scroll);
+    mScroll = new QScrollArea(this);
+    mScroll->setWidgetResizable(true);
+    mScroll->setFrameShape(QFrame::NoFrame);
+    mScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    mBody = new QWidget(mScroll);
+    mColumns = new QHBoxLayout(mBody);
+    mColumns->setContentsMargins(2, 2, 2, 2);
+    mColumns->setSpacing(kColumnGap);
+    mScroll->setWidget(mBody);
+    root->addWidget(mScroll);
     setStyleSheet("QPushButton#tearOffRow { text-align: left; padding: 3px 6px; border: none; background: transparent; }"
                   "QPushButton#tearOffRow:hover { background: #3c3c3c; }"
                   "QPushButton#tearOffRow:pressed { background: #505050; }"
@@ -730,7 +762,135 @@ QMenu* TearOffPanel::menu() const
 
 QSize TearOffPanel::preferredSize() const
 {
-    return mBody->sizeHint() + QSize(8, 4);
+    return sizeFor(QWIDGETSIZE_MAX);
+}
+
+std::vector<std::vector<int>> TearOffPanel::rowGroups() const
+{
+    std::vector<std::vector<int>> groups;
+    for (size_t i = 0; i < mItems.size(); ++i)
+    {
+        if (groups.empty() || mStartsGroup[i])
+            groups.emplace_back();
+        groups.back().push_back(mItems[i]->isHidden() ? 0 : mItems[i]->sizeHint().height());
+    }
+    return groups;
+}
+
+namespace
+{
+int columnWidth(const std::vector<QWidget*>& items)
+{
+    int w = 0;
+    for (QWidget* item : items)
+        if (!item->isHidden())
+            w = std::max(w, item->sizeHint().width());
+    return w;
+}
+
+/** The tallest column when the items are split at breaks. */
+int tallest(const std::vector<std::vector<int>>& groups, const std::vector<int>& breaks)
+{
+    int best = 0, used = 0, index = 0;
+    size_t next = 0;
+    for (const std::vector<int>& g : groups)
+        for (int h : g)
+        {
+            if (next < breaks.size() && breaks[next] == index)
+            {
+                best = std::max(best, used);
+                used = 0;
+                ++next;
+            }
+            used += h;
+            ++index;
+        }
+    return std::max(best, used);
+}
+} // namespace
+
+QSize TearOffPanel::sizeFor(int maxHeight) const
+{
+    const QMargins m = mColumns->contentsMargins();
+    const std::vector<std::vector<int>> groups = rowGroups();
+    const std::vector<int> breaks = menuColumns::pack(groups, std::max(1, maxHeight - m.top() - m.bottom() - 4));
+    const int columns = int(breaks.size()) + 1;
+    const int width = columns * columnWidth(mItems) + (columns - 1) * kColumnGap + m.left() + m.right();
+    return QSize(width, tallest(groups, breaks) + m.top() + m.bottom()) + QSize(8, 4);
+}
+
+int TearOffPanel::columnCount() const
+{
+    return mColumns->count() - 1;
+}
+
+void TearOffPanel::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    reflow();
+}
+
+void TearOffPanel::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    reflow();
+}
+
+void TearOffPanel::reflow()
+{
+    const QMargins m = mColumns->contentsMargins();
+    // Without scroll bars: the one column layout shows one, which mustn't count against the columns.
+    const QSize view = mScroll->maximumViewportSize();
+    const std::vector<std::vector<int>> groups = rowGroups();
+    std::vector<int> breaks;
+    if (isVisible() && view.height() > 0)
+    {
+        int limit = std::max(1, view.height() - m.top() - m.bottom());
+        breaks = menuColumns::pack(groups, limit);
+        // As many columns as the width holds; past that the columns grow taller and the panel scrolls.
+        const int fit = std::max(1, (view.width() - m.left() - m.right() + kColumnGap) / std::max(1, columnWidth(mItems) + kColumnGap));
+        if (int(breaks.size()) + 1 > fit)
+        {
+            int hi = tallest(groups, {}), lo = limit;
+            while (lo < hi)
+            {
+                const int mid = (lo + hi) / 2;
+                if (int(menuColumns::pack(groups, mid).size()) + 1 <= fit)
+                    hi = mid;
+                else
+                    lo = mid + 1;
+            }
+            breaks = menuColumns::pack(groups, lo);
+        }
+    }
+    if (breaks == mBreaks)
+        return;
+    mBreaks = breaks;
+    while (QLayoutItem* item = mColumns->takeAt(0))
+    {
+        if (QLayout* column = item->layout())
+            while (QLayoutItem* row = column->takeAt(0))
+                delete row;
+        delete item;
+    }
+    auto* column = new QVBoxLayout;
+    column->setSpacing(0);
+    size_t next = 0;
+    for (size_t i = 0; i < mItems.size(); ++i)
+    {
+        if (next < breaks.size() && size_t(breaks[next]) == i)
+        {
+            column->addStretch(1);
+            mColumns->addLayout(column, 1);
+            column = new QVBoxLayout;
+            column->setSpacing(0);
+            ++next;
+        }
+        column->addWidget(mItems[i]);
+    }
+    column->addStretch(1);
+    mColumns->addLayout(column, 1);
+    mColumns->addStretch(0);
 }
 
 void TearOffPanel::refresh()
@@ -791,6 +951,8 @@ void TearOffPanel::rebuild()
     if (mMenu)
         for (QAction* a : mMenu->actions())
         {
+            if (menuColumns::isSpacer(a))
+                continue;
             bool titled = a->isSeparator() && !a->text().isEmpty();
             if (!mSection.isEmpty() && titled)
             {
@@ -800,23 +962,23 @@ void TearOffPanel::rebuild()
             if (in)
                 now.push_back(a);
         }
-    if (now == mShown && mRows->count() > 0)
+    if (now == mShown && !mItems.empty())
         return;
     mShown = now;
     // deleteLater: a rebuild can follow a click on one of these rows.
-    while (QLayoutItem* item = mRows->takeAt(0))
+    for (QWidget* w : mItems)
     {
-        if (QWidget* w = item->widget())
-        {
-            w->hide();
-            w->deleteLater();
-        }
-        delete item;
+        w->hide();
+        w->deleteLater();
     }
+    mItems.clear();
+    mStartsGroup.clear();
+    mBreaks = {-1};
     if (!mMenu)
     {
-        mRows->addWidget(new QLabel("This menu no longer exists.", mBody));
-        mRows->addStretch(1);
+        mItems.push_back(new QLabel("This menu no longer exists.", mBody));
+        mStartsGroup.push_back(false);
+        reflow();
         return;
     }
 
@@ -841,7 +1003,9 @@ void TearOffPanel::rebuild()
             h->addWidget(line, 1, Qt::AlignVCenter);
             sep->setVisible(a->isVisible());
             connect(a, &QAction::changed, sep, [sep, a] { sep->setVisible(a->isVisible()); });
-            mRows->addWidget(sep);
+            connect(a, &QAction::changed, this, &TearOffPanel::scheduleReflow);
+            mItems.push_back(sep);
+            mStartsGroup.push_back(true);
             continue;
         }
         QPointer<QMenu> sub = a->menu();
@@ -898,6 +1062,7 @@ void TearOffPanel::rebuild()
         };
         sync();
         connect(a, &QAction::changed, button, sync);
+        connect(a, &QAction::changed, this, &TearOffPanel::scheduleReflow);
         QPointer<QAction> action = a;
         connect(button, &QPushButton::clicked, this, [this, action, sub, button, id] {
             if (sub)
@@ -921,8 +1086,20 @@ void TearOffPanel::rebuild()
             // Running it may change what the menu shows, such as check states.
             QTimer::singleShot(0, this, &TearOffPanel::refresh);
         });
-        mRows->addWidget(row);
+        mItems.push_back(row);
+        mStartsGroup.push_back(false);
     }
-    mRows->addStretch(1);
+    reflow();
+}
+
+void TearOffPanel::scheduleReflow()
+{
+    if (mReflowQueued)
+        return;
+    mReflowQueued = true;
+    QTimer::singleShot(0, this, [this] {
+        mReflowQueued = false;
+        reflow();
+    });
 }
 } // namespace lila::ui::tearoff

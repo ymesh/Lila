@@ -289,15 +289,15 @@ void registerCommands(ext::Context& ctx)
 {
     ctx.registerCommand({
         .name = "seamFind",
-        .doc = "Find where objects meet the ground and each other, live: a seam node with contact curves, points along them, distance "
+        .doc = "Find where objects meet the ground and each other, live. Makes a seam node with contact curves, points along them, distance "
                "fields on the meshes and a contact mask on the terrain.\n\n"
-               "Exact joins come from where surfaces cross; near contacts (a wall standing on the ground) from surfaces within gap of "
-               "each other; creases (rock stacks, wall corners) from short-range occlusion when crease is on. Each curve point carries "
-               "both objects, both normals, the wedge angle, penetration depth, gap, how much it faces up, sky exposure and the "
-               "ground layer. Objects tagged ignoreSeams (seamTag) are left out; pieces sharing a seamGroup never join each other. "
+               "Exact joins come from where surfaces cross. Near contacts (a wall standing on the ground) come from surfaces within gap "
+               "of each other, and creases (rock stacks, wall corners) from short-range occlusion when crease is on. Each curve point has both "
+               "objects and normals, the wedge angle and the penetration depth. It also has the gap, how much it faces up, sky exposure "
+               "and the ground layer. Objects tagged ignoreSeams (seamTag) are left out, and pieces sharing a seamGroup never join each other. "
                "Returns the nodes made and stats: curve count, total length (cm) and per-object pairs.",
         .positionalDoc = "meshes (default the selection, or every visible mesh when nothing is selected)",
-        .flags = {nodeFlag({"terrain", "t", T::String, nullptr, "Terrain mesh; default the first terrain in the scene."}, "mesh"),
+        .flags = {nodeFlag({"terrain", "t", T::String, nullptr, "Terrain mesh. Defaults to the first terrain in the scene."}, "mesh"),
                   nodeFlag({"ground", "gr", T::List, nullptr, "Meshes that act as ground (floors, slabs), besides the terrain."}, "mesh"),
                   {"findGround", "fg", T::Bool, true, "Joins with the ground."},
                   {"findMesh", "fm", T::Bool, true, "Joins between objects."},
@@ -409,7 +409,7 @@ void registerCommands(ext::Context& ctx)
                         continue;
                     if (instancing::members(g, id).size() > 1)
                     {
-                        skipped.push_back({{"node", n->path()}, {"reason", "instances share one stack; make it unique for its own field"}});
+                        skipped.push_back({{"node", n->path()}, {"reason", "instances share one stack. Make it unique for its own field"}});
                         continue;
                     }
                     bool has = false;
@@ -455,8 +455,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "seamInfo",
-        .doc = "What a seam node found: stats, and each curve's kind, objects, length and value ranges (angle, depth, gap, mean "
-               "exposure). points=True adds every curve point's values.",
+        .doc = "Returns what a seam node found. You get its stats, and the kind, objects and length of each curve. "
+               "Curves also have value ranges (angle, depth, gap, mean exposure). points=True adds every curve point's values.",
         .positionalDoc = "seam node (or its curves or points object)",
         .flags = {{"points", "p", T::Bool, false, "Include each point's values."},
                   {"curve", "c", T::Int, nullptr, "Only this curve index."}},
@@ -569,7 +569,7 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "seamUpdate",
         .doc = "Write every seam node's fields into its meshes and its contact mask into the terrain now. The app does this by itself "
-               "as things move; scripts and batch runs call it after moving objects.",
+               "as things move. Scripts and batch runs call it after moving objects.",
         .positionalDoc = "seam nodes (default every one)",
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

@@ -29,6 +29,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "scene/Anim.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
@@ -624,6 +625,8 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
         for (int r : highlightedRows())
         {
             const Row& row = mRows[size_t(r)];
+            if (!isChannel(row))
+                continue;
             plugs.push_back({row.node ? row.node : mNode, row.attrIndex, row.component, row.element});
         }
         attrView::setHighlightedChannels(plugs);
@@ -649,6 +652,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
                                             mTable));
 
     mListener = Graph::current().addListener([this](scene::Change, scene::NodeId) { scheduleRefresh(); });
+    mCompListener = scene::components::addListener([this] { scheduleRefresh(); });
     onTimeChanged(this, [this] { scheduleRefresh(); });
     // Highlighted channels take every middle drag in the viewport, so picking a transform tool (even the current one) drops them.
     mToolListener = tools::addListener([this, tool = tools::current(), resets = tools::handleResets()]() mutable {
@@ -663,7 +667,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
     mTable->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mTable, &QTableWidget::customContextMenuRequested, this, [this](QPoint pos) {
         QModelIndex idx = mTable->indexAt(pos);
-        if (!idx.isValid() || idx.column() != 0 || idx.row() >= int(mRows.size()) || mRows[idx.row()].header)
+        if (!idx.isValid() || idx.column() != 0 || idx.row() >= int(mRows.size()) || !isChannel(mRows[idx.row()]))
             return;
         if (!mTable->item(idx.row(), 0)->isSelected())
             mTable->selectRow(idx.row());
@@ -671,7 +675,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
         Graph& g = Graph::current();
         for (QTableWidgetItem* item : mTable->selectedItems())
         {
-            if (item->column() != 0 || item->row() >= int(mRows.size()) || mRows[item->row()].header)
+            if (item->column() != 0 || item->row() >= int(mRows.size()) || !isChannel(mRows[item->row()]))
                 continue;
             const Row& row = mRows[item->row()];
             for (const std::string& name : row.node ? std::vector<std::string>{g.node(row.node)->path()} : allTargets())
@@ -915,6 +919,7 @@ ChannelBox::~ChannelBox()
         gSliderBox = nullptr;
     std::erase(gBoxes, this);
     Graph::current().removeListener(mListener);
+    scene::components::removeListener(mCompListener);
     tools::removeListener(mToolListener);
 }
 
@@ -1060,7 +1065,7 @@ static QString cbStateText(uint32_t state, scene::NodeId source)
     QStringList parts;
     if (state & CB::kKeyed)
         parts << ((state & CB::kBreakdown) ? "Breakdown at this frame" : (state & CB::kKeyNow) ? "Key at this frame" : "Keyed") +
-                     QString(" (%1); click for the Graph Editor").arg(from);
+                     QString(" (%1). Click for the Graph Editor").arg(from);
     if (state & CB::kMuted)
         parts << "Muted";
     if (state & CB::kDrivenKey)
@@ -1133,6 +1138,12 @@ bool ChannelBox::passesFilter(const Row& row, scene::NodeId lead) const
 {
     if (row.header)
         return true;
+    if (row.point >= 0)
+    {
+        const QString q = mFilter ? mFilter->text().trimmed() : QString();
+        return std::all_of(mChips.begin(), mChips.end(), [](const auto& c) { return c.second == 0; }) &&
+               (q.isEmpty() || QString::fromStdString(row.label).contains(q, Qt::CaseInsensitive));
+    }
     Graph& g = Graph::current();
     const scene::NodeId owner = row.node ? row.node : lead;
     const scene::Node* n = g.node(owner);
@@ -1386,6 +1397,12 @@ void ChannelBox::showSettings(QWidget* anchor)
     editAll->setToolTip("Off: edits go to the lead object only, Alt edits all");
     connect(editAll, &QCheckBox::toggled, pop, [](bool on) { attrView::setChannelBoxEditsAll(on); });
     f->addRow(QString(), editAll);
+    auto* comps = new QCheckBox("Component centre", pop);
+    comps->setObjectName("cbComponents");
+    comps->setChecked(attrView::channelBoxComponents());
+    comps->setToolTip("With components selected, list their world centre above the object's channels. Typing or dragging it moves them.");
+    connect(comps, &QCheckBox::toggled, pop, [](bool on) { attrView::setChannelBoxComponents(on); });
+    f->addRow(QString(), comps);
     auto* hint = new QCheckBox("Hint after lead-only edits", pop);
     hint->setObjectName("cbHintPref");
     hint->setChecked(attrView::hintEnabled());
@@ -1451,6 +1468,9 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
     scene::Node* n = g.node(lead);
     if (!n)
         return rows;
+    rows = componentRows();
+    if (!rows.empty())
+        rows.push_back({n->name(), -1, -1, scene::PlugType::Float, lead, true});
     addChannels(n, scene::kNoNode);
     if (!n->type().isA("mesh"))
         return rows;
@@ -1475,6 +1495,59 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
                                 g.node(t)->as<std::string>(scene::morphs::kMorphName)});
     }
     return rows;
+}
+
+std::vector<ChannelBox::Row> ChannelBox::componentRows() const
+{
+    namespace components = scene::components;
+    const scene::ComponentMode kind = components::mode();
+    if (!attrView::channelBoxComponents() || kind == scene::ComponentMode::Object)
+        return {};
+    size_t count = 0;
+    for (const auto& [node, ids] : components::selected(kind))
+        count += ids.size();
+    if (count == 0)
+        return {};
+    static const char* const kKinds[][2] = {{"", ""}, {"Vertex", "Vertices"}, {"Edge", "Edges"}, {"Face", "Faces"}};
+    const char* noun = kKinds[int(kind)][count == 1 ? 0 : 1];
+    std::vector<Row> rows;
+    Row head;
+    head.attr = count == 1 ? noun : std::to_string(count) + " " + noun;
+    head.header = true;
+    head.point = 3;
+    rows.push_back(head);
+    const std::string what = kind == scene::ComponentMode::Vertex && count == 1 ? "Position " : "Centre ";
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        Row row;
+        row.point = axis;
+        row.label = what + "XYZ"[axis];
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+void ChannelBox::applyPoint(int axis, const QString& text)
+{
+    const glm::dvec3 center = scene::selectionCenter();
+    const std::optional<double> v = evalExpression(text, center[axis]);
+    if (!v)
+    {
+        log::warn("channel box: can't read '{}'", text.toStdString());
+        return;
+    }
+    glm::dvec3 by(0.0);
+    by[axis] = *v - center[axis];
+    if (by[axis] == 0.0)
+        return;
+    try
+    {
+        ops::execute("moveComponents", {{"by", {by.x, by.y, by.z}}}, CallSource::UI);
+    }
+    catch (const std::exception& e)
+    {
+        log::error("{}", e.what());
+    }
 }
 
 void ChannelBox::refresh()
@@ -1520,7 +1593,7 @@ void ChannelBox::refresh()
     bool sameLayout = rows.size() == mRows.size() &&
                       std::equal(rows.begin(), rows.end(), mRows.begin(), [](const Row& a, const Row& b) {
                           return a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
-                                 a.element == b.element;
+                                 a.element == b.element && a.point == b.point;
                       });
     // A scrub holds row indices, so it only ever sees values change.
     if (!sameLayout && mScrub)
@@ -1544,12 +1617,27 @@ void ChannelBox::refresh()
                 hf.setWeight(QFont::DemiBold);
                 head->setFont(hf);
                 head->setForeground(palette().color(QPalette::BrightText));
-                if (scene::Node* in = g.node(row.node))
+                if (row.point >= 0)
+                    head->setToolTip("The selected components. Their centre is in world space: type or drag a value to move them.");
+                else if (scene::Node* in = g.node(row.node))
                     head->setToolTip(QString::fromStdString(in->type().name + (in->type().doc.empty() ? "" : "\n" + in->type().doc)));
                 mTable->setItem(r, 0, head);
                 mTable->setItem(r, 1, new QTableWidgetItem());
                 mTable->item(r, 1)->setFlags(Qt::NoItemFlags);
                 mTable->setSpan(r, 0, 1, 2);
+                continue;
+            }
+            if (row.point >= 0)
+            {
+                auto* name = new QTableWidgetItem(QString::fromStdString(row.label));
+                name->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+                name->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                name->setToolTip(QString("World %1 of the selected components' centre, cm. Typing a value or dragging moves them.").arg("XYZ"[row.point]));
+                mTable->setItem(r, 0, name);
+                auto* value = new QTableWidgetItem();
+                value->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+                value->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                mTable->setItem(r, 1, value);
                 continue;
             }
             scene::Node* owner = g.node(row.node ? row.node : lead);
@@ -1574,11 +1662,19 @@ void ChannelBox::refresh()
         }
     }
 
+    std::optional<glm::dvec3> center;
     for (int r = 0; n && r < int(mRows.size()); ++r)
     {
         const Row& row = mRows[r];
         if (row.header)
             continue;
+        if (row.point >= 0)
+        {
+            if (!center)
+                center = scene::selectionCenter();
+            mTable->item(r, 1)->setText(attrView::formatNumber((*center)[row.point]));
+            continue;
+        }
         scene::NodeId owner = row.node ? row.node : lead;
         scene::PlugRef ref{owner, row.attrIndex, row.component, row.element};
         const scene::AttrDef& def = g.node(owner)->type().attrs[row.attrIndex];
@@ -1676,6 +1772,11 @@ void ChannelBox::toggleBool(int row)
 
 void ChannelBox::apply(const Row& row, const QString& text)
 {
+    if (row.point >= 0)
+    {
+        applyPoint(row.point, text);
+        return;
+    }
     Graph& g = Graph::current();
     std::vector<std::string> names = row.node ? std::vector<std::string>{g.node(row.node)->path()} : targets();
     for (const std::string& name : names)
@@ -1756,7 +1857,7 @@ bool ChannelBox::eventFilter(QObject* obj, QEvent* e)
         if (!d->mimeData()->hasFormat(kCbPlugMime))
             return false;
         const QModelIndex idx = mTable->indexAt(d->position().toPoint());
-        const bool ok = idx.isValid() && idx.row() < int(mRows.size()) && !mRows[idx.row()].header;
+        const bool ok = idx.isValid() && idx.row() < int(mRows.size()) && isChannel(mRows[idx.row()]);
         if (!ok)
         {
             d->ignore();
@@ -1778,7 +1879,7 @@ bool ChannelBox::eventFilter(QObject* obj, QEvent* e)
         {
             // A press on an already highlighted name can drag that channel onto another to connect it.
             const QModelIndex idx = mTable->indexAt(me->position().toPoint());
-            if (idx.isValid() && idx.column() == 0 && idx.row() < int(mRows.size()) && !mRows[idx.row()].header && mTable->item(idx.row(), 0)->isSelected() &&
+            if (idx.isValid() && idx.column() == 0 && idx.row() < int(mRows.size()) && isChannel(mRows[idx.row()]) && mTable->item(idx.row(), 0)->isSelected() &&
                 me->position().x() >= 16)
             {
                 mDragRow = idx.row();
@@ -1898,7 +1999,9 @@ void ChannelBox::beginScrub(QPoint pos)
         return;
     Graph& g = Graph::current();
     for (int r : s.rows)
-        for (const std::string& name : mRows[r].node ? std::vector<std::string>{g.node(mRows[r].node)->path()} : targets())
+        for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{}
+                                       : mRows[r].node     ? std::vector<std::string>{g.node(mRows[r].node)->path()}
+                                                           : targets())
         {
             try
             {
@@ -1978,7 +2081,28 @@ void ChannelBox::applyScrub()
         }
     }
     u.setEnabled(was);
+    movePoints(s, s.accum);
     refresh();
+}
+
+void ChannelBox::movePoints(Scrub& s, double offset)
+{
+    glm::dvec3 by(0.0);
+    for (int r : s.rows)
+        if (int axis = mRows[size_t(r)].point; axis >= 0)
+            by[axis] = offset - s.pointMoved[axis];
+    if (by == glm::dvec3(0.0))
+        return;
+    try
+    {
+        // Undo stays on: the moves land in the drag's chunk, and a cancelled drag moves back inside it.
+        ops::execute("moveComponents", {{"by", {by.x, by.y, by.z}}}, CallSource::UI);
+        s.pointMoved += by;
+    }
+    catch (const std::exception& e)
+    {
+        log::error("{}", e.what());
+    }
 }
 
 void ChannelBox::endScrub(bool commit)
@@ -1992,9 +2116,18 @@ void ChannelBox::endScrub(bool commit)
     UndoStack& u = UndoStack::get();
     bool was = u.enabled();
     u.setEnabled(false);
+    // A plug the drag couldn't set (locked or connected meanwhile) can't be restored either; applyScrub skipped it too.
     for (auto& [plug, value] : s.saved)
-        g.setValue(plug, value);
+        try
+        {
+            g.setValue(plug, value);
+        }
+        catch (const std::exception&)
+        {
+        }
     u.setEnabled(was);
+    if (!commit)
+        movePoints(s, 0.0);
     if (commit)
     {
         // Lands in the chunk opened when the drag started, so the drag undoes as one step.
@@ -2034,7 +2167,7 @@ void ChannelBox::resetRows(const std::vector<int>& rows)
         UndoChunk chunk("Reset Channels");
         for (int r : rows)
         {
-            if (r < 0 || r >= int(mRows.size()) || mRows[r].header)
+            if (r < 0 || r >= int(mRows.size()) || !isChannel(mRows[r]))
                 continue;
             const Row& row = mRows[r];
             bool any = false;
@@ -2089,7 +2222,7 @@ void ChannelBox::copyValues()
         const Row& row = mRows[r];
         scene::NodeId owner = row.node ? row.node : mNode;
         scene::Node* n = g.node(owner);
-        if (!n)
+        if (!n || !isChannel(row))
             continue;
         scene::PlugValue v = g.value(scene::PlugRef{owner, row.attrIndex, -1, row.element});
         CopiedValue c{row.attr, row.node ? n->type().name : std::string(), json()};

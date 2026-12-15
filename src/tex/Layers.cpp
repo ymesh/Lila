@@ -6,10 +6,13 @@
 #include "gn/Group.h"
 #include "scene/Graph.h"
 #include "tex/Generators.h"
+#include "tex/GraphLayout.h"
 #include "tex/MaterialFromMaps.h"
 #include "tex/NodeDef.h"
 #include "tex/Plan.h"
 #include "tex/Ports.h"
+#include "tex/Sequence.h"
+#include "tex/States.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +30,8 @@ bool hasProjection(const json& projection)
 namespace
 {
 constexpr const char* kStackKey = "layerStack";
+/** In the stored stack: the layout::stamp of each graph as it was last arranged, by layer id, empty for the top graph. */
+constexpr const char* kLayoutKey = "layout";
 
 /** The world matrix a position frame (positionFrame) recorded for a low by node name; null when it has none. */
 const json* frameWorld(const json& frame, const std::string& mesh)
@@ -117,27 +122,30 @@ public:
     {
     }
 
-    StackCompile run(std::vector<Binding>* bindings)
+    /** Without arrange, node positions mean nothing: for graphs only compared. */
+    StackCompile run(std::vector<Binding>* bindings, bool arrange)
     {
         LILA_ZONE();
         mBindings = bindings;
+        mArrange = arrange;
         const GNode* prevOut = mPrev.firstOfType(kMaterialOutputType);
         mG.name = mPrev.name;
         mG.description = mPrev.description;
-        GNode out{prevOut ? prevOut->name : "Output", kMaterialOutputType, prevOut ? prevOut->position : glm::dvec2{0.0, 0.0}, json::object()};
+        GNode out{prevOut ? prevOut->name : "Output", kMaterialOutputType, {}, json::object()};
 
         Heads heads;
+        mLayout = json::object();
+        if (prevOut)
+            if (auto meta = prevOut->values.find(kStackKey); meta != prevOut->values.end() && meta->is_object())
+                mPrevLayout = meta->value(kLayoutKey, json::object());
         compileList(mStack.layers, heads, "/layers");
 
-        const double right = 260.0 * double(mColumn + 1);
-        if (!prevOut)
-            out.position = {right + 260.0, 0.0};
         for (const Channel& c : mSet.channels)
         {
             Src src = heads[c.name];
             if (c.name == "normal" && mSet.channel("height") && !heads["height"].empty() && mStack.heightNormal != 0.0)
             {
-                GNode hn = topNode("StackHeightNormal", "heightToNormal", {right, 600.0});
+                GNode hn = topNode("StackHeightNormal", "heightToNormal", {nextColumn(), lane(c.name)});
                 link(heads["height"], hn.name, "height");
                 hn.values["intensity"] = mStack.heightNormal;
                 // Only values off the node's defaults are written, so a graph without them still reads back as this stack.
@@ -148,7 +156,7 @@ public:
                 if (mSet.uvHeight != 100.0)
                     hn.values["sizeV"] = mSet.uvHeight;
                 bind({}, hn.name, "intensity", "/heightNormal");
-                GNode sn = topNode("StackNormal", "layerBlendNormal", {right + 130.0, 600.0});
+                GNode sn = topNode("StackNormal", "layerBlendNormal", {nextColumn(), lane(c.name)});
                 feed(sn, "below", src, c);
                 link({hn.name, "normal"}, sn.name, "above");
                 sn.values["mode"] = "rnm";
@@ -158,7 +166,7 @@ public:
                 mG.nodes.push_back(std::move(sn));
             }
             if (c.name == "normal" && mSet.normalFromHeight)
-                src = rebuildFromHeight(src, heads, right);
+                src = rebuildFromHeight(src, heads);
             if (src.empty())
             {
                 out.values[c.name] = baseValue(c);
@@ -167,8 +175,15 @@ public:
             else
                 link(src, out.name, c.name);
         }
+        const std::string outName = out.name;
+        out.position = {nextColumn(), 0.0};
         out.values[kStackKey] = mStored;
         mG.nodes.insert(mG.nodes.begin(), std::move(out));
+        if (mArrange)
+        {
+            settle(mG, &mPrev, {}, outName);
+            mG.node(outName)->values[kStackKey][kLayoutKey] = std::move(mLayout);
+        }
         return {std::move(mG), std::move(mWarnings)};
     }
 
@@ -185,7 +200,38 @@ private:
     std::set<std::string> mWarnedLows;
     std::vector<Binding>* mBindings = nullptr;
     std::map<std::string, Heads> mAnchors;
+    bool mArrange = true;
+    json mLayout, mPrevLayout;
     int mColumn = 0;
+    double mLanePitch = 0.0;
+
+    /**
+     * The top graph reads left to right, one stage per column. Each channel's blends run along its own lane, with the
+     * layers and their masks above the lanes.
+     */
+    double nextColumn() { return layout::kColumn * double(mColumn++); }
+
+    double lane(const std::string& channel)
+    {
+        if (mLanePitch == 0.0)
+            for (const char* type : {"layerBlend", "layerBlendNormal", "layerMaskBlend", "heightToNormal", "heightNormalRebuild"})
+                mLanePitch = std::max(mLanePitch, layout::height(mG, GNode{"", type}) + layout::kRowGap);
+        const auto at = std::ranges::find(mSet.channels, channel, &Channel::name);
+        return mLanePitch * double(at - mSet.channels.begin());
+    }
+
+    static double aboveLanes(double height) { return -height - layout::kRowGap; }
+    double aboveLanes(const char* type) const { return aboveLanes(layout::height(mG, GNode{"", type})); }
+
+    /** Puts back the positions a graph had before this compile if someone moved its nodes, and records its arrangement. */
+    void settle(Graph& g, const Graph* previous, const std::string& key, const std::string& anchor)
+    {
+        const bool moved = previous && mPrevLayout.contains(key) && mPrevLayout[key] != json(layout::stamp(*previous));
+        if (moved)
+            layout::keep(g, layout::positionsOf(*previous), anchor);
+        // The old stamp stays on a moved graph, so the next compile still sees that it was moved.
+        mLayout[key] = moved ? mPrevLayout[key] : json(layout::stamp(g));
+    }
 
     void bind(const std::string& subgroup, const std::string& node, const std::string& key, const std::string& pointer)
     {
@@ -199,10 +245,8 @@ private:
         return it != mStack.base.end() ? *it : channelDefault(c.name, c.type);
     }
 
-    GNode topNode(const std::string& name, const std::string& type, glm::dvec2 pos)
+    static GNode topNode(const std::string& name, const std::string& type, glm::dvec2 pos)
     {
-        if (const GNode* p = mPrev.node(name))
-            pos = p->position;
         return {name, type, pos, json::object()};
     }
 
@@ -212,12 +256,12 @@ private:
      * The normal as a Normals From Height material shows it: rebuilt from the height an engine derives from (the height
      * channel, or the baked height for heightSource mesh), so the viewport matches the export. Unchanged without a height.
      */
-    Src rebuildFromHeight(const Src& normal, Heads& heads, double right)
+    Src rebuildFromHeight(const Src& normal, Heads& heads)
     {
         Src height;
         if (mSet.heightSource == "mesh")
         {
-            GNode mh = topNode("StackRebuildHeight", "meshHeight", {right + 130.0, 760.0});
+            GNode mh = topNode("StackRebuildHeight", "meshHeight", {nextColumn(), lane("normal")});
             height = {mh.name, "out"};
             mG.nodes.push_back(std::move(mh));
         }
@@ -225,7 +269,7 @@ private:
             height = heads["height"];
         if (height.empty())
             return normal;
-        GNode rb = topNode("StackRebuildNormal", "heightNormalRebuild", {right + 260.0, 600.0});
+        GNode rb = topNode("StackRebuildNormal", "heightNormalRebuild", {nextColumn(), lane("normal")});
         if (!normal.empty())
             link(normal, rb.name, "normal");
         link(height, rb.name, "height");
@@ -274,21 +318,37 @@ private:
         return out;
     }
 
+    /** A state layer's mask scaled by the state's weight, driven by the set's state attribute; other layers' mask as it is. */
+    Src stateMask(const Layer& l, const Src& mask)
+    {
+        if (l.state.empty())
+            return mask;
+        GNode n = topNode(l.id + "_state", "layerMaskBlend", {nextColumn(), aboveLanes("layerMaskBlend")});
+        link(mask, n.name, "below");
+        n.values["mode"] = "multiply";
+        n.values["above"] = 1.0;
+        n.values[sequence::kDriversKey] = {{"above", stateAttr(l.state)}};
+        n.values[kStateKey] = l.state;
+        Src out{n.name, "out"};
+        mG.nodes.push_back(std::move(n));
+        return out;
+    }
+
     void compileList(const std::vector<Layer>& list, Heads& heads, const std::string& ptr)
     {
         for (size_t i = 0; i < list.size(); ++i)
         {
             const Layer& l = list[i];
             const std::string lp = ptr + "/" + std::to_string(i);
-            const double x = 260.0 * double(mColumn++);
-            emitGroup(l, heads, lp, x);
+            emitGroup(l, heads, lp);
             if (l.enabled)
             {
                 if (l.kind == LayerKind::Folder)
                 {
                     const Heads before = heads;
                     compileList(l.children, heads, lp + "/children");
-                    const double fx = 260.0 * double(mColumn++);
+                    const Src folderMask = stateMask(l, {l.id, "mask"});
+                    const double x = nextColumn();
                     for (size_t ci = 0; ci < mSet.channels.size(); ++ci)
                     {
                         const Channel& c = mSet.channels[ci];
@@ -300,7 +360,7 @@ private:
                             heads[c.name] = prior;
                             continue;
                         }
-                        heads[c.name] = blend(l, l.id + "_" + c.name, c, prior, heads[c.name], {l.id, "mask"}, lp, {fx, 140.0 * double(ci)});
+                        heads[c.name] = blend(l, l.id + "_" + c.name, c, prior, heads[c.name], folderMask, lp, {x, lane(c.name)});
                     }
                 }
                 else
@@ -308,7 +368,7 @@ private:
                     Src mask{l.id, "mask"};
                     if (l.heightBlend.enabled && mSet.channel("height") && channelOn(mStack, l, "height"))
                     {
-                        GNode hm = topNode(l.id + "_heightMask", "layerHeightMask", {x + 130.0, -140.0});
+                        GNode hm = topNode(l.id + "_heightMask", "layerHeightMask", {nextColumn(), aboveLanes("layerHeightMask")});
                         link(mask, hm.name, "mask");
                         feed(hm, "below", heads["height"], *mSet.channel("height"));
                         link({l.id, "height"}, hm.name, "above");
@@ -319,6 +379,10 @@ private:
                         mask = {hm.name, "out"};
                         mG.nodes.push_back(std::move(hm));
                     }
+                    mask = stateMask(l, mask);
+                    const bool anyCovers = std::ranges::any_of(mSet.channels, [&](const Channel& c) { return covers(l, c.name); });
+                    const double coverX = anyCovers ? nextColumn() : 0.0;
+                    const double x = nextColumn();
                     for (size_t ci = 0; ci < mSet.channels.size(); ++ci)
                     {
                         const Channel& c = mSet.channels[ci];
@@ -327,14 +391,14 @@ private:
                         Src channelMask = mask;
                         if (covers(l, c.name))
                         {
-                            GNode cov = topNode(l.id + "_" + c.name + "_coverage", "layerMaskBlend", {x + 65.0, 140.0 * double(ci) + 70.0});
+                            GNode cov = topNode(l.id + "_" + c.name + "_coverage", "layerMaskBlend", {coverX, lane(c.name)});
                             link(mask, cov.name, "below");
                             link({l.id, "cov_" + c.name}, cov.name, "above");
                             cov.values["mode"] = "multiply";
                             channelMask = {cov.name, "out"};
                             mG.nodes.push_back(std::move(cov));
                         }
-                        heads[c.name] = blend(l, l.id + "_" + c.name, c, heads[c.name], {l.id, c.name}, channelMask, lp, {x + 130.0, 140.0 * double(ci)});
+                        heads[c.name] = blend(l, l.id + "_" + c.name, c, heads[c.name], {l.id, c.name}, channelMask, lp, {x, lane(c.name)});
                     }
                 }
             }
@@ -369,12 +433,9 @@ private:
         std::set<std::string> meshNodes;
     };
 
-    GNode& subNode(Sub& s, const std::string& name, const std::string& type, glm::dvec2 pos, json values = json::object())
+    GNode& subNode(Sub& s, const std::string& name, const std::string& type, json values = json::object())
     {
-        if (s.prev)
-            if (const GNode* p = s.prev->node(name))
-                pos = p->position;
-        s.g.nodes.push_back({name, type, pos, std::move(values)});
+        s.g.nodes.push_back({name, type, {}, std::move(values)});
         return s.g.nodes.back();
     }
 
@@ -457,7 +518,7 @@ private:
     }
 
     /** src read through a projection (layerProjection's values); src itself when there is none. */
-    Src projected(Sub& s, const Src& src, const json& projection, const std::string& name, const std::string& pointer, glm::dvec2 pos)
+    Src projected(Sub& s, const Src& src, const json& projection, const std::string& name, const std::string& pointer)
     {
         if (!hasProjection(projection))
             return src;
@@ -466,27 +527,27 @@ private:
             mWarnings.push_back("projections read the mesh's position and normal maps, and the set has no bake project: they project the uvs instead");
             mWarnedProjection = true;
         }
-        GNode& n = subNode(s, name, "layerProjection", pos, projection);
+        GNode& n = subNode(s, name, "layerProjection", projection);
         setBakeBounds(n);
         bind(s.g.name, n.name, {}, pointer);
         subLink(s, src, n.name, "input");
         return {n.name, "out"};
     }
 
-    Src constantNode(Sub& s, const std::string& name, const Channel& c, const json& v, const std::string& pointer, glm::dvec2 pos)
+    Src constantNode(Sub& s, const std::string& name, const Channel& c, const json& v, const std::string& pointer)
     {
         const bool color = isColorType(c.type);
-        GNode& n = subNode(s, name, color ? "color" : "constant", pos);
+        GNode& n = subNode(s, name, color ? "color" : "constant");
         n.values[color ? "color" : "value"] = v;
         bind(s.g.name, name, color ? "color" : "value", pointer);
         return {name, "out"};
     }
 
-    void emitGroup(const Layer& l, const Heads& heads, const std::string& lp, double x)
+    void emitGroup(const Layer& l, const Heads& heads, const std::string& lp)
     {
         Sub s;
         s.g.name = l.id;
-        s.top = topNode(l.id, kGroupType, {x, -320.0});
+        s.top = topNode(l.id, kGroupType, {nextColumn(), 0.0});
         s.top.values["group"] = l.id;
         if (auto it = mPrev.subgroups.find(l.id); it != mPrev.subgroups.end())
         {
@@ -498,7 +559,7 @@ private:
             {
             }
         }
-        subNode(s, "GroupInput", kGroupInputType, {-700.0, 0.0});
+        subNode(s, "GroupInput", kGroupInputType);
 
         std::vector<const Channel*> outs;
         if (l.kind != LayerKind::Folder)
@@ -507,7 +568,6 @@ private:
                     outs.push_back(&c);
 
         std::optional<Src> contentMask;
-        double y = 0.0;
         auto out = [&](const Channel& c, const Src& src) {
             s.g.outputs.push_back({c.name, c.type, {}});
             subLink(s, src, "GroupOutput", c.name);
@@ -522,15 +582,14 @@ private:
                 if (v.is_string() && !v.get<std::string>().starts_with("#"))
                 {
                     // An image fill: read in the layer's projection, so it lands where it is placed.
-                    GNode& n = subNode(s, "I_" + c->name, "layerImage", {-600.0, y});
+                    GNode& n = subNode(s, "I_" + c->name, "layerImage");
                     n.values["file"] = v;
                     n.values["colorSpace"] = tex::maps::imageColorSpace(paths::fromUtf8(v.get<std::string>()), c->name);
                     bind(s.g.name, n.name, "file", lp + "/material/" + c->name);
-                    out(*c, projected(s, {n.name, "out"}, l.projection, "Proj_" + c->name, lp + "/projection", {-400.0, y}));
+                    out(*c, projected(s, {n.name, "out"}, l.projection, "Proj_" + c->name, lp + "/projection"));
                 }
                 else
-                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name, {-400.0, y}));
-                y += 120.0;
+                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name));
             }
             break;
         case LayerKind::Paint:
@@ -539,7 +598,7 @@ private:
                 const std::string file = paintImage(l, c->name);
                 if (!file.empty())
                 {
-                    GNode& n = subNode(s, "P_" + c->name, "layerPaint", {-400.0, y});
+                    GNode& n = subNode(s, "P_" + c->name, "layerPaint");
                     n.values["file"] = file;
                     bind(s.g.name, n.name, "file", lp + "/paint/" + c->name);
                     out(*c, {n.name, "out"});
@@ -548,16 +607,15 @@ private:
                 else
                 {
                     json v = l.material.contains(c->name) ? l.material[c->name] : channelDefault(c->name, c->type);
-                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name, {-400.0, y}));
+                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name));
                 }
-                y += 120.0;
             }
             {
                 // A painted layer mask is optional: coverage lives in each channel image's alpha.
                 std::string file = l.paint.is_object() ? field<std::string>(l.paint, "mask", "") : std::string();
                 if (!file.empty())
                 {
-                    GNode& n = subNode(s, "PaintMask", "layerImage", {-400.0, y + 200.0});
+                    GNode& n = subNode(s, "PaintMask", "layerImage");
                     n.values["file"] = file;
                     bind(s.g.name, n.name, "file", lp + "/paint/mask");
                     contentMask = Src{n.name, "out"};
@@ -605,11 +663,11 @@ private:
             {
                 if (maps.contains(c->name) && maps[c->name].is_string())
                 {
-                    GNode& img = subNode(s, "I_" + c->name, "layerImage", {-700.0, y});
+                    GNode& img = subNode(s, "I_" + c->name, "layerImage");
                     img.values["file"] = maps[c->name];
                     img.values["colorSpace"] = tex::maps::imageColorSpace(paths::fromUtf8(maps[c->name].get<std::string>()), c->name);
                     const std::string imgName = img.name;
-                    GNode& d = subNode(s, "D_" + c->name, "layerDecal", {-400.0, y}, values);
+                    GNode& d = subNode(s, "D_" + c->name, "layerDecal", values);
                     setBakeBounds(d);
                     const std::string decalName = d.name;
                     subLink(s, {imgName, "out"}, decalName, "input");
@@ -620,14 +678,13 @@ private:
                 else
                 {
                     json v = l.material.contains(c->name) ? l.material[c->name] : channelDefault(c->name, c->type);
-                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name, {-400.0, y}));
+                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name));
                 }
-                y += 120.0;
             }
             if (first.empty())
             {
                 mWarnings.push_back(l.id + ": the decal has no picture, so it covers nothing");
-                GNode& none = subNode(s, "NoCover", "constant", {-400.0, y});
+                GNode& none = subNode(s, "NoCover", "constant");
                 none.values["value"] = 0.0;
                 contentMask = Src{none.name, "out"};
             }
@@ -652,27 +709,27 @@ private:
                 sv["perCell"] = 1;
                 sv["offsetRandom"] = std::clamp(1.0 - sc.value("size", 0.6), 0.0, 1.0);
             }
-            GNode& sp = subNode(s, "Scatter", "splatter", {-500.0, 400.0}, sv);
+            GNode& sp = subNode(s, "Scatter", "splatter", sv);
             const std::string spn = sp.name;
             if (sc.contains("pattern") && sc["pattern"].is_string())
             {
-                GNode& pat = subNode(s, "Pattern", "layerImage", {-800.0, 400.0});
+                GNode& pat = subNode(s, "Pattern", "layerImage");
                 pat.values["file"] = sc["pattern"];
                 const std::string patName = pat.name;
                 subLink(s, {patName, "out"}, spn, "pattern");
             }
             else
-                mWarnings.push_back(l.id + ": the scatter has no pattern image; it scatters the splatter's own shape");
+                mWarnings.push_back(l.id + ": the scatter has no pattern image, so it scatters the splatter's own shape");
             const json maps = sc.value("maps", json::object());
             for (const Channel* c : outs)
             {
                 if (maps.contains(c->name) && maps[c->name].is_string())
                 {
-                    GNode& img = subNode(s, "I_" + c->name, "layerImage", {-700.0, y});
+                    GNode& img = subNode(s, "I_" + c->name, "layerImage");
                     img.values["file"] = maps[c->name];
                     img.values["colorSpace"] = tex::maps::imageColorSpace(paths::fromUtf8(maps[c->name].get<std::string>()), c->name);
                     const std::string imgName = img.name;
-                    GNode& at = subNode(s, "S_" + c->name, "layerSampleAt", {-300.0, y},
+                    GNode& at = subNode(s, "S_" + c->name, "layerSampleAt",
                                         {{"hue", c->name == "baseColor" ? sc.value("hueRandom", 0.0) : 0.0}});
                     const std::string atName = at.name;
                     subLink(s, {imgName, "out"}, atName, "input");
@@ -683,9 +740,8 @@ private:
                 else
                 {
                     json v = l.material.contains(c->name) ? l.material[c->name] : channelDefault(c->name, c->type);
-                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name, {-400.0, y}));
+                    out(*c, constantNode(s, "C_" + c->name, *c, v, lp + "/material/" + c->name));
                 }
-                y += 120.0;
             }
             contentMask = Src{spn, "out"};
             break;
@@ -707,32 +763,30 @@ private:
             }
             mG.subgroups[name] = graph;
             bind(name, {}, {}, lp + "/graph");
-            GNode& n = subNode(s, "Content", kGroupType, {-400.0, 0.0});
+            GNode& n = subNode(s, "Content", kGroupType);
             n.values["group"] = name;
             // Each output resampled through the layer's tiling, so the content repeats without editing its graph.
-            auto tiled = [&](const std::string& socket, double yy) -> Src {
+            auto tiled = [&](const std::string& socket) -> Src {
                 if (hasProjection(l.projection))
-                    return projected(s, {"Content", socket}, l.projection, "Proj_" + socket, lp + "/projection", {-200.0, yy});
+                    return projected(s, {"Content", socket}, l.projection, "Proj_" + socket, lp + "/projection");
                 if (l.tiling.identity())
                     return {"Content", socket};
-                GNode& t = subNode(s, "Tiling_" + socket, "layerTiling", {-200.0, yy});
+                GNode& t = subNode(s, "Tiling_" + socket, "layerTiling");
                 t.values = {{"tiles", l.tiling.scale}, {"rotation", l.tiling.rotation}, {"offsetX", l.tiling.offsetX}, {"offsetY", l.tiling.offsetY}};
                 for (const char* k : {"tiles", "rotation", "offsetX", "offsetY"})
                     bind(s.g.name, t.name, k, lp + "/tiling/" + (std::string_view(k) == "tiles" ? std::string("scale") : std::string(k)));
                 subLink(s, {"Content", socket}, t.name, "input");
                 return {t.name, "out"};
             };
-            double ty = 0.0;
             for (const Channel* c : outs)
             {
                 if (content.output(c->name))
-                    out(*c, tiled(c->name, ty));
+                    out(*c, tiled(c->name));
                 else
                     mWarnings.push_back(l.id + ": its graph has no " + c->name + " output");
-                ty += 120.0;
             }
             if (content.output("mask"))
-                contentMask = tiled("mask", ty);
+                contentMask = tiled("mask");
             break;
         }
         case LayerKind::Filter:
@@ -754,13 +808,12 @@ private:
                     break;
                 }
                 Src below = subInput(s, "below_" + c->name, *c, heads.contains(c->name) ? heads.at(c->name) : Src{});
-                GNode& n = subNode(s, probe.name, l.filter, {-400.0, y}, l.filterValues);
+                GNode& n = subNode(s, probe.name, l.filter, l.filterValues);
                 if (!bound)
                     bind(s.g.name, n.name, {}, lp + "/filterValues");
                 bound = true;
                 subLink(s, below, n.name, ports.inputs.front().id);
                 out(*c, {n.name, ports.outputs.front().id});
-                y += 120.0;
             }
             break;
         }
@@ -802,10 +855,9 @@ private:
         for (size_t j = 0; j < l.masks.size(); ++j)
             if (l.masks[j].enabled)
                 active.push_back(j);
-        GNode& baseMask = subNode(s, "MaskBase", "constant", {-400.0, 600.0});
+        GNode& baseMask = subNode(s, "MaskBase", "constant");
         baseMask.values["value"] = active.empty() ? 1.0 : 0.0;
         Src m{"MaskBase", "out"};
-        double mx = -250.0;
         for (size_t j : active)
         {
             const Mask& e = l.masks[j];
@@ -815,7 +867,7 @@ private:
             {
             case MaskKind::Fill:
             {
-                GNode& n = subNode(s, e.id, "constant", {mx, 750.0});
+                GNode& n = subNode(s, e.id, "constant");
                 n.values["value"] = e.value;
                 bind(s.g.name, e.id, "value", mp + "/value");
                 v = Src{e.id, "out"};
@@ -823,7 +875,7 @@ private:
             }
             case MaskKind::Paint:
             {
-                GNode& n = subNode(s, e.id, "layerImage", {mx, 750.0});
+                GNode& n = subNode(s, e.id, "layerImage");
                 n.values["file"] = e.image;
                 bind(s.g.name, e.id, "file", mp + "/image");
                 v = Src{e.id, "out"};
@@ -842,7 +894,7 @@ private:
                     mWarnings.push_back(l.id + "." + e.id + ": " + (ports.error.empty() ? type + " has no usable input or output" : ports.error));
                     break;
                 }
-                subNode(s, e.id, type, {mx, 750.0}, e.values);
+                subNode(s, e.id, type, e.values);
                 bind(s.g.name, e.id, {}, mp + "/values");
                 if (e.kind == MaskKind::Generator)
                 {
@@ -862,8 +914,8 @@ private:
             if (!v)
                 continue;
             if (e.kind == MaskKind::Generator || e.kind == MaskKind::Paint)
-                v = projected(s, *v, e.projection, e.id + "_proj", mp + "/projection", {mx + 50.0, 850.0});
-            GNode& b = subNode(s, e.id + "_blend", "layerMaskBlend", {mx + 100.0, 600.0});
+                v = projected(s, *v, e.projection, e.id + "_proj", mp + "/projection");
+            GNode& b = subNode(s, e.id + "_blend", "layerMaskBlend");
             b.values["mode"] = e.mode;
             b.values["opacity"] = e.opacity;
             b.values["invert"] = e.invert;
@@ -874,11 +926,10 @@ private:
             bind(s.g.name, bn, "opacity", mp + "/opacity");
             bind(s.g.name, bn, "invert", mp + "/invert");
             m = {bn, "out"};
-            mx += 260.0;
         }
         if (contentMask)
         {
-            GNode& b = subNode(s, "ContentMask", "layerMaskBlend", {mx + 100.0, 600.0});
+            GNode& b = subNode(s, "ContentMask", "layerMaskBlend");
             b.values["mode"] = "multiply";
             subLink(s, m, "ContentMask", "below");
             subLink(s, *contentMask, "ContentMask", "above");
@@ -886,8 +937,15 @@ private:
         }
         s.g.outputs.push_back({"mask", PortType::Gray, {}});
         subLink(s, m, "GroupOutput", "mask");
-        subNode(s, "GroupOutput", kGroupOutputType, {mx + 400.0, 0.0});
+        subNode(s, "GroupOutput", kGroupOutputType);
 
+        if (mArrange)
+        {
+            layout::arrange(s.g);
+            settle(s.g, s.prev ? &*s.prev : nullptr, l.id, "GroupOutput");
+        }
+        // A row per socket and one for the group it runs.
+        s.top.position.y = aboveLanes(layout::height(s.g.inputs.size() + s.g.outputs.size() + 1, true));
         mG.subgroups[l.id] = s.g.toJson();
         mG.nodes.push_back(std::move(s.top));
     }
@@ -912,7 +970,7 @@ private:
         }
         const std::string name = "Mesh_" + r->name;
         if (s.meshNodes.insert(name).second)
-            subNode(s, name, r->nodeType, {-700.0, 900.0 + 100.0 * double(s.meshNodes.size())});
+            subNode(s, name, r->nodeType);
         return Src{name, r->socket};
     }
 };
@@ -1171,6 +1229,8 @@ json Layer::toJson() const
         j["filter"] = filter;
         j["filterValues"] = filterValues;
     }
+    if (!state.empty())
+        j["state"] = state;
     if (!anchor.empty())
         j["anchor"] = anchor;
     if (!tiling.identity())
@@ -1231,6 +1291,9 @@ Layer Layer::fromJson(const json& j)
         l.filter = field<std::string>(j, "filter", "");
         l.filterValues = field<json>(j, "filterValues", json::object());
         l.anchor = field<std::string>(j, "anchor", "");
+        l.state = field<std::string>(j, "state", "");
+        if (!l.state.empty() && !gn::validIdentifier(l.state))
+            throw std::invalid_argument("state names are identifiers, not '" + l.state + "'");
         if (!l.anchor.empty() && !gn::validIdentifier(l.anchor))
             throw std::invalid_argument("anchor names are identifiers, not '" + l.anchor + "'");
         if (auto it = j.find("tiling"); it != j.end() && it->is_object())
@@ -1556,7 +1619,7 @@ bool followLiveFrame(Graph& g, const SetSettings& settings)
 
 StackCompile compileStack(const LayerStack& stack, const SetSettings& settings, const Graph& previous)
 {
-    return Compiler(stack, settings, previous).run(nullptr);
+    return Compiler(stack, settings, previous).run(nullptr, true);
 }
 
 StackState readStack(const Graph& g, const SetSettings& settings)
@@ -1590,7 +1653,7 @@ StackState readStack(const Graph& g, const SetSettings& settings)
     StackCompile first;
     try
     {
-        first = Compiler(st.stack, settings, g).run(&bindings);
+        first = Compiler(st.stack, settings, g).run(&bindings, false);
     }
     catch (const std::exception&)
     {
@@ -1678,7 +1741,7 @@ StackState readStack(const Graph& g, const SetSettings& settings)
     StackCompile second;
     try
     {
-        second = changed ? Compiler(folded, settings, g).run(nullptr) : std::move(first);
+        second = changed ? Compiler(folded, settings, g).run(nullptr, false) : std::move(first);
     }
     catch (const std::exception&)
     {

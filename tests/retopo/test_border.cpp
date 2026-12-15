@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cmath>
 
 using namespace lila;
@@ -180,4 +181,167 @@ TEST_CASE("commands: retopo draw follows radial symmetry")
     CHECK(followers == 5);
     scene::Graph::current().clear();
     UndoStack::get().clear();
+}
+
+namespace
+{
+/** Triangles from a centre point to a closed rim. */
+geo::Mesh fan(const std::vector<glm::dvec3>& rim)
+{
+    geo::Mesh m;
+    const Index c = m.addPoint({0.0, 0.0, 0.0});
+    std::vector<Index> ids;
+    for (const glm::dvec3& p : rim)
+        ids.push_back(m.addPoint(p));
+    for (size_t i = 0; i < ids.size(); ++i)
+        m.addFace(std::vector<Index>{c, ids[i], ids[(i + 1) % ids.size()]});
+    return m;
+}
+
+geo::Mesh square(double r) { return fan({{r, r, 0}, {-r, r, 0}, {-r, -r, 0}, {r, -r, 0}}); }
+} // namespace
+
+TEST_CASE("matchBorder: corners and edges of the reference's border take the border points near them")
+{
+    // Points near the corners and the middles, all a little inside.
+    geo::Mesh m = fan({{8, 9, 0}, {0, 9, 0}, {-9, 8.5, 0}, {-9, 0, 0}, {-9, -9, 0}, {0.5, -9, 0}, {9, -8, 0}, {9, 0, 0}});
+    const retopo::BorderMatch r = retopo::matchBorder(m, square(10));
+    CHECK(r.points == 8);
+    CHECK(r.matched == 8);
+    CHECK(r.corners == 4);
+    CHECK(glm::length(m.position(1) - glm::dvec3(10, 10, 0)) < 1e-9);
+    CHECK(glm::length(m.position(2) - glm::dvec3(0, 10, 0)) < 1e-9);
+    CHECK(glm::length(m.position(3) - glm::dvec3(-10, 10, 0)) < 1e-9);
+    CHECK(glm::length(m.position(6) - glm::dvec3(0.5, -10, 0)) < 1e-9);
+    CHECK(geo::test::isValid(m));
+}
+
+TEST_CASE("matchBorder: a border far inside the reference stays, and so does one facing the other way")
+{
+    geo::Mesh m = square(10);
+    const retopo::BorderMatch r = retopo::matchBorder(m, square(100));
+    CHECK(r.matched == 0);
+    CHECK(r.outOfReach == 4);
+    CHECK(m.position(1) == glm::dvec3(10, 10, 0));
+    geo::Mesh back = fan({{9, -9, 0}, {-9, -9, 0}, {-9, 9, 0}, {9, 9, 0}});
+    CHECK(retopo::matchBorder(back, square(10)).matched == 0);
+}
+
+TEST_CASE("matchBorder: on a thin box the rim of the side the mesh lies on is taken")
+{
+    geo::CubeOptions o;
+    o.width = 20.0;
+    o.height = 20.0;
+    o.depth = 1.0;
+    geo::Mesh m = square(9);
+    for (glm::dvec3& p : m.positions())
+        p.z = 0.5;
+    CHECK(retopo::matchBorder(m, geo::makeCube(o)).corners == 4);
+    for (Index p = 1; p < 5; ++p)
+    {
+        CHECK(std::abs(m.position(p).x) == doctest::Approx(10.0));
+        CHECK(std::abs(m.position(p).y) == doctest::Approx(10.0));
+        CHECK(m.position(p).z == doctest::Approx(0.5));
+    }
+}
+
+TEST_CASE("matchBorder: of two points in reach of a corner the nearer takes it, and no face folds")
+{
+    geo::Mesh m = fan({{9, 5, 0}, {8.5, 8.5, 0}, {5, 9, 0}, {-9, 9, 0}, {-9, -9, 0}, {9, -9, 0}});
+    const retopo::BorderMatch r = retopo::matchBorder(m, square(10));
+    CHECK(glm::length(m.position(2) - glm::dvec3(10, 10, 0)) < 1e-9);
+    CHECK(r.corners == 4);
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+        CHECK(m.faceNormal(f).z > 0.99);
+}
+
+TEST_CASE("fitToSurface: a row of points beside a ridge moves onto it, borders stay")
+{
+    // A roof along Z, its ridge at x = 0.
+    geo::Mesh roof;
+    const std::vector<glm::dvec3> corners = {{-50, 0, -50}, {-50, 0, 50}, {0, 40, 50}, {0, 40, -50}, {50, 0, 50}, {50, 0, -50}};
+    for (const glm::dvec3& p : corners)
+        roof.addPoint(p);
+    roof.addFace(std::vector<Index>{0, 1, 2, 3});
+    roof.addFace(std::vector<Index>{3, 2, 4, 5});
+    const geo::MeshBvh bvh(roof);
+
+    geo::PlaneOptions po;
+    po.width = po.depth = 80.0;
+    po.subdivX = po.subdivZ = 4;
+    geo::Mesh m = geo::makePlane(po);
+    auto onRoof = [](double x, double z) { return glm::dvec3(x, 40.0 - 0.8 * std::abs(x), z); };
+    std::vector<Index> row;
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+    {
+        const glm::dvec3 at = m.position(p);
+        if (std::abs(at.x) < 1e-6 && !m.isBoundaryPoint(p))
+            row.push_back(p);
+        m.setPosition(p, onRoof(at.x + (std::abs(at.x) < 1e-6 ? 4.0 : 0.0), at.z));
+    }
+    REQUIRE(row.size() == 3);
+    const geo::Mesh before = m;
+    const retopo::SurfaceFit r = retopo::fitToSurface(m, roof, bvh);
+    CHECK(r.moved >= 3);
+    CHECK(r.gapAfter < r.gapBefore);
+    for (Index p : row)
+        CHECK(std::abs(m.position(p).x) < 1.0);
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+    {
+        geo::BvhClosest c;
+        REQUIRE(bvh.closestPoint(m.position(p), c));
+        CHECK(c.distance < 1e-6);
+        if (m.isBoundaryPoint(p))
+            CHECK(m.position(p) == before.position(p));
+    }
+}
+
+TEST_CASE("fitToSurface: a mesh already on a flat surface isn't touched")
+{
+    geo::PlaneOptions po;
+    po.subdivX = po.subdivZ = 4;
+    geo::Mesh m = geo::makePlane(po);
+    const geo::Mesh before = m;
+    const geo::Mesh ref = geo::makePlane({});
+    CHECK(retopo::fitToSurface(m, ref, geo::MeshBvh(ref)).moved == 0);
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        CHECK(m.position(p) == before.position(p));
+}
+
+TEST_CASE("fitToSurface: closes the gap on a lumpy surface" * doctest::timeout(120))
+{
+    auto height = [](double x, double z) { return 6.0 * std::sin(x * 0.13) * std::cos(z * 0.11) + 5.0 * std::exp(-(x * x + z * z) / 60.0); };
+    geo::PlaneOptions fine;
+    fine.width = fine.depth = 100.0;
+    fine.subdivX = fine.subdivZ = 160;
+    geo::Mesh ref = geo::makePlane(fine);
+    for (glm::dvec3& p : ref.positions())
+        p.y = height(p.x, p.z);
+    const geo::MeshBvh bvh(ref);
+    geo::PlaneOptions coarse = fine;
+    coarse.subdivX = coarse.subdivZ = 10;
+    geo::Mesh m = geo::makePlane(coarse);
+    retopo::projectMesh(m, ref, bvh);
+    const retopo::SurfaceFit r = retopo::fitToSurface(m, ref, bvh);
+    MESSAGE("moved " << r.moved << ", gap " << r.gapBefore << " to " << r.gapAfter);
+    CHECK(r.gapAfter < 0.95 * r.gapBefore);
+    CHECK(geo::test::isValid(m));
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+        CHECK(m.faceNormal(f).y > 0.0);
+}
+
+TEST_CASE("fitToSurface: dense timing" * doctest::skip())
+{
+    geo::SphereOptions so;
+    so.subdivAxis = 600;
+    so.subdivHeight = 400;
+    const geo::Mesh ref = geo::makeSphere(so);
+    const geo::MeshBvh bvh(ref);
+    so.subdivAxis = 100;
+    so.subdivHeight = 100;
+    geo::Mesh m = geo::makeSphere(so);
+    const auto start = std::chrono::steady_clock::now();
+    const retopo::SurfaceFit r = retopo::fitToSurface(m, ref, bvh);
+    MESSAGE(m.numPoints() << " points, " << r.moved << " moved, "
+                          << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " s");
 }

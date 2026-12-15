@@ -6,6 +6,7 @@
 #include "Masonry.h"
 #include "MasonryBake.h"
 #include "MasonryCore.h"
+#include "MasonryKit.h"
 #include "MasonryShip.h"
 #include "MasonryTools.h"
 
@@ -407,9 +408,24 @@ json materialInstance(const std::string& name, const std::string& slot, const js
     return in;
 }
 
+/** Lumen settings of a send: cards per asset (-1 picks by kind) and whether single stones light the scene. */
+struct ShipLighting
+{
+    int lumenCards = -1;
+    bool stoneLighting = false;
+};
+
+/** Max Lumen Mesh Cards for one plan asset: a single stone is a simple shape that two cards cover. */
+int lumenCardsFor(const ShipLighting& l, const json& asset)
+{
+    if (l.lumenCards >= 0)
+        return l.lumenCards;
+    return asset.value("kind", std::string()) == "stone" ? 2 : 6;
+}
+
 /** Imports the plan's assets and places its groups, then removes the stale groups. Runs on the link worker. */
 json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files, const json& stale, const json& materials, const json& baked,
-              json materialRequest, bool nanite)
+              json materialRequest, bool nanite, const ShipLighting& lighting)
 {
     LILA_ZONE_N("Masonry to Unreal");
     std::shared_ptr<link::RpcClient> client = link::Link::get().client();
@@ -428,7 +444,7 @@ json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files,
     for (size_t k = 0; k < files.size(); ++k)
     {
         const json& as = plan["assets"][k];
-        json mapping = {{"contentPath", as["contentPath"]}, {"kind", "static"}};
+        json mapping = {{"contentPath", as["contentPath"]}, {"kind", "static"}, {"lumenCards", lumenCardsFor(lighting, as)}};
         if (nanite && (as["kind"] == "stone" || as["kind"] == "chunk" || as["kind"] == "assembly"))
             mapping["nanite"] = true;
         // Generated instances take the slots afterwards, so the import makes no plain materials of its own.
@@ -450,13 +466,19 @@ json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files,
     int64_t placed = 0;
     for (const json& grp : plan["groups"])
     {
-        link::RpcResult r = client->call("placeInstances", {{"group", grp["key"]},
-                                                            {"label", grp["label"]},
-                                                            {"mesh", meshes[grp["asset"].get<size_t>()]},
-                                                            {"mode", grp["mode"]},
-                                                            {"customData", masonryDataSlots()},
-                                                            {"placements", grp["placements"]}},
-                                            link::placementTimeoutMs(grp["placements"].size()));
+        json params = {{"group", grp["key"]},
+                       {"label", grp["label"]},
+                       {"mesh", meshes[grp["asset"].get<size_t>()]},
+                       {"mode", grp["mode"]},
+                       {"customData", masonryDataSlots()},
+                       {"placements", grp["placements"]}};
+        // Single stones are many small pieces in front of the core, which carries the wall's lighting more cheaply.
+        if (grp.value("small", false))
+        {
+            params["affectDistanceField"] = lighting.stoneLighting;
+            params["affectIndirect"] = lighting.stoneLighting;
+        }
+        link::RpcResult r = client->call("placeInstances", params, link::placementTimeoutMs(grp["placements"].size()));
         if (r.ok)
             placed += int64_t(grp["placements"].size());
         else
@@ -502,6 +524,32 @@ json sendPlan(const json& plan, const std::vector<std::filesystem::path>& files,
             errors.push_back("removing old chunks: " + r.error);
     }
     return {{"imported", int64_t(files.size())}, {"placed", placed}, {"textures", textures}, {"materials", made}, {"removed", removed}, {"errors", errors}};
+}
+
+/** Imports a kit's pieces as static meshes, assets only. Runs on the link worker. */
+json sendKit(const json& assets, const std::vector<std::filesystem::path>& files, const json& materials, bool nanite)
+{
+    LILA_ZONE_N("Masonry kit to Unreal");
+    std::shared_ptr<link::RpcClient> client = link::Link::get().client();
+    if (!client)
+        throw std::runtime_error("not connected to Unreal");
+    json errors = json::array(), made = json::array();
+    for (size_t k = 0; k < files.size(); ++k)
+    {
+        const json& as = assets[k];
+        const json mapping = {{"contentPath", as["contentPath"]}, {"kind", "static"}, {"collision", "ucx"},
+                              {"lumenCards", as["lumenCards"]}, {"nanite", nanite}, {"reapplyOptions", true}};
+        link::RpcResult r = client->call("importAsset", link::importParams(files[k], mapping, materials), link::importCallOptions());
+        if (!r.ok)
+        {
+            errors.push_back(as["name"].get<std::string>() + ": " + r.error);
+            continue;
+        }
+        for (const json& e : r.result.value("errors", json::array()))
+            errors.push_back(as["name"].get<std::string>() + ": " + (e.is_string() ? e.get<std::string>() : e.dump()));
+        made.push_back(as["objectPath"]);
+    }
+    return {{"imported", made}, {"errors", errors}};
 }
 
 /** Every variant built in parallel. Throws CommandError with the first failure. */
@@ -695,7 +743,7 @@ json ruinPlaced(Graph& g, const std::vector<std::string>& names, const RuinParam
 void registerCommands(ext::Context& ctx)
 {
     std::vector<FlagDef> wallFlags = {
-        {"points", "p", T::List, nullptr, "Footprint, [[x, y, z], ...] in cm; each point's y is the ground there, Y up."},
+        {"points", "p", T::List, nullptr, "Footprint, [[x, y, z], ...] in cm. Each point's y is the ground there, Y up."},
         {"closed", "c", T::Bool, false, "Join the last point back to the first."},
         {"heights", "", T::List, nullptr, "Wall height above each point, cm (one per point): sloping tops, gables, broken walls."},
         nodeFlag({"ground", "", T::String, nullptr, "A mesh to stand the wall on: the footprint is resampled and dropped onto it."}, "mesh"),
@@ -707,12 +755,12 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryWall",
-        .doc = "Build a masonry wall along a line or loop: stones laid in courses, corners bonded, a mortar core behind them.\n\n"
-               "Give points= (a new mesh holds them as edges) or a mesh whose loose edges are the footprint. Each point's y is the "
-               "ground: courses step over slopes, and heights= (or the footprint's point float wallHeight) slopes or breaks the top; "
-               "ground= drops the footprint onto a terrain mesh. openings= cuts doors, windows and niches with arches or lintels, "
-               "sills and jambs. The wall is a geometry-nodes modifier around a Masonry Wall node; every flag becomes a keyable input "
-               "on it, so change it later with setAttr on '<modifier>.<flag>', ruin it with ruin, weather it with age, and check it "
+        .doc = "Build a masonry wall along a line or loop. Stones are laid in courses with bonded corners and a mortar core behind them.\n\n"
+               "Give points= (a new mesh stores them as edges) or a mesh whose loose edges are the footprint. Each point's y is the "
+               "ground, and courses step over slopes. Use heights= (or the footprint's point float wallHeight) to slope or break the top, and "
+               "ground= to drop the footprint onto a terrain mesh. Use openings= to cut doors, windows and niches with arches or lintels, "
+               "sills and jambs. The wall is a geometry-nodes modifier around a Masonry Wall node, and every flag becomes a keyable input "
+               "on it. Change it later with setAttr on '<modifier>.<flag>', ruin it with ruin, weather it with age, and check it "
                "with masonryInfo or masonryCheck. Returns the mesh, modifier, group and stats (stones, courses, roles, regions, stone "
                "meshes, trimmed, dropped, triangle counts, collision hulls, ruin, bounds, seconds). Lengths are cm.",
         .positionalDoc = "mesh whose loose edges are the footprint (optional)",
@@ -797,7 +845,7 @@ void registerCommands(ext::Context& ctx)
     });
 
     std::vector<FlagDef> buildingFlags = {
-        {"spec", "", T::Any, nullptr, "The building: a JSON object (or its text). See the lila://masonry/spec-schema resource; masonrySpec reads one back."},
+        {"spec", "", T::Any, nullptr, "The building, as a JSON object or its text. See the lila://masonry/spec-schema resource. masonrySpec reads one back."},
         {"name", "n", T::String, "MasonryBuilding", "Name of the mesh made to hold a new building."},
         nodeFlag({"node", "", T::String, nullptr, "An existing building (its mesh or modifier) to rebuild with this spec and these flags instead of making one."}, "mesh"),
         {"weather", "wt", T::String, nullptr, "A weathering preset (weatherPresets lists them) to apply to a new building, such as Concrete Debris, Grunge or Ivy."},
@@ -809,13 +857,13 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryBuilding",
-        .doc = "Build a whole masonry building from one JSON spec: walls (following the ground, sloped tops, batter, bands, "
-               "cornices, buttresses) with doors, windows and niches under round, pointed, segmental or flat arches or lintels, "
-               "plus columns and colonnades, stairs, barrel vaults, domes, freestanding arches and floors. Every part is a named "
+        .doc = "Build a whole masonry building from one JSON spec. Its walls follow the ground and can have sloped tops, batter, "
+               "bands, cornices and buttresses. Doors, windows and niches go under round, pointed, segmental or flat arches or lintels. "
+               "It can also have columns and colonnades, stairs, barrel vaults, domes, freestanding arches and floors. Every part is a named "
                "region (north_wall, north_wall/door_1, portico/column_3) that ruin, masonryInfo and masonryCheck address. The "
                "spec's scale multiplies every length, stones included, for buildings far larger than human ones.\n\n"
                "The building is a geometry-nodes modifier around a Masonry Building node holding the spec, so it saves with the "
-               "scene; change it by editing what masonrySpec returns and calling masonryBuilding again with node=. Ruin and age "
+               "scene. Change it by editing what masonrySpec returns and calling masonryBuilding again with node=. Ruin and age "
                "flags work as on masonryWall. Returns the mesh, modifier, group and stats (stones, roles, regions, ruin, triangle "
                "counts, collision hulls, bounds, seconds).",
         .flags = buildingFlags,
@@ -921,7 +969,7 @@ void registerCommands(ext::Context& ctx)
         .name = "masonryInfo",
         .doc = "What a masonry wall or building is made of, and whether it is clean.\n\n"
                "Returns the same stats masonryWall does (stones, courses, roles, regions with stone counts, stone meshes, trimmed, "
-               "dropped, triangle counts, collision hulls, what the ruin did, bounds), the current settings, and checks: overlaps "
+               "dropped, triangle counts, collision hulls, what the ruin did, bounds) and the current settings. Its checks are overlaps "
                "(standing stone pairs intersecting by more than 0.01 cm, 0 when clean) and ok.",
         .positionalDoc = "mesh or its masonry modifier (default the selection)",
         .undoable = false,
@@ -960,13 +1008,13 @@ void registerCommands(ext::Context& ctx)
         }
     ctx.registerCommand({
         .name = "ruin",
-        .doc = "Ruin masonry: stones above a ragged break fall, lower toward the collapse side and cut by gaps; a few just above it "
-               "hang on; nothing is left floating; the tops tip; a share of what fell lies heaped at the foot (settle=True drops it "
-               "with the rigid-body solver); floors break into pieces that fall where nothing holds them. left is the plain knob: "
-               "0.75, 0.5, 0.25 of the stone left standing. regions= limits it to named parts, such as the top of one wall.\n\n"
-               "On a masonry wall or building it sets the modifier's ruin inputs (only the flags given; left defaults to 0.5 when "
+        .doc = "Ruin masonry. Stones above a ragged break fall, and the break is lower toward the collapse side and cut by gaps. A few "
+               "stones just above it hang on, the tops tip, and unsupported stones fall too. A share of what fell lies heaped at the "
+               "foot (settle=True drops it with the rigid-body solver). Floors break into pieces that fall where nothing holds them. "
+               "left is the share of the stone left standing, such as 0.75, 0.5 or 0.25. regions= limits it to named parts, such as the top of one wall.\n\n"
+               "On a masonry wall or building it sets the modifier's ruin inputs (only the flags given, or left=0.5 when "
                "none are), so it stays editable and saves with the scene. On other objects (stones placed by hand, any meshes) it "
-               "ruins them in place: fallen ones move to the heap or are deleted. Returns the ruin stats (removed, survivors, "
+               "ruins them in place, and fallen ones move to the heap or are deleted. Returns the ruin stats (removed, survivors, "
                "loose, unsupported, rubble, slab pieces, fallen pieces, left).",
         .positionalDoc = "a masonry mesh or modifier, or the objects to ruin (default the selection)",
         .flags = ruinFlags,
@@ -1017,9 +1065,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "age",
-        .doc = "Weather masonry: sets the age inputs of a masonry wall or building (only the flags given; age defaults to 0.7 "
-               "when none are). Every stone gets age, wet (near the ground and on exposed tops) and moss (where wet and exposed), "
-               "sent to Unreal per instance for the masonry material. Returns how many stones carry moss and the averages.",
+        .doc = "Weather masonry by setting the age inputs of a masonry wall or building (only the flags given, or age=0.7 "
+               "when none are). Every stone gets age, wet (near the ground and on exposed tops) and moss (where wet and exposed). "
+               "Unreal gets them per instance for the masonry material. Returns how many stones have moss and the averages.",
         .positionalDoc = "masonry mesh or modifier (default the selection)",
         .flags = flagsOf(InputSet::Age, true),
         .run = [](const Args& a) -> json {
@@ -1055,9 +1103,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryCheck",
-        .doc = "Check a masonry wall or building before shipping it: floating stones (not on the ground and touching nothing "
-               "under them), standing stones interpenetrating by more than tolerance, rubble heaped higher than half the walls "
-               "(stacked), missing collision, and an optional budget. Returns {ok, issues: [text], floating, floatingStones (the "
+        .doc = "Check a masonry wall or building before shipping. It looks for floating stones (not on the ground and touching nothing "
+               "under them) and standing stones interpenetrating by more than tolerance. It also looks for rubble heaped higher than half "
+               "the walls (stacked), missing collision, and an optional budget. Returns {ok, issues: [text], floating, floatingStones (the "
                "first ten: region, role, at), overlaps, overlapRegions (pairs per region, 'a + b' across two), overlapPairs (the "
                "first ten: regions, roles, at), rubbleOverlaps, stacked, rubbleHeight, collisionHulls, stones, triangles}.",
         .positionalDoc = "masonry mesh or modifier (default the selection)",
@@ -1157,40 +1205,47 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryShip",
-        .doc = "Send a masonry wall or building to Unreal's open level, as it stands (ruin, rubble and age included), instanced: "
-               "each stone mesh is imported once as a static mesh with three LODs (worn, clean chamfer, plain box), and the stones "
+        .doc = "Send a masonry wall or building to Unreal's open level as it stands (ruin, rubble and age included), instanced. "
+               "Each stone mesh is imported once as a static mesh with three LODs (worn, clean chamfer, plain box). The stones "
                "are placed as one instanced component (HISM by default) per stone mesh per ground chunk, so streaming and culling "
                "work per chunk. mode='merged' instead makes each chunk's stones one static mesh with the same three LODs. The core "
-               "goes as its own mesh carrying the collision as convex UCX pieces; stones have none. mode='lowPoly' sends each chunk "
-               "as a box shell with the stones and core baked onto it (normal, AO, curvature) and its own UCX collision, for "
-               "background walls and HLOD (an intact wall's shape). Nanite is off unless asked: nanite=True builds Nanite data for "
+               "goes as its own mesh with the collision as convex UCX pieces, and stones have none. With mode='lowPoly' each chunk is sent "
+               "as a box shell with the stones and core baked onto it (normal, AO, curvature) and its own UCX collision. Use it for "
+               "background walls and HLOD (an intact wall's shape). Nanite is off by default. nanite=True builds Nanite data for "
                "the stone meshes, and mode='assembly' (UE 5.8 Nanite Assemblies) also writes the stones as one USD assembly of "
                "those meshes and places that instead of instanced components.\n\n"
-               "With textures=True (the default) the stones also get a shared atlas: every stone mesh's worn LOD0 is baked onto its "
-               "box into one normal, AO and curvature set, in uv0 of all three LODs (the tiling projection moves to uv1), and the "
-               "textures go to <folder>/<mesh>/Textures. Slots: MasonryStone (LOD0), MasonryStoneFar (LOD1 and 2), MasonryMortar "
-               "(core), MasonryShell (low poly); Unreal finds or makes materials by these names, taking a Lila material's values "
-               "when the scene has one. Instances carry custom primitive data 0 random, 1 height up the wall (0 bottom, 1 top), 2 age, "
-               "3 damage, 4 wet, 5 moss; merged meshes carry random, height, moss and wet as vertex colour and age and damage in uv2. "
+               "With textures=True (the default) the stones also get a shared atlas. Every stone mesh's worn LOD0 is baked onto its "
+               "box into one normal, AO and curvature set, in uv0 of all three LODs (the tiling projection moves to uv1). The "
+               "textures go to <folder>/<mesh>/Textures. The slots are MasonryStone (LOD0), MasonryStoneFar (LOD1 and 2), MasonryMortar "
+               "(core) and MasonryShell (low poly). Unreal finds or makes materials by these names, taking a Lila material's values "
+               "when the scene has one. Instances have custom primitive data 0 random, 1 height up the wall (0 bottom, 1 top), 2 age, "
+               "3 damage, 4 wet, 5 moss. Merged meshes have random, height, moss and wet as vertex colour and age and damage in uv2. "
                "Sending again replaces the wall's chunks in place and removes the ones it no longer has.\n\n"
                "Returns stats (stones, assets, groups, chunks, average triangles per stone mesh at each LOD, collisionHulls, "
                "atlasTexelsPerCm, shellTriangles, textures, bakeSeconds, removedGroups) plus, with wait=True, what Unreal imported "
                "and placed. dryRun=True returns the plan without baking, writing files or connecting.",
         .positionalDoc = "mesh or its masonry modifier (default the selection)",
-        .flags = {{"folder", "f", T::String, "/Game/Lila/Masonry", "Content folder; the wall's assets go in <folder>/<mesh name>."},
+        .flags = {{"folder", "f", T::String, "/Game/Lila/Masonry", "Content folder. The wall's assets go in <folder>/<mesh name>."},
                   {"chunkSize", "cs", T::Float, 400.0, "Ground cell per instanced component, cm.", {}, {}, 10.0},
                   {"mode", "m", T::String, "hism",
-                   "hism or ism: stones instanced per stone mesh per chunk. merged: each chunk's stones as one static mesh with three LODs. "
-                   "lowPoly: each chunk as a box shell with the stones baked onto it. assembly: a Nanite Assembly (UE 5.8) through USD.",
+                   "hism or ism: stones instanced per stone mesh per chunk. merged: each chunk's stones as one static "
+                   "mesh with three LODs. lowPoly: each chunk as a box shell with the stones baked onto it. assembly: a "
+                   "Nanite Assembly (UE 5.8) through USD.",
                    {"hism", "ism", "merged", "lowPoly", "assembly"}},
                   {"nanite", "na", T::Bool, false, "Build Nanite data for the stone meshes (always on for assembly)."},
+                  {"lumenCards", "lmc", T::Int, int64_t(-1),
+                   "Max Lumen Mesh Cards on every mesh sent. -1 picks per mesh: 2 for single stones, 6 for the rest (Unreal's default is 12).",
+                   {}, {}, -1.0, 32.0},
+                  {"stoneLighting", "sl", T::Bool, false,
+                   "Instanced stones affect distance field and dynamic indirect lighting. Off, the core behind them carries the wall's "
+                   "lighting, which costs Lumen less."},
                   {"textures", "tx", T::Bool, true,
                    "Bake and send textures: the stone atlas (instanced and merged) or each shell's maps (lowPoly, which always bakes)."},
                   {"textureSize", "ts", T::Int, int64_t(2048), "Atlas or shell texture size, texels.", {}, {}, 64.0, 8192.0},
                   {"backend", "", T::String, "auto", "Bake backend: auto (gpu when there is one), gpu or cpu.", {"auto", "gpu", "cpu"}},
                   {"material", "mt", T::String, "generate",
-                   "generate: instances of Lila's masonry master (M_LilaMasonry, built on MF_LilaMasonry once, then yours to edit) per slot. "
-                   "none: materials matched or made by slot name. Or a material path to parent the instances to, which must have the master's parameters."},
+                   "generate makes instances of Lila's masonry master (M_LilaMasonry, made once from MF_LilaMasonry and then yours to edit) per slot. "
+                   "none matches or makes materials by slot name. Or give a material path to parent the instances to, which must have the master's parameters."},
                   {"regenerateMaster", "", T::Bool, false, "Rebuild M_LilaMasonry and MF_LilaMasonry from this version of Lila, discarding edits to them."},
                   {"dryRun", "", T::Bool, false, "Return the plan, placements included, without writing files or contacting Unreal."},
                   {"wait", "w", T::Bool, false, "Block until Unreal has imported and placed everything."}},
@@ -1226,7 +1281,7 @@ void registerCommands(ext::Context& ctx)
             constexpr int kPadding = 8;
             const double texelsPerCm = textures && !lowPoly ? atlasStones(b, textureSize, kPadding) : 0.0;
             if (lowPoly && b.shellCells.empty())
-                throw CommandError("masonryShip: lowPoly needs walls; nothing in this one is a wall");
+                throw CommandError("masonryShip: lowPoly needs walls, and this one has none");
             // The shells follow the walls as they stand, ruin and all.
             const std::vector<Shell> shells = lowPoly ? shellsFromCells(b.shellCells, so.chunkSize, textureSize, kPadding) : std::vector<Shell>();
             json plan = shipPlan(b, world, key, name, so, shells);
@@ -1362,7 +1417,7 @@ void registerCommands(ext::Context& ctx)
                 stats["recordIgnored"] = ignored;
             else if (!level.level.empty() && level.guid.empty())
                 stats["levelUnchecked"] = "this LilaLink doesn't report level GUIDs, so a level made again under the same path is taken to hold the "
-                                          "wall's last send; rebuild the plugin";
+                                          "wall's last send. Rebuild the plugin";
             writeSent(key, level, plan["groups"]);
             json materials = json::array();
             for (const char* slot : {kStoneSlot, kStoneFarSlot, kMortarSlot, kShellSlot, kPlasterSlot, kIvySlot})
@@ -1373,8 +1428,8 @@ void registerCommands(ext::Context& ctx)
             {
                 const json features = link::Link::get().status().value("features", json::array());
                 if (!features.is_array() || std::ranges::find(features, json("masonryMaterials")) == features.end())
-                    throw CommandError("masonryShip: the LilaLink plugin in this editor is too old for masonry materials; rebuild it from "
-                                       "Lila's ue/LilaLink, or send with material='none'");
+                    throw CommandError("masonryShip: the LilaLink plugin in this editor is too old for masonry materials. Update it with "
+                                       "File > Install LilaLink in Project..., or send with material='none'");
                 const std::string texFolder = plan["folder"].get<std::string>() + "/Textures";
                 const json stone = link::materialInputs(g, kStoneSlot), mortar = link::materialInputs(g, kMortarSlot);
                 double height = 0.0;
@@ -1419,16 +1474,22 @@ void registerCommands(ext::Context& ctx)
                     materialRequest["parent"] = material;
             }
 
+            ShipLighting lighting;
+            lighting.lumenCards = int(a.get<int64_t>("lumenCards", -1));
+            lighting.stoneLighting = a.get<bool>("stoneLighting", false);
+            if (const json features = link::Link::get().status().value("features", json::array());
+                !features.is_array() || std::ranges::find(features, json("lumenSettings")) == features.end())
+                stats["lumenUnset"] = "this LilaLink sets no Lumen cards or stone lighting. Update it with File > Install LilaLink in Project...";
             if (a.get<bool>("wait", false))
             {
-                stats["unreal"] = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite);
+                stats["unreal"] = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite, lighting);
                 return stats;
             }
-            link::Link::get().post([plan = std::move(plan), files, stale, materials, baked, materialRequest, name, nanite] {
+            link::Link::get().post([plan = std::move(plan), files, stale, materials, baked, materialRequest, name, nanite, lighting] {
                 json done;
                 try
                 {
-                    done = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite);
+                    done = sendPlan(plan, files, stale, materials, baked, materialRequest, nanite, lighting);
                 }
                 catch (const std::exception& e)
                 {
@@ -1449,10 +1510,10 @@ void registerCommands(ext::Context& ctx)
     });
     ctx.registerCommand({
         .name = "masonryFromMesh",
-        .doc = "Lay masonry walls over a blockout mesh: it is sliced with level planes, each section's outline moved in to the wall's "
-               "centre line, and walls laid there, so towers, tapered keeps and irregular blockouts become stone. A hollow blockout "
-               "(walls with an inside) takes its wall thickness from the blockout; a solid one uses thickness. Sections with the same "
-               "outline stack into one wall; a tapering blockout steps in band by band. Every masonryWall flag works the same. "
+        .doc = "Lay masonry walls over a blockout mesh. The mesh is sliced with level planes, each section's outline is moved in to the "
+               "wall's centre line, and walls are laid there. It works on towers, tapered keeps and irregular blockouts. A hollow blockout "
+               "(walls with an inside) takes its wall thickness from the blockout, and a solid one uses thickness. Sections with the same "
+               "outline stack into one wall, and a tapering blockout steps in band by band. Every masonryWall flag works the same. "
                "Returns what masonryWall returns, plus the blockout, the footprints' count and the thickness used.",
         .positionalDoc = "blockout mesh",
         .flags = [] {
@@ -1467,7 +1528,7 @@ void registerCommands(ext::Context& ctx)
                 {
                     d.defaultValue = 0.0;
                     d.min = 0.0;
-                    d.doc = "Wall thickness for a solid blockout, cm; 0 takes it from the blockout (a tenth of its narrower side when solid).";
+                    d.doc = "Wall thickness for a solid blockout, cm. 0 takes it from the blockout (a tenth of its narrower side when solid).";
                 }
             return f;
         }(),
@@ -1513,9 +1574,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "ruinPaint",
-        .doc = "Paint damage onto a masonry wall or building, as the Ruin Brush does: stones within radius of the stroke fall (a "
-               "negative strength holds them up instead). Strokes are kept on the modifier's ruinStrokes input, so they save with the "
-               "scene and stay editable; clear=True removes them. Returns the ruin stats with painted, the stones the strokes took.",
+        .doc = "Paint damage onto a masonry wall or building, as the Ruin Brush does. Stones within radius of the stroke fall (a "
+               "negative strength holds them up instead). Strokes are stored on the modifier's ruinStrokes input, so they save with the "
+               "scene and stay editable. clear=True removes them. Returns the ruin stats with painted, the stones the strokes took.",
         .positionalDoc = "masonry mesh or modifier",
         .flags = {{"points", "p", T::List, nullptr, "The stroke, [[x, y, z], ...] in the mesh's space, cm."},
                   {"radius", "r", T::Float, 50.0, "Brush radius, cm.", {}, {}, 0.1},
@@ -1549,16 +1610,16 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "masonryWedge",
-        .doc = "Try variants of a masonry wall or building side by side: count builds, each with the varied settings changed (by "
-               "default another ruinSeed each), built in parallel, drawn in elevation into one contact sheet PNG. Returns each "
-               "variant's settings and stats and the sheet's path; apply=<index> then sets that variant's settings on the modifier. "
+        .doc = "Try variants of a masonry wall or building side by side. It makes count builds in parallel, each with the varied settings "
+               "changed (by default another ruinSeed each), and draws them in elevation on one contact sheet PNG. Returns each "
+               "variant's settings and stats and the sheet's path. apply=<index> then sets that variant's settings on the modifier. "
                "vary is {setting: [values]} (cycled per variant) or a list of settings to step by one per variant.",
         .positionalDoc = "masonry mesh or modifier",
         .flags = {{"count", "c", T::Int, int64_t(9), "How many variants.", {}, {}, 1.0, 64.0},
                   {"vary", "", T::Any, nullptr, "What changes: {\"left\": [0.75, 0.5, 0.25]} or [\"ruinSeed\", \"seed\"]. Default ruinSeed."},
-                  {"view", "", T::Vec3, nullptr, "Direction the sheet looks along, horizontal; default -Z."},
+                  {"view", "", T::Vec3, nullptr, "Direction the sheet looks along, horizontal. Defaults to -Z."},
                   {"tile", "", T::Int, int64_t(256), "Tile size in the sheet, pixels.", {}, {}, 64.0, 2048.0},
-                  {"file", "f", T::String, nullptr, "Where to write the sheet; default a temporary PNG."},
+                  {"file", "f", T::String, nullptr, "Where to write the sheet. Defaults to a temporary PNG."},
                   {"apply", "", T::Int, nullptr, "Set this variant's settings on the modifier instead of wedging."}},
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -1633,9 +1694,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "makeDestructible",
-        .doc = "Make a masonry wall or building destructible: its stones become the Destruction extension's pieces, held together by "
-               "links where they touch (mortar strength times contact area, weaker with age) and to the ground, and the Rigid Body "
-               "Solver runs them from startFrame. Its group gains Masonry Links, Rigid Body Solver and a Join with the core; open it "
+        .doc = "Make a masonry wall or building destructible. Its stones become the Destruction extension's pieces, held together by "
+               "links where they touch (mortar strength times contact area, weaker with age) and to the ground. The Rigid Body "
+               "Solver runs them from startFrame. Its group gains Masonry Links, Rigid Body Solver and a Join with the core. Open it "
                "in the Node Editor to add explosions or colliders, or use addExplosion. Needs the Destruction extension. Returns the "
                "group, links and pieces.",
         .positionalDoc = "masonry mesh or modifier",
@@ -1689,6 +1750,175 @@ void registerCommands(ext::Context& ctx)
             return {{"group", group}, {"pieces", int64_t(stones.size())}, {"links", int64_t(made.size())}, {"anchors", anchors}, {"modifier", w.mod->path()}};
         },
         .examples = {"makeDestructible('Tower', strength=20, impact=[0, 300, 0], blast=1500)"},
+    });
+    ctx.registerCommand({
+        .name = "masonryKit",
+        .doc = "Make a modular kit in a masonry wall's or building's look (bond, stones, roundness, chips): a few generic pieces "
+               "to combine by hand, each one mesh. Panels are stones with a broken outline and the mortar behind them, merged, "
+               "so Nanite clusters and draw calls stay few. Bricks are single loose stones, each more broken than the last, "
+               "and slabs are loose plaster with a thick rounded edge. The pieces stand in a row under a new group beside the "
+               "wall, facing +Z. Merged pieces carry each stone's random and height in vertex colour set masonry, for tinting "
+               "stones apart in the material.\n\n"
+               "ship=True also imports them into Unreal as static meshes in <folder>/<name> (no placement), panels and bricks "
+               "with three LODs, each with box UCX collision and Max Lumen Mesh Cards set (lumenCards, by default 6 for panels "
+               "and 2 for bricks and slabs).",
+        .positionalDoc = "masonry mesh or modifier whose look the kit takes (default the selection)",
+        .flags = {{"panels", "p", T::Int, int64_t(4), "Panels of stones.", {}, {}, 0.0, 32.0},
+                  {"bricks", "b", T::Int, int64_t(3), "Loose single stones.", {}, {}, 0.0, 32.0},
+                  {"slabs", "s", T::Int, int64_t(2), "Loose plaster slabs.", {}, {}, 0.0, 32.0},
+                  {"panelWidth", "pw", T::Float, 0.0, "Widest panel, cm. 0 is six stone lengths. Each panel is 60 to 100% of it.", {}, {}, 0.0, 1e5},
+                  {"panelHeight", "ph", T::Float, 0.0, "Tallest panel, cm. 0 is ten courses.", {}, {}, 0.0, 1e5},
+                  {"thickness", "th", T::Float, 0.0, "Panel thickness, cm. 0 is one stone depth.", {}, {}, 0.0, 1e4},
+                  {"slabThickness", "st", T::Float, 0.0, "Plaster slab thickness, cm. 0 is half a stone height.", {}, {}, 0.0, 1e4},
+                  {"core", "co", T::Bool, true, "Panels keep the mortar behind their stones, so nothing shows through the joints."},
+                  {"seed", "sd", T::Int, int64_t(1), "Another seed gives other outlines and stones.", {}, {}, 0.0, 2147483647.0},
+                  {"spacing", "sp", T::Float, 0.0, "Gap between pieces in the row, cm. 0 is two stone lengths.", {}, {}, 0.0, 1e5},
+                  {"name", "n", T::String, "", "Group name. Empty is the wall's name plus Kit."},
+                  {"ship", "", T::Bool, false, "Also import the pieces into Unreal."},
+                  {"folder", "f", T::String, "/Game/Lila/Masonry", "ship: content folder; the pieces go in <folder>/<name>."},
+                  {"lumenCards", "lmc", T::Int, int64_t(-1),
+                   "ship: Max Lumen Mesh Cards on every piece. -1 is 6 for panels and 2 for bricks and slabs.", {}, {}, -1.0, 32.0},
+                  {"nanite", "na", T::Bool, false, "ship: build Nanite data."},
+                  {"wait", "w", T::Bool, false, "ship: block until Unreal has imported everything."}},
+        .run = [](const Args& a) -> json {
+            LILA_ZONE();
+
+            Graph& g = Graph::current();
+            const WallRef w = wallRef(g, a, "masonryKit");
+            if (!w.mesh)
+                throw CommandError("masonryKit: the masonry modifier is on no mesh");
+            // A building's values have no wall settings; those take their defaults under the building's look.
+            json values = json::object();
+            for (const Input* in : inputsOf(InputSet::Wall))
+                values[in->name] = typedValue(*in, w.values.value(in->name, json()));
+            BuildOptions o;
+            try
+            {
+                o = optionsFromValues(values);
+            }
+            catch (const std::exception& e)
+            {
+                throw CommandError(std::string("masonryKit: ") + e.what());
+            }
+            KitOptions kit;
+            kit.panels = int(a.get<int64_t>("panels", 4));
+            kit.bricks = int(a.get<int64_t>("bricks", 3));
+            kit.slabs = int(a.get<int64_t>("slabs", 2));
+            kit.panelWidth = a.get<double>("panelWidth", 0.0);
+            kit.panelHeight = a.get<double>("panelHeight", 0.0);
+            kit.thickness = a.get<double>("thickness", 0.0);
+            kit.slabThickness = a.get<double>("slabThickness", 0.0);
+            kit.core = a.get<bool>("core", true);
+            kit.seed = uint32_t(a.get<int64_t>("seed", 1));
+            const std::vector<KitPiece> pieces = makeKit(o, kit);
+            if (pieces.empty())
+                throw CommandError("masonryKit: ask for at least one panel, brick or slab");
+
+            // The row starts past the wall's end, on its lowest ground.
+            g.evaluate();
+            const glm::dmat4 world = std::get<glm::dmat4>(g.value({w.mesh->id(), scene::Transform::kWorldMatrix, -1}));
+            glm::dvec3 lo(1e300), hi(-1e300);
+            for (const Stone& s : buildOf(w, false, "masonryKit")->built.stones)
+            {
+                const glm::dvec3 c = glm::dvec3(world * glm::dvec4(s.center, 1.0)), h = halfExtentAabb(s);
+                lo = glm::min(lo, c - h);
+                hi = glm::max(hi, c + h);
+            }
+            const double spacing = a.get<double>("spacing", 0.0) > 0.0 ? a.get<double>("spacing", 0.0) : o.wall.stone.length * 2.0;
+            const std::string want = a.get<std::string>("name", "");
+            Node* group = g.createNode(*scene::types::find("transform"), want.empty() ? identifier(w.mesh->name()) + "Kit" : want);
+            g.setValue({group->id(), scene::Transform::kTranslate, -1}, lo.x < hi.x ? glm::dvec3(hi.x + spacing * 2.0, lo.y, (lo.z + hi.z) * 0.5) : glm::dvec3(0.0));
+            const std::string name = identifier(group->name());
+
+            std::map<std::string, int> counts;
+            double x = 0.0;
+            json made = json::array(), assets = json::array();
+            const int64_t cards = a.get<int64_t>("lumenCards", -1);
+            for (const KitPiece& p : pieces)
+            {
+                std::string label = p.kind == "panel" ? "Panel" : (p.kind == "brick" ? "Brick" : "Slab");
+                label += std::to_string(++counts[p.kind]);
+                Node* node = g.createNode(*scene::types::find("mesh"), label, group->id());
+                g.setValue({node->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(p.levels[0])));
+                g.setValue({node->id(), scene::Transform::kTranslate, -1}, glm::dvec3(x + p.size.x * 0.5, 0.0, 0.0));
+                x += p.size.x + spacing;
+                made.push_back({{"node", node->path()}, {"kind", p.kind}, {"stones", p.stones}, {"size", {p.size.x, p.size.y, p.size.z}},
+                                {"lodTriangles", json::array()}});
+                for (const geo::Mesh& level : p.levels)
+                    made.back()["lodTriangles"].push_back(int64_t(triangles(level)));
+                const std::string asset = "SM_" + name + "_" + identifier(node->name());
+                std::string folder = a.get<std::string>("folder", "/Game/Lila/Masonry");
+                while (folder.size() > 1 && folder.back() == '/')
+                    folder.pop_back();
+                folder += "/" + name;
+                assets.push_back({{"name", asset},
+                                  {"contentPath", folder + "/" + asset},
+                                  {"objectPath", folder + "/" + asset + "." + asset},
+                                  {"lumenCards", cards >= 0 ? cards : (p.kind == "panel" ? 6 : 2)}});
+            }
+            g.select({group->id()});
+            json out = {{"group", group->path()}, {"pieces", made}};
+            if (!a.get<bool>("ship", false))
+                return out;
+
+            const std::filesystem::path dir = link::cacheDir() / "masonry" / name;
+            std::vector<std::filesystem::path> files;
+            for (size_t k = 0; k < pieces.size(); ++k)
+            {
+                const KitPiece& p = pieces[k];
+                const std::string asset = assets[k]["name"].get<std::string>();
+                const geo::Bounds bb = p.levels[0].bounds();
+                std::array<glm::dvec3, 8> box;
+                for (int i = 0; i < 8; ++i)
+                    box[size_t(i)] = glm::dvec3((i & 1) ? bb.max.x : bb.min.x, (i & 2) ? bb.max.y : bb.min.y, (i & 4) ? bb.max.z : bb.min.z);
+                const geo::Mesh hull = hexMesh(box);
+                const std::filesystem::path file = dir / (asset + ".fbx");
+                std::string err;
+                if (!writeLodFbx(p.levels, asset, file, &err, std::span<const geo::Mesh>(&hull, 1)))
+                    throw CommandError("masonryKit: writing " + file.string() + " failed: " + err);
+                files.push_back(file);
+            }
+            try
+            {
+                link::Link::get().ensureConnected();
+            }
+            catch (const std::runtime_error& e)
+            {
+                throw CommandError(std::string("masonryKit: not connected to Unreal: ") + e.what());
+            }
+            if (const json features = link::Link::get().status().value("features", json::array());
+                !features.is_array() || std::ranges::find(features, json("lumenSettings")) == features.end())
+                out["lumenUnset"] = "this LilaLink sets no Lumen cards. Update it with File > Install LilaLink in Project...";
+            json materials = json::array();
+            for (const char* slot : {kStoneSlot, kMortarSlot, kPlasterSlot})
+                materials.push_back(link::materialInputs(g, slot));
+            const bool nanite = a.get<bool>("nanite", false);
+            out["assets"] = assets;
+            if (a.get<bool>("wait", false))
+            {
+                out["unreal"] = sendKit(assets, files, materials, nanite);
+                return out;
+            }
+            link::Link::get().post([assets, files, materials, nanite, name] {
+                json done;
+                try
+                {
+                    done = sendKit(assets, files, materials, nanite);
+                }
+                catch (const std::exception& e)
+                {
+                    done = {{"errors", json::array({e.what()})}};
+                }
+                mainq::post([done, name] {
+                    for (const json& e : done.value("errors", json::array()))
+                        log::error("masonryKit {}: {}", name, e.get<std::string>());
+                    log::info("masonryKit: imported {} pieces of {} into Unreal", done.value("imported", json::array()).size(), name);
+                });
+            });
+            out["queued"] = true;
+            return out;
+        },
+        .examples = {"masonryKit('MasonryWall')", "masonryKit('MasonryWall', panels=6, seed=3, ship=True, wait=True)"},
     });
 }
 } // namespace masonry

@@ -162,7 +162,7 @@ public:
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            ParamSpec{"keep", 1.0, "Share of each strand's length kept from the root, 0-1 (mappable; to lengthen, "
+            ParamSpec{"keep", 1.0, "Share of each strand's length kept from the root, 0-1 (mappable, to lengthen use "
                                    "Transform's scale)", "fraction"}
                 .range(0, 1),
             ParamSpec{"fraction", 1.0, "Share of the strands trimmed at random, 0-1 (mappable)", "fraction"}.soft(0, 1),
@@ -340,21 +340,21 @@ public:
     PortSpec output() const override { return {"out", PortType::Curves}; }  // strands or guides, as fed
     std::vector<ParamSpec> paramSpecs() const override {
         return {
-            notAnimatable({"segments", std::int64_t{16}, "Segments per strand (points = segments + 1); every Scatter before it "
+            notAnimatable({"segments", std::int64_t{16}, "Segments per strand (points = segments + 1). Every Scatter before it "
                                                         "grows its strands with them (the most any Resample after it, on "
                                                         "the way to the Output, asks for). 0: keep each strand's. Braided strands keep "
                                                         "the points their weave is drawn with (Braid's resolution)"})
                 .range(0, 1024)
                 .soft(0, 64),
-            {"mode", std::string("even"), "even: segments for every strand; curvature: fewer points for render and export, "
-                                          "fewer for straighter strands, placed where they bend; length: fewer for "
-                                          "shorter strands",
+            {"mode", std::string("even"), "even uses segments for every strand. curvature uses fewer points for render and "
+                                          "export, fewer for straighter strands, and puts them where they bend. length "
+                                          "uses fewer for shorter strands",
              "", {"even", "curvature", "length"}},
             notAnimatable({"minSegments", std::int64_t{3}, "With length or curvature: the fewest segments a strand gets"})
                 .atLeast(1)
                 .soft(1, 16)
                 .when("mode", {"length", "curvature"}),
-            notAnimatable({"maxAngle", 15.0, "With curvature: about how far (degrees) a strand may turn per segment; smaller keeps "
+            notAnimatable({"maxAngle", 15.0, "With curvature, about how far (degrees) a strand may turn per segment. Smaller keeps "
                                              "curls rounder with more points", "angle"})
                 .atLeast(0.5)
                 .soft(1, 45)

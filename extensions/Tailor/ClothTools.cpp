@@ -39,13 +39,7 @@ public:
         for (NodeId id : g.selection())
             if (Node* n = g.node(id))
             {
-                Node* garment = n->type().isA(kGarmentType) ? n : nullptr;
-                if (!garment)
-                    if (const int in = n->type().attrIndex("inMesh"); in >= 0)
-                        if (const auto src = g.source({n->id(), in}))
-                            if (Node* s = g.node(src->node); s && s->type().isA(kGarmentType))
-                                garment = s;
-                if (garment)
+                if (Node* garment = garmentOf(g, *n))
                 {
                     g.setValue({garment->id(), garment->type().attrIndex("live")}, true);
                     return;
@@ -155,13 +149,7 @@ Node* drawTarget(Graph& g, NodeId& garment)
         Node* n = g.node(id);
         if (!n)
             continue;
-        Node* gn = n->type().isA(kGarmentType) ? n : nullptr;
-        if (!gn)
-            if (const int in = n->type().attrIndex("inMesh"); in >= 0)
-                if (const auto src = g.source({n->id(), in}))
-                    if (Node* s = g.node(src->node); s && s->type().isA(kGarmentType))
-                        gn = s;
-        if (gn)
+        if (Node* gn = garmentOf(g, *n))
         {
             garment = gn->id();
             const auto src = g.source({gn->id(), gn->type().attrIndex("colliderMesh")});
@@ -339,14 +327,8 @@ NodeId selectedGarmentId(Graph& g)
 {
     for (NodeId id : g.selection())
         if (Node* n = g.node(id))
-        {
-            if (n->type().isA(kGarmentType))
-                return n->id();
-            if (const int in = n->type().attrIndex("inMesh"); in >= 0)
-                if (const auto src = g.source({n->id(), in}))
-                    if (Node* s = g.node(src->node); s && s->type().isA(kGarmentType))
-                        return s->id();
-        }
+            if (Node* garment = garmentOf(g, *n))
+                return garment->id();
     return kNoNode;
 }
 

@@ -1,0 +1,92 @@
+{
+  "goals": [
+    {"id": "animate.keys", "area": "animate", "title": "Animate by hand", "summary": "Set keys, shape the curves and check the motion with ghosts.", "keywords": ["animate", "animation", "keys", "keyframe", "graph editor", "curves", "timing", "pose"], "layout": "Animate", "docs": "animation",
+     "steps": [
+       {"action": "anim.setKey", "why": "Key the selected controls."},
+       {"action": "anim.autoKeyToggle", "why": "Key whatever you move, without pressing S each time."},
+       {"action": "window.graphEditor", "why": "Shape the timing and spacing on the curves.", "docs": "graph-editor"},
+       {"action": "anim.toggleGhosts", "why": "Show the poses around the current frame."},
+       {"action": "window.animLayers", "why": "Add changes on a layer over the base animation."}
+     ]},
+    {"id": "animate.puppeteer", "area": "animate", "title": "Pose a character", "summary": "Pose a character by dragging its joints with the Spinner, and retime the keys in the Stacker.", "keywords": ["pose", "posing", "spinner", "puppeteer", "blocking", "ik", "fk"], "layout": "Animate", "docs": "strings", "extension": "Puppeteer",
+     "steps": [
+       {"action": "puppeteer.rig.character", "why": "Make the selected skeleton a Puppeteer character.", "docs": "rigging?id=into-puppeteer"},
+       {"action": "mode.puppeteerAnimate", "why": "Click a joint and drag the Spinner to pose it."},
+       {"action": "anim.setKey", "why": "Key the pose."},
+       {"action": "window.puppeteerStacker", "why": "See the keys as poses and change the gaps between them.", "docs": "control-tracks"},
+       {"action": "puppeteer.strings.tween", "why": "Fill in poses between two keys."}
+     ]},
+    {"id": "animate.motion", "area": "animate", "title": "Generated motion", "summary": "Fill the frames between your keys with motion, or make a character walk or run along a path.", "keywords": ["motion", "walk", "run", "locomotion", "in-between", "fill", "path", "mocap"], "layout": "Animate", "docs": "motion", "extension": "Puppeteer",
+     "steps": [
+       {"action": "window.puppeteerMotion", "why": "Open the Motion panel with the character selected."},
+       {"action": "puppeteer.motion.fillGap", "why": "Fill the frames between two keys with motion."},
+       {"action": "puppeteer.motion.drawPath", "why": "Draw a path on the ground."},
+       {"action": "puppeteer.motion.followPath", "why": "Make the character walk or run along it."}
+     ]},
+    {"id": "animate.cycles", "area": "animate", "title": "Walk and run cycles", "summary": "Make looping walk and run cycles for a character.", "keywords": ["cycle", "walk cycle", "run cycle", "loop", "locomotion"], "layout": "Animate", "extension": "Puppeteer",
+     "steps": [
+       {"action": "window.puppeteerCycleMaker", "why": "Open the Cycle Maker with the character selected."},
+       {"action": "puppeteer.cycle.walk", "why": "Make a walk cycle."},
+       {"action": "puppeteer.cycle.run", "why": "Make a run cycle."}
+     ]},
+    {"id": "animate.hands", "area": "animate", "title": "Hand poses", "summary": "Pose fingers from a library of hand poses and mirror them to the other hand.", "keywords": ["hands", "fingers", "fist", "grip", "hand pose"], "layout": "Animate", "docs": "hands", "extension": "Puppeteer",
+     "steps": [
+       {"action": "window.puppeteerHands", "why": "Open the hand poses."},
+       {"action": "puppeteer.hands.pose.fist", "why": "Click a pose to put it on the selected hand."},
+       {"action": "puppeteer.hands.mirror", "why": "Mirror the hand's pose to the other hand."},
+       {"action": "puppeteer.hands.key", "why": "Key the hand."}
+     ]},
+    {"id": "animate.props", "area": "animate", "title": "Weapons and props", "summary": "Make a character hold, aim, throw and hand over a prop such as a sword or a rifle.", "keywords": ["weapon", "prop", "sword", "gun", "rifle", "hold", "aim", "throw"], "layout": "Animate", "docs": "props", "extension": "Puppeteer",
+     "steps": [
+       {"action": "puppeteer.prop.make", "why": "Set up the selected mesh as a prop."},
+       {"action": "puppeteer.prop.hold", "why": "Put it in the character's hand at this frame."},
+       {"action": "puppeteer.prop.aim", "why": "Aim it at a target."},
+       {"action": "puppeteer.prop.throw", "why": "Throw it, or holster or drop it."}
+     ]},
+    {"id": "animate.grapple", "area": "animate", "title": "Characters that grab each other", "summary": "Make one character grab, hold, push or lift another, with both bodies reacting.", "keywords": ["grapple", "grab", "fight", "wrestle", "contact", "interaction"], "layout": "Animate", "docs": "grappling", "extension": "Puppeteer",
+     "steps": [
+       {"action": "puppeteer.grapple.tool", "why": "Drag from one character's hand onto the other's body."},
+       {"action": "puppeteer.grapple.keyOff", "why": "Let go at the release frame."},
+       {"action": "puppeteer.grapple.bake", "why": "Bake the contact into keys."}
+     ]},
+    {"id": "animate.crowds", "area": "animate", "title": "Crowds", "summary": "Fill a scene with characters that walk, wander and avoid each other, and send them to Unreal.", "keywords": ["crowd", "crowds", "agents", "npc", "pedestrians", "mass"], "layout": "Animate", "docs": "crowds", "extension": "Crowds",
+     "steps": [
+       {"action": "crowds.create", "why": "Make a crowd from the selected characters."},
+       {"action": "crowds.spawn.wander", "why": "Spawn agents with a behaviour such as wander."},
+       {"action": "crowds.simulate", "why": "Simulate the crowd."},
+       {"action": "crowds.sendToUnreal", "why": "Send it to Unreal."}
+     ]},
+    {"id": "animate.physics", "area": "animate", "title": "Ragdolls and physics", "summary": "Turn a skeleton into a ragdoll and record what the simulation does as keys.", "keywords": ["ragdoll", "physics", "fall", "hit reaction", "simulation", "dynamics"], "layout": "Animate", "extension": "PhysicsAnimation",
+     "steps": [
+       {"action": "physics.fromTemplate", "why": "Make a ragdoll from the selected skeleton."},
+       {"action": "physics.addCollider", "why": "Make the ground and other meshes collide with it."},
+       {"action": "physics.simulate", "why": "Simulate it."},
+       {"action": "physics.record", "why": "Record the result on a new animation layer."}
+     ]},
+    {"id": "animate.overlap", "area": "animate", "title": "Follow-through on tails and hair", "summary": "Add secondary motion to chains of joints such as tails, ears and ponytails.", "keywords": ["overlap", "secondary", "follow through", "jiggle", "tail", "ponytail", "dynamics"], "layout": "Animate", "extension": "Overlap",
+     "steps": [
+       {"action": "overlap.create", "why": "Add overlap to chains from the selected joints."},
+       {"action": "overlap.addCollider", "why": "Add a collider the chains bounce off."},
+       {"action": "overlap.simulate", "why": "Simulate it."},
+       {"action": "overlap.record", "why": "Record it on a new animation layer."}
+     ]},
+    {"id": "animate.retarget", "area": "animate", "title": "Reuse animation from another rig", "summary": "Move animation between skeletons that differ in proportions or joint names.", "keywords": ["retarget", "mocap", "motion capture", "mixamo", "transfer", "skeleton"], "layout": "Animate", "docs": "retargeting",
+     "steps": [
+       {"action": "anim.characterize", "why": "Tell Lila which joint is which on each skeleton."},
+       {"action": "window.retargeter", "why": "Match the two skeletons and preview the result."},
+       {"action": "anim.retarget", "why": "Transfer the animation."}
+     ]},
+    {"id": "animate.picker", "area": "animate", "title": "Control picker", "summary": "Make a panel of buttons that select a character's controls.", "keywords": ["picker", "selector", "controls", "character"], "layout": "Animate", "docs": "animation",
+     "steps": [
+       {"action": "window.controlPicker", "why": "Open the picker."},
+       {"action": "picker.addFromSelection", "why": "Add buttons for the selected controls."},
+       {"action": "picker.mirrorItems", "why": "Mirror the buttons for the other side."}
+     ]},
+    {"id": "animate.unreal", "area": "animate", "title": "Animated meshes in Unreal", "summary": "Send deforming meshes to Unreal as a vertex animation texture or a geometry cache.", "keywords": ["vat", "vertex animation", "geometry cache", "alembic", "unreal", "export"], "layout": "Animate",
+     "steps": [
+       {"action": "animated.unreal.vat", "why": "Plays cheaply on many instances at once."},
+       {"action": "animated.unreal.cache", "why": "Plays any deformation exactly, at a higher cost."},
+       {"action": "animated.sendOptions", "why": "Set the frame range and other options."}
+     ]}
+  ]
+}

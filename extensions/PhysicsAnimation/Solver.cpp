@@ -431,9 +431,9 @@ bool registerTypes(ext::Context& ctx)
     solver.ownAttrs = {
         boolean("enabled", true, "Simulate. Off, every joint follows its animation."),
         whole("startFrame", 0, "Frame the simulation starts from, at rest on the animation."),
-        limited(whole("substeps", 4, "Physics steps per frame. More is stiffer and more accurate; the result never depends on playback."), 1.0, 64.0),
+        limited(whole("substeps", 4, "Physics steps per frame. More is stiffer and more accurate. The result doesn't depend on playback."), 1.0, 64.0),
         vector3("gravity", {0.0, -980.0, 0.0}, "Gravity, cm/s^2."),
-        boolean("ground", true, "A ground plane to land on."),
+        boolean("ground", true, "Collide with a ground plane."),
         number("groundHeight", 0.0, "Height of the ground plane, cm."),
         limited(number("groundFriction", 0.8, "Friction of the ground."), 0.0),
         boolean("selfCollision", false, "Bodies of this ragdoll collide with each other (never with their parent's)."),
@@ -442,8 +442,8 @@ bool registerTypes(ext::Context& ctx)
         limited(whole("stepped", 1, "Hold each simulated pose this many frames: 2 animates on twos."), 1.0, 12.0),
         boolean("preview", true, "Draw the simulated bodies in the viewport, simulating as the time changes."),
         string(sim::kRecordingsAttr, "Layers recorded from this simulation, muted while it samples its inputs.", AttrHidden),
-        string("carrier", "Carried motion: a transform (saddle, seat) the ragdoll rides; its acceleration is felt by carrierInertia."),
-        limited(number("carrierInertia", 1.0, "Share of the carrier's acceleration the bodies feel: 1 like the world, 0 carried rigidly."), 0.0),
+        string("carrier", "A transform the ragdoll moves with, like a saddle or seat. carrierInertia sets how much of its acceleration the bodies feel."),
+        limited(number("carrierInertia", 1.0, "Share of the carrier's acceleration the bodies feel. 1 is like the world, 0 moves them rigidly with it."), 0.0),
         string("grapple", "A grapple whose contacts hold the bodies to each other as springs (by their weight and stiffness)."),
     };
 
@@ -477,7 +477,7 @@ bool registerTypes(ext::Context& ctx)
         limited(number("restitution", 0.0, "Bounciness: 0 lands dead, 1 bounces back fully."), 0.0, 1.0),
         limited(number("linearDamping", 0.05, "Air resistance on movement."), 0.0),
         limited(number("angularDamping", 0.05, "Air resistance on spinning."), 0.0),
-        limited(whole("collisionGroup", 0, "0 collides with everything; markers sharing a group above 0 pass through each other; -1 collides with nothing."), -1.0),
+        limited(whole("collisionGroup", 0, "0 collides with everything and -1 with nothing. Markers sharing a group above 0 pass through each other."), -1.0),
         boolean("limitEnabled", true, "Hold the joint within its swing cones and twist range."),
         limited(number("limitTwist", 45.0, "Twist range either side of the limit frame, degrees."), 0.5, 180.0),
         limited(number("limitSwing1", 45.0, "Swing about the joint frame's Y either side, degrees."), 0.5, 180.0),
@@ -819,7 +819,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "createPhysicsSolver",
-        .doc = "A physics solver: the node a ragdoll's markers, pins, colliders and fields live under. Returns its name.",
+        .doc = "Make a physics solver, the parent node of a ragdoll's markers, pins, colliders and fields. Returns its name.",
         .flags = {{"name", "n", T::String, "physics1", "Name."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -876,9 +876,9 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "physicsMarkersFromTemplate",
-        .doc = "One-click ragdoll: a marker on every joint below the root that carries a semantic label (pelvis, spine_02, "
-               "hand_l ...: from Rig Templates' naming, the joint's type label or its name), with that label's default shape, "
-               "behaviour and limits, shapes fitted to the skinned mesh. Fingers, twist and IK joints are left out. Returns the markers.",
+        .doc = "One-click ragdoll. Puts a marker on every joint below the root that has a semantic label, like pelvis or "
+               "hand_l (from Rig Templates' naming, the joint's type label or its name). The marker gets that label's default "
+               "shape, behaviour and limits, and its shape is fitted to the skinned mesh. Fingers, twist and IK joints are left out. Returns the markers.",
         .positionalDoc = "a joint of the skeleton (default the selection)",
         .flags = {
             solverFlag,
@@ -995,7 +995,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "createPhysicsPin",
-        .doc = "A soft pin pulling a marker's body toward a world-space target, placed at the joint. Animate it to steer "
+        .doc = "A soft pin that pulls a marker's body toward a world-space target. It starts at the joint. Animate it to steer "
                "the ragdoll. Returns the pin.",
         .positionalDoc = "marker or joint (default the selection)",
         .flags = {{"stiffness", "st", T::Float, 4.0, "Spring frequency, Hz.", {}, {}, 0.0}, {"orient", "o", T::Bool, false, "Match rotation too."}},
@@ -1028,7 +1028,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "createPhysicsCollider",
-        .doc = "Make meshes environment colliders the ragdoll lands on and pushes against. Returns the collider nodes.",
+        .doc = "Make meshes environment colliders the ragdoll falls onto and pushes against. Returns the collider nodes.",
         .positionalDoc = "meshes (default the selection)",
         .flags = {solverFlag},
         .run = [](const Args& a) -> json {

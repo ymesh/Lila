@@ -5,6 +5,7 @@
 #include "ops/Undo.h"
 #include "core/Events.h"
 #include "core/ExtensionContext.h"
+#include "core/FileBytes.h"
 #include "core/Log.h"
 #include "core/PackedArray.h"
 #include "core/Paths.h"
@@ -17,10 +18,12 @@
 #include "io/References.h"
 #include "io/SceneFormats.h"
 #include "io/SceneHistory.h"
+#include "geo/Proxy.h"
 #include "scene/Anim.h"
 #include "scene/Camera.h"
 #include "scene/Graph.h"
 #include "scene/MeshData.h"
+#include "scene/MeshPaging.h"
 #include "scene/Picker.h"
 #include "scene/Poses.h"
 #include "scene/RenderSettings.h"
@@ -38,6 +41,9 @@
 #include <random>
 
 #include <tbb/parallel_for.h>
+
+#include <mutex>
+#include <unordered_map>
 #include <sstream>
 #include <thread>
 
@@ -63,6 +69,8 @@ void encodeFor(const fs::path& path, json doc, const std::function<void(std::str
 struct State
 {
     fs::path path;
+    /** Set while a save to a binary file gathers the scene: meshes still on disk are copied from it, not read in. */
+    bool passPaged = false;
     bool modified = false;
     bool autosaveDirty = false;
     bool loading = false;
@@ -72,14 +80,17 @@ struct State
     uint64_t cleanStateId = 0;
     bool untracked = false; // changed outside the undo stack, so no undo can return to the saved state
     std::optional<uint64_t> autosavedStateId; // undo state the last autosave wrote, while no untracked edit followed
+    bool openedUnsaved = false; // opened from a kept version, so unsaved even with nothing changed since
     json cleanUi = json::object(); // UI sections as of the last save/open/new, so moving a camera back undoes the change
     bool uiDirty = false;
     SceneOrigin origin;
 
     int listener = 0;
     std::string title;
+    VersionSource version;
     std::vector<std::function<void()>> callbacks;
     std::vector<std::function<void(const fs::path&)>> savedCallbacks;
+    std::vector<std::function<void()>> beforeWriteCallbacks;
 
     struct UiSection
     {
@@ -88,6 +99,41 @@ struct State
     };
     std::map<std::string, UiSection> uiSections;
     json ui = json::object(); // the open scene's "ui" document, unregistered sections included
+};
+
+/** A large mesh's stand-in for far views, saved inside its document: paging reads it alone when the mesh is far away. */
+void addProxy(json& j, const scene::MeshPtr& m)
+{
+    if (!m || m->memoryBytes() < scene::paging::minBytes())
+        return;
+    // Kept per mesh snapshot, so autosaves and saves don't simplify an unchanged mesh again.
+    static std::mutex mutex;
+    // Never destroyed: a mesh made in an extension has its control block in that DLL, unloaded before static teardown.
+    static auto& made = *new std::unordered_map<const geo::Mesh*, std::pair<std::weak_ptr<const geo::Mesh>, json>>;
+    {
+        std::scoped_lock lock(mutex);
+        if (auto it = made.find(m.get()); it != made.end() && it->second.first.lock() == m)
+        {
+            if (!it->second.second.is_null())
+                j["proxy"] = it->second.second;
+            return;
+        }
+    }
+    const geo::Mesh proxy = geo::makeProxy(*m);
+    json packed = proxy.numFaces() > 0 ? scene::meshToJsonPacked(proxy) : json();
+    if (!packed.is_null())
+        j["proxy"] = packed;
+    std::scoped_lock lock(mutex);
+    std::erase_if(made, [](const auto& e) { return e.second.first.expired(); });
+    made[m.get()] = {m, std::move(packed)};
+}
+
+/** Meshes still on disk are copied as they lie into a binary file being written, not read in, while one is alive. */
+struct PassPaged
+{
+    explicit PassPaged(bool on);
+    ~PassPaged();
+    bool was;
 };
 
 State& state()
@@ -198,7 +244,7 @@ void ensureListener()
     UndoStack::get().addListener([] {
         State& s = state();
         if (!s.loading)
-            setModified(s.untracked || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
+            setModified(s.untracked || s.openedUnsaved || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
     });
 }
 
@@ -230,7 +276,8 @@ void writeAtomic(const fs::path& path, const std::function<void(const Sink&)>& f
     }
     if (beforeReplace)
         beforeReplace();
-    fs::rename(tmp, path, ec);
+    releaseSourceFile(path);
+    ec = renameRetrying(tmp, path);
     if (ec)
         throw std::runtime_error("can't replace " + path.string() + ": " + ec.message());
 }
@@ -251,11 +298,11 @@ void collectDag(Graph& g, NodeId id, std::vector<NodeId>& out)
 
 namespace
 {
-nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector<DeferredMesh>* deferred)
+/** A graph's own nodes and connections. keepPaths writes file paths as they are instead of relative to dir. */
+nlohmann::json serializeNodes(Graph& g, const fs::path& dir, bool packed, std::vector<DeferredMesh>* deferred, bool keepPaths = false)
 {
     LILA_ZONE();
 
-    Graph& g = Graph::current();
     std::vector<NodeId> order;
     for (NodeId r : g.roots())
         collectDag(g, r, order);
@@ -263,10 +310,21 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
         if (!g.node(id)->type().dag)
             order.push_back(id);
 
+    // A channel a transient node drives is saved as the value it has now.
+    const auto driven = [&](const scene::PlugRef& p) {
+        const auto src = g.source(p);
+        return src && !g.unsaved(src->node);
+    };
+    for (const auto& [dst, src] : g.connections())
+        if (g.unsaved(src.node) && !g.unsaved(dst.node))
+            g.value({dst.node, dst.attr, -1, dst.element});
+
     // Values first, all at once, so meshes convert in parallel.
-    std::erase_if(order, [&](NodeId id) { return g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
+    std::erase_if(order, [&](NodeId id) { return g.unsaved(id) || g.node(id)->referenceId() != 0; }); // saved as the reference plus its edits
     std::vector<const scene::PlugValue*> values;
     std::vector<std::vector<int>> stored(order.size());
+    // Meshes still on disk go out as they lie in the file (encodeBinary copies them), by value index.
+    std::unordered_map<size_t, json> pagedValues;
     for (size_t k = 0; k < order.size(); ++k)
     {
         scene::Node* n = g.node(order[k]);
@@ -276,8 +334,16 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             const scene::AttrDef& a = defs[i];
             if (!(a.flags & scene::AttrStorable) || !(a.flags & scene::AttrInput) || (a.flags & scene::AttrArray))
                 continue;
-            if (g.source({order[k], i, -1}))
+            if (driven({order[k], i, -1}))
                 continue;
+            if (state().passPaged && a.type == scene::PlugType::Mesh && scene::paging::pagedOut(*n, i))
+                if (scene::paging::PagedPtr rec = scene::paging::record(*n, i))
+                {
+                    stored[k].push_back(i);
+                    pagedValues.emplace(values.size(), json{{"$paged", scene::paging::stash(std::move(rec))}});
+                    values.push_back(nullptr);
+                    continue;
+                }
             if (n->value(i) != a.storedDefault())
             {
                 stored[k].push_back(i);
@@ -290,6 +356,8 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
     std::vector<const scene::PlugValue*> now;
     for (size_t v = 0; v < values.size(); ++v)
     {
+        if (!values[v])
+            continue;
         const scene::MeshPtr* mesh = deferred ? std::get_if<scene::MeshPtr>(values[v]) : nullptr;
         if (mesh && *mesh)
             later[v] = *mesh;
@@ -297,12 +365,18 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             now.push_back(values[v]);
     }
     std::vector<json> convertedNow = scene::toJsonAll(now, packed);
+    if (state().passPaged)
+        tbb::parallel_for(size_t(0), now.size(), [&](size_t k) {
+            if (const scene::MeshPtr* m = std::get_if<scene::MeshPtr>(now[k]); m && *m)
+                addProxy(convertedNow[k], *m);
+        });
     std::vector<json> converted(values.size());
     for (size_t v = 0, c = 0; v < values.size(); ++v)
-        if (!later[v])
+        if (!values[v])
+            converted[v] = std::move(pagedValues[v]);
+        else if (!later[v])
             converted[v] = std::move(convertedNow[c++]);
 
-    const fs::path dir = sceneDir.empty() ? paths::currentSceneDir() : sceneDir;
     json nodes = json::array();
     size_t next = 0;
     for (size_t k = 0; k < order.size(); ++k)
@@ -316,7 +390,7 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             if (scene::MeshPtr& mesh = later[next]; mesh)
                 deferred->push_back({nodes.size(), a.name, std::move(mesh)});
             json& v = attrs[a.name] = std::move(converted[next++]);
-            if ((a.flags & scene::AttrFile) && v.is_string())
+            if (!keepPaths && (a.flags & scene::AttrFile) && v.is_string())
                 v = paths::storedPath(paths::fromUtf8(v.get<std::string>()), dir);
         }
         json node = {{"name", n->name()}, {"type", n->type().name}};
@@ -334,7 +408,7 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
             {
                 json els = json::object();
                 for (const auto& [index, value] : n->elements(i))
-                    if (!g.source({id, i, -1, index}))
+                    if (!driven({id, i, -1, index}))
                         els[std::to_string(index)] = scene::toJson(value);
                 if (!els.empty())
                     attrs[a.name] = std::move(els);
@@ -360,12 +434,23 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
 
     json connections = json::array();
     for (auto& [dst, src] : g.connections())
-        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !refs::isBaselineConnection(from, to))
+        if (std::string from = g.fullPlugName(src), to = g.fullPlugName(dst); !g.unsaved(src.node) && !g.unsaved(dst.node) && (&g != &Graph::current() || !refs::isBaselineConnection(from, to)))
             connections.push_back({from, to});
+    return {{"nodes", std::move(nodes)}, {"connections", std::move(connections)}};
+}
+
+nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector<DeferredMesh>* deferred)
+{
+    LILA_ZONE();
+
+    Graph& g = Graph::current();
+    const fs::path dir = sceneDir.empty() ? paths::currentSceneDir() : sceneDir;
+    json graph = serializeNodes(g, dir, packed, deferred);
 
     json selection = json::array();
     for (NodeId id : g.selection())
-        selection.push_back(g.fullPath(id));
+        if (!g.unsaved(id))
+            selection.push_back(g.fullPath(id));
 
     json doc = {
         {"lila", kVersion},
@@ -373,8 +458,8 @@ nlohmann::json serializeScene(const fs::path& sceneDir, bool packed, std::vector
         {"upAxis", PrefStore::get().value<std::string>("general", "/scene/upAxis", "y")},
         {"units", "cm"},
         {"time", g.time()},
-        {"nodes", std::move(nodes)},
-        {"connections", std::move(connections)},
+        {"nodes", std::move(graph["nodes"])},
+        {"connections", std::move(graph["connections"])},
         {"selection", std::move(selection)},
         {"playback", scene::anim::playback().toJson()},
         {"renderSettings", scene::renderSettings().toJson()},
@@ -406,8 +491,19 @@ nlohmann::json serialize(const fs::path& sceneDir, bool packed)
     return serializeScene(sceneDir, packed, nullptr);
 }
 
+nlohmann::json serializeGraph(Graph& g)
+{
+    return serializeNodes(g, {}, true, nullptr, true);
+}
+
 nlohmann::json serializeDeferred(std::vector<DeferredMesh>& meshes)
 {
+    return serializeScene({}, true, &meshes);
+}
+
+nlohmann::json serializeForHistory(std::vector<DeferredMesh>& meshes)
+{
+    PassPaged pass(true);
     return serializeScene({}, true, &meshes);
 }
 
@@ -416,7 +512,10 @@ void fillMeshes(nlohmann::json& doc, std::vector<DeferredMesh>& meshes)
     LILA_ZONE();
 
     std::vector<json> converted(meshes.size());
-    tbb::parallel_for(size_t(0), meshes.size(), [&](size_t k) { converted[k] = scene::meshToJsonPacked(*meshes[k].mesh); });
+    tbb::parallel_for(size_t(0), meshes.size(), [&](size_t k) {
+        converted[k] = scene::meshToJsonPacked(*meshes[k].mesh);
+        addProxy(converted[k], meshes[k].mesh);
+    });
     for (size_t k = 0; k < meshes.size(); ++k)
         doc["nodes"][meshes[k].node]["attrs"][meshes[k].attr] = std::move(converted[k]);
     meshes.clear();
@@ -540,7 +639,7 @@ SceneOrigin noteOrigin(const json& doc, const std::string& name)
     const std::string by = o.version.empty() ? "an earlier Lila" : "Lila " + o.version;
     if (o.age == SceneOrigin::Age::Newer)
         log::warn("{} was saved by {} (format {}), newer than this Lila {} (format {}). It opens as far as this version "
-                  "understands it; saving it here can drop what the newer version added.",
+                  "understands it, but saving it here can drop what the newer version added.",
                   name, by, o.format, version::number(), kVersion);
     else if (o.age == SceneOrigin::Age::Older)
         log::info("{} was saved by {}; saving updates it to Lila {}", name, by, version::number());
@@ -553,9 +652,12 @@ SceneSnapshot::SceneSnapshot()
     const State& s = state();
     mPath = s.path;
     mTitle = s.title;
+    mVersion = s.version;
     mOrigin = s.origin;
     mModified = s.modified;
     mDir = paths::currentSceneDir();
+    // Meshes still on disk stay there: restoring pages them again from the same file.
+    PassPaged pass(true);
     mDoc = serialize(mDir, true);
 }
 
@@ -567,6 +669,7 @@ void SceneSnapshot::restore()
     State& s = state();
     setCurrentPath(mPath);
     s.title = mTitle;
+    s.version = mVersion;
     s.origin = mOrigin;
     markClean();
     if (mModified)
@@ -583,6 +686,8 @@ void restoreIfCancelled(const std::function<void()>& build)
     try
     {
         build();
+        // The snapshot's paged meshes were never restored.
+        scene::paging::clearStash();
     }
     catch (...)
     {
@@ -652,11 +757,40 @@ bool unregisterUiSection(const std::string& key)
     return true;
 }
 
+json uiSection(const std::string& key)
+{
+    return currentUiSection(key);
+}
+
+void loadUiSection(const std::string& key, const json& section)
+{
+    auto it = state().uiSections.find(key);
+    if (it != state().uiSections.end())
+        it->second.load(section);
+}
+
+PassPaged::PassPaged(bool on) : was(std::exchange(state().passPaged, on)) {}
+PassPaged::~PassPaged()
+{
+    state().passPaged = was;
+}
+
+static void runBeforeWrite()
+{
+    for (auto& fn : state().beforeWriteCallbacks)
+        fn();
+}
+
 void saveCopy(const fs::path& path)
 {
     LILA_ZONE();
 
-    json doc = serialize(path.parent_path(), true);
+    runBeforeWrite();
+    json doc;
+    {
+        PassPaged pass(path.extension() != ".lilaa");
+        doc = serialize(path.parent_path(), true);
+    }
     progress::runOnWorker([&] { writeAtomic(path, [&](const Sink& sink) { encodeFor(path, std::move(doc), sink); }, [] {}); });
 }
 
@@ -665,6 +799,7 @@ void save(const fs::path& path)
     LILA_ZONE();
 
     events::send({.type = events::Event::SceneBeforeSave, .path = path});
+    runBeforeWrite();
     progress::Scope scope(std::format("Saving {}...", path.filename().string()), 3.0);
     // The backup copies the file as it is now, so it runs alongside gathering and encoding the new one.
     const int keep = PrefStore::get().value<int>("general", "/backups/keep", 10);
@@ -677,6 +812,7 @@ void save(const fs::path& path)
     std::vector<DeferredMesh> meshes;
     {
         progress::Scope s("Gathering the scene");
+        PassPaged pass(path.extension() != ".lilaa");
         doc = serializeScene(path.parent_path(), true, &meshes);
     }
     progress::Scope s("Writing " + path.filename().string(), 0.0, progress::None, 2.0);
@@ -718,12 +854,18 @@ void load(const fs::path& path)
     json doc;
     {
         progress::Scope read("Reading " + name, 0.0, progress::None, 3.0);
-        progress::runOnWorker([&] { doc = readSceneFile(path, &warnings); });
+        scene::paging::clearStash();
+        removeStaleSourceFiles(path.parent_path());
+        progress::runOnWorker([&] { doc = readSceneFile(path, &warnings, true); });
     }
     scope.checkCancel();
     for (const std::string& w : warnings)
         log::warn("{}: {}", name, w);
     const SceneOrigin origin = noteOrigin(doc, name);
+    // Before the nodes evaluate: library items, building styles and trim sheets are read from the scene's workspace.
+    if (!Workspace::get().isOpen())
+        if (auto ws = Workspace::detect(path))
+            Workspace::get().open(*ws);
     {
         std::error_code ec;
         const auto size = fs::file_size(path, ec);
@@ -735,9 +877,6 @@ void load(const fs::path& path)
     setCurrentPath(path);
     state().origin = origin;
     markClean();
-    if (!Workspace::get().isOpen())
-        if (auto ws = Workspace::detect(path))
-            Workspace::get().open(*ws);
     log::info("opened {}", path.string());
     scene::scripts::sceneOpened();
     events::send({.type = events::Event::SceneOpened, .path = path});
@@ -763,6 +902,7 @@ void setCurrentPath(const fs::path& path)
     state().path = path;
     paths::setCurrentSceneDir(path.empty() ? fs::path() : path.parent_path());
     state().title.clear();
+    state().version = {};
     notify();
 }
 
@@ -797,6 +937,7 @@ void markClean()
     s.autosavedStateId.reset();
     s.cleanStateId = UndoStack::get().stateId();
     s.untracked = false;
+    s.openedUnsaved = false;
     snapshotUi();
     setModified(false);
 }
@@ -804,6 +945,11 @@ void markClean()
 void onSaved(std::function<void(const fs::path&)> fn)
 {
     state().savedCallbacks.push_back(std::move(fn));
+}
+
+void onBeforeWrite(std::function<void()> fn)
+{
+    state().beforeWriteCallbacks.push_back(std::move(fn));
 }
 
 void onStateChanged(std::function<void()> fn)
@@ -820,6 +966,8 @@ void autosave()
     // A timer can fire while a long load pumps events; the scene is half built then.
     if (!s.autosaveDirty || progress::modal())
         return;
+    // Before clearing the flag: what this writes into the graph sets it again.
+    runBeforeWrite();
     s.autosaveDirty = false;
     // Unmodified means the scene matches its saved file, and an equal state id means undo/redo led back to what the
     // last autosave already holds.
@@ -832,7 +980,11 @@ void autosave()
     std::string stem = history::stemFor(s.path);
     int keep = std::max(1, PrefStore::get().value<int>("general", "/autosave/keep", 8));
     std::vector<DeferredMesh> meshes;
-    json doc = serializeDeferred(meshes);
+    json doc;
+    {
+        PassPaged pass(true);
+        doc = serializeDeferred(meshes);
+    }
     doc["recovery"] = {{"kind", "autosave"}, {"scene", s.path.generic_string()}};
     // Mesh conversion, encoding and the disk write happen off the main thread.
     std::thread([folder, stem, keep, doc = std::move(doc), meshes = std::move(meshes)]() mutable {
@@ -862,7 +1014,7 @@ void uiChanged(const std::string& key)
     s.uiDirty = currentUiSection(key) != (s.cleanUi.is_object() ? s.cleanUi.value(key, json()) : json());
     if (s.uiDirty)
         s.autosaveDirty = true;
-    setModified(s.untracked || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
+    setModified(s.untracked || s.openedUnsaved || s.uiDirty || UndoStack::get().stateId() != s.cleanStateId);
 }
 
 void acceptUi(const std::string& key)
@@ -889,12 +1041,16 @@ void loadVersion(const fs::path& file, const fs::path& scene, bool keepPath, con
     json doc;
     {
         progress::Scope read("Reading " + file.filename().string(), 0.0, progress::None, 3.0);
-        progress::runOnWorker([&] { doc = readSceneFile(file, &warnings); });
+        scene::paging::clearStash();
+        progress::runOnWorker([&] { doc = readSceneFile(file, &warnings, true); });
     }
     scope.checkCancel();
     for (const std::string& w : warnings)
         log::warn("{}: {}", file.filename().string(), w);
     const SceneOrigin origin = noteOrigin(doc, file.filename().string());
+    if (!Workspace::get().isOpen() && !scene.empty())
+        if (auto ws = Workspace::detect(scene))
+            Workspace::get().open(*ws);
     {
         std::error_code ec;
         const auto size = fs::file_size(file, ec);
@@ -912,11 +1068,53 @@ void loadVersion(const fs::path& file, const fs::path& scene, bool keepPath, con
     }
     markClean();
     markModified();
-    if (!Workspace::get().isOpen() && !scene.empty())
-        if (auto ws = Workspace::detect(scene))
-            Workspace::get().open(*ws);
     log::info("opened {} as {}", file.string(), keepPath ? scene.string() : title);
     events::send({.type = events::Event::SceneOpened, .path = scene.empty() ? file : scene});
+}
+
+const VersionSource& versionSource()
+{
+    return state().version;
+}
+
+void setVersionSource(VersionSource source)
+{
+    state().version = std::move(source);
+}
+
+bool edited()
+{
+    return state().openedUnsaved || editedSinceOpened();
+}
+
+void markOpenedUnsaved()
+{
+    markClean();
+    state().openedUnsaved = true;
+    setModified(true);
+}
+
+bool editedSinceOpened()
+{
+    return state().untracked || UndoStack::get().stateId() != state().cleanStateId;
+}
+
+fs::path keepUnsaved(const fs::path& scene)
+{
+    LILA_ZONE();
+
+    constexpr int kKeep = 10;
+    const fs::path folder = history::autosaveFolder(scene);
+    const std::string stem = history::stemFor(scene);
+    PassPaged pass(true);
+    json doc = serialize({}, true);
+    doc["recovery"] = {{"kind", "unsaved"}, {"scene", scene.generic_string()}};
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    const fs::path target = history::uniqueName(folder, stem, history::timestamp(), "unsaved");
+    progress::runOnWorker([&] { writeAtomic(target, [&](const Sink& sink) { encodeFor(target, std::move(doc), sink); }, [] {}); });
+    history::prune(folder, stem, "unsaved", kKeep);
+    return target;
 }
 
 std::string displayName()
@@ -935,6 +1133,7 @@ fs::path emergencySave()
         if (!s.modified)
             return {};
         fs::path folder = history::autosaveFolder(s.path);
+        PassPaged pass(true);
         json doc = serialize({}, true);
         doc["recovery"] = {{"kind", "emergency"}, {"scene", s.path.generic_string()}};
         std::error_code ec;
@@ -951,6 +1150,7 @@ fs::path emergencySave()
 
 void registerCommands()
 {
+    scene::paging::setPageWriter([](const scene::MeshPtr& m) { return pageOutMesh(m); });
     using T = ArgType;
     ensureListener();
     refs::registerCommands();
@@ -962,13 +1162,13 @@ void registerCommands()
         .doc = "Save the scene. With no path, saves to the current file. .lila is binary, .lilaa is text (diffable and "
                "repairable by hand).",
         .positionalDoc = "[path]",
-        .flags = {{"ifModified", "im", T::Bool, false, "Skip the write when the file is already up to date: the current "
-                                                      "file, still on disk, with no changes since."}},
+        .flags = {{"ifModified", "im", T::Bool, false, "Skip the write when the file is already up to date, meaning it is the "
+                                                      "current file, still on disk and unchanged since."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             fs::path path = a.positional.empty() ? currentPath() : fs::path(a.positional[0].get<std::string>());
             if (path.empty())
-                throw CommandError("saveScene: the scene has no file yet; pass a path");
+                throw CommandError("saveScene: the scene has no file yet. Pass a path");
             if (path.extension().empty())
                 path += PrefStore::get().value<std::string>("general", "/scene/defaultFormat", "binary") == "ascii" ? ".lilaa" : ".lila";
             if (a.get<bool>("ifModified") && upToDate(path))
@@ -1029,7 +1229,7 @@ void registerCommands()
         .undoable = false,
         .run = [](const Args&) -> json {
             if (currentPath().empty())
-                throw CommandError("incrementAndSave: the scene has no file yet; save it first");
+                throw CommandError("incrementAndSave: the scene has no file yet. Save it first");
             fs::path path = history::nextIncrement(currentPath());
             try
             {

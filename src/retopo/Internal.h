@@ -233,6 +233,30 @@ struct FieldSingularity
 /** The singular triangles of a field, in triangle order. */
 LILA_SCENE_API std::vector<FieldSingularity> fieldSingularities(const Surface& s, const std::vector<glm::dvec3>& q);
 
+/** What the patch remesher works from: the working triangles with their creases, their quad sizes, and the source. */
+struct PatchRemeshInput
+{
+    const Surface* iso = nullptr;
+    const std::vector<double>* size = nullptr;
+    const geo::Mesh* src = nullptr;
+    const geo::MeshBvh* bvh = nullptr;
+    double h0 = 1.0;
+};
+
+struct PatchRemeshResult
+{
+    geo::Mesh mesh;
+    int patches = 0;
+    std::string error;
+    bool ok() const { return error.empty(); }
+};
+
+/**
+ * Hard-surface remeshing by patches: the surface is cut along its creases and along curves traced in the field from its
+ * poles and concave crease corners, and each patch is filled with quads, so every crease is an edge loop.
+ */
+PatchRemeshResult patchRemesh(const PatchRemeshInput& in);
+
 /**
  * The smallest twist (a trivial connection, Crane et al. 2010) whose smooth fields turn exactly at the given triangles.
  * Every closed shell's indices must add up to its total turning (shellIndexTotals); error says which doesn't.

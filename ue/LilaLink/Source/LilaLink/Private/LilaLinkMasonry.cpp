@@ -195,7 +195,7 @@ void BuildFunction(UMaterialFunction* Function, TArray<FString>& OutCreated)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMasonry::BuildFunction);
 
-	LilaLink::FFunctionGraph G(Function, TEXT("Lila Masonry: per-stone colour spread, cavity and edge wear from baked maps, dirt by height, and age, damage, wet and moss per stone."));
+	LilaLink::FFunctionGraph G(Function, TEXT("Lila Masonry gives stones a per-stone colour spread, cavity and edge wear from baked maps, and dirt by height. Age, damage, wet and moss are per stone."));
 	TMap<FString, UMaterialExpression*> Inputs;
 	auto Scalar = [&](const TCHAR* Param, float Value, const TCHAR* Description) { Inputs.Add(Param, G.ScalarInput(Param, Value, TEXT(""), Description)); };
 	auto Vector = [&](const TCHAR* Param, const FLinearColor& Value, const TCHAR* Description) {
@@ -385,7 +385,7 @@ UMaterial* Master(bool bRegenerate, bool& bOutBuilt, int32& OutVersion, TArray<F
 	OutVersion = VersionOf(Pair.Function);
 	if (OutVersion < MasterVersion)
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s is version %d, older than this plugin's %d; it is kept as edited (regenerate rebuilds it)"),
+		OutWarnings.Add(FString::Printf(TEXT("%s is version %d, older than this plugin's %d. It is kept as edited (regenerate rebuilds it)"),
 			MasterName, OutVersion, MasterVersion));
 	}
 	return Pair.Material;

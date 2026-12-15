@@ -1322,7 +1322,7 @@ void compose(Stage& s, Graph& g, const SdfLayerRefPtr& carry, std::vector<std::s
         else
         {
             if (samePath(want, file))
-                throw CommandError(n.name() + ": the edit layer can't be the source file itself; pick a .usda of its own or one of its sublayers");
+                throw CommandError(n.name() + ": the edit layer can't be the source file itself. Pick a .usda of its own or one of its sublayers");
             s.mode = Stage::Mode::File;
             std::error_code ec;
             s.edit = fs::exists(want, ec) ? SdfLayer::FindOrOpen(utf8(want)) : SdfLayer::CreateNew(utf8(want));
@@ -3640,10 +3640,22 @@ void refreshMaterial(Stage& s, Graph& g, const std::string& slot)
     const UsdShadeMaterial m(s.stage->GetPrimAtPath(it->second));
     if (!m)
         return;
+    std::vector<NodeId> instances;
     if (Node* old = scene::materials::find(g, slot))
+    {
+        for (const Node* i : scene::materials::instancesOf(g, *old))
+        {
+            instances.push_back(i->id());
+            g.disconnect({i->id(), scene::material::kParentMaterial, -1});
+        }
         g.deleteNode(old->id());
+    }
     MaterialReader reader(g, resolveFile(s.source));
     const std::string made = reader.slot(m);
+    // Instances made of it in Lila follow the new one, with the overrides they have.
+    if (const Node* now = scene::materials::find(g, made))
+        for (NodeId i : instances)
+            g.connect({now->id(), scene::material::kInstanceOut, -1}, {i, scene::material::kParentMaterial, -1});
     if (made != slot)
         s.materialOrigin[made] = it->second;
 }
@@ -4309,7 +4321,7 @@ json reloadOne(Stage& s, Graph& g, bool all)
         if (get_pointer(l) == get_pointer(s.edit) && l->IsDirty())
         {
             if (!all)
-                warnings.push_back("the edit layer changed on disk while it has unsaved edits; it was not read again");
+                warnings.push_back("the edit layer changed on disk while it has unsaved edits, so it was not read again");
             continue;
         }
         if (l->Reload(true))
@@ -5034,7 +5046,7 @@ void sceneOpened()
                 for (const SdfLayerHandle& l : changed)
                     l->Reload(false);
             }
-            log::info("{}: its USD files changed since the scene was saved; reloading", g.node(id)->name());
+            log::info("{}: its USD files changed since the scene was saved, so it is reloading", g.node(id)->name());
             rebuild(s, g, SdfPath::AbsoluteRootPath(), true, warnings);
             s.full = true;
             rebaseline(s, g, {SdfPath::AbsoluteRootPath()}, {}, warnings);

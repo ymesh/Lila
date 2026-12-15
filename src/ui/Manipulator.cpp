@@ -751,7 +751,7 @@ bool Manipulator::press(QPointF px, Qt::MouseButton button, Qt::KeyboardModifier
     // extrude, which leaves the extruded components selected to drag.
     const scene::ComponentMode componentMode = scene::components::mode();
     const bool extrudable = componentMode == scene::ComponentMode::Face || componentMode == scene::ComponentMode::Edge;
-    const bool cloneHeld = tools::cloneShiftSwapped() ? (mods & Qt::ShiftModifier) && button == Qt::LeftButton : tools::cloneDrag();
+    const bool cloneHeld = tools::cloneOnShift() ? (mods & Qt::ShiftModifier) && button == Qt::LeftButton : tools::cloneDrag();
     const bool extrudeDrag = mComponents && button == Qt::LeftButton && !tools::pivotEdit() && !surfaceSlide && cloneHeld;
     const bool clone = !surfaceSlide && !tools::pivotEdit() && (extrudeDrag || (cloneHeld && !mComponents));
     std::string cloneCommand;
@@ -995,7 +995,7 @@ void Manipulator::update(QPointF px, Qt::KeyboardModifiers mods)
     // Shift (Y when swapped with the clone key) slows the drag down for precision, except on Shift+MMB where Shift picks
     // the axis and on a surface slide, which follows the cursor exactly and uses Shift to keep the objects' orientation.
     const bool sliding = d.surfaceSlide || (tools::snaps() & SnapSurface);
-    const bool fineHeld = tools::cloneShiftSwapped() ?tools::cloneDrag() : (mods & Qt::ShiftModifier) && !d.axisFromDrag;
+    const bool fineHeld = tools::cloneOnShift() ?tools::cloneDrag() : (mods & Qt::ShiftModifier) && !d.axisFromDrag;
     double factor = fineHeld && !sliding ? 0.1 : 1.0;
     d.precise = factor < 1.0;
     d.virtualPx += (px - d.lastPx) * factor;
@@ -1230,7 +1230,7 @@ std::optional<glm::dvec3> Manipulator::snapTarget(QPointF px, unsigned snaps) co
     // Only what the user can see is a target, unless meshes are drawn see-through.
     const PrefStore& prefs = PrefStore::get();
     if (!prefs.value<bool>("general", viewportDisplay::kXray, false) && prefs.value<std::string>("general", "/viewport/displayMode", "") != "wireframe")
-        nearest.hideOccluded(std::vector<NodeId>(moving.begin(), moving.end()));
+        nearest.hideOccluded(std::vector<NodeId>(moving.begin(), moving.end()), d.components ? d.startMeshes : decltype(d.startMeshes){});
     for (NodeId id : g.nodes())
     {
         scene::Node* n = g.node(id);
@@ -1339,10 +1339,15 @@ Manipulator::Saved Manipulator::saveTransform(Graph& g, NodeId id)
 
 void Manipulator::restoreTransform(Graph& g, const Saved& s)
 {
+    // Only what the drag changed: rewriting an untouched plug that is driven by a connection throws.
+    auto restorePlug = [&](const scene::PlugRef& p, const scene::PlugValue& v) {
+        if (!(g.storedValue(p) == v))
+            g.setValue(p, v);
+    };
     for (int k = 0; k < kSavedCount; ++k)
-        g.setValue({s.id, kSavedAttrs[k]}, s.values[k]);
+        restorePlug({s.id, kSavedAttrs[k]}, s.values[k]);
     if (s.jointOrient)
-        g.setValue({s.id, scene::Joint::kJointOrient}, *s.jointOrient);
+        restorePlug({s.id, scene::Joint::kJointOrient}, *s.jointOrient);
 }
 
 glm::dmat4 Manipulator::componentXform() const
@@ -1654,7 +1659,7 @@ bool Manipulator::keyPress(QKeyEvent* e)
         return true;
     }
     if (!mDrag)
-        return false;
+        return e->key() == Qt::Key_Escape && mExtrude.finish();
     Drag& d = *mDrag;
     int k = e->key();
     if (k == Qt::Key_Escape)

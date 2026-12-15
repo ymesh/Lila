@@ -334,7 +334,7 @@ void registerTextureTypes()
                       "Displaces the mesh by an image read through a uv set: along the normal by one component around midLevel, "
                       "or by its rgb as an object-space vector. The image comes from a file or a texture set's channel.",
                       {stored("image", PlugType::String, std::string(), "Image file (png, exr, tga, tif, psd). Used when textureSet is empty."),
-                       stored("textureSet", PlugType::String, std::string(), "Texture set whose output displaces; empty uses image."),
+                       stored("textureSet", PlugType::String, std::string(), "Texture set whose output displaces. Empty uses image."),
                        stored("source", PlugType::String, std::string("height"), "The texture set's channel, or node.socket."),
                        stored("uvSet", PlugType::String, std::string("uv0"), "The uv set the image is read through."),
                        keyable("strength", PlugType::Float, 1.0, "Displacement per unit of image value, object units."),
@@ -393,15 +393,15 @@ void registerTextureCommands()
 
     ops::registerCommand({
         .name = "bakeTension",
-        .doc = "Bake a tension deformer over a frame range into a mask Unreal can read: red the most stretch, green the most "
-               "compression (0 to 1 at the deformer's scale), as a colour set on the mesh's base shape and/or an image by uv. "
+        .doc = "Bake a tension deformer over a frame range into a mask Unreal can read. Red is the most stretch and green the most "
+               "compression (0 to 1 at the deformer's scale). It writes a colour set on the mesh's base shape and/or an image by uv. "
                "Returns {frames, colorSet, file, maxStretch, maxCompress}.",
         .positionalDoc = "tension deformer or mesh",
-        .flags = {{"start", "", T::Int, nullptr, "First frame; the playback start by default."},
-                  {"end", "", T::Int, nullptr, "Last frame; the playback end by default."},
+        .flags = {{"start", "", T::Int, nullptr, "First frame. Default is the playback start."},
+                  {"end", "", T::Int, nullptr, "Last frame. Default is the playback end."},
                   {"step", "", T::Int, 1, "Frames between samples.", {}, {}, 1.0},
                   {"mode", "", T::String, "max", "max keeps each point's peak, mean its average.", {"max", "mean"}},
-                  {"colorSet", "", T::String, "tensionMask", "Colour set written on the base mesh; empty for none."},
+                  {"colorSet", "", T::String, "tensionMask", "Colour set written on the base mesh. Leave empty for none."},
                   {"file", "f", T::String, nullptr, "Image to write by uv (png, exr, tga, tif)."},
                   {"resolution", "", T::Int, 1024, "Image width and height.", {}, {}, 1.0, 16384.0},
                   {"uvSet", "", T::String, "uv0", "The uv set the image is laid out by."}},
@@ -429,7 +429,7 @@ void registerTextureCommands()
                 frames.push_back(double(f));
             std::vector<glm::vec4> mask = sampleTension(graph, d, frames, mode == "mean");
             if (mask.empty())
-                throw CommandError("bakeTension: " + d.name() + " wrote no tension; is it bound and enabled?");
+                throw CommandError("bakeTension: " + d.name() + " wrote no tension. Is it bound and enabled?");
 
             const PlugRef plug = modifiers::editPlug(graph, mesh);
             MeshPtr base = std::get<MeshPtr>(graph.value(plug));
@@ -447,7 +447,7 @@ void registerTextureCommands()
             const std::string set = a.get<std::string>("colorSet");
             if (!set.empty())
             {
-                auto m = std::make_shared<geo::Mesh>(*base);
+                auto m = std::make_shared<geo::Mesh>(*base, geo::Mesh::Share{});
                 geo::colors::add(*m, set, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
                 geo::colors::setFromPoints(*m, set, mask);
                 guarded([&] {

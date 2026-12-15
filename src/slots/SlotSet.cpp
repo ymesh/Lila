@@ -437,13 +437,18 @@ Visual visualFor(Graph& g, const Resolved& r, const std::string& type, bool load
     v.key = visualKey(r, type);
     if (v.key.empty())
         return v;
+    bool wasMissing = false;
     {
         std::lock_guard lock(visualMutex());
-        if (auto it = visualCache().find(v.key); it != visualCache().end() && (it->second.missing.empty() || !load))
+        if (auto it = visualCache().find(v.key); it != visualCache().end())
         {
-            v.mesh = it->second.mesh;
-            v.missing = it->second.missing;
-            return v;
+            if (it->second.missing.empty() || !load)
+            {
+                v.mesh = it->second.mesh;
+                v.missing = it->second.missing;
+                return v;
+            }
+            wasMissing = true;
         }
     }
     CachedVisual made;
@@ -479,8 +484,45 @@ Visual visualFor(Graph& g, const Resolved& r, const std::string& type, bool load
         log::warn("Slots: {}: {}; drawn as its placeholder", v.key, made.missing);
     v.mesh = made.mesh;
     v.missing = made.missing;
+    v.recovered = wasMissing && made.missing.empty();
     return v;
 }
+
+bool recoverMissingVisuals(Graph& g)
+{
+    std::vector<std::string> keys;
+    {
+        std::lock_guard lock(visualMutex());
+        for (const auto& [key, c] : visualCache())
+            if (!c.missing.empty() && (key.starts_with("item:") || key.starts_with("mesh:")))
+                keys.push_back(key);
+    }
+    bool any = false;
+    for (const std::string& key : keys)
+    {
+        const size_t colon = key.find(':');
+        MeshProvider* p = meshProviders().find(key.substr(0, colon));
+        if (!p)
+            continue;
+        std::string why;
+        std::shared_ptr<const geo::Mesh> mesh;
+        try
+        {
+            mesh = (*p)(g, key.substr(colon + 1), false, why);
+        }
+        catch (const std::exception&)
+        {
+        }
+        if (!mesh)
+            continue;
+        std::lock_guard lock(visualMutex());
+        visualCache()[key] = CachedVisual{mesh, {}};
+        any = true;
+    }
+    return any;
+}
+
+void touchPublishers(Graph&) { detail::touchPublishers(nullptr); }
 
 std::vector<DrawBatch> drawBatches(Graph& g, NodeId set)
 {

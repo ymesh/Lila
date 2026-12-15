@@ -5,6 +5,7 @@
 #include "scene/Modifiers.h"
 
 #include <functional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,6 +43,11 @@ struct LILA_SCENE_API WeightTable
 
     static WeightTable from(const SkinWeights* w, size_t pointCount);
     std::shared_ptr<const SkinWeights> pack() const;
+    /**
+     * pack() for a table that matches prev everywhere but the dirty points (any order, repeats allowed): the clean
+     * points' entries are copied from prev in runs, so a brush dab on a dense mesh costs little more than a copy.
+     */
+    std::shared_ptr<const SkinWeights> repack(const SkinWeights& prev, std::vector<uint32_t> dirty) const;
 
     float get(size_t p, uint32_t influence) const;
     void set(size_t p, uint32_t influence, float w);
@@ -63,6 +69,8 @@ struct LILA_SCENE_API WeightTable
     bool pointAutomatic(size_t p) const;
     /** Points with automatic weight. */
     std::vector<uint32_t> automaticPoints() const;
+    /** Points whose weights differ from other's by more than tolerance on some influence. */
+    size_t changedPoints(const WeightTable& other, float tolerance = 1e-4f) const;
 };
 
 /** One weight layer: weights blended over the layers below by opacity times the mask. */
@@ -221,6 +229,13 @@ LILA_SCENE_API MeshPtr inputMesh(Graph& g, NodeId skin);
 LILA_SCENE_API WeightTable table(Graph& g, NodeId skin);
 /** Undoable. */
 LILA_SCENE_API void setWeights(Graph& g, NodeId skin, const WeightTable& t);
+/**
+ * Some points' rows only, row i for points[i], for edits that touch a few points of a large skin: table() and
+ * setWeights() rebuild every point. Empty rows for points past the stored weights.
+ */
+LILA_SCENE_API WeightTable rows(Graph& g, NodeId skin, std::span<const uint32_t> points);
+/** Writes rows back for those points, as rows() gave them and then edited; every other point keeps its weights. */
+LILA_SCENE_API void setRows(Graph& g, NodeId skin, std::span<const uint32_t> points, const WeightTable& rows);
 
 /** Adds a joint as an influence with zero weights; returns its id (existing id if it already is one). Undoable. */
 LILA_SCENE_API uint32_t addInfluence(Graph& g, NodeId skin, NodeId joint);
@@ -232,6 +247,19 @@ enum class PaintMode
     Smooth,
     Scale,
 };
+
+/** What Replace paints with Ctrl held: 0, or 1 when the value is 0, so Ctrl takes away whatever the value. */
+inline float invertedTarget(float value) { return value > 0.0f ? 0.0f : 1.0f; }
+
+/** The "general" pref: what Ctrl paints with a value, "zero" (invertedTarget, the default) or "oneMinus" (1 - value, as in Maya). */
+inline constexpr const char* kCtrlPaintPref = "/paint/ctrlTarget";
+/** Whether kCtrlPaintPref asks for Maya's 1 - value. */
+LILA_SCENE_API bool ctrlPaintsOneMinus();
+/**
+ * What a painting tool paints with Ctrl held and this value, by kCtrlPaintPref. Tools pass the result to commands as a
+ * plain value, so scripts and recordings replay the same whatever the pref.
+ */
+LILA_SCENE_API float ctrlPaintTarget(float value);
 
 /** Which influence a brush sample paints and where the weight it moves comes from or goes to. */
 struct PaintOptions

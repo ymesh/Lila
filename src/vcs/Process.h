@@ -4,7 +4,9 @@
 
 #include <cctype>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <string_view>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +22,8 @@ struct ProcessSpec
     /** Written to stdin, which is then closed. The child never gets an interactive stdin. */
     std::string input;
     int timeoutMs = 0; // 0 = wait forever
+    /** Gets stdout and stderr as they arrive, one call at a time, on a reader thread. They still collect in the result. */
+    std::function<void(std::string_view)> onOutput;
 };
 
 struct ProcessResult

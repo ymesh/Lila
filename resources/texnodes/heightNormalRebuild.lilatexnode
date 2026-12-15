@@ -4,7 +4,7 @@
   "type": "heightNormalRebuild",
   "label": "Height Normal Rebuild",
   "category": "Normal",
-  "doc": "The normal a material with Normals From Height shows (Unreal's MF_LilaHeightNormal): the height's own normals with the detail of the normal laid on them. Where the height is steep and the normal is well off it (a wall a bake missed), the height wins; elsewhere the normal comes through as it is. depth is the cm from height 0 to 1, sizeU and sizeV the world size of the UV square, fade the slope in degrees where the height takes over (0 keeps the normal).",
+  "doc": "The normal a material with Normals From Height shows (Unreal's MF_LilaHeightNormal): the height's own normals with the detail of the normal laid on them. Where the height is steep and the normal is well off it (a wall a bake missed), the height's normal is used. Elsewhere the normal isn't changed. depth is the cm from height 0 to 1, sizeU and sizeV the world size of the UV square, fade the slope in degrees where the height takes over (0 keeps the normal).",
   "inputs": [
     {
       "id": "normal",

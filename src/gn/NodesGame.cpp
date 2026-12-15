@@ -186,7 +186,7 @@ void lodChain()
                "and the mesh of one level.",
         .sockets = {.inputs = {geoIn("mesh"), bounded(in("levels", T::Int, 3, "Reduced levels after LOD0 (Unreal takes 8 in all)."), 0, 7),
                                bounded(in("ratio", T::Float, 0.5, "Triangles kept per level, relative to the one before."), 0.01, 1.0),
-                               in("screenSizes", T::String, "1 0.5 0.25 0.125", "Unreal screen size per level; missing levels halve the last."),
+                               in("screenSizes", T::String, "1 0.5 0.25 0.125", "Unreal screen size per level. Missing levels halve the last."),
                                in("keepBorders", T::Bool, true, "Open borders stay in place."),
                                bounded(in("spacing", T::Float, 0.0, "Offset between levels along X, for viewing them side by side."), 0.0),
                                bounded(in("level", T::Int, 0, "The level given on the mesh output."), 0, 7)},
@@ -263,12 +263,12 @@ void collision()
         .type = "Collision",
         .label = "Collision",
         .category = "Game",
-        .doc = "Simple collision for Unreal, per island or for the whole mesh: a convex hull, an approximate convex decomposition, "
+        .doc = "Simple collision for Unreal, per island or for the whole mesh. It can be a convex hull, an approximate convex decomposition, "
                "or a fitted box, sphere or capsule. Gives the pieces as one mesh with face attributes \"collision\" (piece) and "
-               "\"collisionShape\" (0 UCX_ hull, 1 UBX_ box, 2 USP_ sphere, 3 UCP_ capsule), the prefix each piece exports with.",
+               "\"collisionShape\" (0 UCX_ hull, 1 UBX_ box, 2 USP_ sphere, 3 UCP_ capsule). Each piece exports with that prefix.",
         .props = {prop("shape", {"hull", "decompose", "box", "sphere", "capsule"}, "hull"), prop("per", {"island", "whole"}, "island")},
         .sockets = {.inputs = {geoIn("mesh"), bounded(in("maxHulls", T::Int, 8, "Decompose: most pieces per island."), 1, 64),
-                               bounded(in("minFill", T::Float, 0.85, "Decompose: how full a piece must be before it stops splitting; higher follows concave shapes closer."), 0.05, 1.0),
+                               bounded(in("minFill", T::Float, 0.85, "Decompose: how full a piece must be before it stops splitting. Higher follows concave shapes closer."), 0.05, 1.0),
                                bounded(in("resolution", T::Int, 48, "Decompose: voxels along the longest side."), 8, 256),
                                bounded(in("maxHullPoints", T::Int, 32, "Points per hull; Unreal keeps hulls light."), 4, 255),
                                in("offset", T::Float, 0.0, "Pushed out on every side.")},
@@ -448,7 +448,7 @@ void pivotPainter()
         .label = "Pivot Painter",
         .category = "Game",
         .doc = "Bakes each element's pivot and axis into the mesh for foliage and per-piece animation in Unreal materials. Element "
-               "pivot xy goes into uv set N and z with the element's 0..1 index into uv set N+1; the vertex colour set holds "
+               "pivot xy goes into uv set N and z with the element's 0..1 index into uv set N+1. The vertex colour set has "
                "the axis from the pivot to the element's farthest point (as 0..1) and, in alpha, its length relative to the longest.",
         .props = {prop("element", {"island", "attribute"}, "island"), prop("pivot", {"boundsBottom", "boundsCenter", "centroid"}, "boundsBottom"),
                   prop("space", {"unreal", "lila"}, "unreal")},
@@ -537,7 +537,7 @@ void walkableSurface()
         .props = {prop("mode", {"select", "separate"}, "select")},
         .sockets = {.inputs = {geoIn("mesh"), bounded(in("maxSlope", T::Float, 45.0, "Steepest walkable slope, degrees."), 0.0, 90.0),
                                bounded(in("stepHeight", T::Float, 35.0, "Tallest step a character climbs."), 0.0),
-                               bounded(in("clearance", T::Float, 180.0, "Free height needed above; 0 skips the test."), 0.0),
+                               bounded(in("clearance", T::Float, 180.0, "Free height needed above. 0 skips the test."), 0.0),
                                in("up", T::Vector, vec(0, 1, 0))},
                     .outputs = {geoOut("mesh"), fout("walkable", T::Bool, "Face selection.")}},
         .exec =
@@ -615,7 +615,7 @@ void occluderMesh()
                "in by the inset, then reduced to the triangle budget.",
         .sockets = {.inputs = {geoIn("mesh"), bounded(in("resolution", T::Int, 32, "Voxels along the longest side."), 8, 256),
                                bounded(in("triangles", T::Int, 64, "Triangle budget."), 4),
-                               in("inset", T::Float, -1.0, "How far inside the surface; negative is one voxel.")},
+                               in("inset", T::Float, -1.0, "How far inside the surface. Negative is one voxel.")},
                     .outputs = {geoOut("mesh")}},
         .exec =
             [](ExecContext& c) {
@@ -695,7 +695,7 @@ void uvNodes()
         .label = "UV Unwrap",
         .category = "Game",
         .doc = "Unwraps the selected faces' islands. Seams come from the seam input when it is linked, else the mesh's own seams, "
-               "or automatic ones; islands are packed into 0..1 when Pack is on.",
+               "or automatic ones. Islands are packed into 0..1 when Pack is on.",
         .props = {prop("method", {"slim", "conformal", "bff"}, "slim"), prop("seams", {"existing", "auto"}, "existing")},
         .sockets = {.inputs = {geoIn("mesh"), selectionIn(), fin("seam", T::Bool, false, Implicit::None, "Edges to cut along."),
                                in("uvSet", T::String, "uv0"), in("pack", T::Bool, true), bounded(in("padding", T::Float, 4.0, "Texels between islands when packing."), 0.0),
@@ -781,7 +781,7 @@ void uvNodes()
         .label = "Texel Density",
         .category = "Game",
         .doc = "Texture pixels per scene unit at a texture size (10.24 at 1024 is 1024 px per metre in centimetres). Apply scales "
-               "the selected faces' islands about their centres to the density; the density output measures each face after.",
+               "the selected faces' islands about their centres to the density. The density output measures each face after.",
         .sockets = {.inputs = {geoIn("mesh"), selectionIn(), in("uvSet", T::String, "uv0"), bounded(in("resolution", T::Int, 1024), 1, 16384),
                                bounded(in("density", T::Float, 10.24, "Target pixels per scene unit."), 0.0), in("apply", T::Bool, true)},
                     .outputs = {geoOut("mesh"), fout("density", T::Float, "Per face.")}},
@@ -844,7 +844,7 @@ void snapToGrid()
         .doc = "Rounds selected points, curve points and instance positions to a grid, for modular kits. A rotation step also "
                "rounds instance rotations, in degrees. Zero on an axis leaves it free.",
         .sockets = {.inputs = {geoIn(), selectionIn(), in("grid", T::Vector, vec(50, 50, 50)), in("offset", T::Vector, vec(0, 0, 0)),
-                               bounded(in("rotationStep", T::Float, 0.0, "Degrees; 0 keeps rotations."), 0.0, 360.0)},
+                               bounded(in("rotationStep", T::Float, 0.0, "Degrees. 0 keeps rotations."), 0.0, 360.0)},
                     .outputs = {geoOut()}},
         .exec =
             [](ExecContext& c) {

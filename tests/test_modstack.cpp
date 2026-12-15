@@ -95,6 +95,42 @@ TEST_CASE("duplicateModifier copies settings and inserts after the original")
     CHECK(run("modifiers", {{"args", {cube}}}) == json::array({arr, tri}));
 }
 
+TEST_CASE("copyModifiers and pasteModifiers move a stack between meshes")
+{
+    run("newScene");
+    std::string from = run("polyCube")[0];
+    std::string arr = run("addModifier", {{"args", {from}}, {"kind", "array"}, {"params", {{"count", 3}}}});
+    std::string tri = run("addModifier", {{"args", {from}}, {"kind", "triangulate"}});
+    run("setAttr", {{"args", {tri + ".enabled", false}}});
+    json copied = run("copyModifiers", {{"args", {from}}});
+    REQUIRE(copied["modifiers"].size() == 2);
+    CHECK(copied["modifiers"][0]["kind"] == "array");
+
+    std::string a = run("polyCube")[0];
+    std::string b = run("polyCube")[0];
+    run("addModifier", {{"args", {b}}, {"kind", "subdivision"}});
+    json made = run("pasteModifiers", {{"args", {a, b}}});
+    CHECK(made.size() == 4);
+    json onA = run("modifiers", {{"args", {a}}});
+    REQUIRE(onA.size() == 2);
+    CHECK(run("getAttr", {{"args", {onA[0].get<std::string>() + ".count"}}}) == 3);
+    CHECK(run("getAttr", {{"args", {onA[1].get<std::string>() + ".enabled"}}}) == false);
+    CHECK(run("modifiers", {{"args", {b}}}).size() == 3); // pasted on top of its subdivision
+
+    run("pasteModifiers", {{"args", {b}}, {"replace", true}});
+    CHECK(run("modifiers", {{"args", {b}}}).size() == 2);
+    run("undo");
+    CHECK(run("modifiers", {{"args", {b}}}).size() == 3);
+
+    // One modifier, pasted from data rather than the last copy.
+    json one = run("copyModifiers", {{"args", {arr}}});
+    run("copyModifiers", {{"args", {from}}});
+    std::string c = run("polyCube")[0];
+    run("pasteModifiers", {{"args", {c}}, {"data", one}});
+    CHECK(run("modifiers", {{"args", {c}}}).size() == 1);
+    CHECK(faces(c) == 6 * 3);
+}
+
 TEST_CASE("applyAllModifiers bakes the stack over an editable source")
 {
     run("newScene");
@@ -116,6 +152,21 @@ TEST_CASE("applyAllModifiers bakes the stack over an editable source")
     run("undo");
     CHECK(run("modifiers", {{"args", {cube}}}).size() == 2);
     CHECK(run("modifierStack", {{"args", {cube}}})["source"]["type"] == "polyCube");
+}
+
+TEST_CASE("removeAllModifiers empties the stack and keeps the source")
+{
+    run("newScene");
+    std::string cube = run("polyCube")[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    run("addModifier", {{"args", {cube}}, {"kind", "array"}, {"params", {{"count", 2}}}});
+    CHECK(run("removeAllModifiers", {{"args", {cube}}}).size() == 2);
+    CHECK(run("modifiers", {{"args", {cube}}}).empty());
+    CHECK(faces(cube) == 6);
+    CHECK(run("modifierStack", {{"args", {cube}}})["source"]["type"] == "polyCube");
+    run("undo");
+    CHECK(run("modifiers", {{"args", {cube}}}).size() == 2);
+    CHECK(faces(cube) == 48);
 }
 
 TEST_CASE("bakeModifierStack leaves plain geometry")

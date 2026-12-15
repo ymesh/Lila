@@ -22,6 +22,7 @@ add_executable(lila_tests
     test_duplicate.cpp
     test_user_attrs.cpp
     test_attr_authoring.cpp
+    test_ink.cpp
     test_lighting_channels.cpp
     test_component_values.cpp
     test_scene_graph.cpp
@@ -37,6 +38,8 @@ add_executable(lila_tests
     test_fracture.cpp
     test_gate.cpp
     test_autobevel.cpp
+    test_debevel.cpp
+    test_edit_bakes.cpp
     test_measure.cpp
     test_debug_draw.cpp
     test_surface_snap.cpp
@@ -58,9 +61,11 @@ add_executable(lila_tests
     test_modeling_defaults.cpp
     test_symmetry.cpp
     test_radial_symmetry.cpp
+    test_slide.cpp
     test_softselect.cpp
     test_gizmo.cpp
     test_history.cpp
+    test_undo_record.cpp
     test_crash.cpp
     test_component_query.cpp
     test_outliner.cpp
@@ -78,6 +83,7 @@ add_executable(lila_tests
     test_features.cpp
     test_visibility.cpp
     test_display_layers.cpp
+    test_object_display.cpp
     test_object_sets.cpp
     test_turntable.cpp
     test_create_select.cpp
@@ -156,10 +162,13 @@ add_subdirectory(math)
 add_subdirectory(geo)
 add_subdirectory(curve)
 add_subdirectory(layout)
-add_subdirectory(plating)
+add_subdirectory(panels)
 add_subdirectory(vcs)
 add_subdirectory(editor)
 add_subdirectory(docks)
+if(WIN32)
+    add_subdirectory(window_frame)
+endif()
 add_subdirectory(extensions)
 add_subdirectory(terminal)
 add_subdirectory(hk)
@@ -173,6 +182,7 @@ add_subdirectory(tex)
 add_subdirectory(anim)
 add_subdirectory(media)
 add_subdirectory(sim)
+add_subdirectory(nedo)
 if(TARGET lila_puppeteer_extension)
     add_subdirectory(puppeteer_anim)
     add_subdirectory(puppeteer)
@@ -187,11 +197,13 @@ add_subdirectory(gn)
 add_subdirectory(slots)
 if(LILA_VOLUMES)
     add_subdirectory(nanovdb)
+    add_subdirectory(plume)
 endif()
 add_subdirectory(goz)
 add_subdirectory(cad)
 add_subdirectory(print)
 add_subdirectory(retopo)
+add_subdirectory(learn)
 add_subdirectory(clay)
 add_subdirectory(groom)
 add_subdirectory(groomlab)
@@ -199,12 +211,14 @@ add_subdirectory(sculpt)
 add_subdirectory(vcolor)
 add_subdirectory(brush)
 add_subdirectory(deform)
+add_subdirectory(splat)
 add_subdirectory(materials)
 add_subdirectory(stylised)
 add_subdirectory(large_world)
 add_subdirectory(viewport_renderers)
 add_subdirectory(fbxskin)
 add_subdirectory(maya)
+add_subdirectory(mayacompat)
 add_subdirectory(blend)
 add_subdirectory(agentic)
 add_subdirectory(foliage)

@@ -55,6 +55,9 @@ LILA_UI_API void noteMultiEditUsed();
  * and Alt edits all. The Attribute Editor always edits the lead. */
 LILA_UI_API bool channelBoxEditsAll();
 LILA_UI_API void setChannelBoxEditsAll(bool on);
+/** The Channel Box lists the selected components' world centre above the object's channels, and typing or dragging it moves them. */
+LILA_UI_API bool channelBoxComponents();
+LILA_UI_API void setChannelBoxComponents(bool on);
 /** The "Changed X only" hint after a lead-only edit with several objects selected. */
 LILA_UI_API bool hintEnabled();
 LILA_UI_API void setHintEnabled(bool on);

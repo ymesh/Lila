@@ -18,6 +18,7 @@
 #include "ui/Deletion.h"
 #include "ui/AnimatedSend.h"
 #include "ui/CodeEdit.h"
+#include "ui/ExpressionEdit.h"
 #include "ui/DockSidebar.h"
 #include "ui/Icons.h"
 #include "ui/SpinScrub.h"
@@ -713,12 +714,11 @@ void NodeEditor::buildToolbar()
                     if (!files.isEmpty())
                         importGroups(files);
                 })
-                ->setToolTip("Import node groups from a ." + suffix + " file; you can also drop the file on the canvas");
+                ->setToolTip("Import node groups from a ." + suffix + " file. You can also drop the file on the canvas");
+        menu->addSeparator();
+        menus::addActionRow(menu, "nodeEditor.exportImage");
         if (b.id() == kGeometryNodesBackend)
-        {
-            menu->addSeparator();
             menus::addActionRow(menu, "nodeEditor.toggleNodeTool");
-        }
         more->setMenu(menu);
         bar->addWidget(more);
     }
@@ -1520,7 +1520,7 @@ void NodeEditor::refreshSendButton()
     mSendBtn->setEnabled(!targets.empty());
     mSendBtn->setToolTip(targets.empty() ? "Apply this group to a mesh to send its result"
                                          : "Send " + qs(targets.size() == 1 ? targets.front() : std::to_string(targets.size()) + " meshes") +
-                                               " again the same way; the arrow picks Unreal or files and the kind");
+                                               " again the same way. The arrow picks Unreal or files and the kind");
 }
 
 void NodeEditor::refreshGroups()
@@ -1717,7 +1717,7 @@ QWidget* NodeEditor::buildInterface(QWidget* panel, const json& info)
         addType->addItem(qs(t));
     auto* addBtn = new QToolButton(addRow);
     addBtn->setIcon(icon("plus"));
-    addBtn->setToolTip("Add an exposed input; link it from the Group Input node");
+    addBtn->setToolTip("Add an exposed input. Link it from the Group Input node");
     auto add = [backend = mBackend, group, addName, addType] {
         std::string n = addName->text().trimmed().toStdString();
         if (!n.empty())
@@ -2100,6 +2100,8 @@ void NodeEditor::showCanvasMenu(QPoint global)
     item(&menu, "nodeEditor.find");
     item(&menu, "nodeEditor.portalSource");
     item(&menu, "nodeEditor.portalReaders");
+    menu.addSeparator();
+    item(&menu, "nodeEditor.exportImage");
     menu.exec(global);
 }
 
@@ -2241,6 +2243,8 @@ void NodeEditor::rebuildSidePanel()
                 form->addRow(pretty(id), l);
                 continue;
             }
+            const std::string editor = s.value("editor", "");
+            const bool wide = editor == "code" || editor == "expression" || editor == "multiline";
             auto* row = new QWidget(panel);
             auto* h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
@@ -2254,8 +2258,16 @@ void NodeEditor::rebuildSidePanel()
             }
             else
             {
-                QWidget* ed = valueEditor(row, type, value, [backend = mBackend, group, nodeName, id](json v) { setFromField(*backend, args({group, nodeName + "." + id, v})); },
-                                          s.value("default", json()), s.value("editor", ""));
+                auto set = [backend = mBackend, group, nodeName, id](json v) { setFromField(*backend, args({group, nodeName + "." + id, v})); };
+                QWidget* ed = nullptr;
+                if (const scene::Node* n = editor == "expression" ? scene::Graph::current().find(nodeName) : nullptr)
+                {
+                    CodeEdit* box = expressionCodeEdit(row, n->id(), true);
+                    QObject::connect(box, &CodeEdit::applied, box, [set](const QString& t) { set(t.toStdString()); });
+                    ed = box;
+                }
+                else
+                    ed = valueEditor(row, type, value, set, s.value("default", json()), editor);
                 applyLimits(ed, s);
                 h->addWidget(ed, 1);
             }
@@ -2270,7 +2282,13 @@ void NodeEditor::rebuildSidePanel()
             if (json def = s.value("default", json()); !def.is_null() && !value.is_null())
                 onMiddleClickReset(label, [backend = mBackend, group, nodeName, id, def] { runVerb(*backend, "SetValue", args({group, nodeName + "." + id, def})); },
                                    QString::fromStdString(valueReset::describe(def)), row);
-            form->addRow(label, row);
+            if (wide)
+            {
+                form->addRow(label);
+                form->addRow(row);
+            }
+            else
+                form->addRow(label, row);
         }
         lay->addLayout(form);
         for (const json& list : node->value("itemLists", json::array()))
@@ -2344,6 +2362,8 @@ void registerEditActions()
         "Keep the selected Group node's group, or the group on show, in your library as a node for every scene.");
     add("nodeEditor.exportGroup","Export Node Group...", &NodeEditor::exportGroup,
         "Write the group and the groups nested in it to a .lilanodes file to share.");
+    add("nodeEditor.exportImage", "Export Graph Image...", &NodeEditor::exportImage,
+        "Save or copy a PNG of the whole graph, the selected nodes or the view, at up to 4x scale, for posts and tutorials.");
     struct AlignAction
     {
         const char* id;
@@ -2406,7 +2426,7 @@ void registerEditActions()
                           if (NodeEditor* e = NodeEditor::active())
                               e->setMinimap(!e->minimap());
                       },
-                  .doc = "Show an overview of the whole graph in the corner; click or drag in it to move the view.",
+                  .doc = "Show an overview of the whole graph in the corner. Click or drag in it to move the view.",
                   .checked = [] { return NodeEditor::active() && NodeEditor::active()->minimap(); }});
     actions::add({.id = "nodeEditor.toggleTimings", .label = "Node Timings", .category = "Node Editor",
                   .run =
@@ -2415,7 +2435,7 @@ void registerEditActions()
                               e->setTimings(!e->timings());
                       },
                   .doc = "Show how long each node takes to evaluate, on a tag above it, with the slowest lit. Timed again after every "
-                         "edit; texture graphs time their passes on the CPU.",
+                         "edit. Texture graphs time their passes on the CPU.",
                   .checked = [] { return NodeEditor::active() && NodeEditor::active()->timings(); },
                   .keywords = {"profile", "profiler", "performance", "slow", "cost", "time"}});
     for (int slot = 1; slot <= 5; ++slot)
@@ -2438,16 +2458,16 @@ void registerEditActions()
     add("nodeEditor.autoLayout", "Auto Layout", &NodeEditor::autoLayout,
         "Arrange the selected nodes, or the whole graph when fewer than two are selected, in columns from left to right by data flow.");
     add("nodeEditor.grabMove", "Move Nodes", &NodeEditor::grabMove,
-        "Pick the selected nodes up to follow the cursor; click or Enter places them, Esc or right-click puts them back. "
+        "Pick the selected nodes up to follow the cursor. Click or Enter places them, Esc or right-click puts them back. "
         "X or Y locks an axis, Shift snaps to the grid.");
     add("nodeEditor.grabSpacing", "Scale Spacing", &NodeEditor::grabSpacing,
-        "Spread or tighten the gaps between the selected nodes from their centre, without resizing them; click or Enter "
+        "Spread or tighten the gaps between the selected nodes from their centre, without resizing them. Click or Enter "
         "places them, Esc or right-click puts them back. X or Y scales one axis, Shift steps in tenths.");
     add("nodeEditor.turnTie", "Turn Zip Tie", &NodeEditor::turnTie,
-        "Turn the zip tie under the cursor with it; click or Enter places it, Esc or right-click puts it back. It steps by 15 "
+        "Turn the zip tie under the cursor with it. Click or Enter places it, Esc or right-click puts it back. It steps by 15 "
         "degrees, or turns freely with Ctrl.");
     add("nodeEditor.straighten", "Straighten Links", &NodeEditor::straightenSelected,
-        "Nudge the selected nodes up or down so the wires between them run level; a lone node lines up with what feeds it.");
+        "Nudge the selected nodes up or down so the wires between them run level. A lone node lines up with what feeds it.");
     struct FlagAction
     {
         const char* id;
@@ -2526,7 +2546,7 @@ void registerEditActions()
             e->setZipTieKey(down);
     };
     actions::add({.id = "nodeEditor.zipTieOn", .label = "Zip Tie Key Down", .category = "Node Editor", .run = [zipKey] { zipKey(true); },
-                  .doc = "While held, dragging across wires gathers them into a zip tie; start the drag on a tie to add the wires to it."});
+                  .doc = "While held, dragging across wires gathers them into a zip tie. Start the drag on a tie to add the wires to it."});
     actions::add({.id = "nodeEditor.zipTieOff", .label = "Zip Tie Key Up", .category = "Node Editor", .run = [zipKey] { zipKey(false); },
                   .doc = "Ends the zip tie key hold."});
 }

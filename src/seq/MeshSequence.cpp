@@ -346,7 +346,7 @@ void writeRigidPieces(scene::Graph& g, const std::vector<scene::NodeId>& meshes,
             if (first.size() <= i)
                 first.push_back(m);
             if (m.numPoints() != first[i].numPoints())
-                throw std::invalid_argument(names[i] + ": the point count changes between frames; rigid pieces must stay whole");
+                throw std::invalid_argument(names[i] + ": the point count changes between frames, and rigid pieces must stay whole");
             points[i].emplace_back(m.positions().begin(), m.positions().end());
         }
     }, "Exporting Alembic");

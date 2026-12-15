@@ -526,12 +526,12 @@ public:
             return s;
         };
         mRadius = spin("Radius", 0.05, "Radius: size of the next shape or stroke  (B+drag, [ ])", &ClaySettings::radius);
-        mBlend = spin("Blend", 0.0, "Blend: how far the next shape melts into the clay  (, .)", &ClaySettings::blend);
+        mBlend = spin("Blend", 0.0, "Blend: how far the next shape blends into the clay  (, .)", &ClaySettings::blend);
         mThickness = new controls::SliderField(sizeBox);
         mThickness->setRange(0.05, 1.0);
         mThickness->setSingleStep(0.05);
         mThickness->setDecimals(2);
-        mThickness->setToolTip("Thickness: link radius at each end, as a fraction of that shape's size: the selected links', else the next one's");
+        mThickness->setToolTip("Thickness: link radius at each end, as a fraction of that shape's size, for the selected links, else the next one");
         setSpinDefault(mThickness, ClaySettings{}.thickness);
         connect(mThickness, &QDoubleSpinBox::valueChanged, this, [](double value) {
             const std::vector<scene::Node*> links = selectedLinks();

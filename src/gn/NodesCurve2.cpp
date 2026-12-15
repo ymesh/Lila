@@ -145,7 +145,7 @@ void resolutionNodes()
         .type = "SetSplineResolution",
         .label = "Set Spline Resolution",
         .category = "Curve",
-        .doc = "Segments per span when Bezier and NURBS curves are turned into points; 0 lets each span pick its own from how much it bends.",
+        .doc = "Segments per span when Bezier and NURBS curves are turned into points. 0 lets each span pick its own from how much it bends.",
         .sockets = {.inputs = {geoIn("curve"), fin("selection", T::Bool, true, Implicit::None, "Curves to change."), bounded(fin("resolution", T::Int, 12), 0, 512)},
                     .outputs = {geoOut("curve")}},
         .exec =
@@ -166,7 +166,7 @@ void resolutionNodes()
         .type = "SplineResolution",
         .label = "Spline Resolution",
         .category = "Curve",
-        .doc = "Segments per span of the curve each element belongs to; 0 when its spans pick their own.",
+        .doc = "Segments per span of the curve each element belongs to. 0 when its spans pick their own.",
         .sockets = {.outputs = {fout("resolution", T::Int)}},
         .exec = [](ExecContext& c) { c.out("resolution", attributeField("resolution", T::Int)); },
     });
@@ -191,7 +191,7 @@ void handleNodes()
         .label = "Set Handle Positions",
         .category = "Curve",
         .doc = "Moves the left or right handles of Bezier points: to position when linked, then by offset. Auto and vector handles become "
-               "free; an aligned handle opposite keeps its length and turns to stay in line.",
+               "free. An aligned handle opposite keeps its length and turns to stay in line.",
         .props = {prop("mode", {"left", "right"}, "left")},
         .sockets = {.inputs = {geoIn("curve"), selectionIn(), fin("position", T::Vector, vec(0, 0, 0), Implicit::None, "Unlinked, the handle stays where it is."),
                                fin("offset", T::Vector, vec(0, 0, 0))},
@@ -244,8 +244,8 @@ void normalNode()
         .type = "SetCurveNormal",
         .label = "Set Curve Normal",
         .category = "Curve",
-        .doc = "Sets how curve normals point by writing tilt: minimumTwist clears it, so normals turn as little as they can; yUp keeps them "
-               "square to the up axis; free turns each one toward the normal input, projected square to the curve.",
+        .doc = "Sets how curve normals point by writing tilt. minimumTwist clears it, so normals turn as little as they can. yUp keeps them "
+               "square to the up axis. free turns each one toward the normal input, projected square to the curve.",
         .props = {prop("mode", {"minimumTwist", "yUp", "free"}, "minimumTwist")},
         .dynamicSockets =
             [](const Group&, const GNode& n) {
@@ -312,7 +312,7 @@ void pointsToCurves()
         .label = "Points to Curves",
         .category = "Curve",
         .doc = "One poly curve per curve group id, through its points in order of weight (ties by index), groups in order of id. Point "
-               "attributes carry over. Takes the point cloud, or the mesh's points when there is none.",
+               "attributes are kept. Takes the point cloud, or the mesh's points when there is none.",
         .sockets = {.inputs = {geoIn("points"), fin("curveGroupId", T::Int, 0), fin("weight", T::Float, 0.0)}, .outputs = {geoOut("curves")}},
         .exec =
             [](ExecContext& c) {

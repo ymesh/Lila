@@ -234,6 +234,44 @@ TEST_CASE("tex gpu: every library node matches the CPU evaluator")
     CHECK(checked > 10);
 }
 
+TEST_CASE("tex gpu: Wrangle's outputs, inputs and values match the CPU evaluator")
+{
+    if (!graphGpu())
+        return;
+    const std::string code = "float2 o = texel() * 2.0;\n"
+                             "color = float4(a.sample(uv).r * p.x, b.sample(uv + o).r, c.sample(uv * 2.0).r, 1.0);\n"
+                             "for (int i = 0; i < 3; ++i) { color2.rgb += d.sample(uv + o * float(i)).rgb / 3.0; }\n"
+                             "gray = e.sample(uv) * p.y + f.sample(uv) * p.z;\n"
+                             "if (uv.x > 0.5) { gray2 = g.sample(uv); } else { gray2 = h.sample(uv) * p.w; }";
+    Graph base;
+    add(base, "N", "wrangle", {{"code", code}, {"x", 0.8}, {"y", 0.3}, {"z", 0.6}, {"w", 0.5}});
+    const std::string inputs = "abcdefgh";
+    for (size_t i = 0; i < inputs.size(); ++i)
+    {
+        const std::string src = std::string("Src") + inputs[i];
+        add(base, src, "perlin", {{"scale", 3 + int(i)}, {"seed", 5 + int(i)}});
+        link(base, src + ".out", std::string("N.") + inputs[i]);
+    }
+    PlanRequest r;
+    r.width = r.height = 64;
+    for (const char* out : {"color", "color2", "gray", "gray2"})
+        r.outputs.push_back({out, "N", out, std::string(out).starts_with("gray") ? PortType::Gray : PortType::Color, ""});
+    Plan p = buildPlan(base, r);
+    REQUIRE_MESSAGE(p.error.empty(), p.error);
+    EvalResult cpu = evaluateCpu(p), gpu = texgpu::evaluate(p);
+    for (const char* out : {"color", "color2", "gray", "gray2"})
+    {
+        CAPTURE(out);
+        const image::Image& img = cpu.outputs.at(out);
+        CHECK(maxDiff(img, gpu.outputs.at(out)) < 5e-3);
+        // Two blank images would match too.
+        float lo = 1e9f, hi = -1e9f;
+        for (size_t i = 0; i < img.rgba.size(); i += 4)
+            lo = std::min(lo, img.rgba[i]), hi = std::max(hi, img.rgba[i]);
+        CHECK(hi - lo > 0.05f);
+    }
+}
+
 TEST_CASE("tex gpu: value edits upload uniforms, create no pipelines and rerun only what they feed")
 {
     if (!graphGpu())
@@ -565,8 +603,9 @@ TEST_CASE("tex gpu: a texture set drives its material in the viewport, live")
     json status = ui::texLive::status();
     REQUIRE(status.size() == 1);
     CHECK(status[0]["error"] == "");
-    // 256 preview, then the 512 tile.
-    CHECK(status[0]["tiles"][0]["levels"].size() == 2);
+    // Evaluated page by page: a coarse level of the whole tile first, then each of its 16 pages.
+    REQUIRE(status[0]["tiles"][0]["levels"].size() == 1);
+    CHECK(status[0]["tiles"][0]["levels"][0]["pages"]["made"] == 16);
 
     // drawMaterials picks the set's maps up through the material's slot.
     geo::Mesh mesh;
@@ -661,7 +700,7 @@ TEST_CASE("tex gpu: mesh maps at another resolution than the set read as on the 
     {
         CAPTURE(mapRes);
         EvalOptions o;
-        o.externals = wavyMaps(p, mapRes);
+        o.externals = shareImages(wavyMaps(p, mapRes));
         REQUIRE_FALSE(o.externals.empty());
         EvalResult cpu = evaluateCpu(p, o);
         EvalResult gpuRes = texgpu::evaluate(p, o);
@@ -681,7 +720,7 @@ TEST_CASE("tex gpu: compact buffers share memory and match the CPU")
     layeredSet("Packed", 64);
     const Plan p = setPlan("Packed", 64);
     EvalOptions o;
-    o.externals = wavyMaps(p, 64);
+    o.externals = shareImages(wavyMaps(p, 64));
     EvalResult cpu = evaluateCpu(p, o);
 
     auto evalWith = [&](bool compact, texgpu::Stats& stats) {
@@ -727,7 +766,7 @@ TEST_CASE("tex gpu: a 4K set with many generator layers and 4K mesh maps evaluat
     layeredSet("Big", 4096);
     const Plan p = setPlan("Big", 4096);
     EvalOptions o;
-    o.externals = wavyMaps(p, 4096);
+    o.externals = shareImages(wavyMaps(p, 4096));
     EvalResult gpuRes = texgpu::evaluate(p, o);
     o.externals.clear();
     REQUIRE(gpuRes.outputs.size() >= 7);
@@ -735,7 +774,7 @@ TEST_CASE("tex gpu: a 4K set with many generator layers and 4K mesh maps evaluat
     // The same plan at 64 on the CPU matches the 4K result averaged down to 64.
     const Plan small = setPlan("Big", 64);
     EvalOptions so;
-    so.externals = wavyMaps(small, 64);
+    so.externals = shareImages(wavyMaps(small, 64));
     EvalResult cpu = evaluateCpu(small, so);
     for (const auto& [name, img] : gpuRes.outputs)
     {
@@ -768,7 +807,7 @@ TEST_CASE("tex gpu: outputs too large for one GPU buffer evaluate in pages, or o
     image::Image map{64, 32, {}, {}};
     for (int i = 0; i < 64 * 32; ++i)
         map.rgba.insert(map.rgba.end(), {float(i % 64) / 63.0f, float(i / 64) / 31.0f, 0.5f, 1.0f});
-    o.externals["map"] = map;
+    o.externals["map"] = shareImage(map);
 
     const EvalResult whole = texgpu::evaluate(p, o);
     // One float output at 256 x 256 is 1 MB: a byte less makes every output go page by page.

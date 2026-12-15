@@ -302,3 +302,31 @@ TEST_CASE("atmosphere: path traced samples keep adding up from frame to frame un
     CHECK(one > 0.0);
     CHECK(sixteen < one * 0.5);
 }
+
+TEST_CASE("volumes: fire glows by its path length, with or without smoke, ray marched and path traced")
+{
+    if (!pathtest::tracing())
+        return;
+    for (bool traced : {false, true})
+        for (bool smoke : {false, true})
+        {
+            CAPTURE(traced);
+            CAPTURE(smoke);
+            FrameState s = volumeFrame(traced);
+            VolumeDraw v = cube();
+            v.values = std::make_shared<std::vector<float>>(512, smoke ? 1.0f : 0.0f);
+            v.peak = smoke ? 1.0f : 0.0f;
+            v.density = 0.01f;
+            v.scatter = glm::vec3(0.0f);
+            v.absorption = glm::vec3(1.0f);
+            v.heat = std::make_shared<std::vector<float>>(512, 1.0f);
+            v.heatTemperature = 6600.0f; // white
+            v.heatIntensity = 0.01f;
+            s.volumes.push_back(v);
+            // Brightness goes with the fourth power of heat, so the 5 cm falloff either side counts for about 1.94 cm.
+            double expected = 1.0 + 0.01 * (70.0 + 2.0 * 1.94);
+            if (smoke)
+                expected = std::exp(-0.01 * kOpticalLength) + 0.01 * (70.0 + 2.0 * 1.94) / kOpticalLength * (1.0 - std::exp(-0.01 * kOpticalLength)) / 0.01;
+            CHECK(centre(renderVolumes(s, traced ? 64 : 1)) == doctest::Approx(expected).epsilon(0.06));
+        }
+}

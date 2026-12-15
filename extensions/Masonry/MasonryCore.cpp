@@ -7,6 +7,7 @@
 #include "MasonryRuin.h"
 
 #include <lila/Boolean.h>
+#include <lila/MeshOps.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -2095,7 +2096,27 @@ glm::dmat4 chipFrame(const glm::dvec3& at, const glm::dvec3& out, int along, boo
     return m;
 }
 
-/** Chips knocked out of a worn stone's edges and corners: one angled facet cut per chip, more and bigger with s.chips. */
+/**
+ * A rounded bite out of an edge or corner at `at`: a low sphere stretched along the edge, centred just outside the
+ * stone so it takes a soft scoop about size deep.
+ */
+geo::Mesh scoop(const glm::dvec3& at, const glm::dvec3& out, int along, bool edge, double size, double stretch)
+{
+    geo::SphereOptions so;
+    so.radius = 1.0;
+    so.subdivAxis = 10;
+    so.subdivHeight = 6;
+    geo::Mesh m = geo::makeSphere(so);
+    glm::dvec3 radii(size * 1.3);
+    if (edge)
+        radii[along] = size * (1.6 + 1.6 * stretch);
+    const glm::dvec3 centre = at + glm::normalize(out) * size * 0.35;
+    for (glm::dvec3& q : m.positions())
+        q = centre + q * radii;
+    return m;
+}
+
+/** Chips knocked out of a worn stone's edges and corners: an angled facet per chip, or a scoop on rounded stones; more and bigger with s.chips. */
 geo::Mesh chipped(geo::Mesh m, const glm::dvec3& e, const StoneShape& s)
 {
     const double amount = std::clamp(s.chips, 0.0, 1.0);
@@ -2121,7 +2142,13 @@ geo::Mesh chipped(geo::Mesh m, const glm::dvec3& e, const StoneShape& s)
                 out[a] = side;
             }
         }
-        const double size = minE * (0.12 + 0.35 * amount) * (0.5 + rnd(6));
+        const double share = s.chipSize > 0.0 ? std::clamp(s.chipSize, 0.0, 1.0) * 0.9 : 0.12 + 0.35 * amount;
+        const double size = minE * share * (0.5 + rnd(6));
+        if (s.roundness > 0.0)
+        {
+            cutters.push_back(scoop(at, out, along, edge, size, rnd(10)));
+            continue;
+        }
         const glm::dmat4 xf = chipFrame(at, out, along, edge, size, rnd(7), rnd(8), rnd(9));
         // The facet's face sits at z = 0; the box reaches outward past the stone and well beyond the chip's ends.
         const double wide = size * 4.0, len = edge ? size * (1.2 + 1.2 * rnd(10)) : wide;
@@ -2149,6 +2176,97 @@ geo::Mesh chipped(geo::Mesh m, const glm::dvec3& e, const StoneShape& s)
 }
 } // namespace
 
+namespace
+{
+/** Smooth value noise in [0, 1], seeded. */
+double lumpNoise(const glm::dvec3& p, uint64_t seed)
+{
+    const glm::dvec3 f = glm::floor(p), t = p - f;
+    auto at = [&](int dx, int dy, int dz) {
+        return unitRandom(mixKey(seed, uint64_t(int64_t(f.x) + dx), uint64_t(int64_t(f.y) + dy), uint64_t(int64_t(f.z) + dz), 577));
+    };
+    const glm::dvec3 w = t * t * (3.0 - 2.0 * t);
+    auto mix = [](double a, double b, double k) { return a + (b - a) * k; };
+    return mix(mix(mix(at(0, 0, 0), at(1, 0, 0), w.x), mix(at(0, 1, 0), at(1, 1, 0), w.x), w.y),
+               mix(mix(at(0, 0, 1), at(1, 0, 1), w.x), mix(at(0, 1, 1), at(1, 1, 1), w.x), w.y), w.z);
+}
+
+/**
+ * Samples along one axis of a rounded box, -e to e: the fillet's points at even angles on each side, the flat middle
+ * split in two. A face point at a sample maps onto the fillet by its offset from the flat middle.
+ */
+std::vector<double> roundedSamples(double e, double r, int segments)
+{
+    std::vector<double> out;
+    const double flat = e - r;
+    for (int k = segments; k >= 1; --k)
+        out.push_back(-flat - r * std::tan(glm::radians(45.0) * k / segments));
+    out.push_back(-flat);
+    if (flat > 1e-4)
+    {
+        out.push_back(0.0);
+        out.push_back(flat);
+    }
+    for (int k = 1; k <= segments; ++k)
+        out.push_back(flat + r * std::tan(glm::radians(45.0) * k / segments));
+    return out;
+}
+
+/**
+ * A box of half extents e with every edge rounded to radius r, as quads, faces outward. lump dents the surface inward by
+ * up to that much in soft noise, so stones look shaped by hand without growing past their box.
+ */
+void roundedBox(const glm::dvec3& e, double r, double lump, uint32_t seed, std::vector<glm::dvec3>& pts, std::vector<geo::Index>& sizes,
+                std::vector<geo::Index>& idx)
+{
+    const std::array<std::vector<double>, 3> axis = {roundedSamples(e.x, r, 2), roundedSamples(e.y, r, 2), roundedSamples(e.z, r, 2)};
+    const glm::dvec3 flat = e - r;
+    const double scale = std::max(r * 2.5, 1e-3);
+    std::map<std::array<int, 3>, geo::Index> made;
+    auto point = [&](std::array<int, 3> at) {
+        auto [it, added] = made.emplace(at, geo::Index(pts.size()));
+        if (!added)
+            return it->second;
+        const glm::dvec3 q(axis[0][size_t(at[0])], axis[1][size_t(at[1])], axis[2][size_t(at[2])]);
+        const glm::dvec3 inner = glm::clamp(q, -flat, flat);
+        const glm::dvec3 n = glm::normalize(q - inner);
+        glm::dvec3 p = inner + n * r;
+        if (lump > 0.0)
+            p -= n * lump * lumpNoise(p / scale, seed);
+        pts.push_back(p);
+        return it->second;
+    };
+    for (int a = 0; a < 3; ++a)
+    {
+        const int i = (a + 1) % 3, j = (a + 2) % 3;
+        const int ni = int(axis[size_t(i)].size()), nj = int(axis[size_t(j)].size());
+        for (int side = 0; side < 2; ++side)
+        {
+            const int fixed = side ? int(axis[size_t(a)].size()) - 1 : 0;
+            for (int u = 0; u + 1 < ni; ++u)
+                for (int v = 0; v + 1 < nj; ++v)
+                {
+                    std::array<geo::Index, 4> quad;
+                    const int corner[4][2] = {{u, v}, {u + 1, v}, {u + 1, v + 1}, {u, v + 1}};
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        std::array<int, 3> at{};
+                        at[size_t(a)] = fixed;
+                        at[size_t(i)] = corner[c][0];
+                        at[size_t(j)] = corner[c][1];
+                        quad[size_t(c)] = point(at);
+                    }
+                    // i, j, a is right-handed, so the loop faces +a; the -a side turns it over.
+                    if (!side)
+                        std::reverse(quad.begin(), quad.end());
+                    sizes.push_back(4);
+                    idx.insert(idx.end(), quad.begin(), quad.end());
+                }
+        }
+    }
+}
+} // namespace
+
 int erosionLevel(const Stone& s)
 {
     const double v = 0.55 * double(s.age) + 0.6 * double(s.damage) + 0.25 * double(s.wet) * double(s.age);
@@ -2161,7 +2279,11 @@ geo::Mesh stoneMesh(const StoneShape& s)
         return drumMesh(s);
     const glm::dvec3 e = glm::max(s.size * 0.5, glm::dvec3(0.05));
     const double minE = std::min({e.x, e.y, e.z});
-    const double b = s.detail == Detail::Box ? 0.0 : std::clamp(s.bevel, 0.0, 0.45 * minE);
+    const double round = s.shape == Shape::Drum ? 0.0 : std::clamp(s.roundness, 0.0, 1.0);
+    const double radius = std::max(round * 0.9 * minE, s.bevel);
+    // The clean level stands in for a rounded stone from further off, so its chamfer follows the rounding.
+    const double bevel = s.detail == Detail::Clean && round > 0.0 ? std::max(s.bevel, radius * 0.6) : s.bevel;
+    const double b = s.detail == Detail::Box ? 0.0 : std::clamp(bevel, 0.0, 0.45 * minE);
     std::vector<glm::dvec3> pts;
     std::vector<geo::Index> sizes, idx;
     auto face = [&](std::vector<geo::Index> f, const glm::dvec3& outward) {
@@ -2175,7 +2297,10 @@ geo::Mesh stoneMesh(const StoneShape& s)
     };
     auto sign = [](int corner, int axis) { return (corner >> axis) & 1 ? 1.0 : -1.0; };
 
-    if (b <= 1e-6)
+    const bool rounded = s.detail == Detail::Worn && round > 0.0;
+    if (rounded)
+        roundedBox(e, std::min(radius, 0.9 * minE), 0.12 * minE * round * (0.4 + std::clamp(s.wear, 0.0, 1.0)), s.seed, pts, sizes, idx);
+    else if (b <= 1e-6)
     {
         for (int c = 0; c < 8; ++c)
             pts.push_back(glm::dvec3(sign(c, 0), sign(c, 1), sign(c, 2)) * e);
@@ -2269,7 +2394,9 @@ geo::Mesh stoneMesh(const StoneShape& s)
         }
     }
     std::span<bool> hard = m.edgeAttrs().getOrAdd<bool>(geo::attr::kHard);
-    std::fill(hard.begin(), hard.end(), true);
+    std::fill(hard.begin(), hard.end(), !rounded);
+    if (rounded)
+        geo::setHardEdgesByAngle(m, 50.0);
     lila::scene::materials::assign(m, kStoneSlot, {});
     return m;
 }
@@ -2534,6 +2661,8 @@ void makeMeshes(Built& b, const BuildOptions& o)
         shape.shape = shapes[r].shape;
         shape.taper = shapes[r].taper;
         shape.chips = o.chips > 0.0 ? std::min(1.0, o.chips * (1.0 + 0.8 * shapes[r].erosion)) : 0.0;
+        shape.roundness = o.roundness;
+        shape.chipSize = o.chipSize;
         b.meshes[r] = stoneMesh(shape);
         if (o.lods)
             b.lods[r] = stoneLods(shape);

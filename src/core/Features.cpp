@@ -61,6 +61,8 @@ std::vector<Feature>* parse(const json& roadmap, const json& map)
                 f.status = Status::InDevelopment;
             else if (status == "planned")
                 f.status = Status::Planned;
+            else if (status == "paused")
+                f.status = Status::OnHold;
             if (map.is_object())
                 if (auto it = map.find(f.id); it != map.end() && it->is_object())
                 {
@@ -107,6 +109,7 @@ const char* label(Status s)
     case Status::InDevelopment: return "In development";
     case Status::NotReady: return "Not ready for use";
     case Status::Planned: return "Planned";
+    case Status::OnHold: return "On hold";
     case Status::Ready: break;
     }
     return "";

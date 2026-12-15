@@ -447,7 +447,7 @@ void joinLandlocked(std::vector<Polygon>& lots, double minArea, std::vector<std:
     }
     if (left > 0 && warnings)
         warnings->push_back("block " + std::to_string(blockKey) + ": " + std::to_string(left) +
-                            " lot(s) reach no street and could not join a neighbour; left as open ground");
+                            " lot(s) reach no street and could not join a neighbour, so they were left as open ground");
 }
 } // namespace
 

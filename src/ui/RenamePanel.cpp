@@ -122,7 +122,7 @@ RenamePanel::RenamePanel(QWidget* parent) : QWidget(parent)
 
     mScope = new QComboBox(this);
     mScope->addItems({"Selection Order", "Outliner Order", "Hierarchy"});
-    mScope->setToolTip("Selection numbers in the order you picked; Hierarchy renames each selected object and everything under it, top to bottom.");
+    mScope->setToolTip("Selection numbers in the order you picked. Hierarchy renames each selected object and its descendants, top to bottom.");
     form->addRow("Rename", mScope);
 
     mBase = new QLineEdit(this);
@@ -133,7 +133,7 @@ RenamePanel::RenamePanel(QWidget* parent) : QWidget(parent)
     mSeparator->setToolTip("Between the name and its number");
     form->addRow("Name", row({mBase, mSeparator}));
     mPadding = intSpin(this, 0, 8, 2);
-    mPadding->setToolTip("Digits in the number; 0 leaves it off");
+    mPadding->setToolTip("Digits in the number. 0 leaves it off");
     mStart = intSpin(this, -99999, 99999, 1);
     mStep = intSpin(this, -999, 999, 1);
     form->addRow("Padding", row({mPadding, label("Start"), mStart, label("Step"), mStep}));
@@ -142,7 +142,7 @@ RenamePanel::RenamePanel(QWidget* parent) : QWidget(parent)
     mFind->setPlaceholderText("Text to find");
     mReplace = new QLineEdit(this);
     mReplace->setPlaceholderText("Replacement");
-    mReplace->setToolTip("# numbers the objects (## for 01), {name}, {parent} and {type} insert those; with regex, $1 is the first group.");
+    mReplace->setToolTip("# numbers the objects (## for 01), {name}, {parent} and {type} insert those. With regex, $1 is the first group.");
     form->addRow("Find", mFind);
     form->addRow("Replace", mReplace);
     mRegex = new QCheckBox("Regex", this);
@@ -343,6 +343,25 @@ void registerRenamePanel()
                   .run = [] { panels::show(kRenameDock); },
                   .doc = "Rename many objects at once: name a chain with padded numbers, find and replace (regex too), strip, "
                          "change case, add a prefix or suffix, with a live preview."});
+    actions::add({.id = "edit.removeNumberSuffix",
+                  .label = "Remove Number Suffix",
+                  .category = "Edit",
+                  .run =
+                      [] {
+                          try
+                          {
+                              ops::execute("batchRename", {{"stripDigits", true}}, CallSource::UI);
+                          }
+                          catch (const CommandError& e)
+                          {
+                              log::warn("{}", e.what());
+                          }
+                      },
+                  .enabled = [] { return !scene::Graph::current().selection().empty(); },
+                  .doc = "Drops the trailing number from the selected objects' names, padding and separator too: thing_01 "
+                         "becomes thing. Names that would clash get a new number.",
+                  .python = "batchRename(stripDigits=True)",
+                  .keywords = {"strip digits", "strip number", "trailing number"}});
     actions::add({.id = "edit.conformNames",
                   .label = "Conform Names",
                   .category = "Edit",
@@ -375,7 +394,7 @@ void registerRenamePanel()
                               for (const nlohmann::json& b : bad)
                                   paths.push_back(b[0]);
                               ops::execute("select", {{"args", paths}}, CallSource::UI);
-                              log::warn("{} name{} break the naming conventions; they are selected", bad.size(), bad.size() == 1 ? "" : "s");
+                              log::warn("{} name{} break the naming conventions. They are selected", bad.size(), bad.size() == 1 ? "" : "s");
                           }
                           catch (const CommandError& e)
                           {

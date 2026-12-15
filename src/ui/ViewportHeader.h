@@ -72,18 +72,22 @@ private:
     void buildSelectionMasks();
     void fillCommandMenu(QMenu* m, const nlohmann::json& items);
     void addJointSizeRow(QMenu* m);
+    void fillInkMenu(QMenu* m);
     void fillRendererMenu(QMenu* m);
     void contextMenu(const QPoint& at);
     void buildModes();
     void buildShading();
     void buildSymmetry();
     void buildSoftSelect();
+    void buildSnap();
+    void refreshSnap();
     void buildCamera();
 
     void fillSymmetryMenu(QMenu* m);
     void fillSoftSelectMenu(QMenu* m, bool withToggle);
     void fillSnapMenu(QMenu* m);
-    void fillOverlaysMenu(QMenu* m);
+    void fillShowMenu(QMenu* m);
+    void addObjectTypeRows(QMenu* m);
     void fillLightingMenu(QMenu* m);
     /** A menu row running action id in this view, checkable when the action has a state. */
     QAction* actionRow(QMenu* m, const std::string& id, bool enabled = true);
@@ -106,6 +110,7 @@ private:
     controls::Segmented* mShading = nullptr;
     QToolButton* mSymmetry = nullptr;
     QToolButton* mSoftSelect = nullptr;
+    QToolButton* mSnap = nullptr;
     QToolButton* mCamera = nullptr;
     QToolButton* mQuad = nullptr;
     QToolButton* mLighting = nullptr;

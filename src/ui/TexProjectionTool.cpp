@@ -172,7 +172,7 @@ private:
         scene::Node* set = tex::findSet(g, mSet);
         if (!set)
             return;
-        const tex::StackState st = tex::readStack(tex::readGraph(*set), tex::readSettings(*set));
+        const tex::StackState st = *tex::readStack(*set);
         if (const tex::Layer* l = st.stack.find(mLayer))
         {
             json proj = l->projection;

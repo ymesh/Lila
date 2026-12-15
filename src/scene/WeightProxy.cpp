@@ -549,7 +549,7 @@ NodeId create(Graph& g, const std::vector<NodeId>& meshes, const Options& o)
         if (std::find(joints.begin(), joints.end(), j) == joints.end())
             joints.push_back(j);
     if (joints.empty())
-        throw CommandError("createWeightProxy: the meshes aren't skinned; give joints= to bind the proxy to");
+        throw CommandError("createWeightProxy: the meshes aren't skinned. Give joints= to bind the proxy to");
 
     geo::Mesh fused;
     for (NodeId m : meshes)
@@ -563,7 +563,7 @@ NodeId create(Graph& g, const std::vector<NodeId>& meshes, const Options& o)
     geo::Mesh sheet = retopo::voxelRemesh(fused, vo);
     keepOuterSide(sheet, bones);
     if (sheet.numFaces() == 0)
-        throw CommandError("createWeightProxy: nothing of the meshes faces away from the joints; check the joints");
+        throw CommandError("createWeightProxy: nothing of the meshes faces away from the joints. Check the joints");
 
     retopo::QuadRemeshOptions qo;
     qo.targetEdgeLength = edgeLengthFor(bones, std::max(0, o.loopsPerBone), glm::length(sheet.bounds().size()) / 40.0);
@@ -638,14 +638,14 @@ void registerCommands()
     ops::registerCommand({
         .name = "createWeightProxy",
         .doc = "Make a light, single-sided mesh to paint weights on in place of the render meshes (a coat with its lining, "
-               "buttons and cuffs). Its edge loops sit at the joints with loopsPerBone more between each pair, it is bound to "
+               "buttons and cuffs). It has edge loops at the joints with loopsPerBone more between each pair. It is bound to "
                "the same joints and takes their weights, and it goes beside the first mesh. Push its weights back with "
                "pushProxyWeights. Returns the proxy.",
         .positionalDoc = "meshes...",
         .flags = {
             {"loopsPerBone", "lpb", T::Int, 3, "Edge loops between each joint's loop and the next, at least.", {}, {}, 0.0, 20.0},
-            {"edgesAround", "ea", T::Int, 8, "Edges around a limb, at least; more makes the loops closer too.", {}, {}, 0.0, 64.0},
-            {"resolution", "res", T::Int, 128, "Voxels along the longest side when fusing the meshes; lower fills more detail.", {}, {}, 16.0, 1024.0},
+            {"edgesAround", "ea", T::Int, 8, "Edges around a limb, at least. More makes the loops closer too.", {}, {}, 0.0, 64.0},
+            {"resolution", "res", T::Int, 128, "Voxels along the longest side when fusing the meshes. Lower fills more detail.", {}, {}, 16.0, 1024.0},
             {"joints", "j", T::List, nullptr, "Joints to bind to when the meshes aren't skinned."},
             {"name", "n", T::String, nullptr, "Name of the proxy."},
         },

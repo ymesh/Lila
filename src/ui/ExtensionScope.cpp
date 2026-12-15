@@ -40,7 +40,7 @@ QObject* scope(std::string_view owner)
 {
     if (auto it = scopes().find(owner); it != scopes().end())
         return it->second;
-    log::warn("ui::scope: {} has no scope; call ui::scope(ctx) while it loads", owner);
+    log::warn("ui::scope: {} has no scope. Call ui::scope(ctx) while it loads", owner);
     return nullptr;
 }
 } // namespace lila::ui

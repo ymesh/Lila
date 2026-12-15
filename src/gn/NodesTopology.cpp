@@ -73,7 +73,7 @@ Sockets choiceSockets(const char* indexId, const char* indexDoc, const char* out
 {
     return {{fin(indexId, T::Int, nullptr, Implicit::Index, indexDoc),
              fin("weights", T::Float, 0.0, Implicit::None, "Values the choices are sorted by, lowest first."),
-             fin("sortIndex", T::Int, 0, Implicit::None, "Which of the sorted choices to output; wraps around.")},
+             fin("sortIndex", T::Int, 0, Implicit::None, "Which of the sorted choices to output. It wraps around.")},
             {fout(outId, T::Int), fout("total", T::Int, "How many choices there are.")}};
 }
 
@@ -295,7 +295,7 @@ void cornerNodes()
         .label = "Corners of Face",
         .category = "Mesh Topology",
         .doc = "A corner of a face, chosen by sorting the face's corners by weight. With equal weights they come in winding order.",
-        .sockets = choiceSockets("faceIndex", "The face to look in; defaults to the index.", "cornerIndex"),
+        .sockets = choiceSockets("faceIndex", "The face to look in. Defaults to the index.", "cornerIndex"),
         .exec =
             [](ExecContext& c) {
                 FieldPtr index = c.field("faceIndex"), weights = c.field("weights"), sortIndex = c.field("sortIndex");
@@ -336,7 +336,7 @@ void cornerNodes()
             .category = "Mesh Topology",
             .doc = std::string("One of the ") + (edges ? "edges" : "corners") +
                    " around a point, chosen by sorting them by weight. With equal weights they come in index order.",
-            .sockets = choiceSockets("vertexIndex", "The point to look around; defaults to the index.", outId),
+            .sockets = choiceSockets("vertexIndex", "The point to look around. Defaults to the index.", outId),
             .exec =
                 [outId, edges](ExecContext& c) {
                     FieldPtr index = c.field("vertexIndex"), weights = c.field("weights"), sortIndex = c.field("sortIndex");
@@ -379,7 +379,7 @@ void cornerNodes()
             return Column::of(std::move(out));
         });
     };
-    auto cornerIn = [] { return fin("cornerIndex", T::Int, nullptr, Implicit::Index, "The corner; defaults to the index."); };
+    auto cornerIn = [] { return fin("cornerIndex", T::Int, nullptr, Implicit::Index, "The corner. Defaults to the index."); };
 
     registerDecl({
         .type = "EdgesOfCorner",
@@ -552,7 +552,7 @@ void pathNodes()
         .doc = "For every point, the neighbouring point on the cheapest path along edges to the nearest end vertex, and that path's cost. "
                "End vertices and points with no path point to themselves with a cost of 0.",
         .sockets = {.inputs = {fin("endVertex", T::Bool, false, Implicit::None, "Where paths end, read per point."),
-                               fin("edgeCost", T::Float, 1.0, Implicit::None, "Cost of crossing each edge; negative counts as 0.")},
+                               fin("edgeCost", T::Float, 1.0, Implicit::None, "Cost of crossing each edge. Negative counts as 0.")},
                     .outputs = {fout("nextVertexIndex", T::Int), fout("totalCost", T::Float)}},
         .exec =
             [](ExecContext& c) {
@@ -710,8 +710,8 @@ void sortNode()
         .type = "SortElements",
         .label = "Sort Elements",
         .category = "Mesh Topology",
-        .doc = "Reorders elements by group ID, then by weight within a group. Selected elements are sorted among the places they held; the "
-               "rest stay where they are. Mesh points, edges and faces, point clouds and instances.",
+        .doc = "Reorders elements by group ID, then by weight within a group. Selected elements are sorted among the places they had. The "
+               "rest don't move. Works on mesh points, edges and faces, point clouds and instances.",
         .props = {prop("domain", {"point", "edge", "face", "instance"}, "point")},
         .sockets = {.inputs = {geoIn(), selectionIn(), fin("groupId", T::Int, 0), fin("sortWeight", T::Float, 0.0)}, .outputs = {geoOut()}},
         .exec =

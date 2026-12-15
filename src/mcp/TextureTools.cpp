@@ -25,7 +25,7 @@ scene::Node& setArg(const json& args)
     {
         const std::vector<std::string> sets = tex::setNames(g);
         if (sets.size() != 1)
-            throw std::runtime_error(sets.empty() ? "the scene has no texture sets (texCreateSet makes one)" : "several texture sets; pass set");
+            throw std::runtime_error(sets.empty() ? "the scene has no texture sets (texCreateSet makes one)" : "there are several texture sets, so pass set");
         name = sets.front();
     }
     scene::Node* n = tex::findSet(g, name);
@@ -141,25 +141,25 @@ void registerTextureTools()
 
     s.addTool({
         .name = "describe_texture_set",
-        .description = "A texture set as JSON: the materials using it and their meshes, channels and settings, mode (layers, or graph when edited as "
-                       "nodes), the layer stack bottom first (each layer's kind, channels with mode and opacity, material values, masks), "
-                       "bindings (mesh maps the graph reads, which the bake project doesn't make yet, each generator mask's sources) and "
-                       "paint layers (images, stroke counts). Edit with run_command tex* commands (texAddLayer, texApplySmartMaterial, "
+        .description = "A texture set as JSON. It has the materials using it and their meshes, channels and settings, and the mode (layers, or "
+                       "graph when edited as nodes). The layer stack is bottom first (each layer's kind, channels with mode and opacity, "
+                       "material values, masks). It also has bindings (mesh maps the graph reads, which the bake project doesn't make yet, "
+                       "each generator mask's sources) and paint layers (images, stroke counts). Edit with run_command tex* commands (texAddLayer, texApplySmartMaterial, "
                        "texSetLayer...), check with material_lint, look with render_material_preview.",
         .inputSchema = {{"type", "object"},
-                        {"properties", {{"set", {{"type", "string"}, {"description", "Texture set; default the scene's only one."}}}}}},
+                        {"properties", {{"set", {{"type", "string"}, {"description", "Texture set. Defaults to the scene's only one."}}}}}},
         .run = [](const json& args) { return text(describeTextureSet(setArg(args))); },
     });
 
     s.addTool({
         .name = "material_lint",
         .description = "Check a material against physical ranges (materialLint): a texture set, a library id or a .lilamat path, evaluated "
-                       "small. Albedo, pure black/white, metal reflectance, binary metallic, roughness, normal validity and convention, "
-                       "height range, tile seams. fix=true clamps what it can with Levels nodes. Returns {passed, failures, warnings, "
+                       "small. It checks albedo, pure black/white and metal reflectance. It also checks binary metallic, roughness, normal "
+                       "validity and convention, height range and tile seams. fix=true clamps what it can with Levels nodes. Returns {passed, failures, warnings, "
                        "checks: [{id, status, message}]} (and fixed, after with fix).",
         .inputSchema = {{"type", "object"},
                         {"properties",
-                         {{"material", {{"type", "string"}, {"description", "Texture set, library id or .lilamat path; default the scene's only set."}}},
+                         {{"material", {{"type", "string"}, {"description", "Texture set, library id or .lilamat path. Defaults to the scene's only set."}}},
                           {"fix", {{"type", "boolean"}}},
                           {"size", {{"type", "integer"}, {"description", "Evaluation size in px (default 256)."}}},
                           {"physical", {{"type", "string"}, {"description", "metal, dielectric, organic, emissive or stylised."}}},
@@ -176,15 +176,15 @@ void registerTextureTools()
 
     s.addTool({
         .name = "paint_stroke",
-        .description = "Paint one stroke into a texture set's paint layer (texPaintStroke): a record with payload {channels {baseColor: [r, g, b], "
-                       "roughness: 0.3...}, blend normal|erase|add|subtract|multiply}, brush {radius, strength, spacing, falloff...}, and either "
-                       "space=surface dabs [{triangle, bary [u, v], radius, pressure}] or [{position [x, y, z], radius}] (object space), or "
-                       "space=screen points [[x, y, pressure]] with view {width, height, camera}. One undo step; the record is kept so it can be "
+        .description = "Paint one stroke into a texture set's paint layer (texPaintStroke). Give a record with payload {channels {baseColor: [r, g, b], "
+                       "roughness: 0.3...}, blend normal|erase|add|subtract|multiply}, brush {radius, strength, spacing, falloff...}. For "
+                       "space=surface, add dabs [{triangle, bary [u, v], radius, pressure}] or [{position [x, y, z], radius}] (object space). "
+                       "For space=screen, add points [[x, y, pressure]] with view {width, height, camera}. One undo step. The record is kept so it can be "
                        "replayed. Returns {layer, stroke, dabs, pages}.",
         .inputSchema = {{"type", "object"},
                         {"properties",
-                         {{"set", {{"type", "string"}, {"description", "Texture set; default the scene's only one."}}},
-                          {"layer", {{"type", "string"}, {"description", "Paint layer id; default the active, else the top paint layer, else a new one."}}},
+                         {{"set", {{"type", "string"}, {"description", "Texture set. Defaults to the scene's only one."}}},
+                          {"layer", {{"type", "string"}, {"description", "Paint layer id. Defaults to the active one, else the top paint layer, else a new one."}}},
                           {"stroke", {{"type", "object"}, {"description", "The whole stroke record."}}},
                           {"mesh", {{"type", "string"}}},
                           {"payload", {{"type", "object"}}},

@@ -203,9 +203,9 @@ void registerCommands()
                "hidden, doc, heading. Changing the type drops its connections. With query=True, returns its settings instead.",
         .positionalDoc = "plugs",
         .flags = {
-            {"longName", "ln", T::String, nullptr, "A new name; connections, keys and drivers stay on it."},
+            {"longName", "ln", T::String, nullptr, "A new name. Connections, keys and drivers stay on it."},
             {"shortName", "sn", T::String, nullptr, "A short name."},
-            {"niceName", "nn", T::String, nullptr, "The label editors show; empty makes one from the name."},
+            {"niceName", "nn", T::String, nullptr, "The label editors show. Empty makes one from the name."},
             {"type", "typ", T::String, nullptr, "bool, int, float, enum, string, vector, color, matrix, file or text.",
              {"bool", "int", "float", "enum", "string", "vector", "color", "matrix", "file", "text"}},
             {"array", "a", T::Bool, nullptr, "Any number of values, attr[0], attr[1] ..."},
@@ -219,7 +219,7 @@ void registerCommands()
             {"channelBox", "cb", T::Bool, nullptr, "Shown in the Channel Box although not keyable."},
             {"hidden", "h", T::Bool, nullptr, "Hidden from editors."},
             {"doc", "", T::String, nullptr, "What it is for: editors show it as a tooltip."},
-            {"category", "", T::String, nullptr, "The heading it shows under (its component); empty for none."},
+            {"category", "", T::String, nullptr, "The heading it shows under (its component). Leave empty for none."},
             {"query", "q", T::Bool, false, "Return the settings of the first plug."},
         },
         .run = [](const Args& a) -> json {
@@ -301,7 +301,7 @@ void registerCommands()
         .doc = "Copy added attributes from the first object to the others: their definitions, values and, with connections=True, "
                "their incoming connections. Ones a target already has only take the value. Returns the plugs added.",
         .positionalDoc = "source targets",
-        .flags = {{"attribute", "at", T::List, nullptr, "Only these attributes; all added ones by default."},
+        .flags = {{"attribute", "at", T::List, nullptr, "Only these attributes. Default is all added ones."},
                   {"category", "", T::String, nullptr, "Only the attributes under this heading (a component)."},
                   {"values", "v", T::Bool, true, "Copy the values too."},
                   {"connections", "ic", T::Bool, false, "Connect each copy to whatever drives the original."}},
@@ -366,7 +366,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "listConnections",
         .doc = "What objects or plugs are connected to: sources feeding them and destinations they feed. plugs=True names the "
-               "other plugs; connections=True pairs each with the plug of yours it connects to.",
+               "other plugs. connections=True pairs each with the plug of yours it connects to.",
         .positionalDoc = "objects or plugs",
         .flags = {{"source", "s", T::Bool, true, "Include what feeds them."},
                   {"destination", "d", T::Bool, true, "Include what they feed."},
@@ -393,7 +393,7 @@ void registerCommands()
                "(Maya's Connection Editor 'connect by name'). Returns the target plugs connected.",
         .positionalDoc = "source targets",
         .flags = {{"attribute", "at", T::List, nullptr, "Only these attribute names."},
-                  {"force", "f", T::Bool, false, "Replace inputs that are already connected; otherwise they are skipped."}},
+                  {"force", "f", T::Bool, false, "Replace inputs that are already connected. Otherwise they are skipped."}},
         .run = [](const Args& a) -> json {
             std::vector<std::string> objs = a.objects();
             if (objs.size() < 2)
@@ -486,7 +486,7 @@ void registerCommands()
                "in your library or the studio's. It then appears in Add. Returns the file.",
         .positionalDoc = "object",
         .flags = {{"category", "", T::String, nullptr, "The heading to save."},
-                  {"name", "n", T::String, nullptr, "The component's name; the heading by default."},
+                  {"name", "n", T::String, nullptr, "The component's name. Default is the heading."},
                   {"studio", "st", T::Bool, false, "Save to the studio library (the first studio folder)."},
                   {"doc", "", T::String, nullptr, "What it is for."}},
         .undoable = false,
@@ -516,11 +516,11 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "componentExport",
-        .doc = "How a component on objects reaches Unreal: actorTags, assetUserData (the default), component (an actor component "
-               "of unrealClass with matching properties), dataAsset (of unrealClass), custom (a registered exporter named by "
-               "unrealClass) or none. actorTags tags the actor \"Component.attr=value\", or with tags=\"value\" the bare values "
-               "(a string attr holding whale-architecture tags whale-architecture; each element of a list; a true bool its "
-               "attr's name). With query=True, returns the setting.",
+        .doc = "Set how a component on objects reaches Unreal. The choices are actorTags, assetUserData (the default), component (an "
+               "actor component of unrealClass with matching properties), dataAsset (of unrealClass), custom (a registered exporter "
+               "named by unrealClass) or none. actorTags tags the actor \"Component.attr=value\", or with tags=\"value\" the bare "
+               "values. Then a string attr of whale-architecture tags whale-architecture, a list tags each element and a true bool tags "
+               "its attr's name. With query=True, returns the setting.",
         .positionalDoc = "objects",
         .flags = {{"component", "c", T::String, nullptr, "The component (heading)."},
                   {"mode", "m", T::String, nullptr, "none, actorTags, assetUserData, component, dataAsset or custom.",

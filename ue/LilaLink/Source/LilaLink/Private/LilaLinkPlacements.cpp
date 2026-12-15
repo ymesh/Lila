@@ -10,6 +10,9 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "FoliageType_InstancedStaticMesh.h"
+#include "InstancedFoliage.h"
+#include "InstancedFoliageActor.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LocalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -298,7 +301,7 @@ TArray<FString> DeleteUnusedAssemblyLevels(UWorld* World, const TArray<FString>&
 		const bool bFile = FPackageName::DoesPackageExist(Level, &File);
 		if (bFile && !IFileManager::Get().Delete(*File, /*RequireExists=*/false, /*EvenReadOnly=*/true))
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s could not be deleted (in use); delete it in the Content Browser"), *Level));
+			OutErrors.Add(FString::Printf(TEXT("%s could not be deleted (in use). Delete it in the Content Browser"), *Level));
 			continue;
 		}
 		IAssetRegistry::GetChecked().ScanModifiedAssetFiles({File});
@@ -398,7 +401,7 @@ void ApplyPhysics(UPrimitiveComponent* Component, const TSharedPtr<FJsonObject>&
 	{
 		if (bSimulate)
 		{
-			Sink.Warnings.Add(FString::Printf(TEXT("%s: instanced members can't simulate physics; send it as actors"), *Label));
+			Sink.Warnings.Add(FString::Printf(TEXT("%s: instanced members can't simulate physics. Send it as actors"), *Label));
 		}
 		return;
 	}
@@ -1200,6 +1203,164 @@ TSharedPtr<FJsonValue> WriteSlotTable(const TSharedPtr<FJsonObject>& Params, FSt
 	return MakeShared<FJsonValueObject>(Out);
 }
 
+/** Where a Lila group's foliage type lives: one per group, so a send replaces exactly its own instances. */
+const TCHAR* FoliageFolder = TEXT("/Game/Lila/Foliage");
+
+/** The group key made asset-safe: letters, digits and underscores, so a prefix of a key is a prefix of the name. */
+FString FoliageTypeName(const FString& Group)
+{
+	FString Out = TEXT("FT_");
+	for (const TCHAR C : Group)
+	{
+		Out.AppendChar(FChar::IsAlnum(C) ? C : TEXT('_'));
+	}
+	return Out;
+}
+
+/** The group's foliage type, loaded or (with bCreate) made for Mesh. Null when there is none. */
+UFoliageType* GroupFoliageType(const FString& Group, UStaticMesh* Mesh, bool bCreate, TArray<FString>& Assets)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::GroupFoliageType);
+
+	const FString Name = FoliageTypeName(Group);
+	const FString Package = FString(FoliageFolder) + TEXT("/") + Name;
+	UFoliageType* Type = LoadObject<UFoliageType>(nullptr, *(Package + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UClass* Class = FindObject<UClass>(nullptr, TEXT("/Script/Foliage.FoliageType_InstancedStaticMesh"));
+	if (!Type && bCreate && Class)
+	{
+		UPackage* Pkg = CreatePackage(*Package);
+		Type = NewObject<UFoliageType>(Pkg, Class, FName(*Name), RF_Public | RF_Standalone | RF_Transactional);
+		FAssetRegistryModule::AssetCreated(Type);
+		Assets.Add(Package);
+	}
+	if (Type && Mesh && Type->IsA(Class))
+	{
+		UFoliageType_InstancedStaticMesh* MeshType = static_cast<UFoliageType_InstancedStaticMesh*>(Type);
+		if (MeshType->Mesh != Mesh)
+		{
+			MeshType->Modify();
+			MeshType->SetStaticMesh(Mesh);
+		}
+		Type->MarkPackageDirty();
+	}
+	return Type;
+}
+
+/** Takes every instance of a foliage type out of the world's foliage actors. Returns how many went. */
+int32 RemoveFoliageOf(UWorld* World, UFoliageType* Type)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::RemoveFoliageOf);
+
+	int32 Removed = 0;
+	for (TActorIterator<AInstancedFoliageActor> It(World); It; ++It)
+	{
+		if (const FFoliageInfo* Info = It->FindInfo(Type))
+		{
+			Removed += Info->Instances.Num();
+			It->Modify();
+			UFoliageType* Types[] = {Type};
+			It->RemoveFoliageType(Types, 1);
+		}
+	}
+	return Removed;
+}
+
+/**
+ * Places a group as foliage: its own foliage type (FT_<group> in /Game/Lila/Foliage) holding the mesh, its instances added to
+ * the foliage actor of each one's partition cell, so the Foliage tool can paint, erase and select them. Earlier actors or
+ * instances of the group go first.
+ */
+void PlaceFoliage(UWorld* World, const FString& Group, UStaticMesh* Mesh, const TArray<TSharedPtr<FJsonValue>>& Placements, const TArray<AActor*>& Existing,
+	int32& Spawned, int32& Removed, FComponentSink& Sink)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::PlaceFoliage);
+
+	Removed += DestroyActors(World, Existing);
+	UFoliageType* Type = GroupFoliageType(Group, Mesh, true, Sink.Assets);
+	if (!Type)
+	{
+		Sink.Warnings.Add(TEXT("no foliage type could be made, so nothing was placed"));
+		return;
+	}
+	Removed += RemoveFoliageOf(World, Type);
+	TMap<AInstancedFoliageActor*, TArray<FFoliageInstance>> ByActor;
+	for (const TSharedPtr<FJsonValue>& V : Placements)
+	{
+		const TSharedPtr<FJsonObject>* P = nullptr;
+		if (!V.IsValid() || !V->TryGetObject(P))
+		{
+			continue;
+		}
+		const FTransform T = TransformOf(*P);
+		AInstancedFoliageActor* Actor = AInstancedFoliageActor::Get(World, true, World->PersistentLevel, T.GetLocation());
+		if (!Actor)
+		{
+			continue;
+		}
+		FFoliageInstance& Instance = ByActor.FindOrAdd(Actor).AddDefaulted_GetRef();
+		Instance.Location = T.GetLocation();
+		Instance.Rotation = T.Rotator();
+		Instance.DrawScale3D = FVector3f(T.GetScale3D());
+	}
+	for (TPair<AInstancedFoliageActor*, TArray<FFoliageInstance>>& Pair : ByActor)
+	{
+		Pair.Key->Modify();
+		FFoliageInfo* Info = nullptr;
+		UFoliageType* Added = Pair.Key->AddFoliageType(Type, &Info);
+		if (!Info)
+		{
+			continue;
+		}
+		TArray<const FFoliageInstance*> Pointers;
+		Pointers.Reserve(Pair.Value.Num());
+		for (const FFoliageInstance& I : Pair.Value)
+		{
+			Pointers.Add(&I);
+		}
+		Info->AddInstances(Added, Pointers);
+		Info->Refresh(true, true);
+		Spawned += Pair.Value.Num();
+	}
+}
+
+/**
+ * The group's affectDistanceField and affectIndirect, when given, on every primitive of its actors. Small pieces with
+ * both off keep Lumen's scene cheaper while a bigger mesh behind them carries the lighting.
+ */
+void ApplyGroupLighting(UWorld* World, const FString& Group, const TSharedPtr<FJsonObject>& Params)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::ApplyGroupLighting);
+
+	bool bDistanceField = true, bIndirect = true;
+	const bool bHasDistanceField = Params->TryGetBoolField(TEXT("affectDistanceField"), bDistanceField);
+	const bool bHasIndirect = Params->TryGetBoolField(TEXT("affectIndirect"), bIndirect);
+	if (!bHasDistanceField && !bHasIndirect)
+	{
+		return;
+	}
+	for (AActor* Actor : TaggedActors(World, GroupTag(Group)))
+	{
+		TArray<UPrimitiveComponent*> Primitives;
+		Actor->GetComponents(Primitives);
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			if ((bHasDistanceField && Primitive->bAffectDistanceFieldLighting != bDistanceField) ||
+				(bHasIndirect && Primitive->bAffectDynamicIndirectLighting != bIndirect))
+			{
+				Primitive->Modify();
+			}
+			if (bHasDistanceField)
+			{
+				Primitive->SetAffectDistanceFieldLighting(bDistanceField);
+			}
+			if (bHasIndirect)
+			{
+				Primitive->SetAffectDynamicIndirectLighting(bIndirect);
+			}
+		}
+	}
+}
+
 TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FString& OutError)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::PlaceInstances);
@@ -1224,9 +1385,9 @@ TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FSt
 	const bool bCollide = Collision != TEXT("none");
 	FString Label = Group;
 	Params->TryGetStringField(TEXT("label"), Label);
-	if (Mode != TEXT("actors") && Mode != TEXT("ism") && Mode != TEXT("hism") && Mode != TEXT("customHlod"))
+	if (Mode != TEXT("actors") && Mode != TEXT("ism") && Mode != TEXT("hism") && Mode != TEXT("customHlod") && Mode != TEXT("foliage"))
 	{
-		OutError = FString::Printf(TEXT("placeInstances: mode is actors, ism, hism or customHlod, not '%s'"), *Mode);
+		OutError = FString::Printf(TEXT("placeInstances: mode is actors, ism, hism, customHlod or foliage, not '%s'"), *Mode);
 		return nullptr;
 	}
 	const FString ObjectPath = MeshPath.Contains(TEXT(".")) ? MeshPath : MeshPath + TEXT(".") + FPackageName::GetShortName(MeshPath);
@@ -1248,6 +1409,14 @@ TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FSt
 	FComponentSink Sink;
 	Sink.Folder = FPackageName::GetLongPackagePath(Mesh->GetPackage()->GetName());
 	TArray<AActor*> Existing = TaggedActors(World, GroupTag(Group));
+	// A group placed as foliage before and as actors or components now leaves no foliage behind.
+	if (Mode != TEXT("foliage"))
+	{
+		if (UFoliageType* Was = GroupFoliageType(Group, nullptr, false, Sink.Assets))
+		{
+			Removed += RemoveFoliageOf(World, Was);
+		}
+	}
 	// A Lila send names the collision, which its import already gave the mesh; other senders leave it to the body.
 	if (Collision.IsEmpty())
 	{
@@ -1259,7 +1428,7 @@ TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FSt
 	{
 		if (!World->IsPartitionedWorld())
 		{
-			OutError = TEXT("placeInstances: custom HLOD actors need a World Partition level; this level is not one");
+			OutError = TEXT("placeInstances: custom HLOD actors need a World Partition level, and this level is not one");
 			return nullptr;
 		}
 		FString Linked;
@@ -1272,10 +1441,15 @@ TSharedPtr<FJsonValue> PlaceInstances(const TSharedPtr<FJsonObject>& Params, FSt
 	{
 		PlaceActors(World, Group, Label, Mesh, bCollide, *Placements, Existing, Spawned, Updated, Removed, Sink);
 	}
+	else if (Mode == TEXT("foliage"))
+	{
+		PlaceFoliage(World, Group, Mesh, *Placements, Existing, Spawned, Removed, Sink);
+	}
 	else
 	{
 		PlaceInstanced(World, Params, Group, Label, Mesh, Mode == TEXT("hism"), bCollide, *Placements, Existing, Spawned, Updated, Removed, Sink);
 	}
+	ApplyGroupLighting(World, Group, Params);
 	StampHash(World, Group, Params);
 	if (HlodPath == TEXT("none"))
 	{
@@ -1402,7 +1576,7 @@ void ApplyLightSettings(ULightComponent* Light, const TSharedPtr<FJsonObject>& P
 		}
 		else if (Units == TEXT("lux"))
 		{
-			Warnings.Add(FString::Printf(TEXT("%s: lux has no meaning on a local light; sent unitless"), *Label));
+			Warnings.Add(FString::Printf(TEXT("%s: lux has no meaning on a local light, so it was sent unitless"), *Label));
 		}
 		Local->SetIntensityUnits(LightUnits);
 		if (const double Range = NumberField(P, TEXT("range"), 0.0); Range > 0.0)
@@ -1427,7 +1601,7 @@ void ApplyLightSettings(ULightComponent* Light, const TSharedPtr<FJsonObject>& P
 		Rect->SetSourceHeight(Kind == TEXT("disc") ? Width : NumberField(P, TEXT("height"), 100.0));
 		if (Kind == TEXT("disc"))
 		{
-			Warnings.Add(FString::Printf(TEXT("%s: Unreal has no disc light; sent as a square rect light"), *Label));
+			Warnings.Add(FString::Printf(TEXT("%s: Unreal has no disc light, so it was sent as a square rect light"), *Label));
 		}
 	}
 	if (UDirectionalLightComponent* Directional = Cast<UDirectionalLightComponent>(Light))
@@ -1543,6 +1717,52 @@ TSharedPtr<FJsonValue> PlaceLights(const TSharedPtr<FJsonObject>& Params, FStrin
 	return Obj(Out);
 }
 
+/** Foliage of the groups named in groups=, and of Lila foliage types under the prefixes and not kept. Returns the instances removed. */
+int32 RemoveGroupFoliage(UWorld* World, const TSharedPtr<FJsonObject>& Params, const TArray<FString>& Prefixes, const TSet<FString>& Keep)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::RemoveGroupFoliage);
+
+	TSet<UFoliageType*> Types;
+	TArray<FString> Unused;
+	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
+	if (Params->TryGetArrayField(TEXT("groups"), Groups))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Groups)
+		{
+			if (UFoliageType* Type = GroupFoliageType(V->AsString(), nullptr, false, Unused))
+			{
+				Types.Add(Type);
+			}
+		}
+	}
+	if (!Prefixes.IsEmpty())
+	{
+		TSet<FString> KeepNames;
+		for (const FString& K : Keep)
+		{
+			KeepNames.Add(FoliageTypeName(K));
+		}
+		for (TActorIterator<AInstancedFoliageActor> It(World); It; ++It)
+		{
+			It->ForEachFoliageInfo([&](UFoliageType* Type, FFoliageInfo&) {
+				const FString Name = Type ? Type->GetName() : FString();
+				if (Type && Type->GetPathName().StartsWith(FoliageFolder) && !KeepNames.Contains(Name) &&
+					Prefixes.ContainsByPredicate([&Name](const FString& P) { return Name.StartsWith(FoliageTypeName(P)); }))
+				{
+					Types.Add(Type);
+				}
+				return true;
+			});
+		}
+	}
+	int32 Removed = 0;
+	for (UFoliageType* Type : Types)
+	{
+		Removed += RemoveFoliageOf(World, Type);
+	}
+	return Removed;
+}
+
 TSharedPtr<FJsonValue> RemovePlacements(const TSharedPtr<FJsonObject>& Params, FString& OutError)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkPlacements::RemovePlacements);
@@ -1592,6 +1812,7 @@ TSharedPtr<FJsonValue> RemovePlacements(const TSharedPtr<FJsonObject>& Params, F
 		return nullptr;
 	}
 	FScopedTransaction Transaction(LOCTEXT("RemovePlacements", "Lila: Remove Placements"));
+	const int32 FoliageRemoved = RemoveGroupFoliage(World, Params, Prefixes, Keep);
 	TArray<AActor*> Doomed;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -1705,6 +1926,7 @@ TSharedPtr<FJsonValue> RemovePlacements(const TSharedPtr<FJsonObject>& Params, F
 	}
 	TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
 	Out->SetNumberField(TEXT("removed"), DestroyActors(World, Doomed));
+	Out->SetNumberField(TEXT("foliageRemoved"), FoliageRemoved);
 	// The removed Level Instances unload now rather than on the next tick, so their level files are free to delete
 	// below; the subsystem skips its update while a transaction records, and this one is only removals.
 	if (ULevelInstanceSubsystem* Instances = InteriorLevels.IsEmpty() ? nullptr : World->GetSubsystem<ULevelInstanceSubsystem>())
@@ -2161,7 +2383,7 @@ int32 LilaLink::DeleteUnusedDataLayers(UWorld* World, const TArray<const UDataLa
 	}
 	if (!Files.IsEmpty() && LilaLink::ForceDeleteAssets(Files) < Files.Num())
 	{
-		OutErrors.Add(TEXT("some data layer assets could not be deleted; delete them in the Content Browser"));
+		OutErrors.Add(TEXT("some data layer assets could not be deleted. Delete them in the Content Browser"));
 	}
 	return Removed;
 }

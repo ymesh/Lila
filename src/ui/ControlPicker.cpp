@@ -216,7 +216,7 @@ public:
         mPicker->setMinimumContentsLength(10);
         top->addWidget(mPicker, 1);
         mNamespace = new QComboBox(this);
-        mNamespace->setToolTip("Character\nThe namespace the picker's targets resolve in; follows the selection");
+        mNamespace->setToolTip("Character\nThe namespace the picker's targets resolve in. Follows the selection");
         mNamespace->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         top->addWidget(mNamespace, 1);
         mEditButton = new QToolButton(this);

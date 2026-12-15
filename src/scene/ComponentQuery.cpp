@@ -1,6 +1,7 @@
 #include "ops/Command.h"
 #include "ops/Undo.h"
 #include "core/Profile.h"
+#include "geo/Coplanar.h"
 #include "geo/Mesh.h"
 #include "geo/Topology.h"
 #include "scene/Components.h"
@@ -251,16 +252,86 @@ std::vector<FlagDef> queryFlags()
         {"direction", "dir", T::Vec3, nullptr,
          "Edges only: keep edges running along this world direction (either way) within angle; (0, 1, 0) finds vertical edges, "
          "whose ring polyInsertLoop cuts with a horizontal loop."},
-        {"near", "", T::Vec3, nullptr, "World point; with radius= keeps components within it, else keeps the count nearest."},
+        {"near", "", T::Vec3, nullptr, "World point. With radius= keeps components within it, else keeps the count nearest."},
         {"radius", "r", T::Float, nullptr, "Distance for near=, cm.", {}, {}, 0.0},
         {"extreme", "x", T::String, nullptr,
          "'+y', '-z', ...: keep the count components furthest along that world direction (the top face is extreme='+y')."},
         {"count", "c", T::Int, 1, "How many to keep for extreme= or near= without radius.", {}, {}, 1.0},
         {"border", "", T::Bool, nullptr, "True keeps only components on an open border, False only interior ones."},
+        {"outline", "", T::Bool, false,
+         "Edges only: the other flags pick faces, and the result is the edges around them, so normal=(0, 1, 0), outline=True is "
+         "the rim of the top. direction= and sharp= then filter those edges."},
+        {"sharp", "", T::Float, nullptr,
+         "Edges only: keep edges whose two faces meet at more than this many degrees (hard edges; 30 finds a box's corners, not "
+         "a smooth cylinder's sides).",
+         {}, {}, 0.0, 180.0},
         {"shell", "", T::Int, nullptr, "Keep components of one connected shell: 0 is the largest, numbered as meshCheck lists them.", {}, {}, 0.0},
         {"fromSelection", "fs", T::Bool, false, "Only consider the currently selected components of that kind."},
         {"tolerance", "t", T::Float, nullptr, "Distance counted as on a plane for side=, cm (default scales with the mesh).", {}, {}, 0.0},
     };
+}
+
+/** Whether the faces on either side of an edge meet at more than the angle whose cosine is cosMax. Open edges never do. */
+bool sharpEdge(const geo::Mesh& m, Index e, double cosMax)
+{
+    glm::dvec3 first(0.0);
+    bool sharp = false, any = false;
+    m.forEachEdgeCorner(e, [&](Index c) {
+        glm::dvec3 nf = m.faceNormal(m.cornerFace(c));
+        if (!any)
+            first = nf;
+        else
+            sharp |= glm::dot(first, nf) < cosMax - 1e-9;
+        any = true;
+    });
+    return sharp;
+}
+
+Ids query(Node& n, const Args& a, const char* cmd);
+
+/** Edges around the faces the other predicates pick: on one picked face and not on another. */
+Ids outlineQuery(Node& n, const geo::Mesh& m, const Args& a, const char* cmd)
+{
+    Args faces = a;
+    for (const char* edgeOnly : {"outline", "sharp", "direction"})
+        faces.flags.erase(edgeOnly);
+    faces.flags["kind"] = "face";
+    // Selected edges have no meaning for a face pick; the selected faces do.
+    Ids picked = query(n, faces, cmd);
+    std::vector<uint8_t> in(m.faceCapacity(), 0);
+    for (Index f : picked)
+        in[f] = 1;
+    Ids edges;
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e))
+            continue;
+        int inside = 0, outside = 0;
+        m.forEachEdgeCorner(e, [&](Index c) { (in[m.cornerFace(c)] ? inside : outside)++; });
+        if (inside == 1 && (outside > 0 || m.edgeFaceCount(e) == 1))
+            edges.push_back(e);
+    }
+    if (!a.has("direction") && !a.has("sharp"))
+        return edges;
+    Ids out;
+    const glm::dmat4 world = n.as<glm::dmat4>(Transform::kWorldMatrix);
+    for (Index e : edges)
+    {
+        if (a.has("sharp") && !sharpEdge(m, e, std::cos(glm::radians(std::clamp(a.get<double>("sharp"), 0.0, 180.0)))))
+            continue;
+        if (a.has("direction"))
+        {
+            glm::dvec3 want = vec(a.flags["direction"]);
+            if (glm::length(want) < 1e-12)
+                throw CommandError(std::string(cmd) + ": direction= must not be zero");
+            glm::dvec3 d = glm::dvec3(world * glm::dvec4(m.position(m.edgePoint(e, 1)) - m.position(m.edgePoint(e, 0)), 0.0));
+            double cosMax = std::cos(glm::radians(std::clamp(a.get<double>("angle", 30.0), 0.0, 90.0)));
+            if (glm::length(d) < 1e-12 || std::abs(glm::dot(glm::normalize(d), glm::normalize(want))) < cosMax - 1e-9)
+                continue;
+        }
+        out.push_back(e);
+    }
+    return out;
 }
 
 /** Ids of one mesh's components passing every predicate given. */
@@ -269,12 +340,16 @@ Ids query(Node& n, const Args& a, const char* cmd)
     LILA_ZONE();
 
     ComponentMode kind = kindArg(a, cmd);
+    if ((a.get<bool>("outline") || a.has("sharp")) && kind != ComponentMode::Edge)
+        throw CommandError(std::string(cmd) + ": outline= and sharp= are for kind='edge'");
     Graph& g = Graph::current();
     g.evaluate();
     MeshPtr mesh = modifiers::cage(g, n.id());
     if (!mesh)
         return {};
     const geo::Mesh& m = *mesh;
+    if (a.get<bool>("outline"))
+        return outlineQuery(n, m, a, cmd);
     glm::dmat4 world = n.as<glm::dmat4>(Transform::kWorldMatrix);
     glm::dmat3 normalWorld = glm::inverseTranspose(glm::dmat3(world));
     auto toWorld = [&](const glm::dvec3& p) { return glm::dvec3(world * glm::dvec4(p, 1.0)); };
@@ -322,6 +397,11 @@ Ids query(Node& n, const Args& a, const char* cmd)
             double len = glm::length(d);
             return len < 1e-12 || std::abs(glm::dot(d / len, want)) < cosMax - 1e-9;
         });
+    }
+    if (a.has("sharp"))
+    {
+        double cosMax = std::cos(glm::radians(std::clamp(a.get<double>("sharp"), 0.0, 180.0)));
+        std::erase_if(all, [&](const Sample& s) { return !sharpEdge(m, s.id, cosMax); });
     }
     if (a.has("box"))
     {
@@ -591,10 +671,14 @@ json meshCheck(Node& n, const Args& a)
         issues.push_back(std::format("{} non-manifold vertices (parts touching at one point): polyMerge / polyBridge them properly.", bowties));
     if (degenerate)
         issues.push_back(std::format("{} zero-area faces: polyMerge(distance=0.01) on the mesh.", degenerate));
+    if (const size_t coplanar = geo::coplanarOverlaps(m).size())
+        issues.push_back(std::format("{} pairs of faces of different parts lie on top of each other, facing the same way: they flicker "
+                                     "in a renderer. meshSeparateCoplanar moves the parts apart.",
+                                     coplanar));
     if (a.has("maxTriangles") && int64_t(tris) > a.get<int64_t>("maxTriangles"))
         issues.push_back(std::format("{} triangles, over the budget of {}.", tris, a.get<int64_t>("maxTriangles")));
     if (ngons)
-        notes.push_back(std::format("{} ngons (fine flat-shaded; triangulate or split them before subdividing).", ngons));
+        notes.push_back(std::format("{} ngons (fine flat-shaded, but triangulate or split them before subdividing).", ngons));
 
     json out = {{"mesh", n.path()},
                 {"ok", issues.empty()},
@@ -640,7 +724,7 @@ void registerComponentQueryCommands()
                "wrong and how to fix it. Changes nothing.",
         .positionalDoc = "[mesh]",
         .flags = {{"expectShells", "", T::Int, 1, "Connected parts the model should have (0 skips the check).", {}, {}, 0.0},
-                  {"maxTriangles", "", T::Int, nullptr, "Triangle budget; more is an issue.", {}, {}, 0.0}},
+                  {"maxTriangles", "", T::Int, nullptr, "Triangle budget. More is an issue.", {}, {}, 0.0}},
         .undoable = false,
         .run = [](const Args& a) -> json { return meshCheck(targetMesh(a, "meshCheck"), a); },
     });
@@ -649,7 +733,7 @@ void registerComponentQueryCommands()
         .name = "findComponents",
         .doc = "Ids of a mesh's vertices, edges or faces matching every predicate given (normal direction, side of the symmetry "
                "plane, box, distance, extreme along an axis, open border). Ids index the editable cage, like selectComponents. "
-               "Changes nothing; see selectComponentsWhere to select them.",
+               "Changes nothing. Use selectComponentsWhere to select them.",
         .positionalDoc = "[mesh]",
         .flags = queryFlags(),
         .undoable = false,
@@ -662,7 +746,7 @@ void registerComponentQueryCommands()
     ops::registerCommand({
         .name = "selectComponentsWhere",
         .doc = "Select a mesh's components by predicates (the flags of findComponents) and switch to that component mode. "
-               "With symmetry on, edits still mirror; select one side. Returns the selected ids.",
+               "With symmetry on, edits still mirror, so select one side. Returns the selected ids.",
         .positionalDoc = "[mesh]",
         .flags = selFlags,
         .run = [](const Args& a) -> json {
@@ -682,9 +766,9 @@ void registerComponentQueryCommands()
 
     ops::registerCommand({
         .name = "componentInfo",
-        .doc = "Positions, normals and adjacency of a mesh's components in bulk. Faces: center, normal, area, points, edges, "
-               "neighbors (faces across each edge). Edges: points, center, length, faces, border. Vertices: position, normal, "
-               "edges, neighbors (points), faces. World space unless space='object'. ids= picks some (default: the selected ones of "
+        .doc = "Positions, normals and adjacency of a mesh's components in bulk. Faces have center, normal, area, points, edges "
+               "and neighbors (faces across each edge). Edges have points, center, length, faces and border. Vertices have position, "
+               "normal, edges, neighbors (points) and faces. World space unless space='object'. ids= picks some (default: the selected ones of "
                "that kind, or all).",
         .positionalDoc = "[mesh]",
         .flags = {{"kind", "k", T::String, "face", "vertex, edge or face.", {"vertex", "edge", "face"}},

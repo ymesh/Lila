@@ -2,6 +2,7 @@
 
 #include "core/Export.h"
 
+#include "ops/Undo.h"
 #include "scene/Plug.h"
 #include "ui/OutlinerFilter.h"
 
@@ -9,6 +10,8 @@
 #include <QWidget>
 
 #include <functional>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -24,7 +27,8 @@ inline constexpr const char* kNodeNamesMime = "application/x-lila-node-names";
 
 /**
  * Maya's outliner: the DAG hierarchy with a type icon per row, referenced rows badged and italic, hidden rows dimmed.
- * Each row ends in its issue badge and count and a visibility eye; clicking the eye toggles the object's visibility.
+ * Each row ends in its issue badge and count and its state icons (outlinerStates): clicking one flips it, on the whole
+ * selection when the row is selected, and dragging gives the rows crossed the same value.
  * LMB drag selects a range of rows; MMB drag moves rows onto another to parent them, or between rows to place them
  * there; dropped on a viewport, a camera row makes that view look through it. Right-click for the common object actions, F with the cursor over it to reveal the selection. Rows start
  * collapsed and keep their open state across rebuilds; ancestors of the selection are shaded.
@@ -61,6 +65,10 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* e) override;
     /** The rename key pressed again while a name is being edited cancels the edit. */
     void keyPressEvent(QKeyEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
+    void focusOutEvent(QFocusEvent* e) override;
+    /** Tooltips of the state icons. */
+    bool viewportEvent(QEvent* e) override;
 
 private:
     void rebuild();
@@ -82,8 +90,24 @@ private:
     /** The outliner::RowSource groups after the sets. */
     void addSourceRows();
     void startMove();
-    /** Whether pos is on a row's visibility eye; with toggle, flips that object's visibility. */
-    bool eyeAt(const QPoint& pos, bool toggle);
+    struct StateHit
+    {
+        scene::NodeId node = scene::kNoNode;
+        int state = 0; // outlinerStates::Id
+    };
+    /** A drag over state icons, which gives every row it crosses the same value as one undo step. */
+    struct StateDrag
+    {
+        StateDrag(int s, bool v) : state(s), on(v), chunk("Outliner State") {}
+        int state;
+        bool on;
+        UndoChunk chunk;
+    };
+    /** The row's state icon at pos. */
+    std::optional<StateHit> stateAt(const QPoint& pos) const;
+    /** Flips the clicked state, on the whole selection when the row is in it. */
+    void startStateDrag(const StateHit& hit);
+    void dragState(const QPoint& pos);
     /** Shades the rows of the selection's unselected ancestors. */
     void shadeAncestors();
     /** Hides the rows the filter leaves out and opens the ones leading to a match. */
@@ -113,6 +137,7 @@ private:
     bool mSelectionPending = false;
     /** A rebuild was skipped while the pane was collapsed to nothing; it runs when the pane opens. */
     bool mStale = false;
+    std::unique_ptr<StateDrag> mStateDrag;
     outliner::Filter mFilter;
     /** Ancestors kept only to place a match, drawn dimmed. */
     std::set<scene::NodeId> mKept;

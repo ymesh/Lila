@@ -7,6 +7,7 @@
 #include "Stagehand.h"
 
 #include <lila/Command.h>
+#include <lila/Events.h>
 #include <lila/Extension.h>
 #include <lila/Log.h>
 #include <lila/Mesh.h>
@@ -200,7 +201,7 @@ NodeId loadMaster(Graph& g, const Asset& a)
         c = char(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".lila" || ext == ".lilaa")
     {
-        log::write(LogLevel::Warning, "Library: " + a.id + " is a .lila scene; loading it clears undo (store props as .glb to keep it)");
+        log::write(LogLevel::Warning, "Library: " + a.id + " is a .lila scene. Loading it clears undo (store props as .glb to keep it)");
         const json ns = ops::execute("createReference", {{"args", {file}}, {"namespace", identifier(a.name, "Asset") + "_lib"}});
         ops::execute("importReference", {{"args", {ns}}});
     }
@@ -556,7 +557,7 @@ bool registerLibraryNodes(ext::Context& ctx)
     t.base = base;
     t.dag = true;
     t.icon = "books";
-    t.doc = "Which library asset the object it sits under was placed from, so it can be refreshed, replaced and counted.";
+    t.doc = "The library asset its parent object was placed from, so it can be refreshed, replaced and counted.";
     t.ownAttrs = {
         {.name = "asset", .type = scene::PlugType::String, .defaultValue = std::string(), .doc = "The asset's id, <Collection>/<Asset>."},
         {.name = "file", .type = scene::PlugType::String, .defaultValue = std::string(), .flags = scene::AttrInput | scene::AttrStorable | scene::AttrFile,
@@ -567,6 +568,44 @@ bool registerLibraryNodes(ext::Context& ctx)
     t.create = base->create;
     lila::scene::relocate::registerNeutral(t.name);
     return scene::types::registerType(ctx, std::move(t)) != nullptr;
+}
+
+/** Reloads the masters whose model files changed (all with force), then redraws the slots drawing them. Returns their ids. */
+json refreshMasters(Graph& g, bool force)
+{
+    LILA_ZONE();
+    json out = json::array();
+    Node* group = g.find(kMasters);
+    if (!group)
+        return out;
+    const std::vector<NodeId> masters = g.children(group->id());
+    for (NodeId m : masters)
+    {
+        Node* tag = assetTag(g, m);
+        if (!tag)
+            continue;
+        const std::optional<Asset> x = library::find(tagValue(*tag, "asset"));
+        if (!x || (!force && stamp(x->model) == tagValue(*tag, "stamp")))
+            continue;
+        // A fresh master, then each old mesh takes the new one's geometry so instances keep following it.
+        const NodeId fresh = loadMaster(g, *x);
+        const std::vector<NodeId> before = meshesUnder(g, m), after = meshesUnder(g, fresh);
+        for (size_t k = 0; k < before.size() && k < after.size(); ++k)
+        {
+            Node* from = g.node(after[k]);
+            const auto mesh = from->as<scene::MeshPtr>(from->type().attrIndex("outMesh"));
+            g.setValue({before[k], scene::MeshNode::kInMesh, -1}, mesh);
+        }
+        ops::execute("setAttr", {{"args", {tag->path() + ".stamp", stamp(x->model)}}});
+        ops::execute("delete", {{"args", {g.node(fresh)->path()}}});
+        out.push_back(x->id);
+    }
+    if (!out.empty())
+    {
+        slots::clearVisuals();
+        slots::touchPublishers(g);
+    }
+    return out;
 }
 
 void registerLibraryCommands(ext::Context& ctx)
@@ -622,8 +661,8 @@ void registerLibraryCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "libraryMaster",
-        .doc = "A library asset's hidden master in the scene, loaded on first use: what instances and arrangements copy. "
-               "For other tools that build from library pieces. Returns root and meshes (paths).",
+        .doc = "A library asset's hidden master in the scene, loaded on first use. Instances and arrangements copy it. "
+               "Other tools use it to build from library pieces. Returns root and meshes (paths).",
         .positionalDoc = "asset id",
         .run = [](const Args& a) -> json {
             if (a.positional.size() != 1 || !a.positional[0].is_string())
@@ -697,10 +736,10 @@ void registerLibraryCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "libraryStarter",
-        .doc = "The starter props, built and given thumbnails: industrial (crates, barrels, pallets, beams, I-beams, pipes, panels, cable spools, scaffolding), "
-               "debris (stone chunks S to XL, a rubble pile, a broken slab, rebar) and facility (lockers, consoles, supply crates, "
-               "cable trays), each with physics and tags. Built from code into the user's config folder the first time the "
-               "library is used; rebuild=True writes them again. Thumbnails are rendered where the app or batch mode can draw. "
+        .doc = "Builds the starter props and gives them thumbnails. The industrial ones are crates, barrels, pallets, beams, I-beams, "
+               "pipes, panels, cable spools and scaffolding. The debris ones are stone chunks S to XL, a rubble pile, a broken slab and "
+               "rebar. The facility ones are lockers, consoles, supply crates and cable trays. Each has physics and tags. They are built from code "
+               "into the user's config folder the first time the library is used, and rebuild=True writes them again. Thumbnails are rendered where the app or batch mode can draw. "
                "Returns dir, built, assets (ids for place), thumbnails (rendered now) and missing.",
         .flags = {{"rebuild", "rb", T::Bool, false, "Write the props again even if they are there."},
                   {"thumbnails", "th", T::Bool, true, "Render the thumbnails still missing (all of them after a rebuild)."}},
@@ -720,8 +759,8 @@ void registerLibraryCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "libraryThumbnails",
         .doc = "Render thumb.png for a tier's assets that have none (or all, with force): starter, or an extension's tier such as "
-               "placeholder. Each model is brought in, captured alone and taken out again, with no trace in the scene or undo; "
-               "the library panel runs this in a background batch process so the open scene is never touched. Returns "
+               "placeholder. Each model is brought in, captured alone and taken out again, and the scene and undo don't change. "
+               "The library panel runs this in a background batch process so the open scene is never touched. Returns "
                "thumbnails (rendered) and missing.",
         .flags = {{"tier", "t", T::String, "starter", "Which tier's assets."}, {"force", "f", T::Bool, false, "Render them all again."}},
         .undoable = false,
@@ -938,7 +977,7 @@ void registerLibraryCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "libraryRemove",
-        .doc = "Delete an asset's folder from the library. Not undoable; placed copies in scenes stay.",
+        .doc = "Delete an asset's folder from the library. Not undoable. Placed copies in scenes are kept.",
         .positionalDoc = "asset id",
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -956,11 +995,11 @@ void registerLibraryCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "place",
-        .doc = "Put a library asset in the scene: its bounds' bottom centre on a point, standing along the surface normal.\n\n"
-               "Where: at= a world point (with snap, it lands on the first surface below), or on= a mesh (its top, or the "
-               "point of it below at=). The first placement loads the asset as a hidden master under StagehandLibrary; each "
+        .doc = "Put a library asset in the scene. Its bounds' bottom centre goes on a point, and it stands along the surface normal.\n\n"
+               "Where: at= a world point (with snap, it goes on the first surface below), or on= a mesh (its top, or the "
+               "point of it below at=). The first placement loads the asset as a hidden master under StagehandLibrary. Each "
                "placement is an instance of it (mode='copy' for an independent copy), so editing one mesh edits them all. "
-               "count= places several, spread by spacing= along X and seeded rotation jitter. drop=True lets them fall "
+               "Use count= to place several, spread by spacing= along X and seeded rotation jitter. Use drop=True to let them fall "
                "with physics after. Returns each placed root with its meshes.",
         .positionalDoc = "asset id (or a name only one asset has)",
         .flags = {{"at", "", T::List, nullptr, "World point [x, y, z], cm."},
@@ -1103,43 +1142,22 @@ void registerLibraryCommands(ext::Context& ctx)
         .examples = {"replaceWith(['box1', 'box2', 'box3'], asset='Props/Crate', fit=True)"},
     });
 
+    // A library asset changed on disk since the scene loaded it: the scene's master follows when the scene opens.
+    ctx.subscribe(events::Event::SceneOpened, [](const events::EventData&) {
+        Graph& g = Graph::current();
+        const json done = refreshMasters(g, false);
+        if (!done.empty())
+            log::info("Library: {} asset(s) changed on disk since this scene last loaded them, and were reloaded: {}", done.size(), done.dump());
+    });
+
     ctx.registerCommand({
         .name = "libraryRefresh",
-        .doc = "Reload the masters of library assets whose files changed on disk, so every instance placed from them updates.\n\n"
-               "Instances follow their master's meshes; copies keep what they were. Returns the assets reloaded.",
+        .doc = "Reload the masters of library assets whose files changed on disk, so every instance placed from them updates, slots "
+               "that draw them included. Opening a scene does this by itself. Instances follow their master's meshes. Copies don't change. Returns the assets reloaded.",
         .flags = {{"force", "f", T::Bool, false, "Reload every master, changed or not."}},
         .run = [](const Args& a) -> json {
-            LILA_ZONE();
-
-            Graph& g = Graph::current();
             library::reload();
-            json out = json::array();
-            Node* group = g.find(kMasters);
-            if (!group)
-                return out;
-            const std::vector<NodeId> masters = g.children(group->id());
-            for (NodeId m : masters)
-            {
-                Node* tag = assetTag(g, m);
-                if (!tag)
-                    continue;
-                const std::optional<Asset> x = library::find(tagValue(*tag, "asset"));
-                if (!x || (!a.get<bool>("force", false) && stamp(x->model) == tagValue(*tag, "stamp")))
-                    continue;
-                // A fresh master, then each old mesh takes the new one's geometry so instances keep following it.
-                const NodeId fresh = loadMaster(g, *x);
-                const std::vector<NodeId> before = meshesUnder(g, m), after = meshesUnder(g, fresh);
-                for (size_t k = 0; k < before.size() && k < after.size(); ++k)
-                {
-                    Node* from = g.node(after[k]);
-                    const auto mesh = from->as<scene::MeshPtr>(from->type().attrIndex("outMesh"));
-                    g.setValue({before[k], scene::MeshNode::kInMesh, -1}, mesh);
-                }
-                ops::execute("setAttr", {{"args", {tag->path() + ".stamp", stamp(x->model)}}});
-                ops::execute("delete", {{"args", {g.node(fresh)->path()}}});
-                out.push_back(x->id);
-            }
-            return out;
+            return refreshMasters(Graph::current(), a.get<bool>("force", false));
         },
     });
 }

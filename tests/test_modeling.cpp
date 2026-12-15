@@ -603,6 +603,46 @@ TEST_CASE("deleting an edge joins its faces and leaves every point")
             CHECK(after.position(p) == m.position(p));
 }
 
+TEST_CASE("deleting vertices removes only those on two edges; the rest stay for Dissolve")
+{
+    run("newScene");
+    std::string plane = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", 2}, {"subdivisionsZ", 2}})[0];
+    const geo::Mesh m = meshOf(plane);
+    json centre = json::array();
+    for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p) && m.pointValence(p) == 4)
+            centre.push_back(p);
+    REQUIRE(centre.size() == 1);
+    run("selectComponents", {{"args", {plane}}, {"vertices", centre}});
+    run("deleteComponents");
+    CHECK(meshOf(plane).numFaces() == 4);
+    CHECK(meshOf(plane).numPoints() == 9);
+    run("polyDissolve");
+    CHECK(meshOf(plane).numFaces() == 1);
+
+    // Deleting the middle edge of two quads leaves its ends on two edges each; those delete, joining their edges.
+    run("newScene");
+    plane = run("polyPlane", {{"width", 100.0}, {"depth", 50.0}, {"subdivisionsX", 2}, {"subdivisionsZ", 1}})[0];
+    const geo::Mesh two = meshOf(plane);
+    json middle = json::array(), ends = json::array();
+    for (geo::Index e = 0; e < two.edgeCapacity(); ++e)
+        if (two.edgeValid(e) && two.isManifoldEdge(e))
+            middle.push_back(e);
+    REQUIRE(middle.size() == 1);
+    for (geo::Index p = 0; p < two.pointCapacity(); ++p)
+        if (two.pointValid(p) && two.pointValence(p) == 3)
+            ends.push_back(p);
+    REQUIRE(ends.size() == 2);
+    run("selectComponents", {{"args", {plane}}, {"edges", middle}});
+    run("deleteComponents");
+    run("selectMode", {{"args", {"vertex"}}});
+    run("selectComponents", {{"args", {plane}}, {"vertices", ends}});
+    run("deleteComponents");
+    CHECK(meshOf(plane).numFaces() == 1);
+    CHECK(meshOf(plane).numPoints() == 4);
+    run("selectMode", {{"args", {"object"}}});
+}
+
 TEST_CASE("bevel faces take the material of the faces beside them")
 {
     run("newScene");

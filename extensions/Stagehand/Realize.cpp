@@ -91,12 +91,13 @@ void registerRealizeCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "instancesToObjects",
-        .doc = "Turn the instances a geometry-nodes modifier makes (Fracture pieces, scattered props, an arrangement) into "
-               "objects in the scene, one per instance, under a new group, where they were.\n\n"
-               "mode instance makes the copies of each referenced mesh scene instances of one another (one mesh, many "
-               "placements, sent to Unreal as instances); unique gives every object its own mesh. role= and material= "
-               "give each a stagehandBody, so the pieces can be settled, pushed and dropped. The source mesh is hidden. "
-               "One undo step. Returns group, objects, meshes (distinct referenced meshes) and count.",
+        .doc = "Turn the instances a geometry-nodes modifier makes (Fracture pieces, scattered props, an "
+               "arrangement) into objects in the scene, one per instance, under a new group. They don't move.\n\nThe "
+               "mode instance makes the copies of each referenced mesh scene instances of one another (one mesh with "
+               "many placements, sent to Unreal as instances). unique gives every object its own mesh. role= and "
+               "material= give each a stagehandBody, so the pieces can be settled, pushed and dropped. The source "
+               "mesh is hidden. One undo step. Returns group, objects, meshes (distinct referenced meshes) and "
+               "count.",
         .positionalDoc = "mesh with a geometry-nodes modifier, or the modifier (default the selection)",
         .flags = {{"mode", "m", RealizeArg::String, "instance", "instance: copies of one mesh share it. unique: each object gets its own.", {"instance", "unique"}},
                   {"name", "n", RealizeArg::String, nullptr, "Name of the group (default <source>_Objects)."},

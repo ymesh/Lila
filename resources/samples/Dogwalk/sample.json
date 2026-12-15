@@ -1,6 +1,7 @@
 {
     "name": "DOGWALK",
     "description": "Blender 4.5's splash scene by Blender Studio, from their game DOGWALK: a child, a big shaggy dog and a snowman in the snow.",
+    "category": "scenes",
     "files": [
         {
             "url": "https://download.blender.org/demo/splash/blender-4.5-splash.blend",

@@ -18,9 +18,9 @@ class ViewportWidget;
  * Drone Camera: a view-only fly mode for moving through large scenes, with Unreal's viewport fly keys and mouse. WASD,
  * the arrows or the number pad move, E/Q rise and fall, Z/C zoom while held, R/F change speed, Esc leaves. Mouse as in
  * Unreal: left drag moves along the ground and turns, right drag looks, middle (or left with right) drag pans, the wheel
- * moves forward and right drag with the wheel changes speed. Nothing in the scene can be edited while it is on, unless the
- * active tool edits while flying (ViewportTool::editsWhileFlying): then the left button and keys stay the tool's and the
- * flight needs the right button. Alt with the mouse still tumbles, tracks and dollies. The whole flight is one camera undo
+ * moves forward and right drag with the wheel changes speed. With editKeys, or when the active tool edits while flying
+ * (ViewportTool::editsWhileFlying), the left button and keys stay the selection's and the tool's, and the flight needs
+ * the right button. Alt with the mouse still tumbles, tracks and dollies. The whole flight is one camera undo
  * step.
  */
 namespace drone
@@ -45,6 +45,12 @@ LILA_UI_API bool setActiveViewFlying(bool on);
 /** Flight speed in cm per second, shared by every view and remembered between sessions. */
 LILA_UI_API double speed();
 LILA_UI_API void setSpeed(double cmPerSecond);
+/**
+ * Unreal's editor keys: selection, the transform tools and their W/E/R keys work while flying, and the keys fly only with
+ * the right button held. Off, the keys fly on their own and nothing edits. Shared by every view, remembered between sessions.
+ */
+LILA_UI_API bool editKeys();
+LILA_UI_API void setEditKeys(bool on);
 
 /** Input the view hands over first while view is flying; true when the flight took it. */
 bool mousePress(ViewportWidget* view, QMouseEvent* e);

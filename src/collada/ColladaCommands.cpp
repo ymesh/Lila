@@ -31,15 +31,15 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "importCollada",
-        .doc = "Import a COLLADA 1.4.1 file (.dae): the visual scene's nodes as transforms, joints and meshes, converted from the "
-               "file's up axis and unit to the scene's axes and cm.\n\n"
+        .doc = "Import a COLLADA 1.4.1 file (.dae). The visual scene's nodes become transforms, joints and meshes. They are "
+               "converted from the file's up axis and unit to the scene's axes and cm.\n\n"
                "Transform stacks (matrix, translate, rotate, scale, lookat, skew) are read in order. Polylists, triangles and "
-               "polygons become meshes with normals (hard edges where they split), every UV set and every color set; material "
+               "polygons become meshes with normals (hard edges where they split), every UV set and every color set. Material "
                "symbols become slots named after the materials they bind to. Skin controllers become skinClusters with their bind "
-               "shape, inverse bind matrices and weights; a joint's rest rotation goes into its jointOrient. Animations of whole "
+               "shape, inverse bind matrices and weights. A joint's rest rotation goes into its jointOrient. Animations of whole "
                "matrices or single transform elements and their components (LINEAR, STEP and BEZIER) are sampled once per frame "
-               "onto translate, rotate and scale; with several animation clips each becomes a take over its range, the first "
-               "active. Materials become material nodes with diffuse, emission, transparency and bump.\n\n"
+               "onto translate, rotate and scale. With several animation clips each becomes a take over its range, and the first "
+               "is active. Materials become material nodes with diffuse, emission, transparency and bump.\n\n"
                "Returns the new node names, or with report=True a dict of nodes, roots, joints, skinClusters, materials, clips, "
                "fps, start, end, curves, upAxis, unitMeters, authoringTool, skipped and warnings.",
         .positionalDoc = "path",
@@ -48,7 +48,7 @@ void registerCommands()
                   {"animation", "anim", T::Bool, true, "Import the animation, one key per frame."},
                   {"fps", "", T::Float, 0.0, "Frames per second to sample at; 0 guesses from the key spacing.", {}, {}, 0.0},
                   {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the animation."},
-                  {"materials", "", T::Bool, true, "Create material nodes; off keeps only the slot names on the faces."},
+                  {"materials", "", T::Bool, true, "Create material nodes. Off keeps only the slot names on the faces."},
                   {"report", "", T::Bool, false, "Return the import report instead of just the names."},
                   {"select", "", T::Bool, true, "Select the imported roots."}},
         .run = [](const Args& a) -> json {
@@ -95,31 +95,31 @@ void registerCommands()
     ops::registerCommand({
         .name = "exportCollada",
         .doc = "Export objects to a COLLADA 1.4.1 file (.dae) laid out the way Maya's COLLADA exporter writes it, so pipelines "
-               "built on Maya's files read it: Y up, each node's transform as translate, jointOrient, rotate and scale elements with "
-               "every animated channel sampled per frame (or one matrix per node with bakeTransforms), meshes as polylists (or "
-               "triangles) with normals and UV sets, skins as controllers with bind shape and inverse bind matrices, joints as "
-               "JOINT nodes, several takes as animation clips, lights, cameras, and materials as lambert effects with diffuse, "
-               "emission, transparency and bump maps. kind=animation writes the skeleton and its animation alone, like the "
+               "built on Maya's files read it. The file is Y up. Each node's transform is translate, jointOrient, rotate and scale "
+               "elements with every animated channel sampled per frame (or one matrix per node with bakeTransforms). Meshes are "
+               "written as polylists (or triangles) with normals and UV sets, and skins as controllers with bind shape and inverse "
+               "bind matrices. Joints are JOINT nodes, and several takes become animation clips. Lights and cameras are written "
+               "too. The materials are lambert effects with diffuse, emission, transparency and bump maps. kind=animation writes the skeleton and its animation alone, like the "
                "animation files game engines take. Returns the path.",
         .positionalDoc = "path objects...",
         .flags = {{"kind", "k", T::String, "skeletal",
                    "static | skeletal | animation. skeletal writes meshes, skins and animation (Maya's Rigged and Animation exports), "
                    "static meshes and transforms only, animation the skeleton and its animation without meshes."},
                   {"bakeTransforms", "", T::Bool, false,
-                   "Write each node's transform as one matrix animated as sampled matrices; off writes Maya's translate, jointOrient, "
-                   "rotate and scale elements, each animated channel its own curve, as Maya's exporter does by default."},
+                   "Write each node's transform as one matrix animated as sampled matrices. Off writes Maya's translate, jointOrient, "
+                   "rotate and scale elements with a curve per animated channel, as Maya's exporter does by default."},
                   {"triangles", "", T::Bool, false, "Write triangles instead of polylists."},
                   {"maxInfluences", "mi", T::Int, 8, "Skin influences per vertex, heaviest kept and renormalised.", {}, {}, 0.0},
                   {"animation", "anim", T::Bool, true, "Write animation."},
                   {"deformOnly", "do", T::Bool, true, "Skip non-deform joints (IK helpers and rig-only joints)."},
-                  {"start", "st", T::Float, nullptr, "First frame; the playback start by default."},
-                  {"end", "et", T::Float, nullptr, "Last frame; the playback end by default."},
-                  {"take", "", T::String, "", "Clip name; the active take's, else Take 001."},
+                  {"start", "st", T::Float, nullptr, "First frame. Defaults to the playback start."},
+                  {"end", "et", T::Float, nullptr, "Last frame. Defaults to the playback end."},
+                  {"take", "", T::String, "", "Clip name. Defaults to the active take's, else Take 001."},
                   {"takes", "", T::Any, nullptr, "Scene takes to write, one clip each, one after another: 'all' or a list of names."},
                   {"normals", "", T::Bool, true, "Write normals."},
                   {"vertexColors", "", T::Bool, false, "Write vertex color sets."},
-                  {"textures", "", T::Bool, true, "Write texture maps; off writes material colors only."},
-                  {"copyTextures", "", T::Bool, false, "Copy textures next to the file; off references them where they are."},
+                  {"textures", "", T::Bool, true, "Write texture maps. Off writes material colors only."},
+                  {"copyTextures", "", T::Bool, false, "Copy textures next to the file. Off references them where they are."},
                   {"lights", "", T::Bool, true, "Write point, spot and directional lights."},
                   {"worldSpace", "ws", T::Bool, false, "Bake world transforms into the meshes and flatten the hierarchy (static exports)."},
                   {"atOrigin", "", T::Bool, false, "Drop the exported roots' own transforms, keeping their children relative."},

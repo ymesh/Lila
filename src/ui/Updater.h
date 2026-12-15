@@ -33,6 +33,8 @@ inline constexpr const char* kPendingPref = "/update/pendingInstaller";
 inline constexpr const char* kAttemptedPref = "/update/attemptedInstaller";
 /** A version whose patch failed to install; that version's update uses the full installer. */
 inline constexpr const char* kPatchFailedPref = "/update/patchFailed";
+/** Why the last update didn't go in, shown with the next offer until an update installs. */
+inline constexpr const char* kInstallProblemPref = "/update/installProblem";
 /** The list of files and hashes each install carries, written by scripts/installer/build.ps1. */
 inline constexpr const char* kFilesManifest = "lila-files.json";
 
@@ -71,6 +73,13 @@ LILA_UI_API std::vector<std::string> changedFiles(const std::filesystem::path& d
 
 /** The startup check, a few seconds after launch. Quiet when there's nothing new or the check fails. */
 LILA_UI_API void startAutoCheck(QWidget* window);
+/**
+ * Called before the renderer starts. When the last start never reached startupFinished (a driver crash while building
+ * shaders, say) and a newer Lila is out, offers it first; true means it downloaded and Lila should exit to install it.
+ */
+LILA_UI_API bool updateBeforeStart();
+/** Lila has run long enough after starting that a crash is no longer a failed start. */
+LILA_UI_API void startupFinished();
 /** Help > Check for Updates: also says when Lila is up to date or the check failed. */
 LILA_UI_API void checkNow(QWidget* window);
 /** Help > Reinstall Lila: downloads the newest full installer and runs it over the install, whatever its state. */
@@ -82,6 +91,8 @@ LILA_UI_API void reinstall(QWidget* window);
 LILA_UI_API bool confirmQuit(QWidget* window);
 /** Runs a downloaded update's installer silently, detached, once no other Lila is running; call as Lila exits. */
 LILA_UI_API void installPendingOnExit();
+/** The log the last update installer wrote, for support bundles. */
+LILA_UI_API std::filesystem::path installerLog();
 /**
  * True while an update is installing: Lila must not start on files being replaced. It asks the installer to start
  * Lila when it finishes; the caller exits.

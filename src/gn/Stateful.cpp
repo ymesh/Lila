@@ -463,7 +463,14 @@ uint64_t hashGeometry(const Geometry& g, uint64_t h)
     h = hashPod(uint64_t(g.mesh ? hashComponent(g.mesh) : 0), h);
     h = hashPod(uint64_t(g.points ? hashComponent(g.points) : 0), h);
     h = hashPod(uint64_t(g.curves ? hashComponent(g.curves) : 0), h);
-    return hashPod(uint64_t(g.instances ? hashComponent(g.instances) : 0), h);
+    h = hashPod(uint64_t(g.instances ? hashComponent(g.instances) : 0), h);
+    if (g.detail)
+        for (const auto& [key, values] : *g.detail)
+        {
+            h = hashString(key, h);
+            h = hashOf(values.data(), values.size() * sizeof(double), h);
+        }
+    return h;
 }
 
 void execStateful(ExecContext& c)

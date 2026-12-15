@@ -168,6 +168,47 @@ TEST_CASE("normals: plan matches cornerNormals and holds while only points move"
     CHECK_FALSE(CornerNormalPlan(cyl).fits(changed));
 }
 
+TEST_CASE("normals: cornerNormalsAt redoes only the given points, as cornerNormals would")
+{
+    Mesh cyl = makeCylinder({50.0, 100.0, 24, 2});
+    setSoftEdges(cyl);
+    setHardEdgesByAngle(cyl, 30.0);
+    Mesh sphere = makeSphere({50.0, 32, 16});
+    sphere.removeFace(5);
+    for (NormalWeight w : {NormalWeight::Uniform, NormalWeight::AreaAngle})
+        for (Mesh* m : {&cyl, &sphere})
+        {
+            const CornerNormalOptions opts{w};
+            std::vector<glm::vec3> partial = cornerNormals(*m, opts);
+            Mesh moved = *m;
+            std::vector<Index> pts;
+            for (Index p = 0; p < moved.pointCapacity(); p += 5)
+            {
+                moved.setPosition(p, moved.position(p) + glm::dvec3(0.0, 3.0, 1.0));
+                pts.push_back(p);
+            }
+            // The moved points and every point sharing a face with one.
+            std::vector<char> seen(moved.pointCapacity(), 0);
+            std::vector<Index> redo;
+            for (Index p : pts)
+                moved.forEachPointCorner(p, [&](Index c) {
+                    moved.forEachFaceCorner(moved.cornerFace(c), [&](Index c2) {
+                        if (!seen[moved.cornerPoint(c2)])
+                        {
+                            seen[moved.cornerPoint(c2)] = 1;
+                            redo.push_back(moved.cornerPoint(c2));
+                        }
+                    });
+                });
+            cornerNormalsAt(moved, redo, partial, opts);
+            const std::vector<glm::vec3> expect = cornerNormals(moved, opts);
+            size_t differ = 0;
+            for (Index c = 0; c < moved.cornerCapacity(); ++c)
+                differ += moved.cornerValid(c) && partial[c] != expect[c];
+            CHECK(differ == 0);
+        }
+}
+
 TEST_CASE("normals: mikktspace tangents")
 {
     Mesh plane = makePlane();

@@ -72,8 +72,8 @@ void registerUi(ext::Context& ctx)
          {std::tuple{"terrain.importDem", "Real Place", "terrainImportDem", "Make a terrain from real elevation, by area or place name.",
                      "terrainImportDem(place='Matterhorn', size=[1200000, 1200000])"},
           std::tuple{"terrain.importOsm", "OSM Features", "terrainImportOsm",
-                     "Drape OpenStreetMap roads, rivers, lakes, harbour works, buildings and places on a terrain, with fictional names, "
-                     "and add land cover masks.",
+                     "Drape OpenStreetMap features on a terrain with fictional names, and add land cover masks. Features are "
+                     "roads, rivers, lakes, harbour works, buildings and places.",
                      "terrainImportOsm('area.osm', terrain='Terrain')"}})
     {
         const std::string cmd = command;
@@ -101,8 +101,8 @@ void registerUi(ext::Context& ctx)
                        .label = "Sculpt Terrain",
                        .category = "Terrain",
                        .run = [] { viewportTools::activate("terrain.sculptTool"); },
-                       .doc = "Brush the selected terrain: raise, lower, smooth, flatten, noise, ramp, terrace, stamp, erode, uplift, relax and mask, "
-                              "before or after erosion, or sculpt a region with the mesh sculpt brushes.",
+                       .doc = "Brush the selected terrain before or after erosion, or sculpt a region with the mesh sculpt brushes. Brushes: "
+                              "raise, lower, smooth, flatten, noise, ramp, terrace, stamp, erode, uplift, relax and mask.",
                        .python = "terrainSculpt('Terrain', op='raise', points=[[0, 0]], radius=3000, strength=300)"});
 
     menus::addItem(ctx, {.id = "terrain.menu",.menu = levelToolkit::kMenu, .kind = menus::Kind::Submenu, .label = "Terrain",

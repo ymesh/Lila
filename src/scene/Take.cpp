@@ -477,7 +477,7 @@ void registerTakeTypes()
     t.doc = "A named clip: the animation of a character (root and below) or the whole scene, with its range and fps.";
     t.ownAttrs = {
         {.name = "root", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrHidden,
-         .doc = "Connected from the character root's worldMatrix; unconnected for the whole scene."},
+         .doc = "Connected from the character root's worldMatrix. Unconnected for the whole scene."},
         {.name = "start", .type = PlugType::Float, .defaultValue = 0.0, .flags = stored, .doc = "Range start, seconds."},
         {.name = "end", .type = PlugType::Float, .defaultValue = 4.0, .flags = stored, .doc = "Range end, seconds."},
         {.name = "fps", .type = PlugType::Float, .defaultValue = 30.0, .flags = stored, .doc = "Frames per second.", .minValue = 1.0},
@@ -489,7 +489,7 @@ void registerTakeTypes()
         {.name = "parked", .type = PlugType::String, .defaultValue = std::string(), .flags = stored | AttrHidden,
          .doc = "While inactive: [[destination plug, source plug], ...] of its animation."},
         {.name = "folder", .type = PlugType::String, .defaultValue = std::string(), .flags = stored,
-         .doc = "Folder path the take is filed under in take lists, '/' separated; empty for the top level."},
+         .doc = "Folder path the take is filed under in take lists, '/' separated. Empty for the top level."},
         {.name = "media", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrArray | AttrHidden,
          .doc = "The take's own audio nodes and reference image planes, connected from their media outputs (see bindMedia)."},
     };
@@ -549,17 +549,17 @@ void registerTakeCommands()
         {"end", "e", T::Float, nullptr, "Range end, seconds. Default: the playback range."},
         {"fps", "fps", T::Float, nullptr, "Frames per second. Default: the scene's.", {}, {}, 1.0},
         {"loop", "l", T::Bool, nullptr, "Loop the take (loop keys on its curves)."},
-        {"folder", "fo", T::String, nullptr, "Folder path the take is filed under, '/' separated; empty for the top level."},
+        {"folder", "fo", T::String, nullptr, "Folder path the take is filed under, '/' separated. Empty for the top level."},
     };
 
     std::vector<FlagDef> createFlags = {{"name", "n", T::String, nullptr, "Take name."},
-                                        nodeFlag({"root", "r", T::String, nullptr, "Character root; default the whole scene."}, "transform"),
+                                        nodeFlag({"root", "r", T::String, nullptr, "Character root. Defaults to the whole scene."}, "transform"),
                                         {"activate", "a", T::Bool, false, "Switch to the new take."}};
     createFlags.insert(createFlags.end(), settings.begin(), settings.end());
     ops::registerCommand({
         .name = "createTake",
         .doc = "Make a take for a character root or the whole scene. The first one adopts the animation already there "
-               "and is active; later ones start empty. Returns its name.",
+               "and is active. Later ones start empty. Returns its name.",
         .flags = createFlags,
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

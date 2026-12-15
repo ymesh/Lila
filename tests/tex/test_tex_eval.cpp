@@ -341,7 +341,7 @@ TEST_CASE("tex: externals feed position, with uv as the fallback")
     image::Image fallback = evaluateCpu(p).outputs.at("out");
     CHECK(texel(fallback, 0, 0)[0] == doctest::Approx(1.0 / 16.0));
     EvalOptions o;
-    o.externals["position"] = {1, 1, {3.0f, 4.0f, 5.0f, 1.0f}};
+    o.externals["position"] = shareImage({1, 1, {3.0f, 4.0f, 5.0f, 1.0f}});
     image::Image given = evaluateCpu(p, o).outputs.at("out");
     CHECK(texel(given, 4, 4)[2] == doctest::Approx(5.0));
 
@@ -350,7 +350,7 @@ TEST_CASE("tex: externals feed position, with uv as the fallback")
     g.node("Pos")->values["boundsMax"] = json::array({350.0, 400.0, 50.0});
     Plan sized = plan(into(g, "Pos.position"), "Output", "baseColor", 8);
     REQUIRE(sized.error.empty());
-    o.externals["position"] = {1, 1, {0.5f, 0.25f, 1.0f, 1.0f}};
+    o.externals["position"] = shareImage({1, 1, {0.5f, 0.25f, 1.0f, 1.0f}});
     image::Image cm = evaluateCpu(sized, o).outputs.at("out");
     CHECK(texel(cm, 4, 4)[0] == doctest::Approx(300.0));
     CHECK(texel(cm, 4, 4)[1] == doctest::Approx(100.0));
@@ -423,7 +423,7 @@ TEST_CASE("tex: spherical Projection lines up with a sphere's own uvs")
     REQUIRE(plan_.error.empty());
     EvalOptions o;
     const glm::vec3 point(30.0f, 20.0f, -10.0f);
-    o.externals["position"] = {1, 1, {point.x / 100.0f + 0.5f, point.y / 100.0f + 0.5f, point.z / 100.0f + 0.5f, 1.0f}};
+    o.externals["position"] = shareImage({1, 1, {point.x / 100.0f + 0.5f, point.y / 100.0f + 0.5f, point.z / 100.0f + 0.5f, 1.0f}});
     image::Image out = evaluateCpu(plan_, o).outputs.at("out");
     CHECK(texel(out, 1, 2)[0] == doctest::Approx(sphericalUv(point).x).epsilon(1e-4));
     CHECK(texel(out, 1, 2)[1] == doctest::Approx(sphericalUv(point).y).epsilon(1e-4));

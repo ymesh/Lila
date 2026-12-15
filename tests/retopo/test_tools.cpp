@@ -10,6 +10,7 @@
 #include "io/SceneFile.h"
 #include "retopo/Retopo.h"
 #include "retopo/RetopoCommands.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 
@@ -461,11 +462,18 @@ TEST_CASE("retopo draw resumes on its retopo mesh after save and load")
     CHECK(retopo::retopoDrawReference(g, g.find("topo")->id()) == g.find("body")->id());
     CHECK_THROWS_AS(ops::execute("retopoDrawSetReference", {{"mesh", "topo"}, {"reference", "topo"}}), CommandError);
     CHECK_THROWS_AS(ops::execute("retopoDrawSetReference", {{"mesh", "missing"}, {"reference", "other"}}), CommandError);
+
+    // Swapping the pair's roles drops the old link instead of closing a cycle.
+    ops::execute("retopoDrawSetReference", {{"mesh", "body"}, {"reference", "topo"}, {"create", true}});
+    CHECK(retopo::retopoDrawReference(g, g.find("body")->id()) == g.find("topo")->id());
+    CHECK(retopo::retopoDrawReference(g, g.find("topo")->id()) == scene::kNoNode);
+    UndoStack::get().undo();
+    CHECK(retopo::retopoDrawReference(g, g.find("topo")->id()) == g.find("body")->id());
     g.clear();
     UndoStack::get().clear();
 }
 
-TEST_CASE("retopo draw: a new retopo mesh gets a draw offset sized to its reference")
+TEST_CASE("retopo draw: a new retopo mesh gets a 1 cm draw offset")
 {
     scene::Graph& g = scene::Graph::current();
     g.clear();
@@ -475,7 +483,7 @@ TEST_CASE("retopo draw: a new retopo mesh gets a draw offset sized to its refere
 
     ops::execute("retopoDrawSetReference", {{"mesh", "ref_retopo"}, {"reference", "ref"}, {"create", true}});
     const double offset = g.find("ref_retopo")->as<double>(scene::MeshNode::kDrawOffset);
-    CHECK(offset == doctest::Approx(std::sqrt(3.0) * 200.0 * 0.002));
+    CHECK(offset == doctest::Approx(1.0));
 
     // Retargeting an existing retopo mesh keeps the offset it was given.
     ops::execute("setAttr", {{"args", {"ref_retopo.drawOffset", 1.5}}});
@@ -500,6 +508,72 @@ TEST_CASE("quad remesh: 500k triangle timing" * doctest::skip())
         report("500k sphere to " + std::to_string(target), r);
         MESSAGE("wall " << sec << " s");
     }
+}
+
+TEST_CASE("commands: polyTriangulate and polyQuadrangulate take the whole mesh in object mode")
+{
+    scene::Graph& g = scene::Graph::current();
+    for (const bool symmetric : {false, true})
+    {
+        g.clear();
+        UndoStack::get().clear();
+        scene::components::setMode(scene::ComponentMode::Object);
+        makeMeshNode("ball", sphere(32));
+        if (symmetric)
+            ops::execute("setSymmetry", {{"args", {"ball"}}, {"axis", "x"}});
+        g.select({g.find("ball")->id()});
+        ops::execute("polyTriangulate", json::object());
+        const Index tris = toolOutMesh("ball").numFaces();
+        ops::execute("polyQuadrangulate", json::object());
+        CHECK(scene::components::mode() == scene::ComponentMode::Object);
+        const geo::Mesh quads = toolOutMesh("ball");
+        MESSAGE("triangles ", tris, " joined to ", quads.numFaces());
+        CHECK(quads.numFaces() < tris * 0.6);
+        CHECK(geo::test::isValid(quads));
+        if (!symmetric)
+            continue;
+        const geo::SymmetryMap map = geo::SymmetryMap::build(quads);
+        for (Index f = 0; f < quads.faceCapacity(); ++f)
+            if (quads.faceValid(f))
+                CHECK(map.mirrorFace(quads, f) != geo::kInvalid);
+    }
+}
+
+TEST_CASE("commands: relaxMesh keeps a retopo mesh on its reference")
+{
+    scene::Graph& g = scene::Graph::current();
+    g.clear();
+    UndoStack::get().clear();
+    const geo::Mesh ball = sphere(32);
+    makeMeshNode("ref", ball);
+    geo::MeshBvh bvh(ball);
+    // A 3 by 3 grid of quads on the front of the 50 cm sphere, its middle points bunched to one side.
+    auto S = [](double x, double y) {
+        const glm::dvec3 p = glm::normalize(glm::dvec3(x, y, 1.0)) * 50.0;
+        return json::array({p.x, p.y, p.z});
+    };
+    auto at = [](int i) { return i == 1 ? -0.25 : i == 2 ? 0.0 : i * 0.6 - 0.9; };
+    json faces = json::array();
+    for (int x = 0; x < 3; ++x)
+        for (int y = 0; y < 3; ++y)
+            faces.push_back({S(at(x), at(y)), S(at(x + 1), at(y)), S(at(x + 1), at(y + 1)), S(at(x), at(y + 1))});
+    ops::execute("retopoDrawAddFace", {{"mesh", "ref_retopo"}, {"reference", "ref"}, {"create", true}, {"weld", 0.5}, {"faces", faces}});
+    REQUIRE(toolOutMesh("ref_retopo").numFaces() == 9);
+    // Onto the faceted reference itself, which sits up to a few millimetres inside the true sphere.
+    ops::execute("retopoConform", {{"mesh", "ref_retopo"}});
+    const geo::Mesh before = toolOutMesh("ref_retopo");
+    ops::execute("relaxMesh", {{"args", {"ref_retopo"}}, {"iterations", 30}});
+    const geo::Mesh after = toolOutMesh("ref_retopo");
+    double moved = 0.0;
+    for (Index p = 0; p < after.pointCapacity(); ++p)
+        if (after.pointValid(p))
+        {
+            geo::BvhClosest c;
+            REQUIRE(bvh.closestPoint(after.position(p), c));
+            CHECK(c.distance < 0.05);
+            moved = std::max(moved, glm::length(after.position(p) - before.position(p)));
+        }
+    CHECK(moved > 2.0);
 }
 
 TEST_CASE("commands: polyReduce, relaxMesh flags, polyTriangulate quadSplit, decimate modifier")

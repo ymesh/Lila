@@ -290,10 +290,10 @@ int freeUvSets(const geo::Mesh& m, int count)
         ++set;
     for (int k = set; k < set + count && k < 8; ++k)
         if (m.cornerAttrs().get<glm::vec2>(geo::attr::uvName(k)).size() == m.cornerCapacity())
-            throw std::runtime_error(std::format("UV set {} is taken; the vertex animation needs sets {} to {} free", k, set, set + count - 1));
+            throw std::runtime_error(std::format("UV set {} is taken, and the vertex animation needs sets {} to {} free", k, set, set + count - 1));
     if (set + count > 8)
-        throw std::runtime_error(count == 1 ? std::string("the mesh uses all 8 UV sets; the vertex animation needs one free")
-                                            : std::format("the mesh uses {} UV sets; the rigid vertex animation needs {} more of the 8", set, count));
+        throw std::runtime_error(count == 1 ? std::string("the mesh uses all 8 UV sets, and the vertex animation needs one free")
+                                            : std::format("the mesh uses {} UV sets, and the rigid vertex animation needs {} more of the 8", set, count));
     return set;
 }
 
@@ -336,7 +336,7 @@ void writeRigid(VatResult& r, const VatOptions& o, const SequenceOptions& so, co
                                              "export fewer frames)",
                                              samples.size(), rowsPerFrame, height, kVatMaxHeight));
     if (track.residual > kVatRigidTolerance)
-        log::warn("Vertex animation {}: the pieces are not rigid; the worst fit is {:.4g} units off (piece {}, frame {:g}), so the bake "
+        log::warn("Vertex animation {}: the pieces are not rigid. The worst fit is {:.4g} units off (piece {}, frame {:g}), so the bake "
                   "will not match the animation there",
                   base(r), track.residual, track.residualPiece, track.residualFrame);
 

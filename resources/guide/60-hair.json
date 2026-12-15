@@ -1,0 +1,26 @@
+{
+  "goals": [
+    {"id": "hair.locks", "area": "hair", "title": "Stylised hair", "summary": "Draw locks on a head and style them, then join them into one mesh.", "keywords": ["hair", "locks", "stylized", "stylised", "toon", "anime", "hairstyle"], "layout": "Groom", "panel": "groomPalette", "docs": "hair",
+     "steps": [
+       {"action": "groom.create", "why": "Start a groom on the selected head."},
+       {"action": "groom.drawHair", "why": "Draw locks from where they grow."},
+       {"action": "groom.brushes", "why": "Comb, smooth and lift the guides."},
+       {"action": "groom.style.split", "why": "Add looks such as split, clump and curl."},
+       {"action": "groom.settle", "why": "Drop the locks onto the scalp and onto each other."},
+       {"action": "groom.shell", "why": "Join the locks into one mesh for retopology."}
+     ]},
+    {"id": "hair.anime", "area": "hair", "title": "Anime hair game mesh", "summary": "Turn drawn locks into a toon hair mesh for the game in one step.", "keywords": ["anime", "toon", "cel", "game mesh", "stylized"], "layout": "Groom", "panel": "groomPalette", "docs": "anime-hair",
+     "steps": [
+       {"action": "groom.drawHair", "why": "Draw the locks."},
+       {"action": "groom.stylizedHair", "why": "Build the toon hair mesh from them."}
+     ]},
+    {"id": "hair.strands", "area": "hair", "title": "Strand hair and fur", "summary": "Grow realistic hair and fur as strands, for Unreal grooms or hair cards.", "keywords": ["strands", "fur", "groom", "realistic", "xgen", "yeti", "hair cards", "cards"], "layout": "Groom", "panel": "groomPalette", "docs": "groom-strands",
+     "steps": [
+       {"action": "groom.create", "why": "Start a groom on the selected mesh."},
+       {"action": "groom.brushes", "why": "Comb and shape the guides."},
+       {"action": "groom.colliders", "why": "Keep the hair out of the head and body."},
+       {"action": "groom.bakeCards", "why": "Bake hair cards for platforms that can't draw strands."},
+       {"action": "groom.sendToUnreal", "why": "Send the groom to Unreal."}
+     ]}
+  ]
+}

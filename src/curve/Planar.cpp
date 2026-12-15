@@ -202,7 +202,7 @@ Loops2 loopsOf(std::span<const Spline> curves, const PlaneFrame& plane, const Te
         const Spline& s = curves[k];
         if (!s.closed)
         {
-            warn("curve " + std::to_string(k + 1) + " is open; only closed curves make regions");
+            warn("curve " + std::to_string(k + 1) + " is open, and only closed curves make regions");
             continue;
         }
         if (spanCount(s) == 0)

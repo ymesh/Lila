@@ -352,7 +352,7 @@ void ApiReference::addPython()
     std::string text = pybridge::apiDocJson();
     if (text.empty())
     {
-        mEntries[root].doc = python::initialized() ? "The Python walk failed; see the script output for the traceback."
+        mEntries[root].doc = python::initialized() ? "The Python walk failed. See the script output for the traceback."
                                                    : "Python is not running, so the Python API is unavailable.";
         return;
     }

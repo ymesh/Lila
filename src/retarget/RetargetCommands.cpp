@@ -70,7 +70,7 @@ NodeId rigNode(Graph& g, const std::string& name, const char* cmd)
         return n.id();
     const NodeId id = rigNodeFor(g, topOf(g, name, cmd));
     if (id == kNoNode)
-        throw CommandError(std::string(cmd) + ": " + name + "'s skeleton has no retarget rig; run characterize first");
+        throw CommandError(std::string(cmd) + ": " + name + "'s skeleton has no retarget rig. Run characterize first");
     return id;
 }
 
@@ -499,7 +499,7 @@ void registerCommands()
         .name = "characterize",
         .doc = "Find what each part of a skeleton is for retargeting, as it is posed now: the pelvis, and chains (spine, neck, head, "
                "arms, legs, toes, fingers, tails, wings) with their side and number. Works from joint names (UE, Mixamo, Maya, "
-               "BVH and others) and from shape, on any number of legs. Makes or replaces the skeleton's retargetRig node; the "
+               "BVH and others) and from shape, on any number of legs. Makes or replaces the skeleton's retargetRig node. The "
                "current pose becomes its retarget pose. Returns the chains and anything doubtful under 'notes'.",
         .positionalDoc = "a joint of the skeleton",
         .flags = {{"name", "n", T::String, nullptr, "Name of a new retargetRig node."}},
@@ -526,8 +526,8 @@ void registerCommands()
     });
     ops::registerCommand({
         .name = "retargeter",
-        .doc = "Make a retargeter from one skeleton to another: characterises either when it has no rig yet, maps chains by name, "
-               "else role, side and number, and aligns the target's retarget pose to the source's.",
+        .doc = "Make a retargeter from one skeleton to another. It characterises either when it has no rig yet, and maps chains by "
+               "name, else role, side and number. It aligns the target's retarget pose to the source's.",
         .flags = {
             nodeFlag({"source", "s", T::String, nullptr, "A joint of the source skeleton."}, "joint"),
             nodeFlag({"target", "t", T::String, nullptr, "A joint of the target skeleton."}, "joint"),
@@ -595,16 +595,16 @@ void registerCommands()
             {"files", "f", T::List, nullptr, "Animation files (.bvh, .fbx) to retarget, one take each."},
             {"folder", "fo", T::String, nullptr, "Retarget every .bvh and .fbx in the folder."},
             {"scale", "sc", T::Float, 1.0, "Scale for imported files (BVH has no units)."},
-            {"start", "st", T::Float, nullptr, "Start, seconds; default the source's first key."},
-            {"end", "e", T::Float, nullptr, "End, seconds; default the source's last key."},
-            {"fps", "fps", T::Float, nullptr, "Frames per second keyed; default the scene's (a file's own for files)."},
-            {"take", "tk", T::String, nullptr, "Take to key into, replaced if it exists; default the source's active take, else "
+            {"start", "st", T::Float, nullptr, "Start, seconds. Defaults to the source's first key."},
+            {"end", "e", T::Float, nullptr, "End, seconds. Defaults to the source's last key."},
+            {"fps", "fps", T::Float, nullptr, "Frames per second keyed. Defaults to the scene's (a file's own for files)."},
+            {"take", "tk", T::String, nullptr, "Take to key into, replaced if it exists. Defaults to the source's active take, else "
                                                "<source>_retarget. '' keys the target's current animation."},
             {"lockChains", "lc", T::Bool, true, "Key the lock channel of the target's IK chains where feet are planted."},
             {"keepSources", "ks", T::Bool, false, "Keep imported file skeletons in the scene."},
             {"mode", "m", T::String, "auto",
-             "fk: chain to chain, for the same kind of body. semantic: body-independent, for a body with other limbs (a biped clip "
-             "on a dog or a spider). auto: semantic when the leg counts differ.",
+             "fk is chain to chain, for the same kind of body. semantic is body-independent, for a body with other limbs (a biped clip "
+             "on a dog or a spider). auto is semantic when the leg counts differ.",
              {"auto", "fk", "semantic"}},
             {"gait", "g", T::String, "auto", "Semantic mode: the gait the target's legs keep.",
              {"auto", "walk", "trot", "pace", "canter", "gallop", "tripod", "tetrapod", "wave"}},
@@ -622,9 +622,9 @@ void registerCommands()
         .positionalDoc = "the file to write",
         .flags = {
             nodeFlag({"source", "s", T::String, nullptr, "A joint of the source skeleton."}, "joint"),
-            {"start", "st", T::Float, nullptr, "Start, seconds; default the first key."},
-            {"end", "e", T::Float, nullptr, "End, seconds; default the last key."},
-            {"fps", "fps", T::Float, nullptr, "Samples per second; default the scene's."},
+            {"start", "st", T::Float, nullptr, "Start, seconds. Defaults to the first key."},
+            {"end", "e", T::Float, nullptr, "End, seconds. Defaults to the last key."},
+            {"fps", "fps", T::Float, nullptr, "Samples per second. Defaults to the scene's."},
         },
         .undoable = false,
         .run = runSaveClip,
@@ -638,8 +638,8 @@ void registerCommands()
             nodeFlag({"target", "t", T::String, nullptr, "A joint of the target skeleton."}, "joint"),
             {"gait", "g", T::String, "auto", "The gait the target's legs keep.",
              {"auto", "walk", "trot", "pace", "canter", "gallop", "tripod", "tetrapod", "wave"}},
-            {"take", "tk", T::String, nullptr, "Take to key into; default the file's name."},
-            {"start", "st", T::Float, nullptr, "Time of the first frame, seconds; default 0."},
+            {"take", "tk", T::String, nullptr, "Take to key into. Defaults to the file's name."},
+            {"start", "st", T::Float, nullptr, "Time of the first frame, seconds. Default 0."},
             {"lockChains", "lc", T::Bool, true, "Key the lock channel of the target's IK chains where feet are planted."},
         },
         .run = runApplyClip,

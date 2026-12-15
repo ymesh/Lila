@@ -4,6 +4,7 @@
 #include "ops/Command.h"
 #include "tex/Evaluate.h"
 #include "tex/Graph.h"
+#include "tex/GraphLayout.h"
 #include "tex/Plan.h"
 
 #include <doctest/doctest.h>
@@ -23,6 +24,18 @@ inline GNode& add(Graph& g, const std::string& name, const std::string& type, js
 {
     g.nodes.push_back({name, type, {0.0, 0.0}, std::move(values)});
     return g.nodes.back();
+}
+
+/** No node covers another on the canvas, in the graph or its groups. */
+inline void checkNoOverlap(const Graph& g)
+{
+    for (const GNode& a : g.nodes)
+        for (const GNode& b : g.nodes)
+            if (a.name < b.name && std::abs(a.position.x - b.position.x) < layout::kNodeWidth)
+                CHECK_MESSAGE((a.position.y + layout::height(g, a) <= b.position.y || b.position.y + layout::height(g, b) <= a.position.y),
+                              g.name << ": " << a.name << " covers " << b.name);
+    for (const auto& [name, sub] : g.subgroups)
+        checkNoOverlap(Graph::fromJson(sub));
 }
 
 /** "A.out" -> "B.in", replacing what fed B.in. */

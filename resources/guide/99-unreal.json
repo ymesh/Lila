@@ -1,0 +1,16 @@
+{
+  "goals": [
+    {"id": "unreal.send", "area": "unreal", "title": "Send to Unreal", "summary": "Send meshes and materials to a running Unreal Editor and keep them in sync.", "keywords": ["unreal", "ue5", "export", "send", "live link", "sync", "lilalink", "fbx"],
+     "steps": [
+       {"action": "unreal.connect", "why": "Connect to the Unreal Editor."},
+       {"action": "unreal.send", "why": "Send the selection."},
+       {"action": "unreal.sync", "why": "Send your changes again as you work."}
+     ]},
+    {"id": "unreal.export", "area": "unreal", "title": "Export for any engine", "summary": "Export the selection, or set up exports that run each time you save.", "keywords": ["export", "fbx", "gltf", "unity", "godot", "engine"], "docs": "formats",
+     "steps": [
+       {"action": "file.exportSelection", "why": "Export the selection to a file."},
+       {"action": "file.gameExporter", "why": "Set up named exports for your game's assets."},
+       {"action": "file.exportOnSave", "why": "Export again each time you save."}
+     ]}
+  ]
+}

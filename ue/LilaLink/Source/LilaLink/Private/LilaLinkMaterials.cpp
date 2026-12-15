@@ -1,8 +1,10 @@
 #include "LilaLinkMaterials.h"
 
-#include "LilaLinkHeightNormal.h"
 #include "LilaLinkLog.h"
 #include "LilaLinkMaterialFunction.h"
+#include "LilaLinkMaterialMaster.h"
+#include "LilaLinkMaterialState.h"
+#include "LilaLinkOutline.h"
 
 #include "AssetImportTask.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -17,17 +19,14 @@
 #include "IAssetTools.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSkyAtmosphereLightDirection.h"
-#include "Materials/MaterialExpressionTextureObjectParameter.h"
-#include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
@@ -97,7 +96,23 @@ struct FProjectMaterials
 
 	TArray<FAssetData> Find(FName Name)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::FindInProject);
+		Gather();
+		TArray<FAssetData> Out;
+		ByName.MultiFind(Name, Out);
+		return Out;
+	}
+
+	TArray<FAssetData> All()
+	{
+		Gather();
+		TArray<FAssetData> Out;
+		ByName.GenerateValueArray(Out);
+		return Out;
+	}
+
+	void Gather()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::Gather);
 
 		if (!bGathered)
 		{
@@ -114,9 +129,6 @@ struct FProjectMaterials
 				ByName.Add(A.AssetName, A);
 			}
 		}
-		TArray<FAssetData> Out;
-		ByName.MultiFind(Name, Out);
-		return Out;
 	}
 };
 
@@ -149,7 +161,7 @@ UTexture* ImportTexture(const FString& File, const FString& Folder, ETextureUse 
 	}
 	if (!FPaths::FileExists(File))
 	{
-		OutWarnings.Add(FString::Printf(TEXT("Texture %s not found; the material is made without it"), *File));
+		OutWarnings.Add(FString::Printf(TEXT("Texture %s not found, so the material is made without it"), *File));
 		return nullptr;
 	}
 
@@ -224,205 +236,6 @@ void ApplySampling(UTexture* Texture, const TSharedPtr<FJsonObject>& In, const T
 	Texture2D->AddressY = Y;
 	Texture2D->Filter = Filter;
 	Texture2D->PostEditChange();
-}
-
-/** Builds a material from Lila's inputs: parameters for the constants, texture parameters for the maps. */
-UMaterial* CreateMaterial(const FString& Name, const FMaterialRequest& R, const TSharedPtr<FJsonObject>& In, TArray<FString>& OutCreated,
-	TArray<FString>& OutWarnings)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::CreateMaterial);
-
-	UMaterialFactoryNew* Factory = NewObject<UMaterialFactoryNew>(GetTransientPackage());
-	UMaterial* Material = Cast<UMaterial>(FAssetToolsModule::GetModule().Get().CreateAsset(Name, R.MaterialFolder, UMaterial::StaticClass(), Factory));
-	if (!Material)
-	{
-		OutWarnings.Add(FString::Printf(TEXT("Could not create material %s in %s"), *Name, *R.MaterialFolder));
-		return nullptr;
-	}
-	OutCreated.AddUnique(Material->GetPathName());
-
-	const int32 UvSet = FMath::Clamp(int32(Number(In, TEXT("uvSet"), 0.0)), 0, 7);
-	int32 Row = 0;
-	auto NextY = [&Row] { return (Row++) * 160; };
-
-	auto Scalar = [&](const TCHAR* Param, float Value) {
-		auto* E = Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionScalarParameter::StaticClass(), -400, NextY()));
-		E->ParameterName = Param;
-		E->DefaultValue = Value;
-		return E;
-	};
-	auto Vector = [&](const TCHAR* Param, const FLinearColor& Value) {
-		auto* E = Cast<UMaterialExpressionVectorParameter>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionVectorParameter::StaticClass(), -400, NextY()));
-		E->ParameterName = Param;
-		E->DefaultValue = Value;
-		return E;
-	};
-	auto Map = [&](const TCHAR* Field, const TCHAR* Param, ETextureUse Use, bool bFlipGreen = false) -> UMaterialExpressionTextureSampleParameter2D* {
-		const FString File = String(In, Field);
-		if (File.IsEmpty() || !R.bImportTextures)
-		{
-			return nullptr;
-		}
-		Use = UseFor(In, Field, Use);
-		UTexture* Texture = ImportTexture(File, R.MaterialFolder, Use, bFlipGreen, OutCreated, OutWarnings);
-		if (!Texture)
-		{
-			return nullptr;
-		}
-		ApplySampling(Texture, In, Field);
-		auto* E = Cast<UMaterialExpressionTextureSampleParameter2D>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureSampleParameter2D::StaticClass(), -400, NextY()));
-		E->ParameterName = Param;
-		E->Texture = Texture;
-		E->SamplerType = Use == ETextureUse::Color ? SAMPLERTYPE_Color : Use == ETextureUse::Normal ? SAMPLERTYPE_Normal : SAMPLERTYPE_LinearColor;
-		E->ConstCoordinate = uint8(UvSet);
-		return E;
-	};
-	auto Multiply = [&](UMaterialExpression* A, const TCHAR* AOut, UMaterialExpression* B) {
-		UMaterialExpression* E = UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionMultiply::StaticClass(), -200, NextY());
-		UMaterialEditingLibrary::ConnectMaterialExpressions(A, AOut, E, TEXT("A"));
-		UMaterialEditingLibrary::ConnectMaterialExpressions(B, TEXT(""), E, TEXT("B"));
-		return E;
-	};
-
-	const FString Blend = String(In, TEXT("blendMode"));
-	Material->BlendMode = Blend == TEXT("masked") ? BLEND_Masked : Blend == TEXT("translucent") ? BLEND_Translucent : BLEND_Opaque;
-	Material->TwoSided = In.IsValid() && In->HasTypedField<EJson::Boolean>(TEXT("twoSided")) && In->GetBoolField(TEXT("twoSided"));
-	Material->OpacityMaskClipValue = float(Number(In, TEXT("opacityMaskClipValue"), 0.3333));
-
-	UMaterialExpressionTextureSampleParameter2D* BaseMap = Map(TEXT("baseColorMap"), TEXT("BaseColorMap"), ETextureUse::Color);
-	auto Opacity = [&] {
-		if (Material->BlendMode != BLEND_Opaque)
-		{
-			const EMaterialProperty Target = Material->BlendMode == BLEND_Masked ? MP_OpacityMask : MP_Opacity;
-			UMaterialExpression* Value = Scalar(TEXT("Opacity"), float(Number(In, TEXT("opacity"), 1.0)));
-			UMaterialEditingLibrary::ConnectMaterialProperty(BaseMap ? Multiply(BaseMap, TEXT("A"), Value) : Value, TEXT(""), Target);
-		}
-	};
-
-	// Lila's unlit model shows the base colour, plus emissive, with no lighting: Unreal's Unlit through Emissive Color.
-	if (String(In, TEXT("shadingModel")) == TEXT("unlit"))
-	{
-		Material->SetShadingModel(MSM_Unlit);
-		UMaterialExpression* Base = BaseMap ? static_cast<UMaterialExpression*>(BaseMap) : Vector(TEXT("BaseColor"), Color(In, TEXT("baseColor"), FLinearColor(0.5f, 0.5f, 0.5f)));
-		const TCHAR* BaseOut = BaseMap ? TEXT("RGB") : TEXT("");
-		const float Intensity = float(Number(In, TEXT("emissiveIntensity"), 1.0));
-		UMaterialExpression* Glow = nullptr;
-		const TCHAR* GlowOut = TEXT("");
-		if (UMaterialExpression* EmissiveMap = Map(TEXT("emissiveMap"), TEXT("EmissiveMap"), ETextureUse::Color))
-		{
-			Glow = Multiply(EmissiveMap, TEXT("RGB"), Scalar(TEXT("EmissiveIntensity"), Intensity));
-		}
-		else if (const FLinearColor Emissive = Color(In, TEXT("emissiveColor"), FLinearColor::Black) * Intensity; !Emissive.Equals(FLinearColor::Black))
-		{
-			Glow = Vector(TEXT("EmissiveColor"), Emissive);
-		}
-		if (Glow)
-		{
-			UMaterialExpression* Sum = UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionAdd::StaticClass(), -200, NextY());
-			UMaterialEditingLibrary::ConnectMaterialExpressions(Base, BaseOut, Sum, TEXT("A"));
-			UMaterialEditingLibrary::ConnectMaterialExpressions(Glow, GlowOut, Sum, TEXT("B"));
-			UMaterialEditingLibrary::ConnectMaterialProperty(Sum, TEXT(""), MP_EmissiveColor);
-		}
-		else
-		{
-			UMaterialEditingLibrary::ConnectMaterialProperty(Base, BaseOut, MP_EmissiveColor);
-		}
-		Opacity();
-		Material->PostEditChange();
-		Material->MarkPackageDirty();
-		return Material;
-	}
-
-	if (BaseMap)
-	{
-		UMaterialEditingLibrary::ConnectMaterialProperty(BaseMap, TEXT("RGB"), MP_BaseColor);
-	}
-	else
-	{
-		UMaterialEditingLibrary::ConnectMaterialProperty(Vector(TEXT("BaseColor"), Color(In, TEXT("baseColor"), FLinearColor(0.5f, 0.5f, 0.5f))), TEXT(""), MP_BaseColor);
-	}
-
-	// A packed map wins over the separate ones, as in Lila. MRO swaps occlusion and metallic.
-	const bool bMro = String(In, TEXT("packedLayout")) == TEXT("mro");
-	if (UMaterialExpressionTextureSampleParameter2D* Orm = Map(TEXT("ormMap"), bMro ? TEXT("MROMap") : TEXT("ORMMap"), ETextureUse::Linear))
-	{
-		UMaterialEditingLibrary::ConnectMaterialProperty(Orm, bMro ? TEXT("B") : TEXT("R"), MP_AmbientOcclusion);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Orm, TEXT("G"), MP_Roughness);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Orm, bMro ? TEXT("R") : TEXT("B"), MP_Metallic);
-	}
-	else
-	{
-		UMaterialExpression* Metallic = Map(TEXT("metallicMap"), TEXT("MetallicMap"), ETextureUse::Linear);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Metallic ? Metallic : Scalar(TEXT("Metallic"), float(Number(In, TEXT("metallic"), 0.0))), Metallic ? TEXT("R") : TEXT(""), MP_Metallic);
-		UMaterialExpression* Roughness = Map(TEXT("roughnessMap"), TEXT("RoughnessMap"), ETextureUse::Linear);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness ? Roughness : Scalar(TEXT("Roughness"), float(Number(In, TEXT("roughness"), 0.55))), Roughness ? TEXT("R") : TEXT(""), MP_Roughness);
-		if (UMaterialExpression* Ao = Map(TEXT("ambientOcclusionMap"), TEXT("AmbientOcclusionMap"), ETextureUse::Linear))
-		{
-			UMaterialEditingLibrary::ConnectMaterialProperty(Ao, TEXT("R"), MP_AmbientOcclusion);
-		}
-	}
-	UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(TEXT("Specular"), float(Number(In, TEXT("specular"), 0.5))), TEXT(""), MP_Specular);
-
-	UMaterialExpression* Normal = Map(TEXT("normalMap"), TEXT("NormalMap"), ETextureUse::Normal, String(In, TEXT("normalFormat")) == TEXT("opengl"));
-	const bool bFromHeight = In.IsValid() && In->HasTypedField<EJson::Boolean>(TEXT("normalFromHeight")) && In->GetBoolField(TEXT("normalFromHeight"));
-	UTexture* Height = nullptr;
-	if (bFromHeight && R.bImportTextures && !String(In, TEXT("heightMap")).IsEmpty())
-	{
-		Height = ImportTexture(String(In, TEXT("heightMap")), R.MaterialFolder, ETextureUse::Height, false, OutCreated, OutWarnings);
-	}
-	UMaterialFunction* Rebuild = Height ? LilaLink::HeightNormalFunction(false, OutCreated) : nullptr;
-	if (Rebuild)
-	{
-		// Normals From Height: MF_LilaHeightNormal rebuilds the shape from the height and lays the normal map on it as detail.
-		ApplySampling(Height, In, TEXT("heightMap"));
-		auto* Call = Cast<UMaterialExpressionMaterialFunctionCall>(
-			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionMaterialFunctionCall::StaticClass(), -200, NextY()));
-		Call->SetMaterialFunction(Rebuild);
-		auto* HeightParam = Cast<UMaterialExpressionTextureObjectParameter>(
-			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureObjectParameter::StaticClass(), -400, NextY()));
-		HeightParam->ParameterName = TEXT("HeightMap");
-		HeightParam->Texture = Height;
-		HeightParam->SamplerType = SAMPLERTYPE_LinearGrayscale;
-		auto* Uv = Cast<UMaterialExpressionTextureCoordinate>(
-			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureCoordinate::StaticClass(), -400, NextY()));
-		Uv->CoordinateIndex = UvSet;
-		UMaterialEditingLibrary::ConnectMaterialExpressions(HeightParam, TEXT(""), Call, TEXT("HeightMap"));
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Uv, TEXT(""), Call, TEXT("UVs"));
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Scalar(TEXT("HeightDepth"), float(Number(In, TEXT("heightDepth"), 5.0))), TEXT(""), Call, TEXT("HeightDepth"));
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Scalar(TEXT("HeightUVWidth"), float(Number(In, TEXT("heightUvWidth"), 100.0))), TEXT(""), Call,
-			TEXT("HeightUVWidth"));
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Scalar(TEXT("HeightUVHeight"), float(Number(In, TEXT("heightUvHeight"), 100.0))), TEXT(""), Call,
-			TEXT("HeightUVHeight"));
-		if (Normal)
-		{
-			UMaterialEditingLibrary::ConnectMaterialExpressions(Normal, TEXT("RGB"), Call, TEXT("DetailNormal"));
-		}
-		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Normal"), MP_Normal);
-	}
-	else if (Normal)
-	{
-		UMaterialEditingLibrary::ConnectMaterialProperty(Normal, TEXT("RGB"), MP_Normal);
-	}
-
-	const float Intensity = float(Number(In, TEXT("emissiveIntensity"), 1.0));
-	if (UMaterialExpression* EmissiveMap = Map(TEXT("emissiveMap"), TEXT("EmissiveMap"), ETextureUse::Color))
-	{
-		UMaterialEditingLibrary::ConnectMaterialProperty(Multiply(EmissiveMap, TEXT("RGB"), Scalar(TEXT("EmissiveIntensity"), Intensity)), TEXT(""), MP_EmissiveColor);
-	}
-	else
-	{
-		const FLinearColor Emissive = Color(In, TEXT("emissiveColor"), FLinearColor::Black) * Intensity;
-		if (!Emissive.Equals(FLinearColor::Black))
-		{
-			UMaterialEditingLibrary::ConnectMaterialProperty(Vector(TEXT("EmissiveColor"), Emissive), TEXT(""), MP_EmissiveColor);
-		}
-	}
-
-	Opacity();
-
-	Material->PostEditChange();
-	Material->MarkPackageDirty();
-	return Material;
 }
 
 /** Where the generated stylised master materials live; every Lila material of that model is an instance of one. */
@@ -501,7 +314,10 @@ if (Count >= 3.5)
 return lerp(Base, pal, saturate(Strength) * 0.75);
 )");
 
-/** Stepped light and tinted shadow, an outer band, a hard highlight and a rim (Lila's toonShade). Unlit: this is the colour. */
+/**
+ * Stepped light and tinted shadow, an outer band, a hard highlight, a rim and the hair highlight band along Strand
+ * (Lila's toonShade). Unlit: this is the colour.
+ */
 const TCHAR* ToonCode = TEXT(R"(
 float3 n = normalize(Normal);
 float3 v = normalize(CameraVec);
@@ -523,6 +339,14 @@ c += hl * lit * gloss * Specular * 0.6 * LightTint;
 float rimLine = 1 - saturate(RimWidth);
 float rim = smoothstep(rimLine, rimLine + 0.06, 1 - saturate(dot(n, v)));
 c += RimColor * rim * RimStrength * (0.3 + 0.7 * lit);
+if (HairBand > 0)
+{
+    float3 t = normalize(normalize(Strand) + n * BandShift);
+    float th = dot(t, h);
+    float sinTH = sqrt(saturate(1 - th * th));
+    float w = max(BandWidth, 1e-3) * 0.25;
+    c += lerp(Base, 1, 0.6) * smoothstep(1 - w, 1 - w * 0.6, sinTH) * HairBand * lit * LightTint;
+}
 return c;
 )");
 
@@ -579,12 +403,24 @@ FStylisedInputs StylisedInputs(LilaLink::FFunctionGraph& G)
 	Out.Base = G.Input(TEXT("BaseColor"), FunctionInput_Vector3, BaseLerp,
 		TEXT("The surface colour. Unconnected: BaseColor, or BaseColorMap when UseBaseColorMap is 1."));
 	Out.Normal = G.Input(TEXT("Normal"), FunctionInput_Vector3, G.New<UMaterialExpressionVertexNormalWS>(-1500),
-		TEXT("World-space normal; the vertex normal when unconnected."));
+		TEXT("World-space normal. Uses the vertex normal when unconnected."));
 	Out.Light = G.Input(TEXT("LightDirection"), FunctionInput_Vector3, Light,
-		TEXT("World-space direction to the light; the sky atmosphere's sun when unconnected."));
+		TEXT("World-space direction to the light. Uses the sky atmosphere's sun when unconnected."));
 	Out.Fallback = G.VectorInput(TEXT("FallbackLightDirection"), FLinearColor(0.3f, 0.3f, 0.9f), TEXT(""),
 		TEXT("Used when LightDirection is zero, as it is with no sky atmosphere light."));
 	return Out;
+}
+
+/** The mesh's V direction in world space: down the texture's V, as Unreal flips Lila's V-up UVs on import. */
+UMaterialExpression* StrandDirection(LilaLink::FFunctionGraph& G)
+{
+	auto* Along = G.New<UMaterialExpressionConstant3Vector>(-1500);
+	Along->Constant = FLinearColor(0.0f, -1.0f, 0.0f);
+	auto* ToWorld = G.New<UMaterialExpressionTransform>(-1200);
+	ToWorld->TransformSourceType = TRANSFORMSOURCE_Tangent;
+	ToWorld->TransformType = TRANSFORM_World;
+	ToWorld->Input.Connect(0, Along);
+	return ToWorld;
 }
 
 /** MF_LilaToon: Lila's toon shade (ToonCode) as one colour output, for Emissive Color on an Unlit material. */
@@ -607,7 +443,12 @@ void BuildToonFunction(UMaterialFunction* Function)
 			{TEXT("RimWidth"), G.ScalarInput(TEXT("RimWidth"), 0.3f, TEXT(""), TEXT("Width of the rim, 0 to 1."))},
 			{TEXT("RimStrength"), G.ScalarInput(TEXT("RimStrength"), 0.4f, TEXT(""), TEXT("Brightness of the rim."))},
 			{TEXT("Roughness"), G.ScalarInput(TEXT("Roughness"), 0.5f, TEXT(""), TEXT("Size of the highlight: rougher is larger and dimmer."))},
-			{TEXT("Specular"), G.ScalarInput(TEXT("Specular"), 0.5f, TEXT(""), TEXT("Brightness of the highlight."))}});
+			{TEXT("Specular"), G.ScalarInput(TEXT("Specular"), 0.5f, TEXT(""), TEXT("Brightness of the highlight."))},
+			{TEXT("HairBand"), G.ScalarInput(TEXT("ToonHairBand"), 0.0f, TEXT(""), TEXT("Brightness of the hair highlight band (angel ring); 0 is off."))},
+			{TEXT("BandWidth"), G.ScalarInput(TEXT("ToonBandWidth"), 0.15f, TEXT(""), TEXT("Width of the hair highlight band, 0 to 1."))},
+			{TEXT("BandShift"), G.ScalarInput(TEXT("ToonBandShift"), 0.0f, TEXT(""), TEXT("Slides the hair highlight band along the strands."))},
+			{TEXT("Strand"), G.Input(TEXT("StrandDirection"), FunctionInput_Vector3, StrandDirection(G),
+				TEXT("World-space direction along the strands. Uses the UV V direction when unconnected, as Lila's lock UVs run root to tip."))}});
 	G.Output(Toon, TEXT("Color"), TEXT("The shaded colour: connect to Emissive Color on an Unlit material."));
 	G.Finish();
 }
@@ -692,6 +533,8 @@ UMaterial* StylisedMaster(bool bToon, UTexture* Strokes, bool bRebuild, TArray<F
 	if (bToon)
 	{
 		BuildToonFunction(Pair.Function);
+		// Toon meshes often carry an inverted hull outline; its material comes with the toon master.
+		LilaLink::OutlineMaterial(bRebuild, OutCreated, OutWarnings);
 		UMaterialExpressionMaterialFunctionCall* Call = LilaLink::ResetToFunctionCall(Material, Pair.Function);
 		Material->SetShadingModel(MSM_Unlit);
 		bWired = LilaLink::ConnectFunctionOutputs(Call, {{TEXT("Color"), MP_EmissiveColor}});
@@ -723,113 +566,11 @@ UMaterial* StylisedMaster(bool bToon, UTexture* Strokes, bool bRebuild, TArray<F
 	return Material;
 }
 
-/**
-
- * A stylised master's parameters on an instance from Lila's material values. bImportBaseMap also imports and sets the material's
- * base colour map into TextureFolder (texture sets set their own).
- */
-void SetStylisedParameters(UMaterialInstanceConstant* Instance, bool bToon, const TSharedPtr<FJsonObject>& In, UTexture* Strokes, bool bImportBaseMap,
-	const FString& TextureFolder, TArray<FString>& OutCreated, TArray<FString>& OutWarnings)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::SetStylisedParameters);
-
-	auto SetScalar = [&](const TCHAR* Param, const TCHAR* Field, double Default) {
-		UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(Instance, Param, float(Number(In, Field, Default)));
-	};
-	auto SetVector = [&](const TCHAR* Param, const TCHAR* Field, const FLinearColor& Default) {
-		UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(Instance, Param, Color(In, Field, Default));
-	};
-	SetVector(TEXT("BaseColor"), TEXT("baseColor"), FLinearColor(0.5f, 0.5f, 0.5f));
-	SetScalar(TEXT("Roughness"), TEXT("roughness"), 0.5);
-	SetScalar(TEXT("Specular"), TEXT("specular"), 0.5);
-	const FString BaseFile = String(In, TEXT("baseColorMap"));
-	if (!BaseFile.IsEmpty() && bImportBaseMap)
-	{
-		if (UseFor(In, TEXT("baseColorMap"), ETextureUse::Color) != ETextureUse::Color)
-		{
-			OutWarnings.Add(FString::Printf(TEXT("%s is marked linear in Lila, but the stylised material samples its base colour map as sRGB colour"), *BaseFile));
-		}
-		if (UTexture* Texture = ImportTexture(BaseFile, TextureFolder, ETextureUse::Color, false, OutCreated, OutWarnings))
-		{
-			ApplySampling(Texture, In, TEXT("baseColorMap"));
-			UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(Instance, TEXT("BaseColorMap"), Texture);
-			UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(Instance, TEXT("UseBaseColorMap"), 1.0f);
-		}
-	}
-	if (bToon)
-	{
-		SetVector(TEXT("ToonShadowColor"), TEXT("toonShadowColor"), FLinearColor(0.35f, 0.38f, 0.55f));
-		SetVector(TEXT("ToonLightTint"), TEXT("toonLightTint"), FLinearColor(1.0f, 0.97f, 0.92f));
-		SetVector(TEXT("ToonOuterColor"), TEXT("toonOuterColor"), FLinearColor(0.2f, 0.2f, 0.35f));
-		SetVector(TEXT("RimColor"), TEXT("rimColor"), FLinearColor::White);
-		SetScalar(TEXT("ToonThreshold"), TEXT("toonThreshold"), 0.0);
-		SetScalar(TEXT("ToonSoftness"), TEXT("toonSoftness"), 0.08);
-		SetScalar(TEXT("ToonOuterOffset"), TEXT("toonOuterOffset"), 0.45);
-		SetScalar(TEXT("RimWidth"), TEXT("rimWidth"), 0.3);
-		SetScalar(TEXT("RimStrength"), TEXT("rimStrength"), 0.4);
-	}
-	else
-	{
-		SetScalar(TEXT("Metallic"), TEXT("metallic"), 0.0);
-		SetScalar(TEXT("PainterlyStrength"), TEXT("painterlyStrength"), 1.0);
-		SetScalar(TEXT("StrokeNormal"), TEXT("strokeNormal"), 0.6);
-		SetScalar(TEXT("StrokeScale"), TEXT("strokeScale"), 20.0);
-		SetScalar(TEXT("StrokeLayerRatio"), TEXT("strokeLayerRatio"), 2.7);
-		SetScalar(TEXT("PaletteCount"), TEXT("paletteCount"), 3.0);
-		SetScalar(TEXT("PaletteContrast"), TEXT("paletteContrast"), 0.5);
-		SetScalar(TEXT("PaletteSpread"), TEXT("paletteSpread"), 0.35);
-		SetScalar(TEXT("BoilFps"), TEXT("boilFps"), 10.0);
-		const bool bBoil = In.IsValid() && In->HasTypedField<EJson::Boolean>(TEXT("boil")) && In->GetBoolField(TEXT("boil"));
-		UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(Instance, TEXT("Boil"), bBoil ? 1.0f : 0.0f);
-		SetVector(TEXT("PaletteShadow"), TEXT("paletteShadow"), FLinearColor(0.10f, 0.12f, 0.25f));
-		SetVector(TEXT("PaletteLight"), TEXT("paletteLight"), FLinearColor(0.95f, 0.80f, 0.55f));
-		SetVector(TEXT("PaletteAccent"), TEXT("paletteAccent"), FLinearColor(0.60f, 0.30f, 0.35f));
-		if (Strokes)
-		{
-			UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(Instance, TEXT("StrokeMap"), Strokes);
-		}
-	}
-}
-
 /** The Painterly stroke sheet a material names, imported next to the masters; null for Toon or without one. */
 UTexture* StylisedStrokes(bool bToon, const TSharedPtr<FJsonObject>& In, TArray<FString>& OutCreated, TArray<FString>& OutWarnings)
 {
 	const FString StrokeFile = String(In, TEXT("strokeMap"));
 	return bToon || StrokeFile.IsEmpty() ? nullptr : ImportTexture(StrokeFile, MastersFolder, ETextureUse::Linear, false, OutCreated, OutWarnings);
-}
-
-/** Lila's material as an instance of the Painterly or Toon master, or null for the other shading models. */
-UMaterialInterface* CreateStylisedInstance(const FString& Name, const FMaterialRequest& R, const TSharedPtr<FJsonObject>& In,
-	TArray<FString>& OutCreated, TArray<FString>& OutWarnings)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::CreateStylisedInstance);
-
-	const FString Model = String(In, TEXT("shadingModel"));
-	const bool bToon = Model == TEXT("toon");
-	if (!bToon && Model != TEXT("painterly"))
-	{
-		return nullptr;
-	}
-	UTexture* Strokes = R.bImportTextures ? StylisedStrokes(bToon, In, OutCreated, OutWarnings) : nullptr;
-	UMaterial* Master = StylisedMaster(bToon, Strokes, R.bRebuildMaterial, OutCreated, OutWarnings);
-	if (!Master)
-	{
-		return nullptr;
-	}
-	UMaterialInstanceConstantFactoryNew* Factory = NewObject<UMaterialInstanceConstantFactoryNew>(GetTransientPackage());
-	Factory->InitialParent = Master;
-	auto* Instance = Cast<UMaterialInstanceConstant>(
-		FAssetToolsModule::GetModule().Get().CreateAsset(Name, R.MaterialFolder, UMaterialInstanceConstant::StaticClass(), Factory));
-	if (!Instance)
-	{
-		OutWarnings.Add(FString::Printf(TEXT("Could not create material instance %s in %s"), *Name, *R.MaterialFolder));
-		return nullptr;
-	}
-	OutCreated.AddUnique(Instance->GetPathName());
-	SetStylisedParameters(Instance, bToon, In, Strokes, R.bImportTextures, R.MaterialFolder, OutCreated, OutWarnings);
-	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
-	Instance->MarkPackageDirty();
-	return Instance;
 }
 
 struct FSlotView
@@ -858,80 +599,927 @@ TArray<FSlotView> SlotsOf(UObject* Asset)
 	return Out;
 }
 
-/** The material a slot should have, and how it was chosen. */
-UMaterialInterface* Resolve(FName Slot, const FMaterialRequest& R, FProjectMaterials& Project, FString& OutHow, TArray<FString>& OutCreated,
-	TArray<FString>& OutWarnings)
+/** One of Lila's inputs and the parameter (or property) of a generated material it sets. */
+struct FInputKey
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::Resolve);
+	const TCHAR* Field;
+	const TCHAR* Key;
+	double Default = 0.0;
+	FLinearColor ColorDefault = FLinearColor::Black;
+};
 
-	const FString Name = AssetNameFor(Slot);
-	// A kept material named after the slot is found again by name below, so only real reassignments count.
-	if (R.bKeep)
+const FInputKey LitInputs[] = {
+	{TEXT("baseColor"), TEXT("v:BaseColor"), 0.0, FLinearColor(0.5f, 0.5f, 0.5f)},
+	{TEXT("metallic"), TEXT("s:Metallic"), 0.0},
+	{TEXT("specular"), TEXT("s:Specular"), 0.5},
+	{TEXT("roughness"), TEXT("s:Roughness"), 0.55},
+	{TEXT("opacity"), TEXT("s:Opacity"), 1.0},
+	{TEXT("emissiveColor"), TEXT("v:EmissiveColor")},
+	{TEXT("emissiveIntensity"), TEXT("s:EmissiveIntensity"), 1.0},
+	{TEXT("heightDepth"), TEXT("s:HeightDepth"), 5.0},
+	{TEXT("heightUvWidth"), TEXT("s:HeightUVWidth"), 100.0},
+	{TEXT("heightUvHeight"), TEXT("s:HeightUVHeight"), 100.0},
+};
+
+const FInputKey ToonInputs[] = {
+	{TEXT("baseColor"), TEXT("v:BaseColor"), 0.0, FLinearColor(0.5f, 0.5f, 0.5f)},
+	{TEXT("roughness"), TEXT("s:Roughness"), 0.5},
+	{TEXT("specular"), TEXT("s:Specular"), 0.5},
+	{TEXT("toonShadowColor"), TEXT("v:ToonShadowColor"), 0.0, FLinearColor(0.35f, 0.38f, 0.55f)},
+	{TEXT("toonLightTint"), TEXT("v:ToonLightTint"), 0.0, FLinearColor(1.0f, 0.97f, 0.92f)},
+	{TEXT("toonOuterColor"), TEXT("v:ToonOuterColor"), 0.0, FLinearColor(0.2f, 0.2f, 0.35f)},
+	{TEXT("rimColor"), TEXT("v:RimColor"), 0.0, FLinearColor::White},
+	{TEXT("toonThreshold"), TEXT("s:ToonThreshold"), 0.0},
+	{TEXT("toonSoftness"), TEXT("s:ToonSoftness"), 0.08},
+	{TEXT("toonOuterOffset"), TEXT("s:ToonOuterOffset"), 0.45},
+	{TEXT("rimWidth"), TEXT("s:RimWidth"), 0.3},
+	{TEXT("rimStrength"), TEXT("s:RimStrength"), 0.4},
+	{TEXT("toonHairBand"), TEXT("s:ToonHairBand"), 0.0},
+	{TEXT("toonBandWidth"), TEXT("s:ToonBandWidth"), 0.15},
+	{TEXT("toonBandShift"), TEXT("s:ToonBandShift"), 0.0},
+};
+
+const FInputKey PainterlyInputs[] = {
+	{TEXT("baseColor"), TEXT("v:BaseColor"), 0.0, FLinearColor(0.5f, 0.5f, 0.5f)},
+	{TEXT("roughness"), TEXT("s:Roughness"), 0.5},
+	{TEXT("specular"), TEXT("s:Specular"), 0.5},
+	{TEXT("metallic"), TEXT("s:Metallic"), 0.0},
+	{TEXT("painterlyStrength"), TEXT("s:PainterlyStrength"), 1.0},
+	{TEXT("strokeNormal"), TEXT("s:StrokeNormal"), 0.6},
+	{TEXT("strokeScale"), TEXT("s:StrokeScale"), 20.0},
+	{TEXT("strokeLayerRatio"), TEXT("s:StrokeLayerRatio"), 2.7},
+	{TEXT("paletteCount"), TEXT("s:PaletteCount"), 3.0},
+	{TEXT("paletteContrast"), TEXT("s:PaletteContrast"), 0.5},
+	{TEXT("paletteSpread"), TEXT("s:PaletteSpread"), 0.35},
+	{TEXT("boilFps"), TEXT("s:BoilFps"), 10.0},
+	{TEXT("boil"), TEXT("s:Boil"), 0.0},
+	{TEXT("paletteShadow"), TEXT("v:PaletteShadow"), 0.0, FLinearColor(0.10f, 0.12f, 0.25f)},
+	{TEXT("paletteLight"), TEXT("v:PaletteLight"), 0.0, FLinearColor(0.95f, 0.80f, 0.55f)},
+	{TEXT("paletteAccent"), TEXT("v:PaletteAccent"), 0.0, FLinearColor(0.60f, 0.30f, 0.35f)},
+};
+
+struct FMapKey
+{
+	const TCHAR* Field;
+	const TCHAR* Parameter;
+	ETextureUse Use;
+};
+
+const FMapKey LitMaps[] = {
+	{TEXT("baseColorMap"), TEXT("BaseColorMap"), ETextureUse::Color},
+	{TEXT("metallicMap"), TEXT("MetallicMap"), ETextureUse::Linear},
+	{TEXT("roughnessMap"), TEXT("RoughnessMap"), ETextureUse::Linear},
+	{TEXT("ambientOcclusionMap"), TEXT("AmbientOcclusionMap"), ETextureUse::Linear},
+	{TEXT("ormMap"), TEXT("ORMMap"), ETextureUse::Linear},
+	{TEXT("normalMap"), TEXT("NormalMap"), ETextureUse::Normal},
+	{TEXT("emissiveMap"), TEXT("EmissiveMap"), ETextureUse::Color},
+	{TEXT("heightMap"), TEXT("HeightMap"), ETextureUse::Height},
+};
+
+/** The graph a material is drawn by: one master for every lit and unlit model, and one each for the stylised ones. */
+enum class EFamily : uint8
+{
+	Lit,
+	Painterly,
+	Toon,
+};
+
+EFamily FamilyOf(const TSharedPtr<FJsonObject>& In)
+{
+	const FString Model = String(In, TEXT("shadingModel"));
+	return Model == TEXT("painterly") ? EFamily::Painterly : Model == TEXT("toon") ? EFamily::Toon : EFamily::Lit;
+}
+
+TConstArrayView<FInputKey> InputsOf(EFamily Family)
+{
+	return Family == EFamily::Painterly ? TConstArrayView<FInputKey>(PainterlyInputs)
+		: Family == EFamily::Toon		? TConstArrayView<FInputKey>(ToonInputs)
+										: TConstArrayView<FInputKey>(LitInputs);
+}
+
+bool Flag(const TSharedPtr<FJsonObject>& In, const TCHAR* Field)
+{
+	return In.IsValid() && In->HasTypedField<EJson::Boolean>(Field) && In->GetBoolField(Field);
+}
+
+FString ValueText(const TSharedPtr<FJsonObject>& In, const FInputKey& Input)
+{
+	if (FString(Input.Key).StartsWith(TEXT("v:")))
 	{
-		if (const FSoftObjectPath* Previous = R.Previous.Find(Slot))
+		return LilaLink::VectorText(Color(In, Input.Field, Input.ColorDefault));
+	}
+	return LilaLink::ScalarText(Flag(In, Input.Field) ? 1.0 : Number(In, Input.Field, Input.Default));
+}
+
+TSharedPtr<FJsonObject> ParentOf(const TSharedPtr<FJsonObject>& In)
+{
+	const TSharedPtr<FJsonObject>* Parent = nullptr;
+	return In.IsValid() && In->TryGetObjectField(TEXT("parent"), Parent) ? *Parent : nullptr;
+}
+
+TSharedPtr<FJsonObject> RootOf(TSharedPtr<FJsonObject> In)
+{
+	while (const TSharedPtr<FJsonObject> Parent = ParentOf(In))
+	{
+		In = Parent;
+	}
+	return In;
+}
+
+TSet<FString> Names(const TSharedPtr<FJsonObject>& In, const TCHAR* Field)
+{
+	TSet<FString> Out;
+	const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+	if (In.IsValid() && In->TryGetArrayField(Field, Values))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Values)
 		{
-			UMaterialInterface* Kept = Cast<UMaterialInterface>(Previous->TryLoad());
-			if (Kept && Kept != UMaterial::GetDefaultMaterial(MD_Surface) && Kept->GetName() != Name)
+			Out.Add(V->AsString());
+		}
+	}
+	return Out;
+}
+
+/** The inputs an instance doesn't take from its parent, with the maps a texture set draws on only one of the two. */
+TSet<FString> OverriddenBy(const TSharedPtr<FJsonObject>& In)
+{
+	TSet<FString> Out = Names(In, TEXT("overrides"));
+	const TSet<FString> Own = Names(In, TEXT("setMaps"));
+	for (const FString& Map : Names(ParentOf(In), TEXT("setMaps")))
+	{
+		if (!Own.Contains(Map))
+		{
+			Out.Add(Map);
+		}
+	}
+	return Out;
+}
+
+/** Whether a material's map is drawn at all: a height map only counts while normals are rebuilt from it. */
+bool DrawsMap(const TSharedPtr<FJsonObject>& In, const FMapKey& Map)
+{
+	return Map.Use != ETextureUse::Height ? !String(In, Map.Field).IsEmpty()
+										  : !String(In, Map.Field).IsEmpty() && Flag(In, TEXT("normalFromHeight"));
+}
+
+FString SwitchOf(const FMapKey& Map)
+{
+	return Map.Use == ETextureUse::Height ? FString(TEXT("b:UseHeightNormal")) : FString(TEXT("b:Use")) + Map.Parameter;
+}
+
+FString PlainName(const FString& Key) { return Key.Len() > 2 && Key[1] == TEXT(':') ? Key.RightChop(2) : Key; }
+
+/**
+ * Turns Lila's materials into Unreal's, for one request: finds or creates the asset of each, parents before children, and
+ * sends what changed. Every path that makes a material's own asset comes through here.
+ */
+class FMaterialMaker
+{
+public:
+	FMaterialMaker(const FMaterialRequest& InRequest, TArray<FString>& InCreated, TArray<FString>& InWarnings)
+		: R(InRequest), Created(InCreated), Warnings(InWarnings)
+	{
+		for (const auto& [Slot, In] : R.Inputs)
+		{
+			NoteIds(In);
+		}
+	}
+
+	/** The asset a Lila material has in Unreal, updated; null when there is none and none may be made. */
+	UMaterialInterface* Make(const FString& LilaName, const TSharedPtr<FJsonObject>& In, FString& OutHow)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::Make);
+
+		if (const FMade* Done = Made.Find(LilaName))
+		{
+			OutHow = Done->How;
+			return Done->Material;
+		}
+		FMade M;
+		M.Material = MakeNew(LilaName, In, M.How);
+		Made.Add(LilaName, M);
+		OutHow = M.How;
+		return M.Material;
+	}
+
+	/** What the user put on the slot in Unreal in place of the material's own asset; null when they didn't. */
+	UMaterialInterface* Kept(const FString& LilaName, const FString& Id) const
+	{
+		const FSoftObjectPath* Previous = R.bKeep ? R.Previous.Find(FName(*LilaName)) : nullptr;
+		UMaterialInterface* Now = Previous ? Cast<UMaterialInterface>(Previous->TryLoad()) : nullptr;
+		if (!Now || Now == UMaterial::GetDefaultMaterial(MD_Surface))
+		{
+			return nullptr;
+		}
+		// A material named after the slot is found again by name, so only real reassignments count.
+		const LilaLink::FMaterialOwner Owner = LilaLink::MaterialOwner(Now);
+		const bool bThisOne = Now->GetName() == AssetNameFor(FName(*LilaName)) ? !IsAnothers(Owner, LilaName, Id) : !Id.IsEmpty() && Owner.Id == Id;
+		return bThisOne ? nullptr : Now;
+	}
+
+	/** Textures another sender made, set on the material's asset by parameter. */
+	UMaterialInterface* SetTextures(const TSharedPtr<FJsonObject>& In, const TMap<FName, UTexture*>& Textures)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::SetTextures);
+
+		FString How;
+		const FString Name = String(In, TEXT("name"));
+		UMaterialInterface* Asset = Make(Name, In, How);
+		if (!Asset)
+		{
+			return nullptr;
+		}
+		if (!LilaLink::MaterialOwner(Asset).IsLila())
+		{
+			Warnings.Add(FString::Printf(TEXT("%s is %s, which Lila didn't make, so its textures were not set"), *Name, *Asset->GetPathName()));
+			return Asset;
+		}
+		const EFamily Family = FamilyOf(RootOf(In));
+		LilaLink::FMaterialValues Wanted;
+		for (const auto& [Param, Texture] : Textures)
+		{
+			const bool bMro = Param == TEXT("MROMap");
+			const FString Key = bMro ? FString(TEXT("ORMMap")) : Param.ToString();
+			// The stylised masters only sample a base color map.
+			if (Family != EFamily::Lit && Key != TEXT("BaseColorMap"))
 			{
-				OutHow = TEXT("kept");
-				return Kept;
+				continue;
+			}
+			Wanted.Add(TEXT("t:") + Key, Texture->GetPathName());
+			if (Family != EFamily::Lit)
+			{
+				Wanted.Add(TEXT("s:Use") + Key, TEXT("1"));
+				continue;
+			}
+			if (Key == TEXT("ORMMap"))
+			{
+				Wanted.Add(TEXT("s:PackedMRO"), bMro ? TEXT("1") : TEXT("0"));
+			}
+			if (Key != TEXT("HeightMap"))
+			{
+				Wanted.Add(TEXT("x:") + Key, TEXT("1"));
+				Wanted.Add(TEXT("b:Use") + Key, TEXT("1"));
+			}
+			else if (Flag(In, TEXT("normalFromHeight")))
+			{
+				Wanted.Add(TEXT("b:UseHeightNormal"), TEXT("1"));
+			}
+		}
+		DropInheritedSwitches(Asset, Wanted, true);
+		Finish(Name, Asset, LilaLink::Reconcile(Asset, Wanted, false, true, [](const FString&) { return false; }));
+		return Asset;
+	}
+
+private:
+	struct FMade
+	{
+		UMaterialInterface* Material = nullptr;
+		FString How;
+	};
+
+	const FMaterialRequest& R;
+	TArray<FString>& Created;
+	TArray<FString>& Warnings;
+	FProjectMaterials Project;
+	TMap<FString, FMade> Made;
+	/** Lila material name per id, over the whole request. */
+	TMap<FString, FString> NameOfId;
+	/** Texture asset to the material that decided its settings, and the settings. */
+	TMap<FString, TPair<FString, FString>> TextureSettings;
+
+	void NoteIds(const TSharedPtr<FJsonObject>& In)
+	{
+		for (TSharedPtr<FJsonObject> At = In; At.IsValid(); At = ParentOf(At))
+		{
+			if (const FString Id = String(At, TEXT("id")); !Id.IsEmpty())
+			{
+				NameOfId.Add(Id, String(At, TEXT("name")));
 			}
 		}
 	}
-	if (Slot == LilaLink::DefaultSlotName)
+
+	/** Whether an asset Lila made belongs to another Lila material, one that was renamed away from this name. */
+	bool IsAnothers(const LilaLink::FMaterialOwner& Owner, const FString& LilaName, const FString& Id) const
 	{
-		OutHow = TEXT("default");
-		return UMaterial::GetDefaultMaterial(MD_Surface);
-	}
-	// Slots Lila names after one of its own materials (LilaSkirtBlend, LilaSeamStrip) take that master once it is built.
-	if (UMaterialInterface* Master = MaterialAt(MastersFolder, TEXT("M_") + Name))
-	{
-		OutHow = TEXT("master");
-		return Master;
-	}
-	for (const FString& Folder : {R.MaterialFolder, R.AssetFolder})
-	{
-		if (UMaterialInterface* Found = MaterialAt(Folder, Name))
+		if (!Owner.IsLila() || Id.IsEmpty() || Owner.Id.IsEmpty() || Owner.Id == Id)
 		{
+			return false;
+		}
+		const FString* Now = NameOfId.Find(Owner.Id);
+		return Owner.Name != LilaName || (Now && *Now != LilaName);
+	}
+
+	UMaterialInterface* MakeNew(const FString& LilaName, const TSharedPtr<FJsonObject>& In, FString& OutHow)
+	{
+		const FString Name = AssetNameFor(FName(*LilaName));
+		const FString Id = String(In, TEXT("id"));
+		if (UMaterialInterface* Reassigned = Kept(LilaName, Id))
+		{
+			OutHow = TEXT("kept");
+			return Reassigned;
+		}
+		if (UMaterialInterface* Master = MaterialAt(MastersFolder, TEXT("M_") + Name))
+		{
+			// Slots Lila names after one of its own materials (LilaSkirtBlend, LilaSeamStrip) take that master once it is built.
+			OutHow = TEXT("master");
+			return Master;
+		}
+		UMaterialInterface* Found = nullptr;
+		for (const FString& Folder : {R.MaterialFolder, R.AssetFolder})
+		{
+			UMaterialInterface* At = Folder.IsEmpty() ? nullptr : MaterialAt(Folder, Name);
+			Found = Found || !At || IsAnothers(LilaLink::MaterialOwner(At), LilaName, Id) ? Found : At;
+		}
+		if (!Found)
+		{
+			TArray<FAssetData> Matches = Project.Find(FName(*Name));
+			Matches.RemoveAll([&](const FAssetData& A) { return IsAnothers(OwnerOf(A), LilaName, Id); });
+			if (Matches.Num() > 1)
+			{
+				TArray<FString> Paths;
+				for (const FAssetData& M : Matches)
+				{
+					Paths.Add(M.PackageName.ToString());
+				}
+				Warnings.Add(FString::Printf(TEXT("Slot %s: %d materials named %s (%s). Put the one to use in %s"), *LilaName, Matches.Num(), *Name,
+					*FString::Join(Paths, TEXT(", ")), *R.MaterialFolder));
+				OutHow = TEXT("ambiguous");
+				return nullptr;
+			}
+			Found = Matches.Num() == 1 ? Cast<UMaterialInterface>(Matches[0].GetAsset()) : FindById(Id);
+		}
+		const bool bOurs = LilaLink::MaterialOwner(Found).IsLila();
+		// A slot whose material node is gone sends only its name, which is no reason to reset the asset.
+		const bool bUpdates = R.bCreate && In.IsValid() && In->HasField(TEXT("baseColor"));
+		if (Found && (!bOurs || !bUpdates))
+		{
+			if (bUpdates && !bOurs && Found->IsA<UMaterial>() && ParentOf(In))
+			{
+				SayPlain(LilaName, String(ParentOf(In), TEXT("name")), Found);
+			}
 			OutHow = TEXT("found");
 			return Found;
 		}
-	}
-	TArray<FAssetData> Matches = Project.Find(FName(*Name));
-	if (Matches.Num() == 1)
-	{
-		OutHow = TEXT("found");
-		return Cast<UMaterialInterface>(Matches[0].GetAsset());
-	}
-	if (Matches.Num() > 1)
-	{
-		TArray<FString> Paths;
-		for (const FAssetData& M : Matches)
+		if (!Found && !R.bCreate)
 		{
-			Paths.Add(M.PackageName.ToString());
+			OutHow = TEXT("none");
+			return nullptr;
 		}
-		OutWarnings.Add(FString::Printf(TEXT("Slot %s: %d materials named %s (%s); put the one to use in %s"), *Slot.ToString(), Matches.Num(), *Name,
-			*FString::Join(Paths, TEXT(", ")), *R.MaterialFolder));
-		OutHow = TEXT("ambiguous");
-		return UMaterial::GetDefaultMaterial(MD_Surface);
+		OutHow = Found ? TEXT("found") : TEXT("created");
+		return Build(LilaName, Name, In, Found);
 	}
-	if (R.bCreate)
+
+	/** Read from the registry when the asset isn't loaded; the registry is behind for one made or sent since the last save. */
+	static LilaLink::FMaterialOwner OwnerOf(const FAssetData& A)
 	{
-		const TSharedPtr<FJsonObject>* Inputs = R.Inputs.Find(Slot);
-		const TSharedPtr<FJsonObject> In = Inputs ? *Inputs : nullptr;
-		UMaterialInterface* Created = CreateStylisedInstance(Name, R, In, OutCreated, OutWarnings);
-		if (!Created)
+		if (const auto* Loaded = Cast<UMaterialInterface>(A.FastGetAsset(false)))
 		{
-			Created = CreateMaterial(Name, R, In, OutCreated, OutWarnings);
+			return LilaLink::MaterialOwner(Loaded);
 		}
-		if (Created)
+		LilaLink::FMaterialOwner Owner;
+		A.GetTagValue(FName(LilaLink::MaterialTag), Owner.Name);
+		A.GetTagValue(FName(LilaLink::MaterialIdTag), Owner.Id);
+		return Owner;
+	}
+
+	/** The asset made for a material that had another name then. */
+	UMaterialInterface* FindById(const FString& Id)
+	{
+		if (Id.IsEmpty())
 		{
-			OutHow = TEXT("created");
-			return Created;
+			return nullptr;
+		}
+		for (const FAssetData& A : Project.All())
+		{
+			UMaterialInterface* Asset = OwnerOf(A).Id == Id ? Cast<UMaterialInterface>(A.GetAsset()) : nullptr;
+			if (Asset && LilaLink::MaterialOwner(Asset).Id == Id)
+			{
+				return Asset;
+			}
+		}
+		return nullptr;
+	}
+
+	/** What an instance is made on: its Lila parent's asset, a stylised master or the project's own parent material. */
+	UMaterialInterface* ParentFor(const FString& LilaName, const TSharedPtr<FJsonObject>& In, EFamily Family)
+	{
+		if (const TSharedPtr<FJsonObject> ParentIn = ParentOf(In))
+		{
+			FString How;
+			const FString ParentName = String(ParentIn, TEXT("name"));
+			UMaterialInterface* Parent = Make(ParentName, ParentIn, How);
+			if (!Parent)
+			{
+				Warnings.Add(FString::Printf(TEXT("%s has no parent in Unreal, since %s has no material there, so it is made as a material of its own"), *LilaName, *ParentName));
+			}
+			return Parent;
+		}
+		if (const FString Path = String(In, TEXT("unrealParent")); !Path.IsEmpty())
+		{
+			if (auto* Parent = Cast<UMaterialInterface>(FSoftObjectPath(Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path)).TryLoad()))
+			{
+				return Parent;
+			}
+			Warnings.Add(FString::Printf(TEXT("No parent material at '%s' (the materialParent preference), so %s is made on Lila's own"), *Path, *LilaName));
+		}
+		if (Family == EFamily::Lit)
+		{
+			return nullptr;
+		}
+		UTexture* Strokes = R.bImportTextures ? StylisedStrokes(Family == EFamily::Toon, In, Created, Warnings) : nullptr;
+		return StylisedMaster(Family == EFamily::Toon, Strokes, R.bRebuildMaterial, Created, Warnings);
+	}
+
+	template <class T> T* CreateAsset(const FString& LilaName, const FString& Wanted, UFactory* Factory)
+	{
+		// The name is free unless another Lila material's asset has it.
+		FString Name = Wanted;
+		for (int32 I = 1; MaterialAt(R.MaterialFolder, Name); ++I)
+		{
+			Name = FString::Printf(TEXT("%s_%d"), *Wanted, I);
+		}
+		if (Name != Wanted)
+		{
+			Warnings.Add(FString::Printf(TEXT("%s is made as %s, since %s belongs to a material renamed in Lila"), *LilaName, *Name, *Wanted));
+		}
+		T* Asset = Cast<T>(FAssetToolsModule::GetModule().Get().CreateAsset(Name, R.MaterialFolder, T::StaticClass(), Factory));
+		if (!Asset)
+		{
+			Warnings.Add(FString::Printf(TEXT("Could not create material %s in %s"), *Name, *R.MaterialFolder));
+			return nullptr;
+		}
+		Created.AddUnique(Asset->GetPathName());
+		return Asset;
+	}
+
+	UMaterialInterface* Build(const FString& LilaName, const FString& Name, const TSharedPtr<FJsonObject>& In, UMaterialInterface* Found)
+	{
+		const TSharedPtr<FJsonObject> ParentIn = ParentOf(In);
+		const EFamily Family = FamilyOf(RootOf(In));
+		UMaterialInterface* Parent = ParentFor(LilaName, In, Family);
+		const bool bFresh = Found == nullptr;
+		UMaterialInterface* Asset = Found;
+		if (!Asset && Parent)
+		{
+			UMaterialInstanceConstantFactoryNew* Factory = NewObject<UMaterialInstanceConstantFactoryNew>(GetTransientPackage());
+			Factory->InitialParent = Parent;
+			Asset = CreateAsset<UMaterialInstanceConstant>(LilaName, Name, Factory);
+		}
+		else if (!Asset)
+		{
+			UMaterial* Material = CreateAsset<UMaterial>(LilaName, Name, NewObject<UMaterialFactoryNew>(GetTransientPackage()));
+			if (Material && !LilaLink::BuildMaster(Material, Created))
+			{
+				Warnings.Add(FString::Printf(TEXT("Could not wire %s's graph"), *Material->GetName()));
+			}
+			Asset = Material;
+		}
+		if (!Asset)
+		{
+			return nullptr;
+		}
+
+		auto* Instance = Cast<UMaterialInstanceConstant>(Asset);
+		// A parent that can't be told apart now is no reason to move an instance off the one it has.
+		if (ParentIn && !Parent && Instance && !bFresh)
+		{
+			Parent = Instance->Parent;
+		}
+		const bool bOwn = !ParentIn || !Parent || !Instance;
+		if (Parent && !Instance)
+		{
+			SayPlain(LilaName, ParentIn ? String(ParentIn, TEXT("name")) : Parent->GetName(), Asset);
+		}
+		if (auto* Master = Cast<UMaterial>(Asset); Master && !bFresh && LilaLink::RestoreCore(Master, Created))
+		{
+			Warnings.Add(FString::Printf(TEXT("%s had lost MF_LilaMaterialCore, which was deleted from the project. It was made again"), *Master->GetName()));
+		}
+		if (auto* Master = Cast<UMaterial>(Asset); Master && !bFresh && LilaLink::UpgradeMaster(Master, Created))
+		{
+			Created.AddUnique(Master->GetPathName());
+		}
+		LilaLink::FMaterialValues Wanted;
+		if (Instance)
+		{
+			if (!Parent)
+			{
+				Parent = Instance->GetMaterial();
+			}
+			Wanted.Add(TEXT("parent"), Parent->GetPathName());
+		}
+		const FString Folder = FPackageName::GetLongPackagePath(Asset->GetPackage()->GetName());
+		const TSet<FString> Overridden = OverriddenBy(In);
+		auto Has = [&](const TCHAR* Field) { return bOwn || Overridden.Contains(Field); };
+		AddValues(Wanted, In, Family, Has);
+		AddMaps(Wanted, LilaName, In, Family, Has, Folder, Asset, Instance != nullptr);
+		if (!bOwn && FamilyOf(In) != Family && Overridden.Contains(TEXT("shadingModel")))
+		{
+			Warnings.Add(FString::Printf(TEXT("%s overrides the shading model with %s, which an instance of %s can't have in Unreal, so it keeps its parent's"), *LilaName,
+				*String(In, TEXT("shadingModel")), *String(ParentIn, TEXT("name"))));
+		}
+
+		// What an instance sets before it has the parent's parameters would be refused, so the parent is set first (see Reconcile).
+		if (Instance && bFresh)
+		{
+			UMaterialEditingLibrary::SetMaterialInstanceParent(Instance, Parent);
+		}
+		if (Instance && ParentIn)
+		{
+			DropInheritedSwitches(Asset, Wanted, false);
+		}
+		const TSet<FString> SetMaps = Names(In, TEXT("setMaps"));
+		TSet<FString> LeftAlone = SetMaps;
+		for (const FMapKey& Map : LitMaps)
+		{
+			if (!R.bImportTextures)
+			{
+				LeftAlone.Add(Map.Field);
+			}
+		}
+		auto Skip = [&](const FString& Key) { return SkipsMap(Key, LeftAlone) || (!R.bImportTextures && Key == TEXT("t:StrokeMap")); };
+		const LilaLink::FMaterialOwner Owner{LilaName, String(In, TEXT("id"))};
+		const LilaLink::FMaterialOwner Before = LilaLink::MaterialOwner(Asset);
+		if (Before.Name != Owner.Name || Before.Id != Owner.Id)
+		{
+			LilaLink::SetMaterialOwner(Asset, Owner);
+			if (!bFresh && Before.Name != Owner.Name)
+			{
+				Warnings.Add(FString::Printf(TEXT("%s was %s in Lila when %s was made. The asset keeps its name and path"), *LilaName, *Before.Name, *Asset->GetPathName()));
+			}
+		}
+		LilaLink::FReconcileResult Result = LilaLink::Reconcile(Asset, Wanted, bFresh, false, Skip);
+		if (!bOwn)
+		{
+			AddUnmapped(Result, Overridden, In, Family);
+			SayWhyNot(Result, Wanted, ParentIn);
+		}
+		Finish(LilaName, Asset, Result);
+		return Asset;
+	}
+
+	void SayPlain(const FString& LilaName, const FString& ParentName, const UMaterialInterface* Asset)
+	{
+		Warnings.Add(FString::Printf(TEXT("%s is a plain material in Unreal, so it doesn't follow %s there. To make it an instance, delete or rename %s and send again"),
+			*LilaName, *ParentName, *Asset->GetPathName()));
+	}
+
+	void AddValues(LilaLink::FMaterialValues& Wanted, const TSharedPtr<FJsonObject>& In, EFamily Family, TFunctionRef<bool(const TCHAR*)> Has) const
+	{
+		for (const FInputKey& Input : InputsOf(Family))
+		{
+			if (Has(Input.Field))
+			{
+				Wanted.Add(Input.Key, ValueText(In, Input));
+			}
+		}
+		if (Family != EFamily::Lit)
+		{
+			return;
+		}
+		const bool bUnlit = String(In, TEXT("shadingModel")) == TEXT("unlit");
+		if (Has(TEXT("shadingModel")) && FamilyOf(In) == EFamily::Lit)
+		{
+			Wanted.Add(TEXT("p:ShadingModel"), bUnlit ? TEXT("unlit") : TEXT("lit"));
+			Wanted.Add(TEXT("b:Unlit"), bUnlit ? TEXT("1") : TEXT("0"));
+		}
+		if (Has(TEXT("blendMode")))
+		{
+			const FString Blend = String(In, TEXT("blendMode"));
+			Wanted.Add(TEXT("p:BlendMode"), Blend.IsEmpty() ? TEXT("opaque") : *Blend);
+		}
+		if (Has(TEXT("twoSided")))
+		{
+			Wanted.Add(TEXT("p:TwoSided"), Flag(In, TEXT("twoSided")) ? TEXT("1") : TEXT("0"));
+		}
+		if (Has(TEXT("opacityMaskClipValue")))
+		{
+			Wanted.Add(TEXT("p:MaskClip"), LilaLink::ScalarText(Number(In, TEXT("opacityMaskClipValue"), 0.3333)));
+		}
+		if (Has(TEXT("tintBaseColorMap")))
+		{
+			Wanted.Add(TEXT("b:TintBaseColorMap"), Flag(In, TEXT("tintBaseColorMap")) ? TEXT("1") : TEXT("0"));
+		}
+		if (Has(TEXT("uvSet")))
+		{
+			Wanted.Add(TEXT("b:UseUV1"), Number(In, TEXT("uvSet"), 0.0) > 0.5 ? TEXT("1") : TEXT("0"));
+		}
+		if (Has(TEXT("packedLayout")))
+		{
+			Wanted.Add(TEXT("s:PackedMRO"), String(In, TEXT("packedLayout")) == TEXT("mro") ? TEXT("1") : TEXT("0"));
 		}
 	}
-	OutHow = TEXT("none");
-	return UMaterial::GetDefaultMaterial(MD_Surface);
+
+	void AddMaps(LilaLink::FMaterialValues& Wanted, const FString& LilaName, const TSharedPtr<FJsonObject>& In, EFamily Family,
+		TFunctionRef<bool(const TCHAR*)> Has, const FString& Folder, UMaterialInterface* Asset, bool bInstance)
+	{
+		if (!R.bImportTextures)
+		{
+			return;
+		}
+		if (Family == EFamily::Painterly && Has(TEXT("strokeMap")))
+		{
+			if (UTexture* Strokes = StylisedStrokes(false, In, Created, Warnings))
+			{
+				Wanted.Add(TEXT("t:StrokeMap"), Strokes->GetPathName());
+			}
+		}
+		for (const FMapKey& Map : LitMaps)
+		{
+			const bool bHeight = Map.Use == ETextureUse::Height;
+			if (Family != EFamily::Lit && Map.Use != ETextureUse::Color)
+			{
+				continue;
+			}
+			if (Family != EFamily::Lit && FString(Map.Field) != TEXT("baseColorMap"))
+			{
+				continue;
+			}
+			if (!Has(Map.Field) && !(bHeight && Has(TEXT("normalFromHeight"))))
+			{
+				ReportTextureOnly(LilaName, In, Map);
+				continue;
+			}
+			UTexture* Texture = Has(Map.Field) && DrawsMap(In, Map) ? MapTexture(LilaName, In, Map, Folder, Asset) : nullptr;
+			if (Texture)
+			{
+				Wanted.Add(FString(TEXT("t:")) + Map.Parameter, Texture->GetPathName());
+			}
+			const bool bOn = Texture || (!Has(Map.Field) && DrawsMap(In, Map));
+			if (Family != EFamily::Lit)
+			{
+				Wanted.Add(FString(TEXT("s:Use")) + Map.Parameter, bOn ? TEXT("1") : TEXT("0"));
+				if (bOn && UseFor(In, Map.Field, Map.Use) != ETextureUse::Color)
+				{
+					Warnings.Add(FString::Printf(TEXT("%s is marked linear in Lila, but the stylised material samples its base colour map as sRGB colour"), *String(In, Map.Field)));
+				}
+				continue;
+			}
+			Wanted.Add(SwitchOf(Map), bOn ? TEXT("1") : TEXT("0"));
+			if (bInstance)
+			{
+				Wanted.Add(FString(TEXT("x:")) + Map.Parameter, bOn ? TEXT("1") : TEXT("0"));
+			}
+		}
+	}
+
+	/** The settings a map's texture asset carries for a material: how the texture is read, rather than which one. */
+	static FString SettingsText(const TSharedPtr<FJsonObject>& In, const FMapKey& Map)
+	{
+		FString Out = Map.Use == ETextureUse::Normal ? String(In, TEXT("normalFormat")) : FString();
+		for (const TCHAR* Suffix : {TEXT("WrapU"), TEXT("WrapV"), TEXT("Filter"), TEXT("ColorSpace")})
+		{
+			Out += TEXT("|") + String(In, *(FString(Map.Field) + Suffix));
+		}
+		return Out;
+	}
+
+	UTexture* MapTexture(const FString& LilaName, const TSharedPtr<FJsonObject>& In, const FMapKey& Map, const FString& Folder, UMaterialInterface* Asset)
+	{
+		const FString File = String(In, Map.Field);
+		// The asset keeps the texture it was sent before, wherever that was imported, as long as it is this file's.
+		UTexture* Texture = nullptr;
+		if (const FString Last = LilaLink::SentValues(Asset).FindRef(FString(TEXT("t:")) + Map.Parameter); !Last.IsEmpty())
+		{
+			UTexture* Sent = Cast<UTexture>(FSoftObjectPath(Last).TryLoad());
+			Texture = Sent && Sent->GetName() == ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(File)) ? Sent : nullptr;
+		}
+		const FString In0 = Texture ? FPackageName::GetLongPackagePath(Texture->GetPackage()->GetName()) : Folder;
+		const FString Path = In0 / ObjectTools::SanitizeObjectName(FPaths::GetBaseFilename(File));
+		const FString Settings = SettingsText(In, Map);
+		const TPair<FString, FString>* Decided = TextureSettings.Find(Path);
+		if (Decided && Decided->Value != Settings)
+		{
+			Warnings.Add(FString::Printf(TEXT("%s reads %s with other wrap, filter, colour space or Flip Green settings than %s. Unreal keeps those on the texture, so %s's are used"),
+				*LilaName, *FPaths::GetCleanFilename(File), *Decided->Key, *Decided->Key));
+			return Texture ? Texture : Cast<UTexture>(FSoftObjectPath(Path + TEXT(".") + FPackageName::GetShortName(Path)).TryLoad());
+		}
+		if (Map.Use == ETextureUse::Normal || Map.Use == ETextureUse::Height)
+		{
+			Texture = ImportTexture(File, In0, Map.Use, Map.Use == ETextureUse::Normal && String(In, TEXT("normalFormat")) == TEXT("opengl"), Created, Warnings);
+		}
+		else
+		{
+			Texture = ImportTexture(File, In0, UseFor(In, Map.Field, Map.Use), false, Created, Warnings);
+		}
+		if (Texture)
+		{
+			ApplySampling(Texture, In, Map.Field);
+			TextureSettings.Add(Path, {LilaName, Settings});
+		}
+		return Texture;
+	}
+
+	/** An instance that changes only how an inherited map is read can't: Unreal keeps that on the texture. */
+	void ReportTextureOnly(const FString& LilaName, const TSharedPtr<FJsonObject>& In, const FMapKey& Map)
+	{
+		TArray<FString> Fields;
+		for (const FString& O : OverriddenBy(In))
+		{
+			if ((O.StartsWith(Map.Field) && O != Map.Field && !O.EndsWith(TEXT("OcioSpace"))) || (Map.Use == ETextureUse::Normal && O == TEXT("normalFormat")))
+			{
+				Fields.Add(O);
+			}
+		}
+		if (!Fields.IsEmpty() && !String(In, Map.Field).IsEmpty())
+		{
+			Fields.Sort();
+			Warnings.Add(FString::Printf(TEXT("%s overrides %s, which Unreal keeps on the texture it shares with its parent, so it has no effect there. Give %s its own map"),
+				*LilaName, *FString::Join(Fields, TEXT(", ")), *LilaName));
+		}
+	}
+
+	static bool SkipsMap(const FString& Key, const TSet<FString>& SetMaps)
+	{
+		const FString Name = PlainName(Key);
+		for (const FMapKey& Map : LitMaps)
+		{
+			if (SetMaps.Contains(Map.Field) && (Name == Map.Parameter || Name == PlainName(SwitchOf(Map)) || Name == FString(TEXT("Use")) + Map.Parameter))
+			{
+				return true;
+			}
+		}
+		return Name == TEXT("PackedMRO") && SetMaps.Contains(TEXT("ormMap"));
+	}
+
+	/**
+	 * Leaves out the static switches that have the parent's value already: an instance that swaps one map for another then
+	 * shares its parent's shaders. PinSwitches sets them if the parent's change later.
+	 */
+	static void DropInheritedSwitches(UMaterialInterface* Asset, LilaLink::FMaterialValues& Wanted, bool bKeepOverridden)
+	{
+		const LilaLink::FMaterialState State(Asset);
+		const auto* Instance = Cast<UMaterialInstanceConstant>(Asset);
+		FMaterialParameterMetadata Meta;
+		UMaterialInterface* Parent = Instance ? Instance->Parent.Get() : nullptr;
+		if (const FString* Path = Wanted.Find(TEXT("parent")))
+		{
+			Parent = Cast<UMaterialInterface>(FSoftObjectPath(*Path).TryLoad());
+		}
+		for (auto It = Wanted.CreateIterator(); It && Parent; ++It)
+		{
+			if (It.Key().StartsWith(TEXT("b:")) && !(bKeepOverridden && State.Get(It.Key()).IsSet()) && Parent->GetParameterValue(EMaterialParameterType::StaticSwitch, FMaterialParameterInfo(FName(*PlainName(It.Key()))), Meta) &&
+				Meta.Value.AsStaticSwitch() == (It.Value() == TEXT("1")))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	/** Instances that override a map without their own switch, since it had the parent's value, get one now the parent's changed. */
+	void PinSwitches(UMaterialInterface* Parent, const TArray<FString>& Switches)
+	{
+		TArray<FAssetData> Children;
+		UMaterialEditingLibrary::GetChildInstances(Parent, Children);
+		for (const FAssetData& Data : Children)
+		{
+			auto* Child = Cast<UMaterialInstanceConstant>(Data.GetAsset());
+			if (!Child || !LilaLink::MaterialOwner(Child).IsLila())
+			{
+				continue;
+			}
+			const LilaLink::FMaterialValues Sent = LilaLink::SentValues(Child);
+			LilaLink::FMaterialValues Wanted;
+			TArray<FString> Inherited;
+			for (const FString& Switch : Switches)
+			{
+				const FString Map = Switch == TEXT("b:UseHeightNormal") ? FString(TEXT("HeightMap")) : PlainName(Switch).RightChop(3);
+				const FString* On = Sent.Find(TEXT("x:") + Map);
+				if (On)
+				{
+					Wanted.Add(Switch, *On);
+				}
+				else if (!Sent.Contains(Switch))
+				{
+					Inherited.Add(Switch);
+				}
+			}
+			if (!Wanted.IsEmpty())
+			{
+				LilaLink::Reconcile(Child, Wanted, false, true, [](const FString&) { return false; });
+				Created.AddUnique(Child->GetPathName());
+			}
+			if (!Inherited.IsEmpty())
+			{
+				PinSwitches(Child, Inherited);
+			}
+		}
+	}
+
+	/** Overridden inputs Unreal's material has nothing for at all. */
+	static void AddUnmapped(LilaLink::FReconcileResult& Result, const TSet<FString>& Overridden, const TSharedPtr<FJsonObject>& In, EFamily Family)
+	{
+		TSet<FString> Known = {TEXT("shadingModel"), TEXT("textureSet"), TEXT("textureSetMaps"), TEXT("normalFormat"), TEXT("instanceColor"), TEXT("instanceColor2")};
+		for (const FInputKey& Input : InputsOf(Family))
+		{
+			Known.Add(Input.Field);
+		}
+		if (Family == EFamily::Lit)
+		{
+			Known.Append({TEXT("blendMode"), TEXT("twoSided"), TEXT("opacityMaskClipValue"), TEXT("uvSet"), TEXT("packedLayout"), TEXT("normalFromHeight")});
+		}
+		for (const FMapKey& Map : LitMaps)
+		{
+			if (Family == EFamily::Lit || FString(Map.Field) == TEXT("baseColorMap"))
+			{
+				Known.Add(Map.Field);
+			}
+		}
+		if (Family == EFamily::Painterly)
+		{
+			Known.Add(TEXT("strokeMap"));
+		}
+		for (const FString& Field : Overridden)
+		{
+			// Inputs of shading models this material isn't drawn by change nothing in Lila either.
+			const bool bOtherModels = Field.StartsWith(TEXT("painterly")) || Field.StartsWith(TEXT("stroke")) || Field.StartsWith(TEXT("palette")) || Field.StartsWith(TEXT("toon")) ||
+									  Field.StartsWith(TEXT("rim")) || Field.StartsWith(TEXT("boil")) || Field.StartsWith(TEXT("volume")) ||
+									  (Field.StartsWith(TEXT("foliage")) && String(In, TEXT("shadingModel")) != TEXT("foliage"));
+			const bool bTextureSetting = Field.EndsWith(TEXT("WrapU")) || Field.EndsWith(TEXT("WrapV")) || Field.EndsWith(TEXT("Filter")) || Field.EndsWith(TEXT("ColorSpace"));
+			if (!Known.Contains(Field) && !bOtherModels && !bTextureSetting)
+			{
+				Result.Unsupported.Emplace(Field, FString());
+			}
+		}
+	}
+
+	/** Reasons for the switches a parent of the user's own lacks, where that changes the look. */
+	static void SayWhyNot(LilaLink::FReconcileResult& Result, const LilaLink::FMaterialValues& Wanted, const TSharedPtr<FJsonObject>& ParentIn)
+	{
+		for (auto& [Key, Why] : Result.Unsupported)
+		{
+			const FString Value = Wanted.FindRef(Key);
+			for (const FMapKey& Map : LitMaps)
+			{
+				if (Key == SwitchOf(Map) && Value == TEXT("0") && DrawsMap(ParentIn, Map))
+				{
+					Why = TEXT("the parent has no switch that turns its map off");
+				}
+			}
+			if (Key == TEXT("s:PackedMRO") && Value == TEXT("1"))
+			{
+				Why = TEXT("the parent reads packed maps as occlusion, roughness, metallic");
+			}
+			if (Key == TEXT("b:Unlit") && Value == TEXT("1"))
+			{
+				Why = TEXT("the parent doesn't send its base color to emissive");
+			}
+		}
+	}
+
+	void Finish(const FString& LilaName, UMaterialInterface* Asset, const LilaLink::FReconcileResult& Result)
+	{
+		if (Result.bChanged)
+		{
+			Created.AddUnique(Asset->GetPathName());
+		}
+		for (const auto& [Key, Value] : Result.Kept)
+		{
+			Warnings.Add(FString::Printf(TEXT("%s: %s was changed in Unreal since the last send, so it keeps %s"), *LilaName, *PlainName(Key), *Value));
+		}
+		TArray<FString> Missing;
+		for (const auto& [Key, Why] : Result.Unsupported)
+		{
+			if (!Why.IsEmpty())
+			{
+				Warnings.Add(FString::Printf(TEXT("%s: %s was not set: %s"), *LilaName, *PlainName(Key), *Why));
+			}
+			else if (!Key.StartsWith(TEXT("b:Use")) && Key != TEXT("b:Unlit") && Key != TEXT("s:PackedMRO"))
+			{
+				// A parent without Lila's switches reads the map whether or not it is used, so only an input it lacks is worth saying.
+				Missing.Add(PlainName(Key));
+			}
+			else if (Key == TEXT("b:UseUV1"))
+			{
+				Missing.Add(TEXT("uvSet"));
+			}
+		}
+		if (!Missing.IsEmpty())
+		{
+			Missing.Sort();
+			Warnings.Add(FString::Printf(TEXT("%s: %s in Unreal has no parameter for %s, so %s not set"), *LilaName, *Asset->GetName(), *FString::Join(Missing, TEXT(", ")),
+				Missing.Num() == 1 ? TEXT("it is") : TEXT("they are")));
+		}
+		if (!Result.Switches.IsEmpty())
+		{
+			PinSwitches(Asset, Result.Switches);
+		}
+	}
+};
+
+/** The material a slot should have, and how it was chosen. */
+UMaterialInterface* Resolve(FName Slot, const FMaterialRequest& R, FMaterialMaker& Maker, FString& OutHow)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::Resolve);
+
+	if (Slot == LilaLink::DefaultSlotName)
+	{
+		UMaterialInterface* Kept = Maker.Kept(Slot.ToString(), FString());
+		OutHow = Kept ? TEXT("kept") : TEXT("default");
+		return Kept ? Kept : UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	const TSharedPtr<FJsonObject>* In = R.Inputs.Find(Slot);
+	UMaterialInterface* Material = Maker.Make(Slot.ToString(), In ? *In : nullptr, OutHow);
+	return Material ? Material : UMaterial::GetDefaultMaterial(MD_Surface);
 }
 } // namespace
 
@@ -994,7 +1582,7 @@ void LilaLink::ApplyMaterials(const FMaterialRequest& Request, const TArray<FStr
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLink::ApplyMaterials);
 
-	FProjectMaterials Project;
+	FMaterialMaker Maker(Request, OutCreated, OutWarnings);
 	for (const FString& Path : ImportedAssets)
 	{
 		UObject* Asset = FSoftObjectPath(Path).ResolveObject();
@@ -1007,7 +1595,7 @@ void LilaLink::ApplyMaterials(const FMaterialRequest& Request, const TArray<FStr
 		for (const FSlotView& S : Slots)
 		{
 			FString How;
-			UMaterialInterface* Material = Resolve(S.Name, Request, Project, How, OutCreated, OutWarnings);
+			UMaterialInterface* Material = Resolve(S.Name, Request, Maker, How);
 			if (S.Material->Get() != Material)
 			{
 				if (!bChanged)
@@ -1033,13 +1621,13 @@ TArray<UMaterialInterface*> LilaLink::ResolveSlotMaterials(const FMaterialReques
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLink::ResolveSlotMaterials);
 
-	FProjectMaterials Project;
+	FMaterialMaker Maker(Request, OutCreated, OutWarnings);
 	TArray<UMaterialInterface*> Out;
 	Out.Reserve(Slots.Num());
 	for (const FName Slot : Slots)
 	{
 		FString How;
-		UMaterialInterface* Material = Resolve(Slot, Request, Project, How, OutCreated, OutWarnings);
+		UMaterialInterface* Material = Resolve(Slot, Request, Maker, How);
 		Out.Add(Material);
 		OutSlots.Add({Asset, Slot, Material ? Material->GetPathName() : FString(), How});
 		UE_LOG(LogLilaLink, Log, TEXT("%s slot %s -> %s (%s)"), *Asset, *Slot.ToString(), Material ? *Material->GetPathName() : TEXT("none"), *How);
@@ -1123,5 +1711,36 @@ void LilaLink::ApplyStylised(UMaterialInstanceConstant* Instance, const TSharedP
 		return;
 	}
 	UTexture* Strokes = StylisedStrokes(bToon, In, OutCreated, OutWarnings);
-	SetStylisedParameters(Instance, bToon, In, Strokes, false, FString(), OutCreated, OutWarnings);
+	FMaterialState State(Instance);
+	FString Why;
+	for (const FInputKey& Input : InputsOf(bToon ? EFamily::Toon : EFamily::Painterly))
+	{
+		State.Set(Input.Key, ValueText(In, Input), Why);
+	}
+	if (Strokes)
+	{
+		State.Set(TEXT("t:StrokeMap"), Strokes->GetPathName(), Why);
+	}
+	State.Finish();
+}
+
+TArray<UMaterialInterface*> LilaLink::SetMaterialTextures(const FString& Folder, bool bRebuild, const TArray<FMaterialTextures>& Materials,
+	TArray<FString>& OutCreated, TArray<FString>& OutWarnings)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LilaLinkMaterials::SetMaterialTextures);
+
+	FMaterialRequest Request;
+	Request.MaterialFolder = Folder;
+	Request.bRebuildMaterial = bRebuild;
+	for (const FMaterialTextures& M : Materials)
+	{
+		Request.Inputs.Add(FName(*String(M.Material, TEXT("name"))), M.Material);
+	}
+	FMaterialMaker Maker(Request, OutCreated, OutWarnings);
+	TArray<UMaterialInterface*> Out;
+	for (const FMaterialTextures& M : Materials)
+	{
+		Out.Add(Maker.SetTextures(M.Material, M.Textures));
+	}
+	return Out;
 }

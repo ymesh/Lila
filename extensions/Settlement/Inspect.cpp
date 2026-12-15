@@ -603,7 +603,7 @@ json explain(const Layout& l, const Ground& ground, const json& siting, const st
                 {
                     reasons.push_back(r.source == "terrain"
                                           ? std::format("routed over the terrain by terrainRoute: steepest {:.1f}% against {:.1f}%{}", r.gradeFound * 100.0,
-                                                        r.maxGrade * 100.0, r.withinGrade ? "" : " (no way kept within grade; the gentlest was taken)")
+                                                        r.maxGrade * 100.0, r.withinGrade ? "" : " (no way kept within grade, so the gentlest was taken)")
                                           : "routed by Settlement's own router: " + r.note);
                     out["route"] = r.source;
                     break;

@@ -335,7 +335,7 @@ std::shared_ptr<MeshData> decodeMesh(Cursor& c, std::string* warning)
                 i = int32_t(c.u32());
             m->colorSets.push_back(std::move(set));
             if (!distribute(idx, false, s))
-                *warning = std::format("color set '{}' does not match the faces; left out", m->colorSets.back().name);
+                *warning = std::format("color set '{}' does not match the faces, so it was left out", m->colorSets.back().name);
         }
     }
 
@@ -403,7 +403,7 @@ public:
         for (Reference& r : f.references)
             r.loaded = !mUnloaded.contains(r.refNode);
         if (truncated)
-            f.warnings.push_back("the file is truncated; what could be read was kept");
+            f.warnings.push_back("the file is truncated. What could be read was kept");
         for (const auto& [code, n] : mUnknown)
             f.warnings.push_back(std::format("{} node(s) of unknown binary type id {:08X} skipped", n, code));
     }

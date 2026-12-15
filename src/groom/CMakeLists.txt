@@ -9,5 +9,5 @@ target_link_libraries(lila_groom_look PUBLIC groomlab_core)
 target_include_directories(lila_groom_look PUBLIC ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(lila_groom_evaluator PROPERTIES FOLDER groom)
 lila_module(lila_groom Scene Attrs.cpp Attrs.h Groom.cpp Groom.h GroomBrush.cpp GroomBrush.h GroomExport.h GroomIo.cpp GroomLook.cpp GroomLook.h YetiImport.cpp YetiImport.h YetiImport.cpp YetiImport.h GroomCommands.cpp GroomLockCommands.cpp GroomEdit.h GroomGnNodes.cpp GroomGnNodes.h GroomLab.cpp GroomLab.h GroomLabBridge.h GroomNodes.cpp GroomNodes.h GroomPresets.cpp GroomPresets.h GroomGraph.cpp GroomGraph.h GuideData.cpp GuideData.h LockOps.cpp LockOps.h LookDevice.cpp
-    HairCards.cpp HairCards.h Locks.cpp Locks.h RodSettle.cpp RodSettle.h Settle.cpp Settle.h Shapes.cpp Shapes.h Shell.cpp Shell.h Style.cpp Style.h)
+    HairCards.cpp HairCards.h Locks.cpp Locks.h RodSettle.cpp RodSettle.h Settle.cpp Settle.h Shapes.cpp Shapes.h Shell.cpp Shell.h HairUvs.cpp HairUvs.h Style.cpp Style.h)
 target_link_libraries(lila_groom PUBLIC lila_curve_scene lila_clay lila_brush TBB::tbb PRIVATE groomlab_core lila_groom_evaluator lila_groom_look lila_gn nlohmann_json::nlohmann_json)

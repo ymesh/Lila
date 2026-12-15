@@ -45,9 +45,9 @@ Regions regionsOf(const Splines& curves, const glm::dvec3& normal, double tolera
         for (const D2& p : l.points)
             r.extent = std::max({r.extent, std::abs(p.x), std::abs(p.y)});
     if (deviation > std::max(0.01, r.extent * 1e-4))
-        r.warnings.push_back("the curves are not planar (up to " + std::to_string(deviation) + " cm off their plane); they are flattened onto it");
+        r.warnings.push_back("the curves are not planar (up to " + std::to_string(deviation) + " cm off their plane), so they are flattened onto it");
     if (loopsCross(loops))
-        r.warnings.push_back("the curves cross each other; the result may be wrong where they do");
+        r.warnings.push_back("the curves cross each other, and the result may be wrong where they do");
     double tol = std::max(r.extent * 1e-9, 1e-12);
     for (Region2& reg : nestLoops(std::move(loops)))
     {
@@ -193,7 +193,7 @@ RoofResult roof(const Splines& footprint, const RoofOptions& o)
             for (const auto& l : polys)
                 check.push_back({l, std::vector<double>(l.size(), 0.0), std::vector<uint8_t>(l.size(), 0), 0});
             if (loopsCross(check))
-                res.warnings.push_back("the overhang is wider than the footprint allows; the eaves overlap");
+                res.warnings.push_back("the overhang is wider than the footprint allows, so the eaves overlap");
         }
         SkeletonOptions so;
         so.weights = roofWeights(polys0, listed, o.gableEnds);
@@ -204,10 +204,10 @@ RoofResult roof(const Splines& footprint, const RoofOptions& o)
             sk = straightSkeleton(polys, so);
             if (!insideBox(sk, polys))
             {
-                res.warnings.push_back("roof: the skeleton of a footprint left it; that part has no roof");
+                res.warnings.push_back("roof: the skeleton of a footprint left it, so that part has no roof");
                 continue;
             }
-            res.warnings.push_back("roof: the gables of a footprint sent its ridge outside it; it is hipped instead");
+            res.warnings.push_back("roof: the gables of a footprint sent its ridge outside it, so it is hipped instead");
         }
         if (!sk.ok())
             res.warnings.push_back("roof: " + sk.error);
@@ -346,7 +346,7 @@ SkeletonCurvesResult insetCurves(const Splines& curves, double distance, int ste
             }
         }
     if (res.curves.empty() && !regs.loops.empty())
-        res.warnings.push_back("nothing is left at that inset");
+        res.warnings.push_back("the inset is too large and leaves no curves");
     return res;
 }
 
@@ -484,7 +484,7 @@ RegionInsetResult insetRegion(geo::Mesh& m, std::span<const Index> faces, const 
         bool flat = std::ranges::all_of(patch, [&](Index f) { return glm::dot(m.faceNormal(f), n) >= cosLimit - 1e-12; });
         if (!flat)
         {
-            res.warnings.push_back("a region of " + std::to_string(patch.size()) + " faces is not flat; it was left alone");
+            res.warnings.push_back("a region of " + std::to_string(patch.size()) + " faces is not flat, so it was left alone");
             continue;
         }
         PlaneFrame plane = planeFrame(centre / double(patch.size()), n);
@@ -506,7 +506,7 @@ RegionInsetResult insetRegion(geo::Mesh& m, std::span<const Index> faces, const 
             });
         if (pinched || next.empty())
         {
-            res.warnings.push_back("a region's outline touches itself at a point; it was left alone");
+            res.warnings.push_back("a region's outline touches itself at a point, so it was left alone");
             continue;
         }
         std::vector<std::vector<Index>> loops;

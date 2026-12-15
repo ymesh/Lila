@@ -402,7 +402,7 @@ poses::Pose libraryPose(const Character& ch, const std::string& name)
 {
     auto e = poses::find(ch.id, name);
     if (!e)
-        throw std::invalid_argument("the character " + ch.id + " has no '" + name + "' pose; save one with savePose");
+        throw std::invalid_argument("the character " + ch.id + " has no '" + name + "' pose. Save one with savePose");
     return e->pose;
 }
 

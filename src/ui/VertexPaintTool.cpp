@@ -17,6 +17,7 @@
 #include "scene/SoftSelect.h"
 #include "ui/Actions.h"
 #include "ui/ColorPopup.h"
+#include "ui/Controls.h"
 #include "ui/FlowLayout.h"
 #include "ui/PaintColor.h"
 #include "ui/Icons.h"
@@ -27,6 +28,7 @@
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolMath.h"
+#include "ui/VertexColorToolkit.h"
 #include "vcolor/VertexColors.h"
 
 #include <QApplication>
@@ -221,58 +223,37 @@ public:
     std::function<void()> onClosed, onEyedropper, onChanged;
     std::function<NodeId()> target;
 
-    explicit VertexPaintPanel(QWidget* parent) : QWidget(parent, Qt::Tool)
+    explicit VertexPaintPanel(QWidget* parent) : QWidget(parent)
     {
         setWindowTitle("Paint Vertex Colors");
-        auto* scroll = new QScrollArea(this);
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        auto* outer = new QVBoxLayout(this);
-        outer->setContentsMargins(0, 0, 0, 0);
-        outer->addWidget(scroll);
-        auto* body = new QWidget(scroll);
-        scroll->setWidget(body);
-        auto* col = new QVBoxLayout(body);
+        auto* col = new QVBoxLayout(this);
+        col->setContentsMargins(0, 0, 0, 4);
         col->setSpacing(6);
 
-        // Color sets.
-        mTarget = new QLabel(body);
-        col->addWidget(mTarget);
-        auto* setRow = new QHBoxLayout;
-        mSets = new QComboBox(body);
-        mSets->setToolTip("Current color set: the one shown and painted. The first set is the vertex color Unreal imports.");
-        setRow->addWidget(mSets, 1);
-        auto* setMenuButton = new QToolButton(body);
-        setMenuButton->setIcon(icon("dots-vertical"));
-        setMenuButton->setToolTip("New, rename, copy, delete, reorder and precision of color sets");
-        setMenuButton->setPopupMode(QToolButton::InstantPopup);
-        auto* setMenu = new QMenu(setMenuButton);
-        setMenu->addAction(icon("plus"), "New Color Set", this, [this] { setOp("create"); });
-        setMenu->addAction(icon("pencil"), "Rename...", this, [this] { setOp("rename"); });
-        setMenu->addAction(icon("copy"), "Duplicate", this, [this] { setOp("copy"); });
-        setMenu->addAction(icon("arrow-bar-to-up"), "Make Primary (exported first)", this, [this] { setOp("primary"); });
-        setMenu->addAction(icon("trash"), "Delete", this, [this] { setOp("delete"); });
-        setMenu->addSeparator();
-        mHalf = setMenu->addAction("Half Precision");
-        mHalf->setCheckable(true);
-        connect(mHalf, &QAction::toggled, this, [this](bool on) { setOp(on ? "half" : "float"); });
-        setMenuButton->setMenu(setMenu);
-        setRow->addWidget(setMenuButton);
-        col->addLayout(setRow);
-        connect(mSets, &QComboBox::activated, this, [this](int) { setOp("current"); });
+        // What a stroke does: lays down color, or blurs or sharpens what is there.
+        mMode = new controls::Segmented(this);
+        mMode->add("Paint", {}, "Strokes blend the primary color in", 0);
+        mMode->add("Blur", {}, "Strokes smooth the colors under the brush", 1);
+        mMode->add("Sharpen", {}, "Strokes sharpen the colors under the brush", 2);
+        connect(mMode, &controls::Segmented::picked, this, [this](int i) {
+            auto name = [](vcolor::Blend b) { return std::string(vcolor::blendName(b)); };
+            vertexPaintSettings().blend = i == 1 ? name(vcolor::Blend::Blur) : i == 2 ? name(vcolor::Blend::Sharpen) : mColorBlend;
+            changed();
+        });
+        col->addWidget(mMode);
 
         // Colors: primary, secondary, swap, pick, eyedropper.
         auto* colorRow = new QHBoxLayout;
-        mPrimary = new Swatch(body, 34);
-        mSecondary = new Swatch(body, 22);
+        mPrimary = new Swatch(this, 34);
+        mSecondary = new Swatch(this, 22);
         mPrimary->setToolTip("Primary color (click to edit)");
         colorRow->addWidget(mPrimary);
         colorRow->addWidget(mSecondary, 0, Qt::AlignBottom);
-        auto* swap = new QToolButton(body);
+        auto* swap = new QToolButton(this);
         swap->setIcon(icon("arrows-exchange"));
         swap->setToolTip("Swap primary and secondary (X)");
         colorRow->addWidget(swap);
-        auto* eyedrop = new QToolButton(body);
+        auto* eyedrop = new QToolButton(this);
         eyedrop->setIcon(icon("color-picker"));
         eyedrop->setToolTip("Pick a color from the mesh (or hold I and click)");
         colorRow->addWidget(eyedrop);
@@ -291,11 +272,10 @@ public:
 
         // Linear RGBA of the primary.
         auto* rgba = new QHBoxLayout;
+        rgba->setSpacing(4);
         for (int k = 0; k < 4; ++k)
         {
-            mValue[k] = new QDoubleSpinBox(body);
-            mValue[k]->setRange(0.0, 16.0);
-            mValue[k]->setDecimals(3);
+            mValue[k] = controls::valueField(0.0, 16.0, 3, {}, this);
             mValue[k]->setSingleStep(0.05);
             mValue[k]->setPrefix(QString("RGBA"[k]) + " ");
             mValue[k]->setToolTip("Primary color, linear (what the mesh stores and Unreal reads)");
@@ -307,70 +287,85 @@ public:
         }
         col->addLayout(rgba);
 
+        auto* form = mForm = new QFormLayout;
+        form->setContentsMargins(0, 4, 0, 0);
+        form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setHorizontalSpacing(8);
+        form->setVerticalSpacing(4);
+        col->addLayout(form);
+
         // Swatches and recent colors.
-        auto* swGroup = new QGroupBox("Swatches", body);
-        auto* swCol = new QVBoxLayout(swGroup);
-        mSwatchHost = new QWidget(swGroup);
+        mSwatchHost = new QWidget(this);
         mSwatchLayout = new FlowLayout(3);
         mSwatchHost->setLayout(mSwatchLayout);
-        swCol->addWidget(mSwatchHost);
-        auto* recentLabel = new QLabel("Recent", swGroup);
-        swCol->addWidget(recentLabel);
-        mRecentHost = new QWidget(swGroup);
+        form->addRow("Swatches", mSwatchHost);
+        mRecentHost = new QWidget(this);
         mRecentLayout = new FlowLayout(3);
         mRecentHost->setLayout(mRecentLayout);
-        swCol->addWidget(mRecentHost);
-        col->addWidget(swGroup);
+        form->addRow("Recent", mRecentHost);
 
-        // Brush.
-        auto* brush = new QGroupBox("Brush", body);
-        auto* form = new QFormLayout(brush);
-        mBlend = new QComboBox(brush);
+        mBlend = new QComboBox(this);
         for (int i = 0; i < int(vcolor::Blend::Count); ++i)
         {
+            if (vcolor::isFilter(vcolor::Blend(i)))
+                continue;
             auto name = vcolor::blendName(vcolor::Blend(i));
             QString label = QString::fromUtf8(name.data(), qsizetype(name.size()));
             label[0] = label[0].toUpper();
             mBlend->addItem(label, QString::fromUtf8(name.data(), qsizetype(name.size())));
         }
         form->addRow("Blend", mBlend);
-        mStrength = new QDoubleSpinBox(brush);
-        mStrength->setRange(0.0, 1.0);
+        mStrength = controls::valueField(0.0, 1.0, 3, {}, this);
         mStrength->setSingleStep(0.05);
-        mStrength->setDecimals(3);
-        mStrength->setToolTip("Most one stroke changes a point; going over a spot again in the same stroke doesn't build up (M + drag)");
+        mStrength->setToolTip("Most one stroke changes a point. Going over a spot again in the same stroke doesn't build up (M + drag)");
         form->addRow("Strength", mStrength);
-        mRadius = new QSpinBox(brush);
+        mRadius = new QSpinBox(this);
         mRadius->setRange(2, 2000);
         mRadius->setSuffix(" px");
+        mRadius->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        mRadius->setButtonSymbols(QAbstractSpinBox::NoButtons);
         mRadius->setToolTip("Brush radius on screen (B + drag, [ and ])");
         form->addRow("Radius", mRadius);
-        mSpacing = new QDoubleSpinBox(brush);
-        mSpacing->setRange(0.02, 2.0);
+        mSpacing = controls::valueField(0.02, 2.0, 2, {}, this);
         mSpacing->setSingleStep(0.05);
         mSpacing->setToolTip("Distance between dabs along a stroke, as a fraction of the radius");
         form->addRow("Spacing", mSpacing);
-        mFalloff = new QComboBox(brush);
+        mFalloff = new QComboBox(this);
         mFalloff->setToolTip("Falloff curve, shared with soft selection's presets");
         form->addRow("Falloff", mFalloff);
         auto* chRow = new QHBoxLayout;
+        chRow->setSpacing(2);
         for (int k = 0; k < 4; ++k)
         {
-            mChannel[k] = new QToolButton(brush);
+            mChannel[k] = new QToolButton(this);
             mChannel[k]->setText(QString("RGBA"[k]));
             mChannel[k]->setCheckable(true);
-            mChannel[k]->setToolTip("Paint this channel; the others are left alone");
+            mChannel[k]->setToolTip("Paint this channel and leave the others alone");
             chRow->addWidget(mChannel[k]);
             connect(mChannel[k], &QToolButton::toggled, this, [this] { channelsChanged(); });
         }
         chRow->addStretch(1);
         form->addRow("Channels", chRow);
-        col->addWidget(brush);
 
-        auto* opts = new QGroupBox("Options", body);
-        auto* optCol = new QVBoxLayout(opts);
+        // Fills with the primary color, blend and strength, the quick way while painting.
+        std::vector<QWidget*> fills;
+        for (auto [label, iconName, which, tip] : {std::tuple{"Fill All", "bucket", "all", "Blend the primary color over the whole mesh"},
+                                                   {"Fill Selection", "bucket-droplet", "selection", "Blend the primary color over the selected components"},
+                                                   {"Fill Shells", "box", "element", "Blend the primary color over whole shells of the selection"}})
+        {
+            QToolButton* b = controls::plainRow(label, iconName, tip, this);
+            const std::string w = which;
+            connect(b, &QToolButton::clicked, this, [this, w] { fill(w.c_str()); });
+            fills.push_back(b);
+        }
+        col->addWidget(controls::grid(fills, 2, this));
+
+        auto* optCol = new QVBoxLayout;
+        optCol->setSpacing(2);
+        optCol->setContentsMargins(0, 4, 0, 0);
         auto check = [&](const char* label, const char* tip, std::function<bool&()> ref) {
-            auto* cb = new QCheckBox(label, opts);
+            auto* cb = new QCheckBox(label, this);
             cb->setToolTip(tip);
             optCol->addWidget(cb);
             connect(cb, &QCheckBox::toggled, this, [this, ref](bool on) {
@@ -381,132 +376,11 @@ public:
         };
         check("Front faces only", "Leave points facing away from the view", []() -> bool& { return vertexPaintSettings().frontFacesOnly; });
         check("Paint through", "Reach points hidden behind other parts of the mesh", []() -> bool& { return vertexPaintSettings().paintThrough; });
-        check("Mirror (mesh symmetry)", "Mirror strokes across the mesh's symmetry plane when it is on",
-              []() -> bool& { return vertexPaintSettings().stroke.mirror; });
+        check("Mirror", "Mirror strokes across the mesh's symmetry plane when it is on", []() -> bool& { return vertexPaintSettings().stroke.mirror; });
         check("Selected components only", "With components selected, only they change", []() -> bool& { return vertexPaintSettings().selectionOnly; });
-        col->addWidget(opts);
-        mStrokeOptions = new brush::ui::StrokeOptions(body, []() -> brush::BrushSettings& { return vertexPaintSettings().stroke; }, [this] { changed(); });
+        col->addLayout(optCol);
+        mStrokeOptions = new brush::ui::StrokeOptions(this, []() -> brush::BrushSettings& { return vertexPaintSettings().stroke; }, [this] { changed(); });
         col->addWidget(mStrokeOptions);
-
-        // Display.
-        auto* disp = new QGroupBox("Display", body);
-        auto* dispRow = new QHBoxLayout(disp);
-        mDisplay = new QComboBox(disp);
-        mDisplay->addItem("Shaded", "shaded");
-        mDisplay->addItem("Unlit", "unlit");
-        mDisplay->addItem("Hidden", "off");
-        mChannelView = new QComboBox(disp);
-        for (const char* c : {"rgb", "r", "g", "b", "a"})
-            mChannelView->addItem(std::string(c) == "rgb" ? "RGB" : QString(c).toUpper() + " only", c);
-        mChannelView->setToolTip("Show one channel as grayscale, the way an Unreal material reads a mask");
-        dispRow->addWidget(mDisplay);
-        dispRow->addWidget(mChannelView);
-        col->addWidget(disp);
-        connect(mDisplay, &QComboBox::activated, this, [this](int) {
-            actions::run(json("viewport.vertexColors." + mDisplay->currentData().toString().toStdString()));
-        });
-        connect(mChannelView, &QComboBox::activated, this, [this](int) {
-            actions::run(json("viewport.colorChannel." + mChannelView->currentData().toString().toStdString()));
-        });
-
-        // Fill and adjust.
-        auto* fills = new QGroupBox("Fill and Adjust", body);
-        auto* fillGrid = new QVBoxLayout(fills);
-        auto buttonRow = [&](std::initializer_list<std::tuple<const char*, const char*, const char*, std::function<void()>>> items) {
-            auto* row = new QHBoxLayout;
-            for (const auto& [label, iconName, tip, fn] : items)
-            {
-                auto* b = new QPushButton(icon(iconName), label, fills);
-                b->setToolTip(tip);
-                connect(b, &QPushButton::clicked, this, fn);
-                row->addWidget(b);
-            }
-            fillGrid->addLayout(row);
-        };
-        buttonRow({{"Flood", "bucket", "Blend the primary color over the whole mesh", [this] { fill("all"); }},
-                   {"Selection", "bucket-droplet", "Blend the primary color over the selected components", [this] { fill("selection"); }},
-                   {"Element", "box", "Blend the primary color over whole shells of the selection", [this] { fill("element"); }}});
-        auto* gradRow = new QHBoxLayout;
-        mGradType = new QComboBox(fills);
-        mGradType->addItem("Linear", "linear");
-        mGradType->addItem("Radial", "radial");
-        mGradAxis = new QComboBox(fills);
-        for (const char* a : {"y", "x", "z"})
-            mGradAxis->addItem(QString(a).toUpper(), a);
-        auto* grad = new QPushButton(icon("gradienter"), "Gradient", fills);
-        grad->setToolTip("Secondary to primary across the selection (or mesh) along the axis. Or hold G and drag in the viewport.");
-        gradRow->addWidget(mGradType);
-        gradRow->addWidget(mGradAxis);
-        gradRow->addWidget(grad, 1);
-        fillGrid->addLayout(gradRow);
-        connect(grad, &QPushButton::clicked, this, [this] {
-            json call = targetCall("vertexColorGradient");
-            call["type"] = mGradType->currentData().toString().toStdString();
-            call["axis"] = mGradAxis->currentData().toString().toStdString();
-            call["colorA"] = colorJson(vertexPaintSettings().secondary);
-            call["colorB"] = colorJson(vertexPaintSettings().color);
-            runUi("vertexColorGradient", call);
-        });
-        buttonRow({{"Invert", "contrast", "Invert the painted channels", [this] { runUi("vertexColorAdjust", targetCall("vertexColorAdjust")); }},
-                   {"Blur", "blur", "Smooth the painted channels across edges", [this] {
-                        json c = targetCall("vertexColorBlur");
-                        c["iterations"] = 2;
-                        runUi("vertexColorBlur", c);
-                    }},
-                   {"Sharpen", "focus-2", "Sharpen the painted channels", [this] {
-                        json c = targetCall("vertexColorBlur");
-                        c["strength"] = -0.5;
-                        runUi("vertexColorBlur", c);
-                    }}});
-        auto* levelsRow = new QHBoxLayout;
-        for (int k = 0; k < 3; ++k)
-        {
-            mLevels[k] = new QDoubleSpinBox(fills);
-            mLevels[k]->setRange(k == 2 ? 0.05 : 0.0, k == 2 ? 10.0 : 1.0);
-            mLevels[k]->setSingleStep(0.05);
-            mLevels[k]->setValue(k == 1 ? 1.0 : k == 2 ? 1.0 : 0.0);
-            mLevels[k]->setPrefix(k == 0 ? "in " : k == 1 ? "to " : "gamma ");
-            levelsRow->addWidget(mLevels[k]);
-        }
-        auto* lv = new QPushButton("Levels", fills);
-        lv->setToolTip("Remap the painted channels: input black and white points, then gamma");
-        levelsRow->addWidget(lv);
-        fillGrid->addLayout(levelsRow);
-        connect(lv, &QPushButton::clicked, this, [this] {
-            json c = targetCall("vertexColorAdjust");
-            c["operation"] = "levels";
-            c["inBlack"] = mLevels[0]->value();
-            c["inWhite"] = mLevels[1]->value();
-            c["gamma"] = mLevels[2]->value();
-            runUi("vertexColorAdjust", c);
-        });
-        col->addWidget(fills);
-
-        // Bakes.
-        auto* bakes = new QGroupBox("Bake to Channels", body);
-        auto* bakeRow = new QHBoxLayout(bakes);
-        mBakeType = new QComboBox(bakes);
-        mBakeType->addItem("Ambient Occlusion", "ao");
-        mBakeType->addItem("Cavity", "cavity");
-        mBakeType->addItem("Curvature", "curvature");
-        mBakeType->addItem("Height Gradient", "height");
-        mBakeType->setToolTip("Written into the checked channels; AO comes from the mesh itself");
-        mBakeRays = new QSpinBox(bakes);
-        mBakeRays->setRange(4, 1024);
-        mBakeRays->setValue(64);
-        mBakeRays->setSuffix(" rays");
-        auto* bake = new QPushButton(icon("sparkles"), "Bake", bakes);
-        bakeRow->addWidget(mBakeType, 1);
-        bakeRow->addWidget(mBakeRays);
-        bakeRow->addWidget(bake);
-        connect(bake, &QPushButton::clicked, this, [this] {
-            json c = targetCall("vertexColorBake");
-            c["type"] = mBakeType->currentData().toString().toStdString();
-            c["rays"] = mBakeRays->value();
-            runUi("vertexColorBake", c);
-        });
-        col->addWidget(bakes);
-        col->addStretch(1);
 
         connect(mBlend, &QComboBox::activated, this, [this](int) {
             vertexPaintSettings().blend = mBlend->currentData().toString().toStdString();
@@ -529,10 +403,6 @@ public:
             changed();
         });
 
-        // Wide enough for the body, so only the vertical scroll bar ever shows.
-        resize(std::max(330, body->minimumSizeHint().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 4), 760);
-        if (parent)
-            move(parent->mapToGlobal(QPoint(60, 90)));
         syncFromSettings();
     }
 
@@ -548,7 +418,14 @@ public:
         }
         {
             QSignalBlocker b1(mBlend), b2(mStrength), b3(mRadius), b4(mSpacing), b5(mFalloff);
-            mBlend->setCurrentIndex(std::max(0, mBlend->findData(QString::fromStdString(s.blend))));
+            const auto blend = vcolor::blendFromName(s.blend);
+            const bool filter = blend && vcolor::isFilter(*blend);
+            if (!filter)
+                mColorBlend = s.blend;
+            QSignalBlocker b6(mMode);
+            mMode->setCurrent(!filter ? 0 : *blend == vcolor::Blend::Blur ? 1 : 2);
+            mBlend->setCurrentIndex(std::max(0, mBlend->findData(QString::fromStdString(mColorBlend))));
+            mBlend->setEnabled(!filter);
             mStrength->setValue(s.stroke.strength);
             mRadius->setValue(int(std::lround(s.stroke.radius)));
             mSpacing->setValue(s.stroke.spacing);
@@ -572,42 +449,7 @@ public:
         }
         if (mStrokeOptions)
             mStrokeOptions->sync();
-        {
-            QSignalBlocker b1(mDisplay), b2(mChannelView);
-            std::string mode = PrefStore::get().value<std::string>("general", viewportDisplay::kVertexColors, "off");
-            mDisplay->setCurrentIndex(std::max(0, mDisplay->findData(QString::fromStdString(mode))));
-            std::string channel = PrefStore::get().value<std::string>("general", viewportDisplay::kColorChannel, "rgb");
-            mChannelView->setCurrentIndex(std::max(0, mChannelView->findData(QString::fromStdString(channel))));
-        }
         rebuildSwatches();
-    }
-
-    void syncTarget()
-    {
-        NodeId id = target ? target() : kNoNode;
-        scene::Graph& g = scene::Graph::current();
-        scene::Node* n = g.node(id);
-        QSignalBlocker block(mSets);
-        mSets->clear();
-        if (!n)
-        {
-            mTarget->setText("Select a mesh");
-            return;
-        }
-        mTarget->setText(QString::fromStdString(n->name()));
-        mTarget->setToolTip(QString::fromStdString(n->fullPath()));
-        MeshPtr m = scene::modifiers::cage(g, id);
-        if (!m)
-            return;
-        auto sets = geo::colors::sets(*m);
-        for (const std::string& s : sets)
-            mSets->addItem(QString::fromStdString(s));
-        if (sets.empty())
-            mSets->addItem("(none: painting adds colorSet)");
-        std::string cur = geo::colors::current(*m);
-        mSets->setCurrentText(QString::fromStdString(cur));
-        QSignalBlocker b(mHalf);
-        mHalf->setChecked(!cur.empty() && geo::colors::isHalf(*m, cur));
     }
 
 protected:
@@ -659,37 +501,6 @@ private:
         runUi("vertexColorFill", c);
         pushRecent(vertexPaintSettings().color);
         changed();
-    }
-
-    void setOp(const std::string& op)
-    {
-        std::string mesh = meshName();
-        if (mesh.empty())
-            return;
-        std::string cur = mSets->currentText().toStdString();
-        json c = {{"args", {mesh}}};
-        if (op == "create")
-            c["create"] = true;
-        else if (op == "current")
-            c.update({{"colorSet", cur}, {"current", true}});
-        else if (op == "delete")
-            c.update({{"colorSet", cur}, {"delete", true}});
-        else if (op == "copy")
-            c.update({{"colorSet", cur}, {"copy", true}});
-        else if (op == "primary")
-            c.update({{"colorSet", cur}, {"moveTo", 0}});
-        else if (op == "half" || op == "float")
-            c.update({{"colorSet", cur}, {"precision", op}});
-        else if (op == "rename")
-        {
-            bool ok = false;
-            QString to = QInputDialog::getText(this, "Rename Color Set", "Name", QLineEdit::Normal, QString::fromStdString(cur), &ok);
-            if (!ok || to.isEmpty())
-                return;
-            c.update({{"colorSet", cur}, {"rename", true}, {"newColorSet", to.toStdString()}});
-        }
-        runUi("polyColorSet", c);
-        syncTarget();
     }
 
     void editColor(bool primary)
@@ -762,19 +573,21 @@ private:
             });
             mRecentLayout->addWidget(sw);
         }
+        mForm->setRowVisible(mRecentHost, !s.recent.empty());
     }
 
-    QLabel* mTarget = nullptr;
-    QComboBox* mSets = nullptr;
-    QAction* mHalf = nullptr;
     Swatch* mPrimary = nullptr;
     Swatch* mSecondary = nullptr;
     QDoubleSpinBox* mValue[4]{};
     QWidget* mSwatchHost = nullptr;
     QLayout* mSwatchLayout = nullptr;
     QWidget* mRecentHost = nullptr;
+    QFormLayout* mForm = nullptr;
     QLayout* mRecentLayout = nullptr;
     QComboBox* mBlend = nullptr;
+    controls::Segmented* mMode = nullptr;
+    /** The color blend Paint mode returns to after Blur or Sharpen. */
+    std::string mColorBlend = "replace";
     QDoubleSpinBox* mStrength = nullptr;
     QSpinBox* mRadius = nullptr;
     QDoubleSpinBox* mSpacing = nullptr;
@@ -782,13 +595,6 @@ private:
     QToolButton* mChannel[4]{};
     std::vector<std::pair<QCheckBox*, std::function<bool&()>>> mChecks;
     brush::ui::StrokeOptions* mStrokeOptions = nullptr;
-    QComboBox* mDisplay = nullptr;
-    QComboBox* mChannelView = nullptr;
-    QComboBox* mGradType = nullptr;
-    QComboBox* mGradAxis = nullptr;
-    QDoubleSpinBox* mLevels[3]{};
-    QComboBox* mBakeType = nullptr;
-    QSpinBox* mBakeRays = nullptr;
 };
 
 class VertexPaintTool final : public ViewportTool, public brush::DabSink
@@ -801,7 +607,7 @@ public:
         gTool = this;
         mAlive = std::make_shared<bool>(true);
         mControls.activate({Qt::Key_I, Qt::Key_G, Qt::Key_X}, [this](int k, Qt::KeyboardModifiers, bool down) { return key(k, down); });
-        mPanel = new VertexPaintPanel(mainWindow());
+        mPanel = new VertexPaintPanel(nullptr);
         mPanel->target = [this] { return mMesh; };
         mPanel->onChanged = [] { viewportTools::requestRedraw(); };
         mPanel->onEyedropper = [this] { mEyedropArmed = true; };
@@ -811,7 +617,13 @@ public:
                     viewportTools::set(nullptr);
             });
         };
-        mPanel->show();
+        if (!hostVertexPaintSettings(mPanel))
+        {
+            log::warn("Vertex Colors toolkit unavailable: paint settings open in their own window");
+            mPanel->setParent(mainWindow(), Qt::Tool);
+            mPanel->resize(330, 640);
+            mPanel->show();
+        }
         std::weak_ptr<bool> alive = mAlive;
         mListener = scene::Graph::current().addListener([this, alive](scene::Change, NodeId) {
             if (mStroking || mRefreshQueued)
@@ -925,16 +737,16 @@ public:
             Hit hit;
             if (surfaceHit(e->position(), view, hit))
                 mGradientTo = hit.world;
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
         if (mStroking)
         {
             mStroke.move(mControls.input(e));
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
             return true;
         }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
         return false;
     }
 
@@ -1093,8 +905,6 @@ private:
             mLive.reset();
             mMesh = id;
         }
-        if (mPanel)
-            mPanel->syncTarget();
         viewportTools::requestRedraw();
         if (id == kNoNode)
             return;
@@ -1208,7 +1018,7 @@ private:
                     vert.color = colors[c];
                     dv.write(v, vert);
                 }
-        viewportTools::requestRedraw();
+        viewportTools::requestFrame();
     }
 
     /** Draws the live copy in place of the mesh's own render copy, its colors shown even when the display pref hides them. */
@@ -1310,7 +1120,7 @@ private:
             mKnown = vcolor::preview(mMesh, mPaint->set(), mPaint->colors());
             if (mKnown)
                 mPaint->rebase(mKnown);
-            viewportTools::requestRedraw();
+            viewportTools::requestFrame();
         }
     }
 
@@ -1411,9 +1221,16 @@ void registerVertexPaintUi()
     actions::add({.id = "vcolor.paint",
                   .label = "Paint Vertex Colors",
                   .category = "Vertex Colors",
-                  .run = [] { startVertexPaint(); },
-                  .doc = "Paint the selected mesh's current color set: blend modes, channel masks, symmetry, pressure, fills and bakes.",
-                  .python = "lila.ui.run_action(\"vcolor.paint\")"});
+                  .run = [] {
+                      if (gTool)
+                          viewportTools::set(nullptr);
+                      else
+                          startVertexPaint();
+                  },
+                  .doc = "Paint the selected mesh's current color set: blend modes, channel masks, symmetry and pressure. Its brush settings show in "
+                         "the Vertex Colors toolkit.",
+                  .python = "lila.ui.run_action(\"vcolor.paint\")",
+                  .checked = [] { return gTool != nullptr; }});
     auto commandAction = [](const char* id, const char* label, const char* command, json call, const char* doc) {
         actions::add({.id = id, .label = label, .category = "Vertex Colors", .doc = doc, .command = command, .call = std::move(call)});
     };
@@ -1423,8 +1240,13 @@ void registerVertexPaintUi()
                   "Blends a color over the selected meshes, or their selected components.");
     commandAction("vcolor.invert", "Invert Vertex Colors", "vertexColorAdjust", {{"operation", "invert"}},
                   "Inverts the chosen channels of the current color set.");
-    commandAction("vcolor.levels", "Vertex Color Levels", "vertexColorAdjust", {{"operation", "levels"}},
-                  "Remaps the chosen channels: input black and white points, gamma, output range.");
+    actions::add({.id = "vcolor.levels",
+                  .label = "Levels and Curves",
+                  .category = "Vertex Colors",
+                  .run = [] { openVertexColorAdjust(); },
+                  .doc = "Levels with a histogram and a tone curve per channel on the selected meshes' vertex colors, previewed live.",
+                  .python = "vertexColorGrade(rgb={\"levels\": [0.1, 0.9, 1.2, 0, 1]})",
+                  .keywords = {"levels", "curves", "vertex color levels", "contrast", "gamma", "histogram"}});
     commandAction("vcolor.blur", "Blur Vertex Colors", "vertexColorBlur", json::object(), "Smooths vertex colors across edges.");
     commandAction("vcolor.gradient", "Vertex Color Gradient", "vertexColorGradient", json::object(),
                   "Fills a linear or radial gradient across the mesh or its selected components.");
@@ -1436,6 +1258,13 @@ void registerVertexPaintUi()
                   "Bakes curvature (0.5 flat, convex brighter) into vertex color channels.");
     commandAction("vcolor.bakeHeight", "Bake Height Gradient", "vertexColorBake", {{"type", "height"}},
                   "Bakes a bottom-to-top gradient into vertex color channels.");
+    actions::add({.id = "vcolor.bakeMaterial",
+                  .label = "Bake Material",
+                  .category = "Vertex Colors",
+                  .doc = "Bakes the material's base color, roughness, metallic, emissive or opacity into vertex color channels.",
+                  .command = "vertexColorFromMaterial",
+                  .call = json::object(),
+                  .keywords = {"material to vertex color", "texture to vertex color", "transfer", "albedo", "bake colors"}});
     commandAction("vcolor.masks", "Bake Masks", "vertexColorMasks", json::object(),
                   "Writes a 0/1 mask per object or material into vertex color channels, packed into mask sets.");
 }

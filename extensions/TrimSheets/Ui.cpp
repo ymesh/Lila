@@ -295,7 +295,7 @@ QWidget* sectionWidget(QWidget* parent)
         presetBox->setItemData(presetBox->count() - 1, QString::fromStdString(p.doc), Qt::ToolTipRole);
     }
     auto* make = new QPushButton("New", w);
-    make->setToolTip("New sheet from the preset, generated and baked; an existing one of that name is reused");
+    make->setToolTip("Generate and bake a new sheet from the preset. An existing one of that name is reused");
     QObject::connect(make, &QPushButton::clicked, w, [presetBox] { run("trimSheetCreate", {{"preset", presetBox->currentData().toString().toStdString()}}); });
     row->addWidget(presetBox, 1);
     row->addWidget(make);
@@ -335,7 +335,7 @@ void registerUi(ext::Context& ctx)
     };
     const Def defs[] = {
         {"trims.create", "New Trim Sheet", "trimSheetCreate", json{{"preset", "industrialMetal"}},
-         "A new trim sheet from a preset: generated, baked and given its material in one step.", "trimSheetCreate(preset='industrialMetal')"},
+         "Generate a new trim sheet from a preset, bake it and give it its material in one step.", "trimSheetCreate(preset='industrialMetal')"},
         {"trims.bake", "Bake Trim Sheet", "trimSheetBake", json::object(),
          "Rebake the current sheet's maps (normal, AO, curvature, height, cavity) after changing its layout or detail.", "trimSheetBake()"},
         {"trims.generate", "Show Sheet High/Low", "trimSheetGenerate", json::object(),
@@ -402,7 +402,7 @@ void registerUi(ext::Context& ctx)
                                log::write(LogLevel::Info, "Painting the trim sheet itself: every mesh using it shows the strokes.");
                                actions::run(json("tex.paint"));
                            },
-                       .doc = "Paint the current trim sheet by hand on a flat preview plane; strokes show on every mesh using the sheet.",
+                       .doc = "Paint the current trim sheet by hand on a flat preview plane. Strokes show on every mesh using the sheet.",
                        .python = "trimSheetPaint()"});
     actions::add(ctx, {.id = "trims.detail",
                        .label = "Bake Selection as Sheet Detail",
@@ -412,7 +412,7 @@ void registerUi(ext::Context& ctx)
                                const std::vector<std::string> detail = selectedDetail();
                                if (detail.empty())
                                {
-                                   log::write(LogLevel::Warning, "Select the meshes you modelled on the sheet's high poly (Show Sheet High/Low); meshes "
+                                   log::write(LogLevel::Warning, "Select the meshes you modelled on the sheet's high poly (Show Sheet High/Low). Meshes "
                                                                  "mapped onto the sheet don't count.");
                                    return;
                                }
@@ -469,7 +469,7 @@ void registerUi(ext::Context& ctx)
                        .label = "Next Best Trim",
                        .category = "Trim Sheets",
                        .run = [] { run("trimAuto", {{"cycle", ++gCycle}}); },
-                       .doc = "Move the selection to its next-best fitting trims; press again for the ones after.",
+                       .doc = "Move the selection to its next-best fitting trims. Press again for the ones after.",
                        .python = "trimAuto(cycle=1)"});
 
     registerEditor(ctx);

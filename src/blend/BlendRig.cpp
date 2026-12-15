@@ -227,7 +227,7 @@ void Importer::buildSkins()
         auto armIt = objects.find(job.armature.data());
         if (armIt == objects.end())
         {
-            r.warnings.push_back(std::format("'{}': its armature '{}' is not in the scene; imported unskinned", job.object.idName(), job.armature.idName()));
+            r.warnings.push_back(std::format("'{}': its armature '{}' is not in the scene, so it was imported unskinned", job.object.idName(), job.armature.idName()));
             continue;
         }
         const ObjectNode& arm = armIt->second;
@@ -251,7 +251,7 @@ void Importer::buildSkins()
         const blend::Struct* mdv = file.type("MDeformVert");
         if (!dvBlock || !mdv || dvBlock->size < nV * mdv->size)
         {
-            r.warnings.push_back(std::format("'{}': deforms with '{}' but has no vertex weights; imported unskinned", job.object.idName(), job.armature.idName()));
+            r.warnings.push_back(std::format("'{}': deforms with '{}' but has no vertex weights, so it was imported unskinned", job.object.idName(), job.armature.idName()));
             continue;
         }
         std::vector<View> groups = me.list("vertex_group_names", "bDeformGroup");
@@ -378,7 +378,7 @@ void Importer::buildMorphs()
             if (!kb.str("vgroup").empty())
                 warnOnce("keyGroup:" + name, std::format("shape key '{}': its vertex group mask is not applied", name));
             if (rel >= 0 && relative.data() != basis.data())
-                warnOnce("keyRelative:" + name, std::format("shape key '{}' is relative to '{}', not the basis; its deltas are taken against that key", name, relative.str("name")));
+                warnOnce("keyRelative:" + name, std::format("shape key '{}' is relative to '{}', not the basis, so its deltas are taken against that key", name, relative.str("name")));
         }
     }
 }

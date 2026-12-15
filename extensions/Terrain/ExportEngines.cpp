@@ -364,8 +364,8 @@ json exportFilesTiled(const Heightfield& h, const fs::path& folder, const std::s
                 {"size", json::array({e.x, e.y})},
                 {"heightRange", json::array({r.x, r.y})},
                 {"layout",
-                 "tiles are named _x<column>_y<row> from the -X, -Z corner; rows run along +X and advance along +Z; PNG and R16 map 0..1 to "
-                 "heightRange (shared by every tile), EXR holds cm; samples is [x0, z0, nx, nz] in the whole grid"}};
+                 "tiles are named _x<column>_y<row> from the -X, -Z corner. Rows run along +X and advance along +Z. PNG and R16 map 0..1 to "
+                 "heightRange (shared by every tile), EXR is in cm. samples is [x0, z0, nx, nz] in the whole grid"}};
     std::ofstream(folder / (name + ".json")) << out.dump(2);
     out["files"] = {{"settings", (folder / (name + ".json")).generic_string()}, {"folder", folder.generic_string()}};
     return out;
@@ -414,7 +414,7 @@ json exportUnity(const Heightfield& h, const glm::dmat4& world, const fs::path& 
         throw std::runtime_error("resolution must be 2^n + 1 from 33 to 4097 (33, 65, 129, 257, 513, 1025, 2049, 4097)");
     const EngineSampler s(h, world, unityAxes());
     if (!s.upright)
-        throw std::runtime_error("the terrain is tilted; a Unity terrain can only face up");
+        throw std::runtime_error("the terrain is tilted, and a Unity terrain can only face up");
     json warnings = json::array();
     if (!s.aligned)
         warn(warnings, "terrainExport", "Unity terrains can't rotate: the tiles cover the rotated terrain's bounding box, its edges carried out to fill it");
@@ -501,7 +501,7 @@ json exportUnity(const Heightfield& h, const glm::dmat4& world, const fs::path& 
                 {"byteOrder", "little"},
                 {"layout",
                  "heightmaps are heightmapResolution square, 16-bit little-endian, rows along Unity +Z from each tile's position, columns along "
-                 "+X, 0..65535 over tileSize.y; neighbouring tiles repeat their shared edge; splatmaps are alphamapResolution square, 8-bit, "
+                 "+X, 0..65535 over tileSize.y. Neighbouring tiles repeat their shared edge. Splatmaps are alphamapResolution square, 8-bit, "
                  "[row][column][layer] in the layers' order"},
                 {"warnings", warnings}};
     const fs::path settings = folder / (name + ".json");
@@ -539,7 +539,7 @@ json exportGodot(const Heightfield& h, const glm::dmat4& world, const fs::path& 
     // Terrain3D's vertices sit at whole multiples of the vertex spacing, its regions on a 32 x 32 map around the origin.
     const double spacing = s.worldCell;
     if (spacing < 25.0 || spacing > 10000.0)
-        throw std::runtime_error("Terrain3D's vertex spacing runs from 0.25 to 100 m; this terrain's cell is " + std::to_string(spacing / 100.0) + " m");
+        throw std::runtime_error("Terrain3D's vertex spacing runs from 0.25 to 100 m. This terrain's cell is " + std::to_string(spacing / 100.0) + " m");
     const int k0x = int(std::ceil(s.min().x / spacing - 1e-6)), k1x = int(std::floor(s.max().x / spacing + 1e-6));
     const int k0z = int(std::ceil(s.min().y / spacing - 1e-6)), k1z = int(std::floor(s.max().y / spacing + 1e-6));
     auto regionOf = [](int k, int size) { return k >= 0 ? k / size : -((-k + size - 1) / size); };
@@ -563,7 +563,7 @@ json exportGodot(const Heightfield& h, const glm::dmat4& world, const fs::path& 
     for (const auto& [mask, layer] : chosen)
         layers.push_back({{"name", layer}, {"mask", mask}});
     if (layers.size() > 32)
-        throw std::runtime_error("Terrain3D takes 32 texture layers; pick masks with layers=");
+        throw std::runtime_error("Terrain3D takes 32 texture layers. Pick masks with layers=");
 
     fs::create_directories(folder);
     std::vector<std::pair<int, int>> regions;
@@ -631,9 +631,9 @@ json exportGodot(const Heightfield& h, const glm::dmat4& world, const fs::path& 
                 {"layers", layers},
                 {"resampled", !onLattice},
                 {"layout",
-                 "one EXR per Terrain3D region, regionSize square, heights in metres in red; pixel (x, y) is the vertex at (position.x + x * "
-                 "vertexSpacing, position.z + y * vertexSpacing); splat PNGs carry the layers' weights four per image (RGBA) in the layers' "
-                 "order; outside footprint is a hole"},
+                 "one EXR per Terrain3D region, regionSize square, heights in metres in red. Pixel (x, y) is the vertex at (position.x + x * "
+                 "vertexSpacing, position.z + y * vertexSpacing). Splat PNGs have the layers' weights four per image (RGBA) in the layers' "
+                 "order. Outside footprint is a hole"},
                 {"warnings", warnings}};
     const fs::path settings = folder / (name + ".json");
     std::ofstream(settings) << out.dump(2);
@@ -873,7 +873,7 @@ json exportUnrealMeshTerrain(const Heightfield& h, const glm::dmat4& world, cons
     // Channels: per mesh vertex (k along Unreal X, l along Unreal Y), the same vertices the heights land on.
     json channels = json::array(), leftOut = json::array();
     if (h.findMask("holes"))
-        leftOut.push_back({{"mask", "holes"}, {"why", "Mesh Terrain has no holes; cut them with a volume split or a Mesh Partition modifier"}});
+        leftOut.push_back({{"mask", "holes"}, {"why", "Mesh Terrain has no holes. Cut them with a volume split or a Mesh Partition modifier"}});
     for (const auto& [mask, channel] : chosenLayers(h, o.layers))
     {
         if (mask == "holes")
@@ -910,8 +910,8 @@ json exportUnrealMeshTerrain(const Heightfield& h, const glm::dmat4& world, cons
                 {"channels", channels},
                 {"leftOut", leftOut},
                 {"layout",
-                 "16-bit greyscale PNG, pngSize = 2 x meshResolution; FHeightmapImporter builds a mesh centred on the origin from Z 0 to "
-                 "meshSize.z, X along Lila +Z and Y along Lila -X; location is that centre's place (the terrain's middle at its lowest "
+                 "16-bit greyscale PNG, pngSize = 2 x meshResolution. FHeightmapImporter builds a mesh centred on the origin from Z 0 to "
+                 "meshSize.z, X along Lila +Z and Y along Lila -X. location is that centre's place (the terrain's middle at its lowest "
                  "height) and rotation its turn, in Unreal axes"}};
     out["files"] = {{"heightmap", png.generic_string()}, {"settings", (folder / (name + "_meshterrain.json")).generic_string()}};
     std::ofstream(folder / (name + "_meshterrain.json")) << out.dump(2);
@@ -1211,7 +1211,7 @@ json exportMeshTarget(const Args& a, const Heightfield& local, const glm::dmat4&
     out["perTile"] = perTile;
     out["tileList"] = described;
     out["files"] = files;
-    out["layout"] = "tiles are named _x<column>_y<row> from the terrain's -X, -Z corner and share their edge vertices at every LOD; points are in "
+    out["layout"] = "tiles are named _x<column>_y<row> from the terrain's -X, -Z corner and share their edge vertices at every LOD. Points are in "
                     "world space (each file's units as its exporter writes them)";
     return out;
 }
@@ -1246,23 +1246,23 @@ std::vector<FlagDef> engineExportFlags(std::vector<FlagDef> flags)
                     f.choices.push_back(t);
         }
         else if (f.name == "layers")
-            f.doc = "unreal, unity, godot, files splats: masks to send as paint layers, a list, or {mask: layer name}; default every mask.";
+            f.doc = "unreal, unity, godot, files splats: masks to send as paint layers, a list or {mask: layer name}. Default every mask.";
     const std::vector<FlagDef> more = {
-        {"tileSize", "ts", EA::Int, int64_t(0), "files: samples per tile side, 0 writes one set; mesh: samples per tile (257).", {}, {}, 0.0, 65536.0},
-        {"sharedEdges", "se", EA::Bool, false, "files: neighbouring tiles repeat their common edge; off, they abut as Unreal's tiled import reads them."},
+        {"tileSize", "ts", EA::Int, int64_t(0), "files: samples per tile side, 0 writes one set. mesh: samples per tile (257).", {}, {}, 0.0, 65536.0},
+        {"sharedEdges", "se", EA::Bool, false, "files: neighbouring tiles repeat their common edge. When off, they abut as Unreal's tiled import reads them."},
         {"splats", "sp", EA::Bool, false, "files: also write the masks packed four to an RGBA PNG (<name>_splat<k>.png)."},
         {"resolution", "res", EA::Int, int64_t(0), "unity: heightmap resolution per tile, 2^n + 1 from 33 to 4097; 0 keeps the terrain's detail.", {}, {}, 0.0, 4097.0},
-        {"maxResolution", "mres", EA::Int, int64_t(4097), "unity: largest tile resolution picked when resolution is 0; bigger terrains become more tiles.", {}, {}, 33.0, 4097.0},
+        {"maxResolution", "mres", EA::Int, int64_t(4097), "unity: largest tile resolution picked when resolution is 0. Bigger terrains become more tiles.", {}, {}, 33.0, 4097.0},
         {"baseLayer", "bl", EA::Bool, true, "unity, godot: a Base layer first takes the weight the masks leave below 1."},
         {"regionSize", "rgs", EA::Int, int64_t(0), "godot: Terrain3D region size, 64 to 2048; 0 picks from 256 up to fit its region map.", {}, {}, 0.0, 2048.0},
         {"mode", "md", EA::String, "terrain3d", "godot: terrain3d (regions for the Terrain3D addon) or mesh (glTF tiles).", {"terrain3d", "mesh"}},
-        {"format", "fmt", EA::String, nullptr, "mesh: fbx, gltf, glb, usd, usda, usdc or usdz, comma separated for several; default fbx (glb for godot)."},
+        {"format", "fmt", EA::String, nullptr, "mesh: fbx, gltf, glb, usd, usda, usdc or usdz, comma separated for several. Default fbx (glb for godot)."},
         {"lods", "lod", EA::Int, int64_t(3), "mesh: levels per tile, LOD0 at full resolution.", {}, {}, 1.0, 8.0},
         {"lodRatio", "lr", EA::Float, 0.25, "mesh: triangles each level keeps of the one before.", {}, {}, 0.001, 1.0},
         {"skirt", "sk", EA::Float, 0.0, "mesh: depth of a skirt hung from every tile edge, cm; 0 for none.", {}, {}, 0.0},
         {"collision", "col", EA::Bool, true, "mesh: write a reduced collision mesh per tile."},
         {"collisionRatio", "cr", EA::Float, 0.1, "mesh: triangles the collision mesh keeps of LOD0.", {}, {}, 0.001, 1.0},
-        {"perTile", "pt", EA::Bool, true, "mesh: one file per tile; off writes every tile into one file."},
+        {"perTile", "pt", EA::Bool, true, "mesh: one file per tile. Off writes every tile into one file."},
     };
     flags.insert(flags.end(), more.begin(), more.end());
     return flags;
@@ -1274,12 +1274,12 @@ std::vector<FlagDef> engineSendFlags(std::vector<FlagDef> flags)
         {"kind", "k", EA::String, "landscape", "landscape, or meshTerrain for UE 5.8's experimental Mesh Terrain (needs the LilaLinkMeshTerrain plugin).",
          {"landscape", "meshTerrain"}},
         {"regions", "rg", EA::String, "auto",
-         "landscape: write the heights region by region (bounded memory for huge maps); auto does above 8193 x 8193 vertices.",
+         "landscape: write the heights region by region (bounded memory for huge maps). auto does above 8193 x 8193 vertices.",
          {"auto", "on", "off"}},
         {"regionComponents", "rc", EA::Int, int64_t(0), "landscape regions: components per region side; 0 uses gridSize, else 16.", {}, {}, 0.0, 256.0},
         {"sectionQuads", "sq", EA::Int, int64_t(256), "meshTerrain: quads per Mesh Partition section side (at most 4096 sections).", {}, {}, 8.0, 8192.0},
         {"saveAndUnload", "su", EA::Bool, false,
-         "meshTerrain in a World Partition level: save and unload sections as they are made (huge maps); placement is then left at the origin."},
+         "meshTerrain in a World Partition level: save and unload sections as they are made (huge maps). Placement is then left at the origin."},
     };
     flags.insert(flags.end(), more.begin(), more.end());
     return flags;
@@ -1428,7 +1428,7 @@ json sendEngineVariant(const Args& a, const Heightfield& local, const glm::dmat4
     if (regions == "off" || (regions == "auto" && !huge))
         return nullptr;
     std::shared_ptr<link::RpcClient> client =
-        linkWith("landscapeRegions", "terrainSendToUnreal", "the LilaLink plugin in Unreal predates region imports; rebuild it from Lila's ue/LilaLink");
+        linkWith("landscapeRegions", "terrainSendToUnreal", "the LilaLink plugin in Unreal predates region imports. Update it with File > Install LilaLink in Project...");
     UnrealOptions uo;
     uo.pad = a.get<bool>("pad", false);
     const EngineLayers el = layersFromArgs(a);

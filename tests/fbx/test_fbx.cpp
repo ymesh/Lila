@@ -326,6 +326,54 @@ TEST_CASE("ue5 and ue6 files hold Lila's semantic axes where Unreal expects them
     math::setUpAxis(math::UpAxis::Y);
 }
 
+TEST_CASE("socket empties keep the Lila meaning of their X and up axes in ue5 and ue6 files")
+{
+    for (math::UpAxis up : {math::UpAxis::Y, math::UpAxis::Z})
+    {
+        CAPTURE(int(up));
+        math::setUpAxis(up);
+        const math::AxisBasis& b = math::axisBasis(up);
+        Graph& g = Graph::current();
+        g.clear();
+        Node* socket = addNode(g, "locator", "SOCKET_Hinge", kNoNode);
+        setTrs(g, socket, {10, 20, 30}, {20, 35, 50});
+        const glm::dmat4 world = snapshot(g)["SOCKET_Hinge"].world;
+        const glm::dvec3 lilaX = glm::normalize(glm::dvec3(world[0]));
+        const glm::dvec3 lilaUp = glm::normalize(glm::dmat3(world) * b.up);
+
+        struct Case
+        {
+            fbx::AxisProfile profile;
+            glm::dvec3 forward, right, up;
+            int fileUp;
+        };
+        const Case cases[] = {
+            {fbx::AxisProfile::Ue5, {1, 0, 0}, {0, -1, 0}, {0, 0, 1}, 2},
+            {fbx::AxisProfile::Ue6, {0, 0, 1}, {-1, 0, 0}, {0, 1, 0}, 1},
+        };
+        for (const Case& c : cases)
+        {
+            std::string profileLabel = fbx::profileName(c.profile);
+            CAPTURE(profileLabel);
+            auto toFile = [&](const glm::dvec3& v) { return glm::dot(v, b.forward) * c.forward + glm::dot(v, b.right) * c.right + glm::dot(v, b.up) * c.up; };
+            fbx::ExportOptions opts;
+            opts.profile = c.profile;
+            fs::path path = tempFile(std::string("socket_axes_") + fbx::profileName(c.profile) + ".fbx");
+            std::string err;
+            REQUIRE(fbx::writeFbx(fbx::gatherExport(g, {socket->id()}, opts), path, opts, &err));
+            UfbxScene s(path);
+            REQUIRE(s.scene);
+            const ufbx_node* n = ufbx_find_node(s.scene, "SOCKET_Hinge");
+            REQUIRE(n);
+            const ufbx_matrix& m = n->node_to_world;
+            const glm::dvec3 cols[3] = {vec(m.cols[0]), vec(m.cols[1]), vec(m.cols[2])};
+            CHECK(glm::length(glm::normalize(cols[0]) - toFile(lilaX)) < 1e-6);
+            CHECK(glm::length(glm::normalize(cols[c.fileUp]) - toFile(lilaUp)) < 1e-6);
+        }
+    }
+    math::setUpAxis(math::UpAxis::Y);
+}
+
 TEST_CASE("fbx export is deterministic and carries tangents, sockets and collision names")
 {
     math::setUpAxis(math::UpAxis::Y);

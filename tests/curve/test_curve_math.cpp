@@ -745,3 +745,18 @@ TEST_CASE("fillet keeps per-point radius and tilt")
             CHECK(f.radius[i] >= f.radius[i - 1] - 1e-12);
     }
 }
+
+TEST_CASE("a closed line may have two points, a closed curve of higher degree three")
+{
+    Spline s;
+    s.kind = Kind::Nurbs;
+    s.degree = 1;
+    s.closed = true;
+    s.points = {D3(0, 1, 0), D3(0, -1, 0)};
+    CHECK_NOTHROW(validate(s));
+    s.degree = 2;
+    CHECK_THROWS(validate(s));
+    s.degree = 1;
+    s.points.pop_back();
+    CHECK_THROWS(validate(s));
+}

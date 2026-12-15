@@ -77,7 +77,8 @@ public:
     /** Sent to clients on initialize; agents read it as standing instructions for the server. */
     void setInstructions(std::string text);
 
-    bool start(int port, const std::string& token);
+    /** Port 0 takes any free port. writeInfo records url and token in mcp.json, where agents and lila-mcp look for this Lila. */
+    bool start(int port, const std::string& token, bool writeInfo = true);
     void stop();
     bool running() const;
     int port() const;
@@ -100,6 +101,12 @@ private:
     struct Impl;
     std::unique_ptr<Impl> m;
 };
+
+/**
+ * From a tool's run, on the main thread: the call's MCP structuredContent, a JSON object a client can keep in place of
+ * the text when it trims old results.
+ */
+LILA_SCENE_API void setStructuredResult(json value);
 
 /** Registers the built-in tools and starts the server if prefs say so (general.json /mcp/enabled). */
 LILA_SCENE_API void startFromPrefs();

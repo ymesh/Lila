@@ -33,6 +33,9 @@ constexpr int kPortSearchCount = 8;
 
 /** The PrefStore file the Unreal link settings live in. */
 inline constexpr const char* kUnrealPrefFile = "unreal";
+/** Where unrealSend puts new static and skeletal meshes unless the /send/folder and /send/skeletalFolder prefs say otherwise. */
+inline constexpr const char* kSendFolder = "/Game/Meshes";
+inline constexpr const char* kSendSkeletalFolder = "/Game/Characters";
 
 /** A running editor with LilaLink, found through its port file or by probing. */
 struct Instance
@@ -50,8 +53,20 @@ LILA_SCENE_API json toJson(const Instance& i);
 /** <projectDir>/Saved/LilaLink/port.json for each dir (a .uproject path works too). Missing files are skipped. */
 LILA_SCENE_API std::vector<Instance> readPortFiles(const std::vector<fs::path>& projectDirs);
 
-/** Project dirs listed under "projects" in the "unreal" pref file. */
+/**
+ * The oldest LilaLink this Lila works fully with. Older plugins still connect; raise this only when Lila starts relying on
+ * something a newer LilaLink adds, so users aren't told to update for nothing.
+ */
+inline constexpr const char* kMinPluginVersion = "0.7.0";
+
+/** Whether a LilaLink VersionName ("0.6.2") is older than needed. Unparsable versions count as older. */
+LILA_SCENE_API bool pluginOlderThan(const std::string& version, const std::string& needed);
+
+/** Project dirs listed under "projects" in the "unreal" pref file (Preferences > Unreal > Projects). */
 LILA_SCENE_API std::vector<fs::path> configuredProjects();
+
+/** Adds a project dir to that list; false when it is already there. */
+LILA_SCENE_API bool addConfiguredProject(const fs::path& dir);
 
 /** Port files of configured projects, then any default port that accepts a connection and wasn't already found. */
 LILA_SCENE_API std::vector<Instance> discover(bool probe = true, const std::string& host = "127.0.0.1");
@@ -88,8 +103,22 @@ LILA_SCENE_API json importParams(const fs::path& file, const json& mapping, cons
  */
 LILA_SCENE_API json materialParams(scene::Graph& g, const std::vector<scene::NodeId>& roots);
 
-/** One slot's entry of materialParams: {name} plus the material node's values when there is one. */
+/**
+ * One slot's entry of materialParams: {name} plus the material node's values when there is one. An instance's values are
+ * the ones it ends up with, and it also has "parent" (its parent's whole entry, so the chain up to the root comes along)
+ * and "overrides" (its inputs that don't follow it). Others are "id" (the material across renames, when no other in the
+ * scene shares it), "hasInstances", "setMaps" (the maps a texture set draws, which a mesh's send leaves alone) and, on a
+ * root with instances, "unrealParent" (the materialParent pref).
+ */
 LILA_SCENE_API json materialInputs(scene::Graph& g, const std::string& slot);
+
+/** {name: materialInputs} of the named materials that have a parent or instances. */
+LILA_SCENE_API json relatedMaterials(scene::Graph& g, const std::vector<std::string>& names);
+
+/** hello feature: materials keep their parents as Material Instances. */
+inline constexpr const char* kMaterialParentsFeature = "materialParents";
+/** Warns, once per connection and material, when the connected plugin would make plain materials of these entries' instances. */
+LILA_SCENE_API void noteMaterialParents(const json& materials);
 
 /**
  * Timeouts for importAsset: the "unreal" prefs "/importTimeoutMs" (overall, default 10 min) and "/importIdleTimeoutMs"

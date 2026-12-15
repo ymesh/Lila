@@ -200,9 +200,9 @@ void registerEzCurveCommand()
 {
     ops::registerCommand({
         .name = "ezCurve",
-        .doc = "Create a curve between two points that adapts to the meshes it runs over: it follows their surface (follow) and "
+        .doc = "Create a curve between two points that adapts to the meshes it runs over. It follows their surface (follow) and "
                "is kept out of them (clearance), lifted off by lift. bend bows it out and sag droops it, as fractions of the "
-               "distance between the points; twist turns the bow about that line. Returns the curve.",
+               "distance between the points. twist turns the bow about that line. Returns the curve.",
         .flags = {{"start", "s", T::Vec3, nullptr, "[x, y, z] start, world space, cm."},
                   {"end", "e", T::Vec3, nullptr, "[x, y, z] end, world space, cm."},
                   {"startNormal", "sn", T::Vec3, nullptr, "Surface normal at the start, which way the bow faces."},

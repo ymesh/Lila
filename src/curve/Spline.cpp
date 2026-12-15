@@ -247,7 +247,8 @@ void validate(const Spline& s)
     {
         if (s.degree < 1 || s.degree > 7)
             fail("degree must be 1 to 7");
-        size_t need = s.closed ? size_t(std::max(3, s.degree)) : size_t(s.degree) + 1;
+        // A closed line may have two points: it runs out and back, as Maya draws one.
+        size_t need = s.closed ? size_t(std::max(s.degree == 1 ? 2 : 3, s.degree)) : size_t(s.degree) + 1;
         if (n < need)
             fail("a degree " + std::to_string(s.degree) + (s.closed ? " closed" : "") + " curve needs at least " + std::to_string(need) + " points");
         if (!s.weights.empty() && s.weights.size() != n)

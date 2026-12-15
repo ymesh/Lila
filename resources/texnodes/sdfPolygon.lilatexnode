@@ -4,7 +4,7 @@
   "type": "sdfPolygon",
   "label": "SDF Polygon",
   "category": "SDF",
-  "doc": "Signed distance (uv) to a regular polygon; radius is to the middle of its sides. Negative inside.",
+  "doc": "Signed distance (uv) to a regular polygon. Radius is to the middle of its sides. Negative inside.",
   "inputs": [],
   "outputs": [
     {

@@ -128,7 +128,7 @@ json textureImportParams(const json& bakeResult, const json& options, json* warn
         if (!o.value("layer", std::string()).empty())
         {
             if (warnings)
-                warnings->push_back(file + ": a PSD layer (" + map + ") can't be imported as a texture; bake to png, tga, tif or exr");
+                warnings->push_back(file + ": a PSD layer (" + map + ") can't be imported as a texture. Bake to png, tga, tif or exr");
             continue;
         }
         const int udim = o.value("udim", 1001);
@@ -171,6 +171,7 @@ json textureImportParams(const json& bakeResult, const json& options, json* warn
     {
         const json overrides = options.value("parameters", json::object());
         const json meshes = options.value("meshes", json::object());
+        const json related = options.value("related", json::object());
         for (const std::string& slot : slotOrder)
         {
             json p = json::object();
@@ -188,7 +189,11 @@ json textureImportParams(const json& bakeResult, const json& options, json* warn
             for (const std::string& mesh : slotMeshes[slot])
                 if (meshes.is_object() && meshes.contains(mesh) && meshes[mesh].is_string() && !meshes[mesh].get<std::string>().empty())
                     targets.push_back(meshes[mesh]);
-            params["materials"].push_back({{"name", instanceName(slot)}, {"slot", slot}, {"parameters", p}, {"meshes", targets}});
+            json m = {{"name", instanceName(slot)}, {"slot", slot}, {"parameters", p}, {"meshes", targets}};
+            // Its own material in Unreal takes the textures, so it keeps its parent or its instances.
+            if (related.contains(slot))
+                m["material"] = related[slot];
+            params["materials"].push_back(std::move(m));
         }
     }
     return params;
@@ -202,18 +207,18 @@ void registerTextureCommands()
 
     ops::registerCommand({
         .name = "unrealSendTextures",
-        .doc = "Send a bake project's last textures to Unreal, updating the texture assets in place (sRGB, compression, flip green "
-               "and LOD group per map; UDIM sets as virtual textures). materialMode instance also creates or updates a material "
+        .doc = "Send a bake project's last textures to Unreal, updating the texture assets in place. It sets sRGB, compression, flip green "
+               "and LOD group per map. UDIM sets become virtual textures. Setting materialMode to instance also creates or updates a material "
                "instance per material slot from materialParent and sets it on the slot of every mapped mesh (unrealMap). "
                "assign=True first wires the textures into the Lila materials (bakeAssign). Returns {queued} or, with wait=True, "
                "Unreal's {assets, warnings, errors}.",
-        .flags = {{"project", "pj", T::String, nullptr, "The bake project; defaults to the scene's only one."},
-                  {"folder", "fo", T::String, nullptr, "Content folder for the textures; the unreal pref /textureFolder, else /Game/Textures."},
-                  {"materialMode", "mm", T::String, nullptr, "none (textures only) or instance; instance when materialParent or the pref is set.",
+        .flags = {{"project", "pj", T::String, nullptr, "The bake project. Defaults to the scene's only one."},
+                  {"folder", "fo", T::String, nullptr, "Content folder for the textures. Default: the unreal pref /textureFolder, else /Game/Textures."},
+                  {"materialMode", "mm", T::String, nullptr, "none (textures only) or instance. Default: instance when materialParent or the pref is set.",
                    {"none", "instance"}},
-                  {"materialParent", "mp", T::String, nullptr, "Parent material of the instances; the unreal pref /materialParent."},
-                  {"materialFolder", "mf", T::String, nullptr, "Where the instances go; the texture folder by default."},
-                  {"parameters", "pa", T::Any, nullptr, "Instance texture parameter per map; defaults NormalMap, ORMMap, AmbientOcclusionMap, BaseColorMap, ... as Lila's Unreal materials name them."},
+                  {"materialParent", "mp", T::String, nullptr, "Parent material of the instances. Default: the unreal pref /materialParent."},
+                  {"materialFolder", "mf", T::String, nullptr, "Where the instances go. Default: the texture folder."},
+                  {"parameters", "pa", T::Any, nullptr, "Instance texture parameter per map. Defaults: NormalMap, ORMMap, AmbientOcclusionMap, BaseColorMap, ... as Lila's Unreal materials name them."},
                   {"lodGroup", "lg", T::String, nullptr, "Texture group for every texture instead of the per map default."},
                   {"virtualTexture", "vt", T::Bool, nullptr, "Make every texture a virtual texture (UDIM sets always are)."},
                   {"assign", "as", T::Bool, true, "Run bakeAssign first."},
@@ -235,7 +240,7 @@ void registerTextureCommands()
             if (!result.is_object() || !result.contains("outputs"))
                 result = bake::readManifest(*project);
             if (!result.is_object() || result.value("outputs", json::array()).empty())
-                throw CommandError("unrealSendTextures: " + project->name() + " has no bake to send; bake it first");
+                throw CommandError("unrealSendTextures: " + project->name() + " has no bake to send. Bake it first");
             if (a.get<bool>("assign", true))
                 ops::execute("bakeAssign", {{"project", project->path()}});
 
@@ -252,6 +257,11 @@ void registerTextureCommands()
                 if (a.has(k))
                     options[k] = a.flags[k];
             options["meshes"] = mappedMeshes();
+            std::vector<std::string> slots;
+            for (const json& o : result.value("outputs", json::array()))
+                for (const json& m : o.value("materials", json::array()))
+                    slots.push_back(m.get<std::string>());
+            options["related"] = relatedMaterials(g, slots);
             json warnings = json::array();
             const json params = textureImportParams(result, options, &warnings);
             for (const json& w : warnings)
@@ -272,7 +282,10 @@ void registerTextureCommands()
                 throw CommandError("unrealSendTextures: not connected to Unreal");
             const json features = Link::get().status().value("features", json::array());
             if (!features.is_array() || std::ranges::find(features, json("textures")) == features.end())
-                throw CommandError("unrealSendTextures: the LilaLink plugin in this editor is too old for importTextures; rebuild it from Lila's ue/LilaLink");
+                throw CommandError("unrealSendTextures: the LilaLink plugin in this editor is too old for importTextures. Update it with File > Install LilaLink in Project...");
+            for (const json& m : params["materials"])
+                if (m.contains("material"))
+                    noteMaterialParents(json::array({m["material"]}));
             if (a.get<bool>("wait"))
             {
                 RpcResult r = client->call("importTextures", params, importCallOptions());

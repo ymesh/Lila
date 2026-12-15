@@ -1633,7 +1633,7 @@ void registerTypes()
                      .icon = "users", .create = transform->create};
     grapple.ownAttrs = {
         attr("enabled", PlugType::Bool, true, 0, "Solve the contacts. Off, every character keeps its animation."),
-        attr("startFrame", PlugType::Int, int64_t(0), 0, "First frame solved; frames before it use it."),
+        attr("startFrame", PlugType::Int, int64_t(0), 0, "First frame solved. Frames before it use it."),
         attr("collide", PlugType::Bool, true, 0, "Keep the characters' bodies from passing through each other."),
         bounded(attr("margin", PlugType::Float, 0.5, 0, "Gap kept between bodies, cm."), 0.0),
         attr("autoPose", PlugType::Bool, true, 0, "Let the auto-poser place what the contacts don't hold (UE5 Manny joint names)."),
@@ -1658,8 +1658,8 @@ void registerTypes()
                "Who yields: auto shares the gap by mass, source brings the target to it, target makes the source reach, even splits it."),
         bounded(attr("stiffness", PlugType::Float, 12.0, AttrKeyable, "Physics: the contact's spring frequency, Hz, at full weight."), 0.0),
         attr("frame", PlugType::String, std::string(), 0,
-             "A transform the source's grip matches every frame (a grip point on a prop), riding the target joint, or the world "
-             "with no target. Empty uses point and rotation."),
+             "A transform the source's grip matches every frame (a grip point on a prop). It moves with the target joint, or the "
+             "world with no target. Empty uses point and rotation."),
         attr("gripOffset", PlugType::Matrix, glm::dmat4(1.0), AttrHidden, "The source's grip in its own joint's space, for frame."),
     };
 
@@ -1674,8 +1674,8 @@ void registerTypes()
         attr("pivot", PlugType::String, std::string(), 0, "The transform the held thing turns about: a stock, a grip. Empty: axis."),
         attr("target", PlugType::String, std::string(), 0, "The transform aimed at."),
         choice("style", kAimTurn, {"turn", "shoulder", "extend", "guard"},
-               "turn about the pivot where it is; shoulder puts the pivot on the anchor; extend holds it out from the anchor toward "
-               "the target; guard as extend, dropped below the line."),
+               "turn turns about the pivot where it is. shoulder puts the pivot on the anchor. extend holds it out from the anchor "
+               "toward the target. guard is extend, dropped below the line."),
         attr("anchor", PlugType::String, std::string(), 0, "The joint shoulder, extend and guard place the pivot from (a shoulder)."),
         bounded(attr("reach", PlugType::Float, 0.0, 0, "Extend and guard: cm from the anchor to the pivot. 0: 0.9 of the arm."), 0.0),
         attr("drop", PlugType::Float, 0.0, 0, "Guard: cm the pivot sits below the line to the target."),
@@ -1718,11 +1718,11 @@ NodeId grappleArg(Graph& g, const Args& a, const char* cmd)
         if (isGrapple(*g.node(id)))
         {
             if (only)
-                throw CommandError(std::string(cmd) + ": the scene has several grapples; name one");
+                throw CommandError(std::string(cmd) + ": the scene has several grapples, name one");
             only = id;
         }
     if (!only)
-        throw CommandError(std::string(cmd) + ": no grapple; make contacts with grappleContact first");
+        throw CommandError(std::string(cmd) + ": no grapple. Make contacts with grappleContact first");
     return only;
 }
 
@@ -1740,7 +1740,7 @@ json ensureFigures(Graph& g, NodeId grapple, const std::vector<NodeId>& roots)
             const FigureSetup& f = figures.back();
             fitted.push_back({{"root", g.path(r)}, {"fit", fitName(f.fit)}, {"bodies", f.bodies.size()}, {"mass", f.mass}});
             if (f.fit == Fit::Bones)
-                log::warn("grapple: {} has no skinned mesh or physics markers to fit its bodies to; it collides as bone-sized capsules", g.path(r));
+                log::warn("grapple: {} has no skinned mesh or physics markers to fit its bodies to, so it collides as bone-sized capsules", g.path(r));
         }
     if (!fitted.empty())
         setFigures(g, grapple, figures);
@@ -1840,13 +1840,13 @@ void registerCommands()
     ops::registerCommand({
         .name = "grappleContact",
         .doc = "Hold a joint of one character to a point on another (grab a wrist, a collar, an arm round a neck, hands under a body "
-               "to lift it). The characters are solved together every frame by their grapple; key the contact's weight to blend it "
+               "to lift it). The characters are solved together every frame by their grapple. Key the contact's weight to blend it "
                "in and out. Returns the contact.",
         .positionalDoc = "source joint, target joint",
         .flags = {
-            {"point", "p", T::Vec3, nullptr, "World point the source is held to, riding the target joint. Default: the target's body surface nearest the source."},
-            {"kind", "k", T::String, "grab", "grab holds position and rotation; hold position only; push lets the source lead; lift lets the source "
-                                            "lead and frees the target's feet.", {"grab", "hold", "push", "lift"}},
+            {"point", "p", T::Vec3, nullptr, "World point the source is held to, moving with the target joint. Default: the target's body surface nearest the source."},
+            {"kind", "k", T::String, "grab", "grab holds position and rotation. hold pins only the position. push lets the source lead. lift lets "
+                                             "the source lead and frees the target's feet.", {"grab", "hold", "push", "lift"}},
             {"orient", "o", T::Bool, nullptr, "Hold the source's rotation against the target too. Default by kind."},
             {"lead", "l", T::String, nullptr, "Who yields. Default by kind: auto (by mass), or source for push and lift.", {"auto", "source", "target", "even"}},
             nodeFlag({"grapple", "g", T::String, nullptr, "The grapple to add it to. Default: the one holding either character, else a new one."}, kType),
@@ -1968,10 +1968,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "grappleAim",
-        .doc = "Aim what a joint holds at a target: the axis (a muzzle, a blade's tip; its +X) is turned onto the target about the "
-               "pivot, moving the joint and, through the grapple's solve, the arms and body with it. style places the pivot first: "
-               "shoulder on the anchor (rifles, launchers), extend out toward the target (pistols), guard below that line (blades). "
-               "Key weight to blend it. Returns the aim.",
+        .doc = "Aim what a joint holds at a target. The axis (the +X of a muzzle or a blade's tip) is turned onto the target about "
+               "the pivot. This moves the joint and, through the grapple's solve, the arms and body with it. The style places the "
+               "pivot first. shoulder puts it on the anchor (rifles, launchers), extend out toward the target (pistols) and guard "
+               "below that line (blades). Key weight to blend it. Returns the aim.",
         .positionalDoc = "holding joint, target",
         .flags = {
             nodeFlag({"axis", "ax", T::String, nullptr, "The transform whose +X is aimed."}, "transform"),
@@ -2051,7 +2051,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "grappleFigure",
-        .doc = "A character's settings in its grapple: its mass (who yields: the heavier side moves less) and whether its feet stay "
+        .doc = "A character's settings in its grapple. They are its mass (the heavier side moves less) and whether its feet stay "
                "where the animation plants them. Returns every figure of the grapple.",
         .positionalDoc = "a joint of the character",
         .flags = {
@@ -2108,7 +2108,7 @@ void registerCommands()
                 if (a.get<bool>("keepMass", false))
                     fresh.mass = f.mass;
                 if (fresh.fit == Fit::Bones)
-                    log::warn("grapple: {} has no skinned mesh or physics markers to fit its bodies to; it collides as bone-sized capsules", g.path(f.root));
+                    log::warn("grapple: {} has no skinned mesh or physics markers to fit its bodies to, so it collides as bone-sized capsules", g.path(f.root));
                 f = std::move(fresh);
             }
             setFigures(g, grapple, figures);
@@ -2119,8 +2119,8 @@ void registerCommands()
     ops::registerCommand({
         .name = "bakeGrapple",
         .doc = "Bake the grapple onto the characters' joints as plain keys, on its own additive layer (replacing the one it baked "
-               "before; mute the layer to compare, delete it to go back). Every frame is solved with the characters' animation below "
-               "the layer. Returns {'layer', 'frames', 'contactError', 'penetration'}: the worst contact gap and body overlap left, cm.",
+               "before). Mute the layer to compare, or delete it to go back. Every frame is solved with the characters' animation "
+               "below the layer. Returns {'layer', 'frames', 'contactError', 'penetration'}: the worst contact gap and body overlap left, cm.",
         .positionalDoc = "grapple or one of its contacts (default the selection, else the scene's only grapple)",
         .flags = {nodeFlag({"grapple", "g", T::String, nullptr, "The grapple."}, kType),
                   {"start", "", T::Int, nullptr, "First frame. Default: the playback range."},

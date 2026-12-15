@@ -105,7 +105,7 @@ public:
     {
         const Frame f = frame();
         if (std::abs(f.w) < 1e-6)
-            throw std::invalid_argument("offset " + name() + " has no weight at this frame; pose it where it applies");
+            throw std::invalid_argument("offset " + name() + " has no weight at this frame. Pose it where it applies");
         const glm::dvec3 a = vecOf(value(kInputA)), b = vecOf(value(kInputB));
         if (!rotation)
             return glm::inverse(f.m) * (o - a) / f.w;
@@ -563,7 +563,7 @@ void registerTypes()
     const uint32_t wired = AttrInput | AttrHidden;
     std::vector<AttrDef> own = {
         {.name = "envelope", .type = PlugType::Float, .defaultValue = 1.0, .flags = stored | AttrKeyable,
-         .doc = "Eases the offset in and out over its range; driven by the offset's envelope curve.", .minValue = 0.0, .maxValue = 1.0},
+         .doc = "Eases the offset in and out over its range. It is driven by the offset's envelope curve.", .minValue = 0.0, .maxValue = 1.0},
         {.name = "offsetSpace", .type = PlugType::Enum, .defaultValue = int64_t(Space::Parent), .flags = stored,
          .enumNames = {std::begin(kSpaceNames), std::end(kSpaceNames)}, .doc = "Axes the control value is in."},
         {.name = "compensate", .type = PlugType::Bool, .defaultValue = false, .flags = stored,
@@ -604,9 +604,9 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "createOffset",
-        .doc = "Offset body parts non-destructively for polish: a new additive layer (made active) holding one adjustable "
+        .doc = "Offset body parts non-destructively for polish. Makes a new additive layer (made active) with one adjustable "
                "offset per joint, constant over the take or eased over a range. Pose on it at any frame and the whole "
-               "take moves together; weight, mute, bake or delete it like any layer. Returns the layer.",
+               "take moves together. Weight, mute, bake or delete it like any layer. Returns the layer.",
         .positionalDoc = "joints",
         .flags = {
             {"space", "s", T::String, "parent", "local, parent, world, or a node whose axes the offset uses."},

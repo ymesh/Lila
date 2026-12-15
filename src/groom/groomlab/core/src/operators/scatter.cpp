@@ -382,17 +382,17 @@ public:
             notAnimatable({"seed", std::int64_t{0}, "Random seed"}).adv(),
             ParamSpec{"length", 1.0, "Length of the straight strands grown along the scalp's normal. An Interpolate after "
                                      "it gives the strands the guides' shapes and lengths, so with guides this shows only "
-                                     "where no guide reaches; to make hair longer or shorter, brush the guides or trim "
+                                     "where no guide reaches. To make hair longer or shorter, brush the guides or trim "
                                      "with the Length node", "length"}
                 .soft(0, 10),
-            ParamSpec{"randomness", 1.0, "How random the roots are: 0 evenly spread (blue noise), 1 at random (white "
-                                         "noise); in between each root moves smoothly from its even spot to its random "
+            ParamSpec{"randomness", 1.0, "How random the roots are. 0 is evenly spread (blue noise) and 1 is random (white "
+                                         "noise). In between, each root moves smoothly from its even spot to its random "
                                          "one. The same strands at every value", "fraction"}
                 .range(0, kMaxRandomness)
                 .when("layout", {"random"}),
             notAnimatable({"layout", std::string("random"),
-                           "random: roots at random (randomness 0 spreads them evenly); uvGrid: one per cell of a grid "
-                           "over the scalp's UVs (rows x columns; density maps thin it)", "",
+                           "random puts roots at random (randomness 0 spreads them evenly). uvGrid puts one per cell of a grid "
+                           "over the scalp's UVs (rows x columns), and density maps thin it", "",
                            {"random", "uvGrid"}}),
             notAnimatable({"gridRows", std::int64_t{100}, "uvGrid: rows of the grid, along V"})
                 .range(1, 20000)
@@ -410,8 +410,8 @@ public:
                                                 "A scatter making 250 strands or fewer is never thinned anyway"})
                 .adv(),
             notAnimatable({"guideRadius", 0.0, "Only within this distance of a guide's root (the guides input, every level of "
-                                               "its groups: primaries and their children): fur along drawn guides, a "
-                                               "patch, a stripe. 0, or nothing connected to guides: the whole scalp", "length"})
+                                               "its groups, primaries and their children). Use it for fur along drawn guides, a "
+                                               "patch or a stripe. At 0, or with nothing connected to guides, it is the whole scalp", "length"})
                 .atLeast(0)
                 .soft(0, 5)
                 .adv(),
@@ -534,8 +534,8 @@ public:
         if (strandsMade > kHeavyStrands) {
             char message[256];
             std::snprintf(message, sizeof message,
-                          "%.1fM strands: heavy (a human head has about 0.1-0.15M); renders, exports and a full "
-                          "preview hold every one. Lower the %s, or thin it with a density map",
+                          "%.1fM strands is heavy (a human head has about 0.1-0.15M). Renders, exports and a full "
+                          "preview include every one. Lower the %s, or thin it with a density map",
                           strandsMade / 1e6, grid ? "grid's rows and columns" : "density");
             ctx.note(message);
         }

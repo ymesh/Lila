@@ -12,9 +12,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QMenu>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QTreeView>
+#include <QTreeWidget>
 
 using namespace lila;
 using ui::FileDialog;
@@ -327,4 +331,38 @@ TEST_CASE("file dialog: preview shows images")
     REQUIRE(ui::textures::waitForLoads(5.0));
     CHECK_FALSE(broken.loading());
     CHECK_FALSE(broken.showingImage());
+}
+
+TEST_CASE("file dialog: empty space in the list offers the open folder's actions")
+{
+    Fixture fx;
+    FileDialog dlg(nullptr, FileDialog::Mode::OpenFile, "Open", fx.root, {});
+    dlg.resize(1000, 620);
+    dlg.show();
+    REQUIRE(waitForFiles(dlg, 3));
+
+    QTreeView* list = nullptr;
+    for (QTreeView* v : dlg.findChildren<QTreeView*>())
+        if (!qobject_cast<QTreeWidget*>(v) && v->contextMenuPolicy() == Qt::CustomContextMenu)
+            list = v;
+    REQUIRE(list);
+    const QPoint empty(20, list->viewport()->height() - 4);
+    REQUIRE(!list->indexAt(empty).isValid());
+
+    QStringList labels;
+    // The menu runs its own event loop, so it is read and closed from a timer.
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, [&] {
+        if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()))
+        {
+            for (const QAction* action : menu->actions())
+                labels << action->text();
+            menu->close();
+        }
+    });
+    poll.start(10);
+    Q_EMIT list->customContextMenuRequested(empty);
+    CHECK(labels.count("Set as Workspace") == 1);
+    CHECK(labels.count("Bookmark This Folder") == 1);
+    CHECK(!labels.contains("Open"));
 }

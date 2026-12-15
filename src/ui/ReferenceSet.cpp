@@ -217,7 +217,7 @@ void applyImageFlags(Image& img, const Args& a)
         else if (!img.data.empty())
         {
             if (img.path.empty())
-                throw CommandError("'" + img.id + "' has no file to link to; it only exists embedded");
+                throw CommandError("'" + img.id + "' has no file to link to and only exists embedded");
             img.data.clear();
             img.ext.clear();
         }
@@ -240,7 +240,7 @@ void registerCommands()
         .doc = "Add, replace, edit, remove or list reference images.\n\n"
                "Reference images show as tabs in the Reference windows and as overlays in the viewports (referenceOverlay). "
                "Files given are added as tabs of a window (the first one unless window is set) and their ids returned. "
-               "With edit, the flags change one image; replace swaps its file and keeps every other setting.",
+               "With edit, the flags change one image. replace swaps its file and keeps every other setting.",
         .positionalDoc = "files",
         .flags = {{.name = "edit", .shortName = "e", .type = ArgType::String, .doc = "Id of the image the flags change."},
                   {.name = "replace", .shortName = "rp", .type = ArgType::String, .doc = "Id of an image whose file becomes the one given."},
@@ -248,8 +248,8 @@ void registerCommands()
                   {.name = "query", .shortName = "q", .type = ArgType::Bool, .doc = "Return the images (or the one named by edit) as dicts."},
                   {.name = "name", .shortName = "n", .type = ArgType::String, .doc = "Tab label."},
                   {.name = "window", .shortName = "w", .type = ArgType::String,
-                   .doc = "Reference window id the images are tabs of (\"main\" is the first); empty takes them out of every window."},
-                  {.name = "index", .shortName = "i", .type = ArgType::Int, .doc = "Tab position for added images; default the end."},
+                   .doc = "Reference window id the images are tabs of (\"main\" is the first). Empty takes them out of every window."},
+                  {.name = "index", .shortName = "i", .type = ArgType::Int, .doc = "Tab position for added images. Defaults to the end."},
                   {.name = "current", .shortName = "c", .type = ArgType::Bool, .doc = "Make the (first) image its window's shown tab."},
                   {.name = "flipH", .shortName = "fh", .type = ArgType::Bool, .doc = "Mirror left to right."},
                   {.name = "flipV", .shortName = "fv", .type = ArgType::Bool, .doc = "Mirror top to bottom."},
@@ -379,9 +379,10 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "referenceSet",
-        .doc = "Save, load, clear the reference image set, or say where it is kept.\n\n"
-               "Storage scene keeps the set in the scene file; project in references.lilaref in the project folder; user in "
-               "Lila's config folder, shared by every scene. Changing storage carries the current set over.",
+        .doc = "Save, load, clear the reference image set, or say where it is kept.\n\nThe storage scene keeps the "
+               "set in the scene file. project keeps it in references.lilaref in the project folder. user keeps it "
+               "in Lila's config folder, shared by every scene. Changing storage copies the current set to the new "
+               "place.",
         .flags = {{.name = "save", .shortName = "s", .type = ArgType::String, .doc = "Write the set to a .lilaref file."},
                   {.name = "load", .shortName = "l", .type = ArgType::String, .doc = "Replace the set with a .lilaref file's."},
                   {.name = "clear", .shortName = "c", .type = ArgType::Bool, .doc = "Remove every image and overlay."},

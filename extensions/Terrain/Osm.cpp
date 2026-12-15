@@ -870,7 +870,7 @@ OsmData parseOsmPbf(std::string_view bytes)
             raw = inflated;
         }
         else if (raw.empty() && otherCompression)
-            throw std::runtime_error("OSM PBF blocks compressed with lzma or zstd aren't read; re-save with zlib (osmium cat -f pbf,pbf_compression=zlib)");
+            throw std::runtime_error("OSM PBF blocks compressed with lzma or zstd aren't read. Re-save with zlib (osmium cat -f pbf,pbf_compression=zlib)");
         if (type == "OSMHeader")
         {
             sawHeader = true;

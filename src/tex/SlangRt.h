@@ -41,6 +41,8 @@ struct CacheStats
 };
 LILA_SCENE_API CacheStats cacheStats();
 LILA_SCENE_API void clearCache();
+/** Frees the Slang global sessions SPIR-V compiles keep for the next one; compiles still running keep theirs. */
+LILA_SCENE_API void releaseIdleSessions();
 
 /** The CPU side of a compiled pass's globals and entry varying: what gPass points at, the gU, gArena and gOut views, and the group range. */
 struct PassHeader

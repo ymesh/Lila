@@ -363,7 +363,7 @@ void geometryName()
         .type = "SetGeometryName",
         .label = "Set Geometry Name",
         .category = "Geometry",
-        .doc = "Labels the geometry. Joins keep the first part's name; nodes that edit geometry keep it.",
+        .doc = "Labels the geometry. Joins keep the first part's name. Nodes that edit geometry keep it.",
         .sockets = {.inputs = {geoIn(), in("name", T::String, "")}, .outputs = {geoOut()}},
         .exec =
             [](ExecContext& c) {
@@ -389,7 +389,7 @@ void distributeInGrid()
         .label = "Distribute Points in Grid",
         .category = "Volume",
         .doc = "Points on the volume's own voxels where it is solid (a density above threshold, a signed distance below 0). Centers puts "
-               "one at each such voxel's centre; random scatters density points per voxel, scaled by a density's value, within the "
+               "one at each such voxel's centre. random scatters density points per voxel, scaled by a density's value, within the "
                "voxel. Each point gets the voxel's value as \"value\".",
         .props = {prop("mode", {"centers", "random"}, "centers")},
         .sockets = {.inputs = {geoIn("volume"), in("threshold", T::Float, 0.1), bounded(in("density", T::Float, 1.0, "Random: points per voxel."), 0.0), in("seed", T::Int, 0)},
@@ -424,7 +424,7 @@ void distributeInGrid()
                                 if (hashToUnit(hash32(cell, 1)) < want - n)
                                     ++n;
                                 if (pts.numPoints() + Index(n) > 50000000)
-                                    throw ExecError(c.node.name + ": over 50 million points; lower the density");
+                                    throw ExecError(c.node.name + ": over 50 million points. Lower the density");
                                 for (int s = 0; s < n; ++s)
                                 {
                                     D3 r(hashToUnit(hash32(cell, uint32_t(s), 2)), hashToUnit(hash32(cell, uint32_t(s), 3)), hashToUnit(hash32(cell, uint32_t(s), 4)));

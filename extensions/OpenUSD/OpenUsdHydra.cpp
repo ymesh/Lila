@@ -184,8 +184,8 @@ void registerHydra(ext::Context& ctx)
             continue;
         const std::string doc =
             d.plugin == "HdStormRendererPlugin"
-                ? "Pixar's Storm through Hydra, on Vulkan: the scene's meshes, materials (as UsdPreviewSurface), lights and cameras, "
-                  "and the prims of live USD stages Lila has no objects for, drawn as usdview draws them."
+                ? "Pixar's Storm through Hydra, on Vulkan. It draws the scene's meshes, materials (as UsdPreviewSurface), lights and "
+                  "cameras. Prims of live USD stages that Lila has no objects for look the way usdview draws them."
                 : "The " + d.name + " Hydra render delegate (" + d.plugin + "): the scene and live USD stages, refined progressively.";
         vr::add(ctx, {.id = idOf(d),
                       .name = "Hydra: " + d.name,

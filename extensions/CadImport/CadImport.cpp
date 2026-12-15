@@ -402,7 +402,7 @@ json importCad(const Args& a)
             if (Node* n = g.node(id))
                 stale.push_back(n->path());
     if (!stale.empty())
-        log::warn("importCad: {} part(s) from the last import are no longer in the file; left in place", stale.size());
+        log::warn("importCad: {} part(s) from the last import are no longer in the file and were left in place", stale.size());
     g.select({top->id()});
     return {{"root", top->path()}, {"parts", im.parts}, {"triangles", im.triangles}, {"new", im.made.size()}, {"updated", im.updated.size()}, {"stale", stale}};
 }

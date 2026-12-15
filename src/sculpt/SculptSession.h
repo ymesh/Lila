@@ -17,11 +17,11 @@
 
 /**
  * Sculpt mode on a scene mesh: strokes edit the mesh itself, at any of its subdivision levels. Level 0 is the mesh's cage;
- * each level above is a Catmull-Clark subdivision of the one below carrying its own detail. Exiting leaves the mesh at the
- * level being sculpted and stores every level on the mesh (hidden attrs, saved with the scene), so the next Enter Sculpt
+ * each level above is a Catmull-Clark subdivision of the one below carrying its own detail. Every step writes the level
+ * being sculpted into the mesh and stores every level on it (hidden attrs, saved with the scene), so the next Enter Sculpt
  * picks them all up again. Edits to the mesh outside sculpt mode that keep its topology ride along into the levels.
  *
- * Commands: sculptEnter, sculptExit, sculptCancel, sculptLevel, sculptAddLevel, sculptDeleteHigher, sculptDeleteLower,
+ * Commands: sculptEnter, sculptExit, sculptLevel, sculptAddLevel, sculptDeleteHigher, sculptDeleteLower,
  * sculptReconstruct, sculptRemesh, sculptDuplicate, sculptDeleteLevels, sculptStroke, sculptMask, sculptColor,
  * sculptState, transferShape. Entering, exiting, each level change and each stroke are single undo steps.
  */
@@ -30,7 +30,7 @@ namespace lila::sculpt
 /**
  * Hidden attrs on a mesh with stored levels: its cage, its finest level (with the mask, freeze and polypaint layers),
  * the level the mesh is at, that level's point and face counts (which tell when an edit changed its topology), and a
- * stamp of its positions at exit (which tells when points were moved since).
+ * stamp of its positions as sculpted (which tells when points were moved since).
  */
 inline constexpr const char* kCageAttr = "sculptCage";
 inline constexpr const char* kFinestAttr = "sculptFinest";
@@ -41,17 +41,17 @@ inline constexpr const char* kStampAttr = "sculptStamp";
 /** Point layers on a stored finest level holding the mask and freeze state. */
 inline constexpr const char* kMaskLayer = "sculptMask";
 inline constexpr const char* kFreezeLayer = "sculptFreeze";
-/** The color set polypaint lives in, on the mesh after Exit Sculpt. */
+/** The color set polypaint lives in on the mesh. */
 inline constexpr const char* kColorSet = "polypaint";
 inline constexpr int kMaxLevels = 6;
 
 struct Session
 {
     scene::NodeId node = scene::kNoNode;
-    /** The mesh's base point capacity and face count at Enter, to tell whether exiting can keep it and move its points. */
+    /** The mesh's base point capacity and face count at Enter, to tell whether writing the mesh can keep it and move its points. */
     geo::Index basePoints = 0;
     geo::Index baseFaces = 0;
-    /** The level the mesh was at on Enter: while the stack still holds it, Exit moves the mesh's points instead of
+    /** The level the mesh was at on Enter: while the stack still holds it, writing the mesh moves its points instead of
      *  replacing the mesh, keeping whatever was edited on it outside sculpt mode. */
     std::shared_ptr<const SubdLevel> base;
     /** The subdivision levels, shared by every session of this sculpt. */
@@ -61,6 +61,8 @@ struct Session
     /** What each level above `level` adds, [k] for level k; null adds nothing. */
     std::vector<DetailPtr> detail;
     SculptMesh sculpt;
+    /** The mesh this session last wrote into the scene, which the next write copies with only the points moved. */
+    scene::MeshPtr written;
     /** The symmetry the sculpt mesh was last set up with: its layer name, empty when off. */
     std::string symmetryKey;
 
@@ -69,7 +71,7 @@ struct Session
     StrokeRecord live;
 };
 
-/** The levels a mesh carries from an earlier Exit Sculpt. */
+/** The levels a mesh carries from an earlier sculpt. */
 struct StoredLevels
 {
     /** The level the mesh is at. */

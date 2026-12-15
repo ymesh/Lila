@@ -102,6 +102,8 @@ TEST_CASE("each choice's doc comes out of a doc describing them all")
           V{"Linear steps each copy by offset.", "Radial turns copies about the pivot.", "Grid fills rows."});
     CHECK(opt::choiceDocs("Neutral keeps colours true (the viewport's own); AgX rolls them off.", V{"neutral", "agx"}) ==
           V{"Neutral keeps colours true (the viewport's own)", "AgX rolls them off."});
+    CHECK(opt::choiceDocs("With slerp, the speed is constant. With smooth it is cubic.", V{"slerp", "smooth"}) ==
+          V{"The speed is constant.", "It is cubic."});
     CHECK(opt::choiceDocs("Mirror across the x, y or z axis.", V{"x", "y", "z"}) == V{"", "", ""});
     CHECK(opt::choiceDocs("Where the up direction comes from.", V{"scene", "none"}) == V{"", ""});
 }

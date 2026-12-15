@@ -4,6 +4,7 @@
 #include "retopo/Retopo.h"
 
 #include <doctest/doctest.h>
+#include <glm/gtc/constants.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -48,6 +49,95 @@ TEST_CASE("flow layout turns only at a few poles")
     check("sphere", geo::makeSphere({.radius = 50.0, .subdivAxis = 48, .subdivHeight = 48}), 600, 10);
     check("cube", geo::makeCube({.subdivX = 8, .subdivY = 8, .subdivZ = 8}), 600, 8);
     check("cylinder", geo::makeCylinder({.radius = 30.0, .height = 120.0, .subdivAxis = 48, .subdivHeight = 8, .subdivCaps = 4, .capFill = geo::CapFill::Fan}), 600, 8);
+}
+
+namespace
+{
+/** Hard Surface's settings. */
+retopo::QuadRemeshResult remeshHard(const geo::Mesh& m, int faces)
+{
+    retopo::QuadRemeshOptions o{.targetFaces = faces};
+    o.adaptivity = 0.5;
+    o.jointDensity = 0.0;
+    o.jointPoleAvoidance = 0.0;
+    o.edgesAround = 8;
+    o.sharpAngle = 30.0;
+    o.symmetryAxis = -1;
+    return retopo::quadRemesh(m, o);
+}
+
+/** Length of the result's edges lying on the circle of radius r round Y at height y: the rim's own loop if it was kept. */
+double rimLoop(const geo::Mesh& m, double r, double y)
+{
+    const double tol = 1e-3 * r;
+    // Points between the source's 48 corners lie on its chords, inside the circle by up to the sagitta.
+    const double sag = r * (1.0 - std::cos(glm::pi<double>() / 48.0));
+    auto on = [&](const glm::dvec3& p) { return std::abs(p.y - y) < tol && std::abs(std::hypot(p.x, p.z) - r) < sag + tol; };
+    double length = 0.0;
+    for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+        if (m.edgeValid(e))
+        {
+            const glm::dvec3 a = m.position(m.edgePoint(e, 0)), b = m.position(m.edgePoint(e, 1));
+            if (on(a) && on(b))
+                length += glm::distance(a, b);
+        }
+    return length;
+}
+
+/** A disc with a smaller boss on top, revolved round Y: four closed creases, none with a corner. */
+geo::Mesh steppedDisc()
+{
+    const std::vector<std::pair<double, double>> profile = {{12.0, 0.0}, {12.0, 3.0}, {7.0, 3.0}, {7.0, 6.0}};
+    constexpr int seg = 48;
+    std::vector<glm::dvec3> pts{{0.0, 0.0, 0.0}};
+    for (const auto& [r, y] : profile)
+        for (int k = 0; k < seg; ++k)
+        {
+            const double a = 2.0 * glm::pi<double>() * k / seg;
+            pts.push_back({r * std::cos(a), y, r * std::sin(a)});
+        }
+    pts.push_back({0.0, 6.0, 0.0});
+    const geo::Index top = geo::Index(pts.size() - 1);
+    auto ring = [&](int i, int k) { return geo::Index(1 + i * seg + (k % seg)); };
+    std::vector<geo::Index> sizes, idx;
+    for (int k = 0; k < seg; ++k)
+    {
+        sizes.push_back(3);
+        idx.insert(idx.end(), {0, ring(0, k + 1), ring(0, k)});
+        for (int i = 0; i + 1 < int(profile.size()); ++i)
+        {
+            sizes.push_back(4);
+            idx.insert(idx.end(), {ring(i, k), ring(i, k + 1), ring(i + 1, k + 1), ring(i + 1, k)});
+        }
+        sizes.push_back(3);
+        idx.insert(idx.end(), {top, ring(int(profile.size()) - 1, k), ring(int(profile.size()) - 1, k + 1)});
+    }
+    return geo::Mesh::fromPolygons(pts, sizes, idx);
+}
+} // namespace
+
+TEST_CASE("hard surface keeps closed crease loops with no corners as edge loops")
+{
+    // The rims' polygons are 48-gons: their own loop measures their perimeter, not the circle's.
+    const double chord48 = 48.0 * 2.0 * std::sin(glm::pi<double>() / 48.0);
+    SUBCASE("short wide cylinder")
+    {
+        retopo::QuadRemeshResult r = remeshHard(geo::makeCylinder({.radius = 12.0, .height = 3.0, .subdivAxis = 48, .capFill = geo::CapFill::Ngon}), 1500);
+        REQUIRE(r.ok());
+        MESSAGE(r.metrics.summary());
+        for (double y : {-1.5, 1.5})
+            CHECK(rimLoop(r.mesh, 12.0, y) > 0.97 * 12.0 * chord48);
+    }
+    SUBCASE("stepped disc")
+    {
+        retopo::QuadRemeshResult r = remeshHard(steppedDisc(), 1500);
+        REQUIRE(r.ok());
+        MESSAGE(r.metrics.summary());
+        CHECK(rimLoop(r.mesh, 12.0, 0.0) > 0.97 * 12.0 * chord48);
+        CHECK(rimLoop(r.mesh, 12.0, 3.0) > 0.97 * 12.0 * chord48);
+        CHECK(rimLoop(r.mesh, 7.0, 3.0) > 0.97 * 7.0 * chord48);
+        CHECK(rimLoop(r.mesh, 7.0, 6.0) > 0.97 * 7.0 * chord48);
+    }
 }
 
 TEST_CASE("a torus, with no poles, comes out as a clean grid")

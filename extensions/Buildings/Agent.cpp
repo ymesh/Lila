@@ -98,8 +98,8 @@ void registerAgent(lila::ext::Context& ctx)
 {
     lila::mcp::Server::get().addResource(ctx, {.uri = "lila://guide/buildings",
                                                .name = "Buildings guide",
-                                               .description = "Procedural buildings: make them from settlements, curves or OSM, ids, edits, bay paint, "
-                                                              "styles, slots, enterable interiors and room layout, checks, LOD and Unreal. Read before "
+                                               .description = "Procedural buildings. Make them from settlements, curves or OSM. Covers ids, edits, bay paint, "
+                                                           "styles, slots, enterable interiors and room layout, checks, LOD and Unreal. Read before "
                                                               "making or editing buildings.",
                                                .read = [] { return std::string(kGuide); }});
 }

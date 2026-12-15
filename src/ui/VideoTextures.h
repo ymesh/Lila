@@ -43,4 +43,6 @@ LILA_UI_API void removeListener(int id);
 
 /** Drops a file's stream and GPU image. */
 LILA_UI_API void release(const std::string& path);
+/** Drops every stream and GPU image; called on quit, while the renderer and Media Foundation still run. */
+LILA_UI_API void releaseAll();
 } // namespace lila::ui::videoTextures

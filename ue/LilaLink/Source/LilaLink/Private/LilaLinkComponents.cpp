@@ -354,7 +354,7 @@ UClass* ResolveClass(const FString& Name, UClass* Base, FString& OutError)
 	FString Path = Name.TrimStartAndEnd();
 	if (Path.IsEmpty())
 	{
-		OutError = FString::Printf(TEXT("no class given; set one in the component's Unreal export (a %s)"), *Base->GetName());
+		OutError = FString::Printf(TEXT("no class given. Set one in the component's Unreal export (a %s)"), *Base->GetName());
 		return nullptr;
 	}
 	if (!Path.StartsWith(TEXT("/")))
@@ -438,7 +438,7 @@ UDataAsset* MakeDataAsset(const LilaLink::FLilaComponent& C, const FString& Fold
 	UDataAsset* Asset = Cast<UDataAsset>(Existing);
 	if (Existing && (!Asset || !Asset->IsA(Class)))
 	{
-		OutWarnings.Add(FString::Printf(TEXT("%s: %s is not a %s; left as it is"), *C.Name, *ObjectPath, *Class->GetName()));
+		OutWarnings.Add(FString::Printf(TEXT("%s: %s is not a %s, so it was left as it is"), *C.Name, *ObjectPath, *Class->GetName()));
 		return nullptr;
 	}
 	if (!Asset)
@@ -724,7 +724,7 @@ void LilaLink::ApplyComponentsToActor(AActor* Actor, const TArray<FLilaComponent
 		{
 			if (C.Mode != TEXT("assetUserData") && C.Mode != TEXT("dataAsset"))
 			{
-				OutWarnings.Add(FString::Printf(TEXT("%s: unknown export mode %s; kept as asset user data"), *C.Name, *C.Mode));
+				OutWarnings.Add(FString::Printf(TEXT("%s: unknown export mode %s, so it was kept as asset user data"), *C.Name, *C.Mode));
 			}
 			FLilaComponentValues Values = ValuesOf(C);
 			if (C.Mode == TEXT("dataAsset"))

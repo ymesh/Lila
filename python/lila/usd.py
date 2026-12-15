@@ -8,11 +8,11 @@
     chair.GetAttribute("xformOp:translate").Set(Gf.Vec3d(0, 0, 50))
     usd.update()                                 # Lila also takes the edit in by itself while idle
 
-`from pxr import Usd, Sdf, UsdGeom` works anywhere in Lila's Python: the first import loads the OpenUSD extension's
-libraries, the very ones its stages use. A live stage's edit target is its edit layer, so what a script authors there
+`from pxr import Usd, Sdf, UsdGeom` works anywhere in Lila's Python. The first import loads the OpenUSD extension's
+libraries, the same ones its stages use. A live stage's edit target is its edit layer, so what a script authors there
 is kept like Lila's own edits, and only the objects of the prims it touches are rebuilt. Use the stage on the main
-thread. The handle expires when the node is deleted, the scene closes or the stage's file or edit layer changes; ask
-for it again.
+thread. The handle expires when the node is deleted, the scene closes or the stage's file or edit layer changes. Ask
+for it again then.
 """
 
 import ctypes

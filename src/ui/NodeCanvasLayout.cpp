@@ -1,10 +1,15 @@
 #include "ui/NodeCanvas.h"
 
+#include "gn/NodeLayout.h"
+
 #include <climits>
 #include <numeric>
 
 namespace lila::ui
 {
+static_assert(gn::layout::kNodeWidth == kNodeWidth && gn::layout::kHeader == kHeader && gn::layout::kRow == kRow,
+              "gn::layout spaces nodes by the sizes the canvas draws them at");
+
 namespace
 {
 /** A node's box on the canvas: the body for nodes, the dot for reroutes. */

@@ -396,7 +396,7 @@ private:
     {
         Section s = makeSection(body, "Source Meshes", false);
         QToolButton* add = panelkit::push("groundTiles.addSources", s.body, "Add Selected");
-        add->setToolTip("Add Selected: add every selected polygon mesh as a scatter source. Pivot at the base; the longest axis is the length, "
+        add->setToolTip("Add Selected: add every selected polygon mesh as a scatter source. Pivots should be at the base. The longest axis is the length, "
                         "the thinnest the bend direction. Right-click a source to override what was detected.");
         QToolButton* clear = tilePush(s.body, "Remove All", "Remove All: clear the source list.");
         connect(clear, &QToolButton::clicked, this, [this] {
@@ -1030,7 +1030,8 @@ void registerUi(ext::Context& ctx)
                           return p;
                       },
                       .icon = "mountain",
-                      .open = false});
+                      .open = false,
+                      .docs = "ground-tiles"});
 
     struct Entry
     {
@@ -1074,6 +1075,7 @@ void registerUi(ext::Context& ctx)
                                       {"groundTiles.generate", "grid-pattern", "Generate"}, {"groundTiles.regenerate", "refresh", "Regenerate"}, {},
                                       {"groundTiles.bakePlane", "square", "Bake Plane"}, {"groundTiles.bakeIdMap", "palette", "ID Map"},
                                       {"groundTiles.export", "file-export", "Export"}},
-                            .order = 50});
+                            .order = 50,
+                            .docs = "ground-tiles"});
 }
 } // namespace groundtiles

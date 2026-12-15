@@ -968,7 +968,7 @@ json spawnGroup(Graph& g, NodeId crowd, const Args& a, const char* cmd)
     {
         std::shared_ptr<const CrowdView> v = viewOf(g, crowd);
         if (!v || v->runtime->setup().network.empty())
-            throw CommandError(std::string(cmd) + ": the crowd has no network; set its network to a settlement or curves first");
+            throw CommandError(std::string(cmd) + ": the crowd has no network. Set its network to a settlement or curves first");
         const Network& net = v->runtime->setup().network;
         placed = scatter(count, gap, [&] {
             int lane = 0;
@@ -1132,31 +1132,31 @@ bool registerScene(ext::Context& ctx)
     NodeType t{.name = kCrowdType,
                .base = transform,
                .dag = true,
-               .doc = "A crowd: agents in spawn groups with behaviours (wander, go to, follow a path, queue, idle groups, spots, flee, "
-                      "chase), avoiding each other and obstacles, their motion generated in batches and cached per frame. Agents are "
-                      "in world space; moving the node does not move them.",
+               .doc = "A crowd of agents in spawn groups with behaviours (wander, go to, follow a path, queue, idle groups, spots, flee, "
+                      "chase). Agents avoid each other and obstacles, and their motion is generated in batches and cached per frame. "
+                      "They are in world space, so moving the node does not move them.",
                .icon = "users-group",
                .create = transform->create};
     t.ownAttrs = {
         boolean("enabled", true, "Simulate the crowd."),
         whole("startFrame", 1, "Frame the crowd starts from: every agent stands where it was spawned."),
         whole("seed", 1, "Seed of every random choice the agents make: the same seed gives the same crowd on every machine."),
-        string("characters", "Characters the agents wear (root nodes of skinned characters), comma separated; spawn groups pick among them."),
-        string("ground", "Mesh or terrain the agents stand on; empty stands them at height 0."),
+        string("characters", "Characters the agents wear (root nodes of skinned characters), comma separated. Spawn groups pick among them."),
+        string("ground", "Mesh or terrain the agents stand on. When empty, they stand at height 0."),
         string("network", "Where agents walk when a group is on the network: Settlement nodes (sidewalks and crosswalks) and curves, comma separated."),
         string("obstacles", "Nodes whose footprints the agents walk around, comma separated."),
         string("focus", "Node the detail is measured from (a camera, a hero): agents near it generate their motion, the rest play cycles."),
         choice("detail", 0, {"auto", "generated", "cycles"},
-               "auto: generated motion near the focus within the budget, gait cycles elsewhere; generated: every agent within the "
-               "budget; cycles: no generation (fast previews)."),
+               "auto generates motion near the focus within the budget and uses gait cycles elsewhere. generated does every agent "
+               "within the budget. cycles only uses gait cycles (fast previews)."),
         number("generatedRadius", 2500.0, "Distance from the focus within which agents generate their motion, cm.", 0.0),
-        whole("generatedMax", 64, "Most agents generating motion at once; the nearest to the focus win.", 0.0, 5000.0),
-        whole("batch", 32, "Requests per inference: on a GPU a batch costs about the same at any size, so larger is faster; the CPU runs one at a time.", 1.0, 64.0),
+        whole("generatedMax", 64, "Most agents generating motion at once. The nearest to the focus are picked.", 0.0, 5000.0),
+        whole("batch", 32, "Requests per inference. On a GPU a batch costs about the same at any size, so larger is faster. The CPU runs one at a time.", 1.0, 64.0),
         number("lookahead", 0.15, "Seconds early an agent may ask for its next motion so requests share a batch.", 0.0, 1.0),
         boolean("avoidance", true, "Agents steer round each other and the obstacles."),
         number("timeHorizon", 2.0, "Seconds ahead agents look for each other when avoiding.", 0.2, 10.0),
         choice("quality", 0, {"auto", "full", "proxy", "points"},
-               "Viewport drawing: full characters, a proxy skeleton, or a point per agent; auto draws the nearest in full."),
+               "Viewport drawing: full characters, a proxy skeleton, or a point per agent. auto draws the nearest in full."),
         whole("fullLimit", 64, "Auto quality: most agents drawn as full characters.", 0.0, 5000.0),
         boolean("showPaths", false, "Draw each agent's route and goal."),
         boolean("preview", true, "Draw the agents, simulating as the time changes."),
@@ -1182,7 +1182,7 @@ bool registerScene(ext::Context& ctx)
             nodeFlag({"network", "nw", T::List, nullptr, "Settlements and curves agents can walk along."}, "node"),
             nodeFlag({"obstacles", "o", T::List, nullptr, "Nodes the agents walk around."}, "node"),
             nodeFlag({"focus", "f", T::String, nullptr, "Node detail is measured from (a camera or hero character)."}, "transform"),
-            {"startFrame", "sf", T::Int, nullptr, "Frame the crowd starts from; default the playback start."},
+            {"startFrame", "sf", T::Int, nullptr, "Frame the crowd starts from. Defaults to the playback start."},
         },
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1208,29 +1208,29 @@ bool registerScene(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "crowdSpawn",
-        .doc = "Add a spawn group of agents to a crowd with a behaviour: wander an area or the network, go to a goal, follow a path, "
-               "queue along a path, stand in idle groups, perform spots (sit, pick up), flee a threat or chase a target. Agents are "
+        .doc = "Add a spawn group of agents to a crowd with a behaviour. They can wander an area or the network, go to a goal, follow "
+               "a path or queue along it, stand in idle groups, perform spots (sit, pick up), flee a threat or chase a target. Agents are "
                "placed in a disc, along a curve, on a mesh or terrain, or on the network's sidewalks and crosswalks. A group of the "
                "same name is replaced.",
         .positionalDoc = "the crowd (default the selected one)",
         .flags = {
-            {"count", "n", T::Int, nullptr, "Agents in the group (default 20; spot: one per spot).", {}, {}, 1.0, 5000.0},
+            {"count", "n", T::Int, nullptr, "Agents in the group (default 20, or one per spot for spot).", {}, {}, 1.0, 5000.0},
             {"behaviour", "b", T::String, "wander", "What they do.", {"wander", "goTo", "followPath", "queue", "idle", "spot", "flee", "chase", "stand"}},
-            {"style", "st", T::String, nullptr, "Gait: walk, run, crouch, strafeLeft, strafeRight, backward (default walk; flee and chase run)."},
+            {"style", "st", T::String, nullptr, "Gait: walk, run, crouch, strafeLeft, strafeRight, backward (default walk, or run for flee and chase)."},
             nodeFlag({"source", "src", T::String, nullptr, "Where agents start: a curve (along it), a mesh or terrain (on it), or a node (around it)."}, "node"),
             {"center", "c", T::Vec3, nullptr, "Centre of the spawn disc, wander area or idle group (cm)."},
             {"radius", "r", T::Float, 1000.0, "Radius of the spawn disc and wander area (cm).", {}, {}, 0.0},
             {"onNetwork", "on", T::Bool, false, "Start on the crowd's network and walk along it (sidewalks, crosswalks, paths)."},
             {"goal", "gl", T::Any, nullptr, "goTo: a node to walk to (followed when animated) or a point [x, y, z] (cm)."},
-            nodeFlag({"path", "p", T::String, nullptr, "followPath, queue: the curve; a queue's head is its end."}, "curve"),
+            nodeFlag({"path", "p", T::String, nullptr, "followPath, queue: the curve. A queue's head is its end."}, "curve"),
             {"loop", "lp", T::Bool, false, "followPath: go round and round."},
             nodeFlag({"spots", "sp", T::List, nullptr, "spot: motionSpot nodes, one agent each in turn."}, "motionSpot"),
             {"stay", "sy", T::Float, 0.0, "spot: seconds to stay after the last target, then leave; 0 stays.", {}, {}, 0.0},
             {"threat", "th", T::Any, nullptr, "flee: the node (or point) to run from."},
             {"target", "tg", T::Any, nullptr, "chase: the node (or point) to run after."},
             {"prey", "py", T::String, nullptr, "chase: run after the nearest agent of this group instead."},
-            {"range", "rg", T::Float, 800.0, "flee: distance at which the threat is noticed; chase: distance that counts as caught (cm).", {}, {}, 0.0},
-            {"then", "tn", T::String, nullptr, "What goTo, queue and spot agents do afterwards (default stand; queue and spot wander).",
+            {"range", "rg", T::Float, 800.0, "Distance at which flee notices the threat, or that counts as caught for chase (cm).", {}, {}, 0.0},
+            {"then", "tn", T::String, nullptr, "What goTo, queue and spot agents do afterwards (default stand, or wander for queue and spot).",
              {"stand", "wander", "goTo", "followPath", "idle", "flee", "chase"}},
             {"pauseMin", "pmn", T::Float, 1.0, "wander: shortest pause at a goal, seconds.", {}, {}, 0.0},
             {"pauseMax", "pmx", T::Float, 4.0, "wander: longest pause at a goal, seconds.", {}, {}, 0.0},
@@ -1242,7 +1242,7 @@ bool registerScene(ext::Context& ctx)
             {"characterWeights", "cw", T::List, nullptr, "Relative share of each of the crowd's characters."},
             {"appearOver", "ao", T::Float, 0.0, "Agents appear one after another over this many seconds.", {}, {}, 0.0},
             {"seed", "sd", T::Int, nullptr, "Seed of the placement and the agents' own seeds."},
-            {"name", "nm", T::String, nullptr, "Group name; default the behaviour and a number."},
+            {"name", "nm", T::String, nullptr, "Group name. Defaults to the behaviour and a number."},
         },
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1288,7 +1288,7 @@ bool registerScene(ext::Context& ctx)
         .doc = "Simulate a crowd up to a frame (default the playback end) so it plays back and scrubs from the cache. Reports the "
                "inference device, generations, batches and how full they were, and how many agents generated their motion.",
         .positionalDoc = "the crowd",
-        .flags = {{"frame", "f", T::Int, nullptr, "Last frame; default the playback end."}},
+        .flags = {{"frame", "f", T::Int, nullptr, "Last frame. Defaults to the playback end."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -1327,7 +1327,7 @@ bool registerScene(ext::Context& ctx)
         .doc = "Where every agent of a crowd is at a frame (simulating up to it): position (cm), heading (degrees), what it is "
                "doing, and whether its motion is generated or a cycle.",
         .positionalDoc = "the crowd",
-        .flags = {{"frame", "f", T::Int, nullptr, "Frame; default the current one."}},
+        .flags = {{"frame", "f", T::Int, nullptr, "Frame. Defaults to the current one."}},
         .undoable = false,
         .run = [](const Args& a) -> json {
             Graph& g = graph();

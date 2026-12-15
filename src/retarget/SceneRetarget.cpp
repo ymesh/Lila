@@ -252,7 +252,7 @@ Rig pairedRig(Graph& g, NodeId r, bool target)
         throw std::invalid_argument(std::string("the retargeter has no ") + (target ? "target" : "source") + " skeleton");
     const NodeId rn = rigNodeFor(g, top);
     if (rn == kNoNode)
-        throw std::invalid_argument(g.node(top)->path() + " has no retarget rig; characterize it first");
+        throw std::invalid_argument(g.node(top)->path() + " has no retarget rig. Characterize it first");
     Rig rig = rigOf(g, rn);
     const json pose = readJson(*g.node(r), target ? kTargetPose : kSourcePose);
     if (pose.is_object())

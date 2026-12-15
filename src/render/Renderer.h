@@ -42,6 +42,9 @@ public:
         uint64_t meshDrawCalls = 0; // shaded mesh draw calls, prepass included; each draws one batch's placements
         uint64_t meshInstances = 0; // placements those calls drew
         uint64_t meshUploads = 0;   // GPU mesh copies made so far, every view counted
+        uint64_t streamedTextures = 0; // streamed textures with levels resident, every view counted
+        uint64_t streamedBytes = 0;    // what those levels take
+        uint64_t streamReads = 0;      // texture level reads queued or running
         uint32_t pathSamples = 0;   // samples behind the path-traced view's image; 0 when the view isn't path traced
         /** The reflections the last frame drew: 0 environment only, 1 screen space, 2 ray traced; and why, when not as asked. */
         int reflections = 0;
@@ -55,6 +58,10 @@ public:
     /** Runs fn in stop(), once the render thread is gone and before the device is: frees what others keep on it. */
     void addStopHook(std::function<void(VulkanContext& vk)> fn);
     bool running() const;
+    /** Whether the view's last submitted frame is still waiting to be drawn: one submitted now would only replace it. Any thread. */
+    bool framePending(ViewportId id) const;
+    /** Draws every viewport's last frame again, for images written since: no new frame from the main thread needed. Any thread. */
+    void redraw();
 
     ViewportId addViewport(uintptr_t nativeWindow, int width, int height);
     /** Blocks until the render thread has let go of the window. */
@@ -98,6 +105,10 @@ public:
         bool discrete = false;
         uint64_t vramBytes = 0; // device-local heaps
         bool rayTracing = false; // ray queries: traced shadows, AO and the path-traced view
+        bool basic = false;          // the Basic renderer draws (VulkanContext::basic)
+        bool basicFromCrash = false; // because the driver crashed building the full one
+        uint32_t vendorId = 0; // PCI ids, as DXGI reports them too
+        uint32_t deviceId = 0;
     };
     GpuInfo gpuInfo() const;
 

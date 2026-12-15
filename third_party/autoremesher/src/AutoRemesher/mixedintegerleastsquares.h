@@ -56,6 +56,11 @@ public:
     void addEnergy(size_t firstVariable, double firstCoefficient,
         size_t secondVariable, double secondCoefficient, double rhs, double weight = 1.0);
 
+    /**
+     * Share of the integer variables still free that each iteration rounds, closest to whole first, solving again in
+     * between. 0 rounds them all after the first solve.
+     */
+    void setRoundingFraction(double fraction) { m_roundingFraction = fraction; }
     bool solveIteration();
     bool converged() const;
     double value(size_t originalVariable) const;
@@ -114,6 +119,7 @@ private:
     std::vector<Row> m_reducedEnergy;
     std::vector<double> m_values;
     std::vector<bool> m_fixed;
+    double m_roundingFraction = 0.0;
 
     SparseMatrix m_kernel;
     bool m_kernelBuilt = false;

@@ -178,3 +178,22 @@ TEST_CASE("clay field: changes reports where an edit can reach")
     CHECK(inGroup->size() == 2);
     CHECK_FALSE(Field::changes(a, Field(root({sphere({0, 0, 0}, 5), sphere({50, 0, 0}, 5)}), true)));
 }
+
+TEST_CASE("clay field: blendTip eases the join by colour red, from blend at 0 to blendTip at 1")
+{
+    // Two spheres 2.5 apart, radius 1: the gap's middle is 0.25 from each.
+    auto pair = [](float red) {
+        Item a = sphere(glm::dvec3(0, 0, 0), 1.0);
+        Item b = sphere(glm::dvec3(2.5, 0, 0), 1.0, Op::Add, 2.0);
+        a.shape->color = b.shape->color = glm::vec3(red, 0.0f, 0.0f);
+        b.blendTip = 0.0;
+        return Field(root({a, b}));
+    };
+    const glm::dvec3 middle(1.25, 0, 0);
+    const Field roots = pair(0.0f), tips = pair(1.0f);
+    // At red 0 the blend of 2 fills the gap; at red 1 the hard union leaves it.
+    CHECK(roots.eval(middle).distance < 0.0);
+    CHECK(tips.eval(middle).distance == doctest::Approx(0.25));
+    CHECK(tips.cpuOnly());
+    CHECK_FALSE(Field(root({sphere(glm::dvec3(0), 1.0)})).cpuOnly());
+}

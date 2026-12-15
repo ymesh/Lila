@@ -163,6 +163,12 @@ LILA_SCENE_API std::vector<Index> splitRings(Mesh& mesh, std::span<const Index> 
 LILA_SCENE_API std::vector<Index> regionRingEdges(const Mesh& mesh, std::span<const Index> faces, bool across);
 
 /**
+ * The rings to split for selected edges: each quad beside an edge gives its side edge, so the new loops run parallel to
+ * the selected edges, one set on each side.
+ */
+LILA_SCENE_API std::vector<Index> edgeSideRingEdges(const Mesh& mesh, std::span<const Index> edges);
+
+/**
  * Splits faces between selected points that are consecutive (among the selected) around a face but not already
  * joined by an edge, Maya's Connect. Returns the new edges.
  */
@@ -265,12 +271,17 @@ struct QuadrangulateOptions
     /** Largest angle between the two triangle normals. */
     double maxFaceAngle = 40.0;
     bool keepHardEdges = true;
+    /** Flagged seams, and edges where the two faces have different uvs. */
     bool keepSeams = true;
     bool keepMaterials = true;
 };
 
-/** Joins pairs of neighbouring triangles into quads, best shaped first. Returns the resulting faces. */
-LILA_SCENE_API std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, const QuadrangulateOptions& opts = {});
+/**
+ * Joins pairs of neighbouring triangles into quads, balancing the shape of each quad against even edge flow and leftover
+ * triangles. With a symmetry map, a pair joins only together with its images. Returns the resulting faces.
+ */
+LILA_SCENE_API std::vector<Index> quadrangulateFaces(Mesh& mesh, std::span<const Index> faces, const QuadrangulateOptions& opts = {},
+                                                    const SymmetryMap* symmetry = nullptr);
 
 struct NgonSplitOptions
 {

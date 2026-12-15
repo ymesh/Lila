@@ -78,6 +78,28 @@ public:
     void compute(const EvalContext& ctx) override;
 };
 
+/**
+ * A text note in the viewport, Maya's annotation with its locator. The node is the annotated point, drawn as a locator
+ * cross when showLocator is on; the text sits at textOffset in the node's space, and with showArrow a leader runs from
+ * the text to the point. A connected targetMatrix moves the arrow's end to that object instead.
+ */
+class LILA_SCENE_API Annotation : public MeasureNode
+{
+public:
+    enum Attr
+    {
+        kText = Transform::kCount,
+        kTextOffset,
+        kTargetMatrix,
+        kShowArrow,
+        kShowLocator,
+        kLocatorSize,
+        kArrowSize,
+        kTextSize,
+        kCount
+    };
+};
+
 namespace measure
 {
 LILA_SCENE_API bool isMeasure(const Node& n);
@@ -87,8 +109,8 @@ LILA_SCENE_API bool shown();
 LILA_SCENE_API std::string label(const Node& n);
 } // namespace measure
 
-/** distanceMeasure, angleMeasure, radiusMeasure types. Idempotent; needs the transform type first. */
+/** distanceMeasure, angleMeasure, radiusMeasure and annotation types. Idempotent; needs the transform type first. */
 LILA_SCENE_API void registerMeasureTypes();
-/** distanceMeasure, angleMeasure, radiusMeasure and measureSelection commands. Idempotent. */
+/** distanceMeasure, angleMeasure, radiusMeasure, annotate and measureSelection commands. Idempotent. */
 LILA_SCENE_API void registerMeasureCommands();
 } // namespace lila::scene

@@ -1,0 +1,19 @@
+{
+    "name": "Apartment",
+    "description": "A Gaussian splat capture of an apartment with its courtyard: 660,000 splats, levelled, with collision for walls, floors and furniture ready to send to Unreal.",
+    "category": "captures",
+    "files": [
+        {
+            "url": "https://raw.githubusercontent.com/playcanvas/engine/e2d82c0751909b9375cda7313711958cadd1a854/examples/assets/splats/apartment.sog",
+            "path": "apartment.sog"
+        }
+    ],
+    "size": 8379050,
+    "diskSize": 9000000,
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "credit": "\"SA3D_R&D_XP47\" by Stéphane Agullo (sa3d.fr), licensed CC BY 4.0.",
+    "source": "https://superspl.at/view?id=cdcec084",
+    "scene": "apartment.lila",
+    "after": "Delft3DBAG"
+}

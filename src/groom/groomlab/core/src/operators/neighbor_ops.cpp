@@ -73,8 +73,9 @@ public:
             ParamSpec{"preserveLength", true, "Scale the blended strand back to its own length"}.adv(),
             {"respectParts", true, "Never blend with a strand across a part"},
             ParamSpec{"regionChannel", std::string("region"),
-                      "Channel numbering each strand's region (an Interpolate's regionMap writes region): strands blend "
-                      "only with strands of their own region; empty, or a channel the strands lack: across regions"}
+                      "Channel numbering each strand's region (an Interpolate's regionMap writes region). Strands blend "
+                      "only with strands of their own region. With it empty, or a channel the strands lack, they blend across "
+                      "regions"}
                 .adv()
                 .readsChannel(true),
         };
@@ -242,8 +243,8 @@ public:
     std::vector<ParamSpec> paramSpecs() const override {
         return {
             {"mode", std::string("segments"),
-             "segments: each segment's length from the reference, along the deformed directions; scale: the whole "
-             "strand scaled about its root to the reference's length; even: the strand's own points respaced "
+             "segments takes each segment's length from the reference, along the deformed directions. scale scales the "
+             "strand about its root to the reference's length. even respaces the strand's own points "
              "evenly (no reference needed)",
              "", {"segments", "scale", "even"}},
         };

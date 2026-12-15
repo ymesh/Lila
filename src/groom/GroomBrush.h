@@ -59,6 +59,8 @@ struct GroomBrushSettings
     std::string attribute = "clump";
     double value = 1.0;
     std::string paintKind = "guides"; // guides, vertices, texture
+    /** Ctrl paints a gray map toward 1 - value (as Maya) instead of 0, or 1 when the value is 0. */
+    bool ctrlOneMinus = false;
     double smoothStrength = 1.0;
     // Part and Flow.
     std::string partName = "part";

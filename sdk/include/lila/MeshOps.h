@@ -1,6 +1,7 @@
 #pragma once
 
-/** Mesh operations on geo::Mesh: primitives, subdivision, combine, extract, normals, hard edges, reduction, triangulation and render buffers. */
+/** Mesh operations on geo::Mesh: primitives, subdivision, combine, extract, normals, hard edges, fold edges, reduction, triangulation and render buffers. */
+#include "geo/FoldEdges.h"
 #include "geo/Normals.h"
 #include "geo/ObjIO.h"
 #include "geo/Ops.h"

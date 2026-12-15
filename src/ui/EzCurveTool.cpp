@@ -47,7 +47,7 @@ public:
         mPlacer.onSurface(true, mSurface.offset());
         mPlacer.toggleLock(false);
         prefs().set("general", "/curveTools/symmetry", 0);
-        log::info("EZ Curve: click two points; then drag to bend, twist (sideways), sag (Shift) or lift (Ctrl)");
+        log::info("EZ Curve: click two points, then drag to bend, twist (sideways), sag (Shift) or lift (Ctrl)");
     }
 
     void deactivate() override
@@ -347,7 +347,7 @@ void registerEzCurveTool()
     if (!viewportTools::registry().find("curve.ezCurve"))
         viewportTools::add({.id = "curve.ezCurve", .label = "EZ Curve", .icon = "line", .create = [] { return std::make_unique<EzCurveTool>(); }});
     actions::add({.id = "curve.ezCurve", .label = "EZ Curve", .category = "Curves", .run = [] { viewportTools::activate("curve.ezCurve"); },
-                  .doc = "Click two points for a curve between them that follows the surface they sit on and stays out of meshes it crosses. "
+                  .doc = "Click two points for a curve between them that follows the surface they are on and doesn't go inside meshes it crosses. "
                          "Then drag to bend it (up and down), twist it (sideways), sag it (Shift) or lift it off the surface (Ctrl).",
                   .python = "lila.ui.run_action(\"curve.ezCurve\")"});
 }

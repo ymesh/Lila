@@ -142,3 +142,46 @@ TEST_CASE("stl units and up axis")
     CHECK(info["boundsMax"][2].get<double>() - info["boundsMin"][2].get<double>() == doctest::Approx(200.0));
     CHECK(info["boundsMax"][1].get<double>() - info["boundsMin"][1].get<double>() == doctest::Approx(300.0));
 }
+
+TEST_CASE("a Share copy writes only its own arrays")
+{
+    geo::Mesh original = geo::makeCube();
+    original.cornerAttrs().getOrAdd<glm::vec2>("uv0");
+    const glm::dvec3 before = original.position(0);
+    const glm::vec2 uvBefore = original.cornerAttrs().get<glm::vec2>("uv0")[0];
+
+    geo::Mesh moved(original, geo::Mesh::Share{});
+    CHECK(moved.numPoints() == original.numPoints());
+    CHECK(moved.topologyId() == original.topologyId());
+    moved.setPosition(0, before + glm::dvec3(1.0, 2.0, 3.0));
+    CHECK(original.position(0) == before);
+    CHECK(moved.position(0) == before + glm::dvec3(1.0, 2.0, 3.0));
+
+    moved.cornerAttrs().get<glm::vec2>("uv0")[0] = glm::vec2(9.0f);
+    CHECK(original.cornerAttrs().get<glm::vec2>("uv0")[0] == uvBefore);
+
+    // Writing the original after the copy leaves the copy alone too.
+    original.setPosition(1, glm::dvec3(5.0));
+    CHECK(moved.position(1) != glm::dvec3(5.0));
+
+    size_t arrays = 0, sharedAfterMove = 0;
+    original.forEachArray([&](const void*, size_t) { ++arrays; });
+    std::vector<const void*> mine;
+    moved.forEachArray([&](const void* s, size_t) { mine.push_back(s); });
+    original.forEachArray([&](const void* s, size_t) { sharedAfterMove += std::ranges::find(mine, s) != mine.end(); });
+    CHECK(arrays == mine.size());
+    // Positions and the uv layer were written on one side; the topology arrays are still one copy.
+    CHECK(sharedAfterMove >= 4);
+}
+
+TEST_CASE("attribute spans stay valid")
+{
+    geo::Mesh q = geo::makePlane({.width = 10.0, .depth = 10.0});
+    auto nrm = q.cornerAttrs().getOrAdd<glm::vec3>(geo::attr::kNormal);
+    for (glm::vec3& v : nrm)
+        v = glm::vec3(0, 1, 0);
+    auto again = q.cornerAttrs().get<glm::vec3>(geo::attr::kNormal);
+    REQUIRE(again.data() == nrm.data());
+    REQUIRE(again.size() == q.cornerCapacity());
+    CHECK(again[0] == glm::vec3(0, 1, 0));
+}

@@ -21,7 +21,7 @@ const char* kUtm33Wkt =
     R"(PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],)"
     R"(PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",15.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]])";
 
-fs::path freshDir(const char* name)
+fs::path sidecarDir(const char* name)
 {
     const fs::path d = fs::temp_directory_path() / "lila_geo_sidecar" / name;
     fs::remove_all(d);
@@ -67,7 +67,7 @@ struct SidecarClean
 TEST_CASE("a Pix4D mesh with its offset and .prj sets the scene's georeference")
 {
     SidecarClean clean;
-    const fs::path d = freshDir("pix4d");
+    const fs::path d = sidecarDir("pix4d");
     writePly(d / "site.ply", {{1.0, 2.0, 3.0}, {11.0, 2.0, 3.0}, {1.0, 12.0, 3.0}});
     write(d / "site_offset.xyz", "500000.000 4649776.000 100.000\n");
     write(d / "site.prj", kUtm33Wkt);
@@ -94,7 +94,7 @@ TEST_CASE("a second georeferenced file moves into the scene's georeference")
 {
     SidecarClean clean;
     georef::setCurrent(georef::Georeference{"EPSG:32633", {499000.0, 4649000.0, 0.0}});
-    const fs::path d = freshDir("second");
+    const fs::path d = sidecarDir("second");
     writePly(d / "tile.ply", {{0.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, {0.0, 5.0, 0.0}});
     write(d / "tile_offset.xyz", "500000 4649776 100");
     write(d / "tile.prj", kUtm33Wkt);
@@ -109,7 +109,7 @@ TEST_CASE("a second georeferenced file moves into the scene's georeference")
 TEST_CASE("a metadata.xml in a local ENU frame lands in the UTM zone around it")
 {
     SidecarClean clean;
-    const fs::path d = freshDir("terra");
+    const fs::path d = sidecarDir("terra");
     write(d / "metadata.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ModelMetadata version=\"1\">\n<SRS>ENU:42,15</SRS>\n<SRSOrigin>0,0,0</SRSOrigin>\n</ModelMetadata>\n");
     writePly(d / "block.ply", {{100.0, 50.0, 7.0}, {101.0, 50.0, 7.0}, {100.0, 51.0, 7.0}});
     const json r = ops::execute("importPly", {{"args", {(d / "block.ply").string()}}, {"report", true}});
@@ -127,7 +127,7 @@ TEST_CASE("a metadata.xml in a local ENU frame lands in the UTM zone around it")
 TEST_CASE("an absolute-coordinate mesh with a .prj is rebased on its centre")
 {
     SidecarClean clean;
-    const fs::path d = freshDir("absolute");
+    const fs::path d = sidecarDir("absolute");
     writePly(d / "scan.ply", {{500100.25, 4649800.5, 50.0}, {500110.25, 4649800.5, 50.0}, {500100.25, 4649810.5, 52.0}});
     write(d / "scan.prj", kUtm33Wkt);
     const json r = ops::execute("importPly", {{"args", {(d / "scan.ply").string()}}, {"report", true}});
@@ -147,7 +147,7 @@ TEST_CASE("an absolute-coordinate mesh with a .prj is rebased on its centre")
 TEST_CASE("a mesh with nothing beside it imports as before")
 {
     SidecarClean clean;
-    const fs::path d = freshDir("plain");
+    const fs::path d = sidecarDir("plain");
     writePly(d / "rock.ply", {{1.0, 2.0, 3.0}, {2.0, 2.0, 3.0}, {1.0, 3.0, 3.0}});
     CHECK_FALSE(geoSidecar::find(d / "rock.ply"));
     ops::execute("importPly", {{"args", {(d / "rock.ply").string()}}});

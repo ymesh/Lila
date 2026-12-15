@@ -150,8 +150,8 @@ void registerContourType()
     NodeType t;
     t.name = "curveContour";
     t.icon = "stack-2";
-    t.doc = "Slices meshes into curves: contours at evenly spaced planes along an axis, or one section through a plane. Loops "
-            "wind counter-clockwise about the axis; open cuts stay open unless bridged.";
+    t.doc = "Slices meshes into curves. Makes contours at evenly spaced planes along an axis, or one section through a plane. Loops "
+            "wind counter-clockwise about the axis. Open cuts are left open unless bridged.";
     // Paired by element: meshMatrices[k] places inMeshes[k].
     t.ownAttrs.push_back({.name = "inMeshes", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrInput | AttrHidden | AttrArray,
                           .doc = "The meshes to slice.", .fileAlias = "inMesh"});
@@ -159,11 +159,11 @@ void registerContourType()
                           .flags = AttrInput | AttrHidden | AttrArray, .doc = "Each mesh's world matrix, by the same element.",
                           .fileAlias = "meshMatrix"});
     for (AttrDef a : {eAttr("mode", {"contour", "section"}, 0, "Contours along the axis, or a single section through origin."),
-                      vAttr("axis", D3(0, 1, 0), "The planes' normal: contours step along it; a section's plane faces it."),
-                      vAttr("origin", D3(0.0), "A point every contour plane is a whole number of spacings from; the section plane passes through it."),
+                      vAttr("axis", D3(0, 1, 0), "The planes' normal. Contours step along it, and a section's plane faces it."),
+                      vAttr("origin", D3(0.0), "A point every contour plane is a whole number of spacings from. The section plane passes through it."),
                       fAttr("spacing", 10.0, "cm between contour planes (count 0).", 1e-6),
-                      iAttr("count", 0, "Contour planes spread evenly through the meshes, their ends left out; 0 uses spacing."),
-                      fAttr("tolerance", 0.01, "Simplify each curve within this many cm; 0 keeps every crossing.", 0.0),
+                      iAttr("count", 0, "Contour planes spread evenly through the meshes, their ends left out. 0 uses spacing."),
+                      fAttr("tolerance", 0.01, "Simplify each curve within this many cm. 0 keeps every crossing.", 0.0),
                       bAttr("smooth", false, "Fit smooth Beziers (corners kept) instead of poly lines."),
                       bAttr("bridge", false, "Close cuts through open meshes across their gaps instead of leaving them open.")})
         t.ownAttrs.push_back(std::move(a));
@@ -181,8 +181,8 @@ void registerContourCommands()
     flags.push_back({"name", "n", T::String, nullptr, "Curve name; made unique."});
     ops::registerCommand({
         .name = "contour",
-        .doc = "Slice meshes into curves at evenly spaced parallel planes (Rhino's Contour): every spacing cm along axis through "
-               "origin, or count planes spread through the meshes. One curve node holds every cut, kept live while history is on. "
+        .doc = "Slice meshes into curves at evenly spaced parallel planes (Rhino's Contour). The planes are every spacing cm along axis "
+               "through origin, or count planes spread through the meshes. One curve node has all the cuts, and it updates live while history is on. "
                "Returns [curve, curveContour].",
         .positionalDoc = "meshes (default: the selected meshes)",
         .flags = flags,

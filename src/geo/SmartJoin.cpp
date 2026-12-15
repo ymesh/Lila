@@ -679,7 +679,7 @@ SmartJoinResult smartJoin(const Mesh& limbIn, const Mesh& bodyIn, const SmartJoi
     res.loopIndex = pick;
     const Candidate cand = cands[size_t(pick)];
     if (opts.limbLoop >= int(cands.size()))
-        notes.push_back(std::format("only {} limb loops face the body; used the last", cands.size()));
+        notes.push_back(std::format("only {} limb loops face the body, so the last was used", cands.size()));
 
     // Remove (or detach) the limb beyond the loop, then read the loop back as a border in fill order.
     if (!cand.removeFaces.empty())
@@ -1109,7 +1109,7 @@ SmartJoinResult smartJoin(const Mesh& limbIn, const Mesh& bodyIn, const SmartJoi
     if (shrunk)
         penalties.push_back({3.0, "hole pulled in to fit inside the faces around it"});
     if (!region.enclosed)
-        penalties.push_back({25.0, "the hole is larger than the faces around it; the ring may overlap"});
+        penalties.push_back({25.0, "the hole is larger than the faces around it, so the ring may overlap"});
     if (misses > 0)
         penalties.push_back({std::min(20.0, 3.0 * misses), std::format("{} loop points missed the body along the axis", misses)});
     if (cand.planarity > 0.25)
@@ -1117,13 +1117,13 @@ SmartJoinResult smartJoin(const Mesh& limbIn, const Mesh& bodyIn, const SmartJoi
     if (cand.gap > 4.0 * cand.radius)
         penalties.push_back({10.0, "long bridge: the limb is far from the body"});
     if (faceBorderLoop)
-        penalties.push_back({10.0, "no edge loop on the limb faces the body; used a face border"});
+        penalties.push_back({10.0, "no edge loop on the limb faces the body, so a face border was used"});
     if (N < 4)
         penalties.push_back({10.0, std::format("only {} points in the loop", N)});
     if (res.supportLoops > 0)
         penalties.push_back({std::min(6.0, 1.0 * res.supportLoops), std::format("added {} support loops to the body", res.supportLoops)});
     if (res.flippedLimb)
-        penalties.push_back({5.0, "limb faces pointed inward; flipped them"});
+        penalties.push_back({5.0, "limb faces pointed inward and were flipped"});
     if (sigmaI != sigmaA)
         penalties.push_back({20.0, "the projected loop folds over itself"});
     if (!issues.empty())

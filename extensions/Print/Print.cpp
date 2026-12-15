@@ -6,6 +6,7 @@
 
 #include <lila/Actions.h>
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Components.h>
 #include <lila/Deformer.h>
 #include <lila/Diagnostics.h>
@@ -19,6 +20,7 @@
 #include <lila/MeshOps.h>
 #include <lila/Node.h>
 #include <lila/OptionBox.h>
+#include <lila/Panels.h>
 #include <lila/Paths.h>
 #include <lila/PreferencePages.h>
 #include <lila/Prefs.h>
@@ -27,7 +29,12 @@
 #include <lila/Transform.h>
 #include <lila/Viewport.h>
 
+#include <QComboBox>
+#include <QFormLayout>
+#include <QScrollArea>
 #include <QString>
+#include <QToolButton>
+#include <QVBoxLayout>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -39,6 +46,8 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
+#include <vector>
 
 using namespace lila;
 using namespace lila::scene;
@@ -315,7 +324,7 @@ std::string messageFor(Check c, const CheckResult& r, double minWallMm)
     switch (c)
     {
     case Check::Holes: return std::format("{} {} (open borders)", r.count, r.count == 1 ? "hole" : "holes");
-    case Check::Shells: return std::format("{} separate shells; slicers print each as its own part", r.count);
+    case Check::Shells: return std::format("{} separate shells. Slicers print each as its own part", r.count);
     case Check::ThinWalls: return std::format("{} points under the {:.2f} mm minimum wall", r.count, minWallMm);
     default: return std::format("{} {}", r.count, checkLabel(c));
     }
@@ -827,8 +836,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "printCheck",
-        .doc = "Check meshes (default the selection) for printing: non-manifold edges and points, holes, flipped and zero-area faces, "
-               "self-intersections, separate shells and walls under the minimum. Each problem becomes an issue on the mesh whose "
+        .doc = "Check meshes (default the selection) for printing. Finds non-manifold edges and points, holes, and flipped and "
+               "zero-area faces. Also finds self-intersections, separate shells and walls under the minimum. Each problem becomes an issue on the mesh whose "
                "click selects its components and whose Fix repairs it where a fix exists. Returns the counts per mesh.",
         .positionalDoc = "meshes",
         .flags = checkFlags,
@@ -856,8 +865,8 @@ void registerCommands(ext::Context& ctx)
     ctx.registerCommand({
         .name = "printAnalyze",
         .doc = "Colour meshes by wall thickness (red under the minimum, green from three times it) or by overhang (red where faces lean "
-               "past the support angle from vertical), as a colour set shown unlit with a legend in the viewport. mode='off' removes "
-               "the colours. Returns per mesh the thinnest wall in mm, or the overhanging faces and support area in cm2.",
+               "past the support angle from vertical). The colours are a colour set shown unlit with a legend in the viewport. "
+               "mode='off' removes the colours. Returns per mesh the thinnest wall in mm, or the overhanging faces and support area in cm2.",
         .positionalDoc = "meshes",
         .flags = {{"mode", "", T::String, "thickness", "What to show.", {"thickness", "overhang", "off"}},
                   {"minWall", "", T::Float, -1.0, "Thickness map: the minimum wall, mm; -1 takes the printer's."},
@@ -868,8 +877,8 @@ void registerCommands(ext::Context& ctx)
 
     ctx.registerCommand({
         .name = "printInfo",
-        .doc = "Real-world size (mm, width x depth x height), volume (cm3), area, watertightness, shells and support area of meshes, and "
-               "whether they fit the printer chosen in Preferences > Print.",
+        .doc = "Real-world size (mm, width x depth x height), volume (cm3), area, watertightness, shells and support area of meshes. "
+               "Also whether they fit the printer chosen in Preferences > Print.",
         .positionalDoc = "meshes",
         .undoable = false,
         .run = [](const Args& a) -> json { return info(a); },
@@ -911,7 +920,7 @@ void registerCommands(ext::Context& ctx)
                "else at the lowest point. Goes through the wall into the cavity unless depth is set.",
         .positionalDoc = "mesh",
         .flags = {{"position", "", T::Vec3, nullptr, "World point on or near the surface."},
-                  {"normal", "", T::Vec3, nullptr, "Outward direction to drill against; default the surface's."},
+                  {"normal", "", T::Vec3, nullptr, "Outward direction to drill against. Defaults to the surface's."},
                   {"radius", "", T::Float, 2.5, "mm.", {}, {}, 0.01},
                   {"depth", "", T::Float, 0.0, "mm; 0 goes through into the cavity.", {}, {}, 0.0}},
         .run = [](const Args& a) -> json { return drainHoleCmd(a); },
@@ -922,8 +931,8 @@ void registerCommands(ext::Context& ctx)
         .doc = "Cut a closed mesh by a plane into two capped parts (<name>Top and <name>Bottom), with registration pegs on the lower part "
                "and matching holes, widened by the tolerance, in the upper. Hides the original. Returns the parts.",
         .positionalDoc = "mesh",
-        .flags = {{"point", "", T::Vec3, nullptr, "World point on the plane; default the bounds centre."},
-                  {"normal", "", T::Vec3, nullptr, "Plane normal, toward the top part; default up."},
+        .flags = {{"point", "", T::Vec3, nullptr, "World point on the plane. Defaults to the bounds centre."},
+                  {"normal", "", T::Vec3, nullptr, "Plane normal, toward the top part. Defaults to up."},
                   {"pegs", "", T::Int, 1, "Pegs along the cut; 0 for none.", {}, {}, 0.0, 8.0},
                   {"pegRadius", "", T::Float, 2.5, "mm.", {}, {}, 0.01},
                   {"pegLength", "", T::Float, 6.0, "How far a peg stands out of the cut, mm.", {}, {}, 0.01},
@@ -962,7 +971,7 @@ void registerCommands(ext::Context& ctx)
 
     ctx.add(dx::validators(), "validator", kSource,
             dx::Validator{"Meshes being prepared for print (ones a Print command or 3MF import has worked on): closed, manifold, consistently "
-                          "wound, no self-intersections, walls above the printer's minimum.",
+                          "wound and free of self-intersections, with walls above the printer's minimum.",
                           [] {
                               Graph& g = Graph::current();
                               std::vector<Node*> nodes;
@@ -1075,6 +1084,82 @@ bool placeHole(QPointF px, const ui::ViewInfo& view)
     }
     ui::actions::runWithOptions("printDrainHole", {{"args", {g.fullPath(best->id())}}, {"position", vecJson(bestPoint)}, {"normal", vecJson(bestNormal)}});
     return true;
+}
+
+constexpr const char* kToolkitSections = "/printToolkit/collapsed";
+
+QWidget* rowSection(const char* title, const std::vector<std::tuple<const char*, const char*, const char*>>& rows, const std::vector<std::string>& more,
+                    QWidget* parent)
+{
+    auto* box = new QWidget(parent);
+    auto* layout = new QVBoxLayout(box);
+    layout->setContentsMargins(0, 0, 0, 4);
+    std::vector<QWidget*> items;
+    for (auto [action, icon, label] : rows)
+        if (ui::actions::find(action))
+            items.push_back(ui::controls::row(action, icon, box, label));
+    if (!more.empty())
+        items.push_back(ui::controls::overflow(more, box));
+    layout->addWidget(ui::controls::grid(items, 2, box));
+    return ui::controls::section(title, box, parent, kToolkitSections);
+}
+
+QWidget* printerPicker(QWidget* parent)
+{
+    auto* box = new QWidget(parent);
+    auto* form = new QFormLayout(box);
+    form->setContentsMargins(0, 0, 0, 4);
+    auto* combo = new QComboBox(box);
+    combo->setToolTip("The printer Info, Scale to Fit and the checks measure against. Custom sizes are in Preferences > Print.");
+    const std::string current = PrefStore::get().value<std::string>(kPrefs, "/printer", "prusaMk4");
+    for (const Printer& p : printers())
+    {
+        combo->addItem(QString::fromStdString(p.label), QString::fromStdString(p.id));
+        if (p.id == current)
+            combo->setCurrentIndex(combo->count() - 1);
+    }
+    QObject::connect(combo, &QComboBox::currentIndexChanged, combo,
+                     [combo](int) { PrefStore::get().set(kPrefs, "/printer", combo->currentData().toString().toStdString()); });
+    form->addRow("Printer", combo);
+    return ui::controls::section("Printer", box, parent, kToolkitSections);
+}
+
+QWidget* makeToolkit(QWidget* parent)
+{
+    auto* scroll = new QScrollArea(parent);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* body = new QWidget(scroll);
+    auto* v = new QVBoxLayout(body);
+    v->setContentsMargins(10, 4, 10, 8);
+    v->setSpacing(4);
+    v->addWidget(printerPicker(body));
+    v->addWidget(rowSection("Check",
+                            {{"print.check", "checklist", "Check"},
+                             {"print.info", "info-circle", "Info"},
+                             {"print.thickness", "ruler-measure", "Wall Thickness"},
+                             {"print.overhang", "angle", "Overhangs"}},
+                            {"print.analysisOff"}, body));
+    v->addWidget(rowSection("Prepare",
+                            {{"print.scaleToFit", "dimensions", "Scale to Fit"},
+                             {"print.layFlat", "layout-bottombar", "Lay Flat"},
+                             {"print.hollow", "circle-dashed", "Hollow"},
+                             {"print.drainHole", "circle-dot", "Drain Hole"},
+                             {"print.split", "slice", "Split"}},
+                            {}, body));
+    // A plain row: a panel restored at startup is built before the main window registers its File actions.
+    auto* exportBox = new QWidget(body);
+    auto* exportLayout = new QVBoxLayout(exportBox);
+    exportLayout->setContentsMargins(0, 0, 0, 4);
+    QToolButton* exportRow = ui::controls::plainRow("Export", "file-export", "Exports the selection as STL or 3MF (File > Export Selection).", exportBox);
+    QObject::connect(exportRow, &QToolButton::clicked, exportRow, [] { ui::actions::run(json("file.exportSelection")); });
+    exportLayout->addWidget(ui::controls::grid({exportRow}, 2, exportBox));
+    v->addWidget(ui::controls::section("Export", exportBox, body, kToolkitSections));
+    v->addStretch(1);
+    scroll->setWidget(body);
+    ui::controls::fitScrollWidth(scroll);
+    return scroll;
 }
 
 void registerUi(ext::Context& ctx)
@@ -1194,6 +1279,9 @@ void registerUi(ext::Context& ctx)
     item("print.hollow");
     item("print.drainHole");
     item("print.split");
+    ui::menus::addItem(ctx, {.menu = "Print", .kind = ui::menus::Kind::Separator});
+    item("window.printToolkit");
+    item("layout.apply.Print");
 
     json shelf = json::array();
     for (auto [label, icon, target] : {std::tuple{"Check", "checklist", "print.check"},
@@ -1206,6 +1294,14 @@ void registerUi(ext::Context& ctx)
                                        {"Split", "slice", "print.split"}})
         shelf.push_back({{"label", label}, {"icon", icon}, {"target", target}});
     ui::shelves::add(ctx, {"Print", std::move(shelf)});
+    ui::panels::add(ctx, {.id = "printToolkit",
+                          .title = "Print",
+                          .create = makeToolkit,
+                          .area = Qt::LeftDockWidgetArea,
+                          .icon = "printer",
+                          .open = false,
+                          .keywords = {"3d print", "printing", "printer", "stl", "3mf", "slicer", "resin", "fdm"},
+                          .docs = "3d-printing"});
 }
 } // namespace
 } // namespace print

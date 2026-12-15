@@ -459,7 +459,7 @@ bool UvTexturePaint::mousePress(QMouseEvent* e, const ToUv& toUv, double pxPerUv
     m->paths = meshesOf(g, *set);
     if (m->paths.empty())
     {
-        log::warn("UV editor: no mesh Texture Paint reaches uses {}'s material; select the meshes to paint, or none for all", m->set);
+        log::warn("UV editor: no mesh Texture Paint reaches uses {}'s material. Select the meshes to paint, or none for all", m->set);
         return true;
     }
     const glm::vec2 at(toUv(e->position()));

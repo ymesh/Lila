@@ -17,6 +17,8 @@ lila_module(lila_tex Scene
     Layers.cpp
     Library.cpp
     LibraryCommands.cpp
+    GraphLayout.cpp
+    GraphLayout.h
     MaterialFromMaps.cpp
     Lint.cpp
     NodeDef.cpp
@@ -32,10 +34,12 @@ lila_module(lila_tex Scene
     PatchFill.cpp
     Ptex.cpp
     PaintSurface.h
+    OpticalFlow.cpp
     Plan.cpp
     Ports.cpp
     Sequence.cpp
     SetOps.cpp
+    States.cpp
     ShadingChannels.cpp
     Snapshots.cpp
     SlangRt.cpp

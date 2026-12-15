@@ -59,10 +59,10 @@ void registerCommands()
     using T = ArgType;
     ops::registerCommand({
         .name = "changeStream",
-        .doc = "Serve scene changes to other processes as JSON lines over TCP: one message per command or undo step, "
+        .doc = "Serve scene changes to other processes as JSON lines over TCP. Sends one message per command or undo step, "
                "plus resync, scene events and snapshots on request. Returns the server's state.\n\n"
-               "Without flags it only reports; port or allowRemote alone start or restart it. The general prefs "
-               "/changeStream/enabled, /port and /localOnly start it with Lila; this command changes the running "
+               "Without flags it only reports. port or allowRemote alone start or restart it. The general prefs "
+               "/changeStream/enabled, /port and /localOnly start it with Lila. This command changes the running "
                "session only.",
         .flags = {
             {"enable", "e", T::Bool, nullptr, "Start (True) or stop (False) the server."},

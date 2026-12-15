@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <cstdlib>
 #include <thread>
 #include <vector>
 
@@ -34,12 +35,34 @@ struct State
     std::map<uint64_t, std::shared_ptr<const CpuKernel>> kernels;
     CacheStats stats;
     std::atomic<int> moduleCounter = 0;
+    /** Slang's build tag, which keys the disk cache; set once by knownBuildTag. */
+    std::string buildTag;
+    std::once_flag tagOnce;
 };
 
 State& state()
 {
     static State s;
     return s;
+}
+
+/**
+ * Slang allocates through its own mimalloc, which keeps memory freed after a compile for reuse: GBs once a texture set
+ * has compiled many passes, kept until Lila quits. Purging freed pages straight away returns it, at no measurable cost
+ * to compile time. mimalloc reads the option when slang-compiler.dll loads, which is delay-loaded for this, so it is set
+ * before the first global session. A value set in the environment wins.
+ */
+void tuneSlangAllocator()
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        if (!std::getenv("MIMALLOC_PURGE_DELAY"))
+#ifdef _WIN32
+            _putenv_s("MIMALLOC_PURGE_DELAY", "0");
+#else
+            setenv("MIMALLOC_PURGE_DELAY", "0", 0);
+#endif
+    });
 }
 
 std::string text(slang::IBlob* blob) { return blob ? std::string(static_cast<const char*>(blob->getBufferPointer()), blob->getBufferSize()) : std::string(); }
@@ -51,6 +74,7 @@ slang::IGlobalSession* global(std::string* err)
     if (!s.tried)
     {
         s.tried = true;
+        tuneSlangAllocator();
         if (SLANG_FAILED(slang::createGlobalSession(s.global.writeRef())))
             s.globalError = "Slang couldn't start";
     }
@@ -114,6 +138,7 @@ public:
             ++mCount;
         }
         Slang::ComPtr<slang::IGlobalSession> g;
+        tuneSlangAllocator();
         if (SLANG_FAILED(slang::createGlobalSession(g.writeRef())))
         {
             std::scoped_lock lock(mMutex);
@@ -122,6 +147,17 @@ public:
             return {};
         }
         return g;
+    }
+
+    void releaseIdle()
+    {
+        std::vector<Slang::ComPtr<slang::IGlobalSession>> idle;
+        {
+            std::scoped_lock lock(mMutex);
+            idle.swap(mFree);
+            mCount -= int(idle.size());
+        }
+        mFreed.notify_all();
     }
 
     void release(Slang::ComPtr<slang::IGlobalSession>& g)
@@ -293,11 +329,27 @@ std::shared_ptr<const CpuKernel> cpuKernel(const std::string& source, uint64_t h
     return k;
 }
 
+/** The Slang build tag that keys the disk cache, read from one global session the first time. */
+const std::string& knownBuildTag()
+{
+    State& s = state();
+    std::call_once(s.tagOnce, [&] {
+        Slang::ComPtr<slang::IGlobalSession> g = sessionPool().acquire();
+        if (g && g->getBuildTagString())
+            s.buildTag = g->getBuildTagString();
+        sessionPool().release(g);
+    });
+    return s.buildTag;
+}
+
 std::vector<uint32_t> spirv(const std::string& source, std::string* err)
 {
     LILA_ZONE();
+    // A cache hit needs no global session: each one loads Slang's core module, and passes compile side by side.
+    const std::filesystem::path cached = diskCacheFile(source, knownBuildTag().c_str());
+    if (std::vector<uint32_t> code = readCached(cached); !code.empty())
+        return code;
     SessionPool& pool = sessionPool();
-    // Global sessions are created up front so the build tag that keys the disk cache is known.
     Slang::ComPtr<slang::IGlobalSession> g = pool.acquire();
     if (!g)
     {
@@ -312,9 +364,6 @@ std::vector<uint32_t> spirv(const std::string& source, std::string* err)
         ~Release() { pool.release(g); }
     } release{pool, g};
 
-    const std::filesystem::path cached = diskCacheFile(source, g->getBuildTagString());
-    if (std::vector<uint32_t> code = readCached(cached); !code.empty())
-        return code;
 
     slang::CompilerOptionEntry options[2];
     options[0].name = slang::CompilerOptionName::VulkanUseEntryPointName;
@@ -362,6 +411,8 @@ CacheStats cacheStats()
     std::lock_guard lock(state().mutex);
     return state().stats;
 }
+
+void releaseIdleSessions() { sessionPool().releaseIdle(); }
 
 void clearCache()
 {

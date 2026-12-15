@@ -63,6 +63,7 @@ enum class Style : uint8_t
     Rail,        // round rail tube along the strip
     Conduit,     // three conduits with clips across them
     Hazard,      // diagonal hazard stripes, slightly raised
+    Bricks,      // running bond: courses spacing tall, bricks twice that long, every other course offset by half
 };
 
 std::string_view styleName(Style s);

@@ -4,7 +4,7 @@
   "type": "layerSampleAt",
   "label": "Layer Sample At",
   "category": "Layer",
-  "doc": "Reads the input at a coordinate from another node (xy; z 0 reads nothing), turning its hue by random times hue: a scatter's instances.",
+  "doc": "Reads the input at a coordinate from another node (xy, where z 0 reads nothing), turning its hue by random times hue: a scatter's instances.",
   "inputs": [
     {
       "id": "input",

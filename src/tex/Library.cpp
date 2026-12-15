@@ -8,6 +8,7 @@
 #include "extensions/ExtensionManager.h"
 #include "scene/Graph.h"
 #include "scene/Node.h"
+#include "tex/GraphLayout.h"
 #include "tex/NodeDef.h"
 
 #include <algorithm>
@@ -567,8 +568,7 @@ void setTiling(Graph& g, double tilesX, double tilesY)
     if (!outNode)
         throw std::invalid_argument("the graph has no Material Output");
     const std::string out = outNode->name;
-    const glm::dvec2 at = outNode->position;
-    std::string srcNode, srcSocket;
+    std::string srcNode, srcSocket, bundled;
     if (std::vector<GLink> m = g.linksInto(out, "material"); !m.empty())
     {
         srcNode = m.front().fromNode;
@@ -578,7 +578,7 @@ void setTiling(Graph& g, double tilesX, double tilesY)
     else
     {
         // Direct channel links and values move onto a Material node, so one tiling node covers every channel.
-        GNode bundle{g.uniqueNodeName("LibraryChannels"), "material", at + glm::dvec2(-420.0, 0.0), json::object()};
+        GNode bundle{g.uniqueNodeName("LibraryChannels"), "material", {}, json::object()};
         GNode* o = g.node(out);
         for (const auto& [ch, type] : standardChannels())
         {
@@ -588,12 +588,15 @@ void setTiling(Graph& g, double tilesX, double tilesY)
                 if (l.toNode == out && l.toSocket == ch)
                     l.toNode = bundle.name;
         }
-        srcNode = bundle.name;
+        srcNode = bundled = bundle.name;
         srcSocket = "material";
         g.nodes.push_back(std::move(bundle));
     }
-    g.nodes.push_back({kTilingNode, kTilingType, at + glm::dvec2(-200.0, 0.0), json{{"tilesX", tilesX}, {"tilesY", tilesY}}});
+    g.nodes.push_back({kTilingNode, kTilingType, {}, json{{"tilesX", tilesX}, {"tilesY", tilesY}}});
     g.links.push_back({srcNode, srcSocket, kTilingNode, "input"});
     g.links.push_back({kTilingNode, "material", out, "material"});
+    layout::insertBefore(g, out, kTilingNode);
+    if (!bundled.empty())
+        layout::insertBefore(g, kTilingNode, bundled);
 }
 } // namespace lila::tex::library

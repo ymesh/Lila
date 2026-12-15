@@ -92,8 +92,8 @@ gn::NodeDecl cliffsDecl()
     d.type = kCliffsType;
     d.label = "Terrain Cliffs";
     d.category = "Terrain";
-    d.doc = "The ground under cliff meshes: a proud cliff sets the ground back under its mesh so the mesh stands in front, an "
-            "inset cliff opens holes the mesh fills, and an extruded wall raises a plateau behind it and cuts the base in front. "
+    d.doc = "The ground under cliff meshes. A proud cliff sets the ground back under its mesh so the mesh stands in front. An "
+            "inset cliff opens holes the mesh fills. An extruded wall raises a plateau behind it and cuts the base in front. "
             "Writes masks cliff, cliffTalus (below cliffs, for scree) and cliffTop (along their tops). terrainCliffMesh and "
             "terrainCliffExtrude write it.";
     d.props = {{.id = "cliffs", .defaultValue = "[]", .doc = "Cliffs, JSON: [{name, kind, mesh, mode, rings, depth, recess, blend, margin, talusWidth}] in the heightfield's own space."},
@@ -155,7 +155,7 @@ gn::NodeDecl wallDecl()
             "behind it), shaped by a profile, strata and noise, with the masks every cliff mesh carries. Follows the curve and "
             "the terrain live.";
     d.props = {{.id = "curve", .defaultValue = "", .doc = "The Object Info node of the curve."},
-               {.id = "terrain", .defaultValue = "", .doc = "The Object Info node of the terrain; empty stands the wall on Y = 0."},
+               {.id = "terrain", .defaultValue = "", .doc = "The Object Info node of the terrain. When empty, the wall stands on Y = 0."},
                {.id = "settings", .defaultValue = "{}", .doc = "The wall, JSON: {height, profile, custom, batter, steps, sink, detail, cell, flip, shape: {...}}."}};
     d.sockets = {.outputs = {{.id = "geometry", .type = gn::SocketType::Geometry}}};
     d.exec = [](gn::ExecContext& c) {
@@ -253,7 +253,7 @@ gn::NodeDecl scatterDecl()
     d.category = "Terrain";
     d.doc = "Scatter on cliff meshes by tiers, each on its own grid (big rocks coarse, debris fine) with a seed per cell, so an "
             "edit only reshuffles the cells it touches. Pieces go where a tier's mask (a cliff mesh attribute: scatter, ledge, "
-            "talus, upFacing) is high. Instances carry tier, item, slope and downhill.";
+            "talus, upFacing) is high. Instances have tier, item, slope and downhill.";
     d.props = {{.id = "tiers", .defaultValue = "[]", .doc = "Tiers, JSON: [{name, grid, density, mask, align, scale, items}]."},
                {.id = "sources", .defaultValue = "[]", .doc = "Object Info nodes of the cliff meshes, JSON list."}};
     d.sockets = {.inputs = {{.id = "seed", .type = gn::SocketType::Int}}, .outputs = {{.id = "instances", .type = gn::SocketType::Geometry}}};
@@ -325,12 +325,12 @@ gn::NodeDecl kitDecl()
     d.type = "TerrainCliffKit";
     d.label = "Terrain Cliff Kit";
     d.category = "Terrain";
-    d.doc = "Kit pieces (rock and cliff meshes) fitted along a cliff region: facing out, scaled to its height, overlapped and "
-            "turned to hide repeats, base sunk, floating and over-buried pieces dropped, gaps filled with smaller pieces. "
-            "Instances carry piece and filler.";
+    d.doc = "Fits kit pieces (rock and cliff meshes) along a cliff region. They face out, scale to its height, and overlap and "
+            "turn to hide repeats. Bases are sunk, floating and over-buried pieces are dropped, and smaller pieces fill the gaps. "
+            "Instances have piece and filler.";
     d.props = {{.id = "terrain", .defaultValue = "", .doc = "The Object Info node of the terrain."},
                {.id = "region", .defaultValue = "{}", .doc = "The region, JSON: {rings, low, high} in the terrain's own space."},
-               {.id = "pieces", .defaultValue = "[]", .doc = "Piece names, JSON list; each is an Object Info node Item_<name>."},
+               {.id = "pieces", .defaultValue = "[]", .doc = "Piece names, JSON list. Each is an Object Info node Item_<name>."},
                {.id = "settings", .defaultValue = "{}", .doc = "Fitting, JSON: {overlap, rotate, scaleJitter, sink, floatTolerance, maxPenetration, gap, seed}."}};
     d.sockets = {.outputs = {{.id = "instances", .type = gn::SocketType::Geometry}}};
     d.exec = [](gn::ExecContext& c) {
@@ -426,7 +426,7 @@ gn::NodeDecl kitDecl()
                       {{"placed", res.placed.size()}, {"fillers", res.fillers}, {"rejectedFloating", res.rejectedFloating},
                        {"rejectedPenetrating", res.rejectedPenetrating}, {"coverage", res.coverage}, {"pieces", names},
                        {"penetrationCheck", check},
-                       {"warnings", check == "samples" ? json::array({"Stagehand isn't loaded, so over-buried pieces were judged by how many of their sample points sit under the ground"})
+                       {"warnings", check == "samples" ? json::array({"Stagehand isn't loaded, so over-buried pieces were judged by how many of their sample points are under the ground"})
                                                        : json::array()}});
         gn::Geometry out;
         out.instances = std::move(inst);

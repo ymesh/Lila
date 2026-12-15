@@ -371,12 +371,12 @@ std::vector<gn::SocketDecl> scaleSockets(double lo, double hi)
 }
 
 const char* kItemsDoc = "The things to place: each geometry linked in is one item (Object Info of a library master, say).";
-const char* kAttrsDoc = " Instances carry item (which one), pose (0 upright, 1 leaning, 2 lying) and random (0 to 1).";
+const char* kAttrsDoc = " Instances have the attributes item (which one), pose (0 upright, 1 leaning, 2 lying) and random (0 to 1).";
 } // namespace
 
 bool registerArrangeNodes(ext::Context& ctx)
 {
-    std::vector<gn::SocketDecl> row = {geoIn("line", "Where the row runs: curves, or a mesh's loose edges; items stand on it, Y up."),
+    std::vector<gn::SocketDecl> row = {geoIn("line", "Where the row runs: curves, or a mesh's loose edges. Items stand on it, Y up."),
                                        geoIn("items", kItemsDoc, true),
                                        in("gap", Socket::Float, 0.3, "Space between items, cm.", 0.0),
                                        in("gapJitter", Socket::Float, 0.5, "0 to 1: how much the gaps vary.", 0.0, 1.0),
@@ -414,20 +414,20 @@ bool registerArrangeNodes(ext::Context& ctx)
                                            in("slopeMax", Socket::Float, 35.0, "Steepest surface used, degrees from up.", 0.0, 90.0),
                                            in("align", Socket::Float, 0.0, "0 upright, 1 along the surface.", 0.0, 1.0),
                                            in("turn", Socket::Float, 180.0, "Random turn about up, degrees either way.", 0.0, 180.0),
-                                           in("mask", Socket::String, "", "A point attribute (0 to 1) on the surface that thins it out; empty for none."),
+                                           in("mask", Socket::String, "", "A point attribute (0 to 1) on the surface that thins it out. Empty for none."),
                                            geoIn("avoid", "Things nothing goes in or under (world space): each linked geometry's bounds.", true),
                                            in("seed", Socket::Int, 1, "Another seed gives another scatter.")};
     for (gn::SocketDecl& s : scaleSockets(0.8, 1.2))
         scatter.push_back(std::move(s));
 
     std::vector<gn::SocketDecl> band = {geoIn("hosts", "What the band runs round (world space): walls, buildings, rocks, Blockwork blocks.", true),
-                                        geoIn("ground", "The ground (world space); none: a plane at the hosts' lowest point.", true),
+                                        geoIn("ground", "The ground (world space). With none, a plane at the hosts' lowest point.", true),
                                         geoIn("blockers", "Neighbours (world space) nothing goes on, though no band grows round them.", true),
                                         geoIn("items", kItemsDoc, true),
                                         in("weights", Socket::String, "", "How often each item is picked, in order, comma separated (missing ones are 1)."),
                                         in("width", Socket::Float, 80.0, "How far out from the footprint the band reaches, cm.", 1.0),
                                         in("density", Socket::Float, 6.0, "Per square metre, at the wall.", 0.0),
-                                        in("falloff", Socket::Float, 1.5, "0 even across the band; higher keeps it close to the wall.", 0.0, 8.0),
+                                        in("falloff", Socket::Float, 1.5, "0 is even across the band. Higher puts it closer to the wall.", 0.0, 8.0),
                                         in("contactHeight", Socket::Float, 40.0, "Geometry this close above the ground is the footprint, cm.", 0.0),
                                         in("spacing", Socket::Float, 0.9, "Footprints kept clear, as a multiple of each item's own.", 0.0),
                                         in("scaleNear", Socket::Float, 1.15, "Scale at the wall.", 0.0),
@@ -445,7 +445,7 @@ bool registerArrangeNodes(ext::Context& ctx)
          .label = "Base Dressing",
          .category = "Stagehand",
          .doc = std::string("Items in a band round where things meet the ground: rubble at a wall's foot, planks leaning on a shed, weeds "
-                            "round a rock. Densest and biggest at the wall; tall, thin items lean on it. Any outline works.") +
+                            "round a rock. They are densest and biggest at the wall, and tall, thin items lean on it. Any outline works.") +
                 kAttrsDoc + " Also wallDistance (cm from the footprint).",
          .sockets = {.inputs = band, .outputs = {geoOut("instances", "The band, as instances.")}},
          .exec = bandExec},
@@ -472,8 +472,8 @@ bool registerArrangeNodes(ext::Context& ctx)
         {.type = "ScatterProps",
          .label = "Scatter Props",
          .category = "Stagehand",
-         .doc = std::string("Scatters items over a surface, no two closer than their footprints, on slopes gentle enough, thinned by a "
-                            "mask.") + kAttrsDoc,
+         .doc = std::string("Scatters items over a surface where slopes are gentle enough. They are spaced at least their footprints "
+                            "apart, and a mask thins them out.") + kAttrsDoc,
          .sockets = {.inputs = scatter, .outputs = {geoOut("instances", "The scatter, as instances.")}},
          .exec = scatterExec},
         {.type = "SettleInstances",
@@ -484,8 +484,8 @@ bool registerArrangeNodes(ext::Context& ctx)
                 "with a and b (instance indices; -1 ground, -2 a collider), impulse, slide (cm), resting, contactNormal and load "
                 "(kg pressing there), for wear and sag.",
          .sockets = {.inputs = {geoIn("instances", "What falls."),
-                                geoIn("colliders", "What it lands on and never moves: meshes, in world space.", true),
-                                in("seconds", Socket::Float, 10.0, "Longest it runs; it stops sooner once everything rests.", 0.0),
+                                geoIn("colliders", "Meshes it falls onto, in world space. They don't move.", true),
+                                in("seconds", Socket::Float, 10.0, "Longest it runs. It stops sooner once everything rests.", 0.0),
                                 in("ground", Socket::Bool, false, "A floor plane under everything too."),
                                 in("groundHeight", Socket::Float, 0.0, "Height of that floor."),
                                 in("density", Socket::Float, 600.0, "kg per cubic metre of every item.", 1.0),

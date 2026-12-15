@@ -12,6 +12,10 @@ lila_module(lila_python Scene
     MeshBindings.cpp
     ExtensionBindings.cpp
     RegistryBindings.cpp
+    MayaBindings.cpp
+    OmBindings.cpp
+    MelBindings.cpp
+    ExpressionPython.cpp
     Python.cpp)
 
 target_link_libraries(lila_python PUBLIC lila_scene lila_math lila_debug lila_vcolor lila_stream PRIVATE lila_rigmath nanobind-static Python::Python)

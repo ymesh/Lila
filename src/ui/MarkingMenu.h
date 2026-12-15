@@ -20,6 +20,15 @@
 namespace lila::ui
 {
 /**
+ * How a menu whose list would run off the screen fits. "columnsCursor" wraps the list into more columns and, when that
+ * isn't enough, moves the menu and cursor up; "columns" moves only the menu then. "move" moves the menu and cursor up,
+ * "moveMenu" moves the menu and leaves the cursor.
+ */
+inline constexpr const char* kMarkingMenuFitPref = "/markingMenu/fit";
+/** Moving also wraps the list into columns, so the menu moves only as far as the wrapped list needs. */
+inline constexpr const char* kMarkingMenuMoveWrapsPref = "/markingMenu/moveWraps";
+
+/**
  * Marking menus contributed in code or from an extension's resources/markingMenus. They are defaults under the user's
  * prefs, so the editor can still change them. A name "<set>/<name>" puts a menu in a set: while a mode with that set
  * is active, opening "<name>" shows the set's version when it has one.
@@ -153,12 +162,16 @@ private:
     ~MarkingMenu() override;
     Level buildLevel(const nlohmann::json& def, QPointF center, std::optional<QPointF> cascade = std::nullopt) const;
     void layout(Level& level) const;
+    /** The level's compass and rows are all on screen, below and beside it. */
+    bool fits(const Level& level) const;
     void updateHighlight(QPointF pos);
     /** Previews the highlighted item's command once the cursor rests on it (commandPreview). */
     void schedulePreview();
     Item* highlighted();
 
     std::vector<Level> mLevels;
+    QRectF mFit; // the screen's usable area, in widget coordinates
+    bool mWrapColumns = true;
     QString mStatus; // the highlighted action's doc, shown in the main window's status bar
     std::string mTipAction; // the highlighted action, whose tooltip (with its hotkey) shows once the cursor rests on it
     QPointF mCursor;

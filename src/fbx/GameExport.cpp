@@ -114,14 +114,14 @@ json prefPresets()
 std::vector<FlagDef> settingFlags()
 {
     return {
-        {"path", "p", T::String, nullptr, "Folder to write into; relative to the scene's folder. The scene's folder by default."},
-        {"filename", "fn", T::String, nullptr, "File name without extension for a single-file export; export by default."},
+        {"path", "p", T::String, nullptr, "Folder to write into, relative to the scene's folder. Defaults to the scene's folder."},
+        {"filename", "fn", T::String, nullptr, "File name without extension for a single-file export. Defaults to export."},
         {"fileType", "ft", T::String, nullptr, "fbx or obj.", kFileTypes},
         {"mode", "m", T::String, nullptr, "What to export: all, selection or sets.", kModes},
         {"sets", "s", T::List, nullptr, "Object sets to export with mode=sets."},
         {"separate", "sep", T::String, nullptr,
-         "none: one file; perSet: a file per set, named after it; perMember: a file per object, named after it.", kSeparate},
-        {"moveToOrigin", "mo", T::Bool, nullptr, "Drop the exported roots' own transforms so they sit at the origin."},
+         "none writes one file, perSet a file per set named after it, perMember a file per object named after it.", kSeparate},
+        {"moveToOrigin", "mo", T::Bool, nullptr, "Drop the exported roots' own transforms so they are at the origin."},
         {"profile", "", T::String, nullptr, "FBX axes: ue5 (Z up), ue6 (Y up) or generic (the scene's own).", {"ue5", "ue6", "generic"}},
         {"triangulate", "", T::Bool, nullptr, "Write triangles exactly as the viewport splits faces."},
         {"smoothingGroups", "sg", T::Bool, nullptr, "Write edge smoothing (hard and soft edges)."},
@@ -374,11 +374,11 @@ void registerCommands()
         return;
 
     std::vector<FlagDef> exportFlags = settingFlags();
-    exportFlags.push_back({"preset", "pr", T::String, nullptr, "Start from a preset (the scene's first, then the prefs'); flags override it."});
+    exportFlags.push_back({"preset", "pr", T::String, nullptr, "Start from a preset (the scene's first, then the prefs'). Flags override it."});
     exportFlags.push_back({"dryRun", "dr", T::Bool, false, "Only list the files and what goes in each, writing nothing."});
     ops::registerCommand({
         .name = "gameExport",
-        .doc = "Export everything, the selection, or object sets to FBX or OBJ, as one "
+        .doc = "Export everything, the selection or object sets to FBX or OBJ. It writes one "
                "file, a file per set or a file per object. Returns the paths written, or with dryRun=True "
                "[{file, nodes}] without writing.",
         .flags = exportFlags,
@@ -436,7 +436,7 @@ void registerCommands()
     });
 
     std::vector<FlagDef> saveFlags = settingFlags();
-    saveFlags.push_back({"settings", "", T::Any, nullptr, "The whole settings object; the other flags are laid over it."});
+    saveFlags.push_back({"settings", "", T::Any, nullptr, "The whole settings object. The other flags are laid over it."});
     saveFlags.push_back({"scene", "", T::Bool, false, "Keep it in the scene (a gameExportPreset node) instead of the prefs."});
     ops::registerCommand({
         .name = "gameExportSavePreset",

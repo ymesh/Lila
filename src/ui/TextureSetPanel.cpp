@@ -10,6 +10,8 @@
 #include "tex/NodeDef.h"
 #include "tex/PaintStrokes.h"
 #include "tex/SmartMaterial.h"
+#include "tex/States.h"
+#include "scene/Morphs.h"
 #include "tex/TextureSet.h"
 #pragma pop_macro("slots")
 
@@ -82,6 +84,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTimer>
@@ -92,6 +95,7 @@
 #include <QTreeWidgetItemIterator>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <optional>
 
@@ -191,7 +195,7 @@ std::optional<tex::StackState> stackOf(const std::string& set)
         return std::nullopt;
     try
     {
-        return tex::readStack(tex::readGraph(*n), tex::readSettings(*n));
+        return *tex::readStack(*n);
     }
     catch (const std::exception&)
     {
@@ -330,9 +334,14 @@ json defNodeJson(const std::string& name, const std::string& type, const json& v
 json proceduralSettings(const json& layer)
 {
     json j = {{"name", ""}, {"type", "procedural"}, {"label", "Settings"}, {"inputs", json::array()}, {"params", json::array()}};
+    // A procedural layer added empty has a null graph until something is put in it.
     const json graph = layer.value("graph", json::object());
-    for (const json& in : graph.value("inputs", json::array()))
+    if (!graph.is_object() || !graph.contains("inputs") || !graph["inputs"].is_array())
+        return j;
+    for (const json& in : graph["inputs"])
     {
+        if (!in.is_object())
+            continue;
         if (in.value("kind", "") != "param" && !in.contains("targets"))
             continue;
         json e = {{"id", in.value("name", "")}, {"label", in.value("name", "")}, {"type", in.value("type", "float")}, {"default", in.value("default", json())},
@@ -802,6 +811,7 @@ struct TextureSetPanel::Impl
     bool building = false;
     bool keepProps = false;
     bool thumbsQueued = false;
+    size_t thumbsNext = 0;
     std::string propsKey;
 
     QComboBox* sets = nullptr;
@@ -1088,24 +1098,42 @@ struct TextureSetPanel::Impl
         thumbs.push_back({label, button, r, fallback});
     }
 
+    /** Brings every thumbnail up to date, a few at a time so strokes and clicks get in between. */
     void updateThumbs()
     {
+        thumbsNext = 0;
+        continueThumbs();
+    }
+
+    void queueThumbs(int afterMs)
+    {
+        if (!std::exchange(thumbsQueued, true))
+            QTimer::singleShot(afterMs, self, [this] {
+                thumbsQueued = false;
+                continueThumbs();
+            });
+    }
+
+    void continueThumbs()
+    {
         LILA_ZONE();
-        thumbsQueued = false;
+        // They cost milliseconds each, which the next stroke would start behind.
+        if (render::paint::strokeRecent())
+            return queueThumbs(250);
+        const auto began = std::chrono::steady_clock::now();
         QPointer<TextureSetPanel> guard(self);
-        for (Thumb& t : thumbs)
+        while (thumbsNext < thumbs.size())
         {
+            if (std::chrono::steady_clock::now() - began > std::chrono::milliseconds(6))
+                return queueThumbs(0);
+            Thumb& t = thumbs[thumbsNext++];
             if (!t.label && !t.button)
                 continue;
             texPreview::Result r = texPreview::get(t.request, [guard] {
-                if (guard && !guard->d->thumbsQueued)
-                {
-                    guard->d->thumbsQueued = true;
-                    QTimer::singleShot(0, guard, [guard] {
-                        if (guard)
-                            guard->d->updateThumbs();
-                    });
-                }
+                if (!guard)
+                    return;
+                guard->d->thumbsNext = 0;
+                guard->d->queueThumbs(0);
             });
             QPixmap pm;
             if (r.image)
@@ -1256,6 +1284,14 @@ struct TextureSetPanel::Impl
             auto* a = new QLabel(row);
             a->setPixmap(icon("anchor").pixmap(14, 14));
             a->setToolTip("Anchor " + qs(l.value("anchor", "")));
+            h->addWidget(a);
+        }
+        if (!l.value("state", "").empty())
+        {
+            auto* a = new QLabel(row);
+            a->setObjectName("stateBadge");
+            a->setPixmap(icon("blend-mode").pixmap(14, 14));
+            a->setToolTip("State " + qs(l.value("state", "")));
             h->addWidget(a);
         }
 
@@ -2178,7 +2214,86 @@ struct TextureSetPanel::Impl
                 runUi("texAddAnchor", args({id, next}));
         });
         aForm->addRow("Anchor", anchor);
+        addStateRows(aForm, w, id, l.value("state", ""));
         v->addLayout(aForm);
+    }
+
+    /** Morph target weights in the scene as {label, plug}, for a state's driver. */
+    static std::vector<std::pair<QString, std::string>> morphDrivers(scene::Graph& g)
+    {
+        std::vector<std::pair<QString, std::string>> out;
+        for (scene::NodeId nid : g.nodes())
+        {
+            scene::Node* n = g.node(nid);
+            if (!n || !scene::morphs::isTarget(*n))
+                continue;
+            const std::vector<std::string> names = scene::morphs::shapeNames(g, nid);
+            out.push_back({qs(names.empty() ? n->name() : names.front()), n->name() + ".weight"});
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    /** State, Driver and Weight rows: the layer as a texture state blended in by a weight a morph can drive. */
+    void addStateRows(QFormLayout* form, QWidget* w, const std::string& id, const std::string& state)
+    {
+        auto* name = new QLineEdit(qs(state), w);
+        name->setObjectName("stateName");
+        name->setPlaceholderText("None");
+        name->setToolTip("Blends the layer in by a weight, every channel it writes. Exports keep it out of the base maps and pack it into a "
+                         "states atlas for Unreal");
+        QObject::connect(name, &QLineEdit::editingFinished, w, [this, name, id, state] {
+            const std::string next = name->text().trimmed().toStdString();
+            if (next != state)
+                runUi("texSetLayerState", args({id, next}));
+        });
+        form->addRow("State", name);
+
+        scene::Graph& g = scene::Graph::current();
+        scene::Node* setNode = tex::findSet(g, set);
+        const int at = setNode && !state.empty() ? setNode->type().attrIndex(tex::stateAttr(state)) : -1;
+        std::string driver;
+        if (at >= 0)
+            if (std::optional<scene::PlugRef> src = g.source({setNode->id(), at}))
+                driver = g.plugName(*src);
+
+        auto* drive = new QComboBox(w);
+        drive->setObjectName("stateDriver");
+        drive->setToolTip("What drives the weight. A morph target's curve drives it in Unreal too when the state has the target's name");
+        drive->addItem("None", QString());
+        for (const auto& [label, plug] : morphDrivers(g))
+            drive->addItem(icon("mood-smile"), label, qs(plug));
+        if (!driver.empty() && drive->findData(qs(driver)) < 0)
+            drive->addItem(qs(driver), qs(driver));
+        drive->setCurrentIndex(std::max(0, drive->findData(qs(driver))));
+        drive->setEnabled(at >= 0);
+        QObject::connect(drive, &QComboBox::activated, w, [this, drive, id, state, driver, setName = set](int) {
+            const std::string plug = drive->currentData().toString().toStdString();
+            if (plug == driver)
+                return;
+            if (plug.empty())
+                runUi("disconnectAttr", {{"args", {driver, setName + "." + tex::stateAttr(state)}}});
+            else
+                runUi("texSetLayerState", {{"args", {setName, id, state}}, {"driver", plug}});
+        });
+        form->addRow("Driver", drive);
+
+        auto* weight = new controls::SliderField(w);
+        weight->setObjectName("stateWeight");
+        weight->setDecimals(2);
+        weight->setRange(0.0, 1.0);
+        weight->setSingleStep(0.05);
+        weight->setToolTip("How much of the state shows. Set by the driver when there is one");
+        if (at >= 0)
+        {
+            const json value = scene::toJson(g.value({setNode->id(), at}));
+            weight->setValue(value.is_number() ? value.get<double>() : 1.0);
+        }
+        weight->setEnabled(at >= 0 && driver.empty());
+        QObject::connect(weight, &QDoubleSpinBox::valueChanged, w, [this, state, setName = set](double value) {
+            runUi("setAttr", {{"args", {setName + "." + tex::stateAttr(state), value}}});
+        });
+        form->addRow("Weight", weight);
     }
 
     /** A row naming a picture file, picking another on click. */
@@ -2300,7 +2415,7 @@ struct TextureSetPanel::Impl
         v->addWidget(texParams::nodePanel(w, node, [patch](const std::string& p, const json& value) { patch({{p, value}}); }));
         auto* place = new QPushButton(icon("cube-3d-sphere"), "Place on Mesh", w);
         place->setObjectName("placeProjection");
-        place->setToolTip("Place on Mesh: click the mesh to put the projection there; drag to move it, Shift turns, Ctrl scales");
+        place->setToolTip("Place on Mesh: click the mesh to put the projection there. Drag to move it, Shift turns, Ctrl scales");
         const std::string setName = set;
         QObject::connect(place, &QPushButton::clicked, w, [setName, layer, mask] { startProjectionPlacement(setName, layer, mask); });
         v->addWidget(place);
@@ -2467,7 +2582,7 @@ struct TextureSetPanel::Impl
             {
                 tex::Graph g = tex::readGraph(*n);
                 nextSettings = tex::readSettings(*n);
-                nextView = tex::stackView(tex::readStack(g, nextSettings), nextSettings, g);
+                nextView = tex::stackView(*tex::readStack(*n), nextSettings, g);
             }
             catch (const std::exception& e)
             {
@@ -2515,10 +2630,37 @@ struct TextureSetPanel::Impl
             rebuildProps();
     }
 
+    bool weightQueued = false;
+
+    /** Puts the Weight row at its state's current value, which a driver may have moved, without rebuilding the panel. */
+    void queueWeightUpdate()
+    {
+        if (weightQueued || !self->findChild<QDoubleSpinBox*>("stateWeight"))
+            return;
+        weightQueued = true;
+        QTimer::singleShot(0, self, [this] {
+            weightQueued = false;
+            auto* weight = self->findChild<QDoubleSpinBox*>("stateWeight");
+            auto* name = self->findChild<QLineEdit*>("stateName");
+            scene::Graph& g = scene::Graph::current();
+            scene::Node* n = tex::findSet(g, set);
+            if (!weight || !name || !n)
+                return;
+            const int at = n->type().attrIndex(tex::stateAttr(name->text().trimmed().toStdString()));
+            if (at < 0)
+                return;
+            const json v = scene::toJson(g.value({n->id(), at}));
+            if (!v.is_number() || weight->hasFocus())
+                return;
+            const QSignalBlocker block(weight);
+            weight->setValue(v.get<double>());
+        });
+    }
+
     void scheduleRefresh()
     {
         if (!refreshTimer->isActive())
-            refreshTimer->start();
+            refreshTimer->start(0);
     }
 
     void onCurrentItem(QTreeWidgetItem* it)
@@ -2840,9 +2982,9 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
     d->shelfKind->setObjectName("shelfKind");
     d->shelfKind->add({}, "sparkles", "Materials: smart materials, saved layers applied above the selected layer", kShelfMaterials);
     d->shelfKind->add({}, "mask", "Masks: smart masks, saved mask stacks added to the selected layer", kShelfMasks);
-    d->shelfKind->add({}, "brush", "Brushes: presets; click one to paint with it", kShelfBrushes);
+    d->shelfKind->add({}, "brush", "Brushes: click a preset to paint with it", kShelfBrushes);
     d->shelfKind->add({}, "droplet-half", "Alphas: the brush tip's shape, shared with sculpting", kShelfAlphas);
-    d->shelfKind->add({}, "photo", "Textures: your images; click one to paint through it", kShelfTextures);
+    d->shelfKind->add({}, "photo", "Textures: click one of your images to paint through it", kShelfTextures);
     d->shelfKind->setCurrent(kShelfMaterials);
     connect(d->shelfKind, &controls::Segmented::picked, this, [this](int) { d->filterShelf(); });
     shelfHead->addWidget(d->shelfKind);
@@ -2981,7 +3123,7 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
         {
             if (layerId.empty())
             {
-                log::warn("Smart mask {}: drop it onto a layer; the mask goes on that layer", name);
+                log::warn("Smart mask {}: drop it onto a layer to put the mask on that layer", name);
                 return;
             }
             d->selLayer = layerId;
@@ -3048,7 +3190,13 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
     d->refreshTimer = new QTimer(this);
     d->refreshTimer->setSingleShot(true);
     d->refreshTimer->setInterval(0);
-    connect(d->refreshTimer, &QTimer::timeout, this, [this] { d->refresh(); });
+    connect(d->refreshTimer, &QTimer::timeout, this, [this] {
+        // A rebuild between two quick strokes would hold up the second: it waits for a pause.
+        if (render::paint::strokeRecent())
+            d->refreshTimer->start(200);
+        else
+            d->refresh();
+    });
 
     QPointer<TextureSetPanel> guard(this);
     d->sceneListener = scene::Graph::current().addListener([this, guard](scene::Change c, scene::NodeId id) {
@@ -3088,8 +3236,13 @@ TextureSetPanel::TextureSetPanel(QWidget* parent) : QWidget(parent), d(std::make
         }
         if (c == scene::Change::Value)
         {
-            scene::Node* n = scene::Graph::current().node(id);
+            scene::Graph& g = scene::Graph::current();
+            scene::Node* n = g.node(id);
+            d->queueWeightUpdate();
             if (!n || n->type().name != tex::kTextureSetType)
+                return;
+            // A state's weight changes nothing the panel lists, and rebuilding would drop the Weight slider mid-drag.
+            if (const scene::PlugRef* p = g.changedPlug(); p && p->attr >= 0 && n->type().attrs[size_t(p->attr)].name.starts_with("state_"))
                 return;
         }
         d->scheduleRefresh();
@@ -3400,14 +3553,20 @@ void TextureSetPanel::openSelectedAsNodes()
     if (!d->setNode())
         return;
     panels::show(kTextureGraphDock);
+    // Collected first: showing a node rebuilds the editor's widgets, so the allWidgets() list goes stale.
+    std::vector<QPointer<NodeEditor>> editors;
     for (QWidget* w : QApplication::allWidgets())
         if (auto* e = dynamic_cast<NodeEditor*>(w); e && e->backend().id() == kTextureGraphBackend)
-        {
-            if (d->layer(d->selLayer))
-                e->showNode(qs(d->set), d->selLayer);
-            else
-                e->setGroup(qs(d->set));
-        }
+            editors.emplace_back(e);
+    for (const QPointer<NodeEditor>& e : editors)
+    {
+        if (!e)
+            continue;
+        if (d->layer(d->selLayer))
+            e->showNode(qs(d->set), d->selLayer);
+        else
+            e->setGroup(qs(d->set));
+    }
 }
 
 void TextureSetPanel::applySmartMaterial(const std::string& name)
@@ -3423,7 +3582,7 @@ void TextureSetPanel::applySmartMaterial(const std::string& name)
     {
         if (!d->layer(d->selLayer))
         {
-            log::warn("Smart mask {}: select a layer first; the mask goes on the selected layer", name);
+            log::warn("Smart mask {}: select a layer first, because the mask goes on the selected layer", name);
             return;
         }
         call["layer"] = d->selLayer;
@@ -3615,7 +3774,7 @@ bool dropSmartOnViewport(const QMimeData& mime, const viewportHooks::DropTarget&
         panel->setTextureSet(set);
     if (kind == "mask")
     {
-        log::warn("Smart mask {}: drop it onto a layer in the Texture Set panel; masks go on a layer, not a mesh", name);
+        log::warn("Smart mask {}: drop it onto a layer in the Texture Set panel, because masks go on a layer, not a mesh", name);
         return true;
     }
     if (panel)
@@ -3664,7 +3823,7 @@ void registerTextureSetPanel()
                   .label = "Add Layer Folder",
                   .category = "Texture",
                   .run = onPanel([](TextureSetPanel& p) { p.addLayer("folder"); }),
-                  .doc = "Add a folder above the selection in the Texture Set panel; drop layers onto it to put them inside.",
+                  .doc = "Add a folder above the selection in the Texture Set panel. Drop layers onto it to put them inside.",
                   .python = "lila.ops.texAddLayer(\"RockTex\", \"folder\")"});
     actions::add({.id = "textureSets.addIdLayers",
                   .label = "Add Layers per ID",
