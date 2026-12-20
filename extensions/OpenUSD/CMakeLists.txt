@@ -83,6 +83,11 @@ if(TARGET python)
     add_custom_command(TARGET lila_openusd_core POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${_pxr_root}${_pxr_cfg}/lib/python ${_pkg}/python
         COMMENT "Deploying OpenUSD's Python bindings into OpenUSD.lilaext")
+    if(NOT WIN32)
+        add_custom_command(TARGET lila_openusd_core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -DDIR=${_pkg}/plugin/usd -DPYDIR=${_pkg}/python -P ${CMAKE_CURRENT_SOURCE_DIR}/PyModuleRpath.cmake
+            COMMENT "Pointing OpenUSD's plugin Python modules at their plugins in OpenUSD.lilaext")
+    endif()
 endif()
 
 foreach(_host lila lilabatch)

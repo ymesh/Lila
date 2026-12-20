@@ -94,6 +94,7 @@
         {
           "name": "usd",
           "features": [
+            "alembic",
             "imaging",
             "embree",
             "materialx",

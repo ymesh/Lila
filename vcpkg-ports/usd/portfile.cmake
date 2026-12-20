@@ -75,6 +75,7 @@ vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
         vulkan         PXR_ENABLE_VULKAN_SUPPORT
         python         PXR_ENABLE_PYTHON_SUPPORT
         embree         PXR_BUILD_EMBREE_PLUGIN
+        alembic        PXR_BUILD_ALEMBIC_PLUGIN
 )
 
 if("embree" IN_LIST FEATURES)
@@ -123,7 +124,8 @@ vcpkg_cmake_configure(
         -DPXR_BUILD_TUTORIALS:BOOL=OFF
         -DPXR_BUILD_USD_TOOLS:BOOL=OFF
 
-        -DPXR_BUILD_ALEMBIC_PLUGIN:BOOL=OFF
+        # vcpkg's alembic has no HDF5 backend (Ogawa archives only).
+        -DPXR_ENABLE_HDF5_SUPPORT:BOOL=OFF
         -DPXR_BUILD_DRACO_PLUGIN:BOOL=OFF
         -DPXR_BUILD_PRMAN_PLUGIN:BOOL=OFF
 

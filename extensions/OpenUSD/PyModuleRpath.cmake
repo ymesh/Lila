@@ -1,0 +1,27 @@
+# cmake -DDIR=<pkg>/plugin/usd -DPYDIR=<pkg>/python -P PyModuleRpath.cmake (Linux): points the Python module of a plugin
+# (pxr/UsdAbc/_usdAbc.so for plugin/usd/usdAbc.so) at that plugin and the package root, so `from pxr import UsdAbc`
+# works before USD has loaded the plugin. vcpkg leaves these modules $ORIGIN/../../../../plugin/usd, a folder deeper in its
+# lib/python layout than the package's python. RPATH_SET only shortens a RUNPATH; one too short is left as is, with a warning.
+file(GLOB _plugins "${DIR}/*.so")
+foreach(_plugin IN LISTS _plugins)
+    get_filename_component(_name "${_plugin}" NAME_WE)
+    string(SUBSTRING "${_name}" 0 1 _first)
+    string(SUBSTRING "${_name}" 1 -1 _rest)
+    string(TOUPPER "${_first}" _first)
+    set(_module "${PYDIR}/pxr/${_first}${_rest}/_${_name}.so")
+    if(NOT EXISTS "${_module}")
+        continue()
+    endif()
+    set(_rpath "$ORIGIN/../../..:$ORIGIN/../../../plugin/usd")
+    file(READ_ELF "${_module}" RUNPATH _old)
+    string(REPLACE ";" ":" _old "${_old}")
+    string(LENGTH "${_old}" _old_len)
+    string(LENGTH "${_rpath}" _new_len)
+    if(_old STREQUAL _rpath)
+        continue()
+    elseif(_new_len GREATER _old_len)
+        message(WARNING "${_module}: RUNPATH '${_old}' has no room for '${_rpath}'; import pxr.${_first}${_rest} only after USD loads ${_name}")
+        continue()
+    endif()
+    file(RPATH_SET FILE "${_module}" NEW_RPATH "${_rpath}")
+endforeach()

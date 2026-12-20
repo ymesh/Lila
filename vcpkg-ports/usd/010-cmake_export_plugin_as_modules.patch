@@ -1,8 +1,8 @@
 diff --git a/cmake/macros/Private.cmake b/cmake/macros/Private.cmake
-index 6a3cff1343..67912a498e 100644
+index 3b06a87..9d2e9bc 100644
 --- a/cmake/macros/Private.cmake
 +++ b/cmake/macros/Private.cmake
-@@ -1244,11 +1244,16 @@ function(_pxr_library NAME)
+@@ -1253,11 +1253,18 @@ function(_pxr_library NAME)
  
      else()
          # Building an explicitly shared library or plugin.
@@ -11,7 +11,9 @@ index 6a3cff1343..67912a498e 100644
 -            ${args_CPPFILES}
 -            ${args_PUBLIC_HEADERS}
 -            ${args_PRIVATE_HEADERS}
-+        if(isPlugin)
++        # A plugin with a Python module (usdAbc, usdDraco) stays SHARED: its module links to it, and CMake refuses
++        # to link to a MODULE library. pxr_library sets _pxrPluginHasPyModule.
++        if(isPlugin AND NOT _pxrPluginHasPyModule)
 +            add_library(${NAME} MODULE)
 +        else()
 +            add_library(${NAME} SHARED)
@@ -24,7 +26,7 @@ index 6a3cff1343..67912a498e 100644
          )
          if(PXR_PY_UNDEFINED_DYNAMIC_LOOKUP)
              # When not explicitly linking to the python lib we need to allow
-@@ -1473,6 +1478,7 @@ function(_pxr_library NAME)
+@@ -1482,6 +1489,7 @@ function(_pxr_library NAME)
          if(isPlugin)
              install(
                  TARGETS ${NAME}
@@ -32,3 +34,20 @@ index 6a3cff1343..67912a498e 100644
                  LIBRARY DESTINATION ${pluginInstallPrefix}
                  ARCHIVE DESTINATION ${pluginInstallPrefix}
                  RUNTIME DESTINATION ${pluginInstallPrefix}
+diff --git a/cmake/macros/Public.cmake b/cmake/macros/Public.cmake
+index 83ff7d2..4f1c1d3 100644
+--- a/cmake/macros/Public.cmake
++++ b/cmake/macros/Public.cmake
+@@ -411,6 +411,12 @@ function(pxr_library NAME)
+         endif()
+     endif()
+ 
++    # Read by _pxr_library, which sees this function's variables.
++    set(_pxrPluginHasPyModule OFF)
++    if(PXR_ENABLE_PYTHON_SUPPORT AND args_PYMODULE_CPPFILES)
++        set(_pxrPluginHasPyModule ON)
++    endif()
++
+     _pxr_library(${NAME}
+         TYPE "${args_TYPE}"
+         PREFIX "${prefix}"

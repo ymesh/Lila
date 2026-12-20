@@ -1,7 +1,7 @@
 {
   "name": "usd",
   "version": "26.8",
-  "port-version": 104,
+  "port-version": 105,
   "description": "Universal Scene Description (USD) is an efficient, scalable system for authoring, reading, and streaming time-sampled scene description for interchange between graphics applications.",
   "homepage": "https://github.com/PixarAnimationStudios/OpenUSD",
   "license": null,
@@ -19,6 +19,13 @@
     "zlib"
   ],
   "features": {
+    "alembic": {
+      "description": "Build usdAbc, the Alembic file format plugin (Ogawa only, no HDF5)",
+      "dependencies": [
+        "alembic",
+        "imath"
+      ]
+    },
     "embree": {
       "description": "Build hdEmbree, Hydra's CPU path tracing render delegate",
       "dependencies": [
