@@ -1767,6 +1767,24 @@ def characterize(*objects: Any, name: str | None = None, n: str | None = None) -
         characterize('pelvis')
     """
 
+def checkMeshes(*objects: Any, nonManifold: bool | None = None, lamina: bool | None = None, zeroAreaFaces: bool | None = None, zeroLengthEdges: bool | None = None, flippedNormals: bool | None = None, ngons: bool | None = None) -> Any:
+    """Check every mesh in the scene for broken geometry, or only the objects given. Changes nothing. What it finds is listed in the Validation panel, where clicking an issue selects the bad components and Fix repairs them. Returns the counts per check for each mesh with issues.
+
+    Args:
+        objects: objects.
+        nonManifold: Edges with three or more faces, and points where parts touch at a single vertex. Default True.
+        lamina: Faces built on exactly the points of another face. Default True.
+        zeroAreaFaces: Faces with no area. Default True.
+        zeroLengthEdges: Edges with no length. Default True.
+        flippedNormals: Faces wound against the rest of their shell, or closed shells facing inward. Default True.
+        ngons: Faces with more than four sides. Listed as info: they are often meant to be there. Default True.
+
+    Examples:
+        checkMeshes()
+
+        checkMeshes(ngons=False)
+    """
+
 def checkTargets() -> Any:
     """Every target set with expect, each with ok and what is off."""
 
@@ -1820,6 +1838,13 @@ def clearLoopKey(*objects: Any, attribute: Any | None = None, at: Any | None = N
     Args:
         objects: objects.
         attribute: Attribute name or list of names. Short form at.
+    """
+
+def clearLostPicks(*objects: Any) -> Any:
+    """Drop the hand-picked edges and faces modifiers (auto bevel, extrude, split rings, debevel) no longer find on their input mesh. Picks that still match stay. Returns how many were dropped.
+
+    Args:
+        objects: modifiers or meshes.
     """
 
 def clearMaterialTextures(*objects: Any) -> Any:
@@ -4118,7 +4143,7 @@ def footPivot(*objects: Any, pivot: str | None = None, position: Sequence[float]
     """
 
 def freezeTransforms(*objects: Any, translate: bool | None = None, rotate: bool | None = None, scale: bool | None = None, hierarchy: bool | None = None, jointOrient: bool | None = None) -> Any:
-    """Bake translate/rotate/scale into mesh or curve points, leaving identity values. World positions don't change. With hierarchy (the default, like Maya) everything parented under the objects is frozen too. Without it the children's transforms absorb what their parent gives up. Joints keep their translate and take their rotation into jointOrient, or with jointOrient line up with the world.
+    """Bake translate/rotate/scale into mesh or curve points, leaving identity values. World positions don't change. With hierarchy (the default, like Maya) everything parented under the objects is frozen too. Without it the children's transforms absorb what their parent gives up. Joints keep their translate and take their rotation into jointOrient, or with jointOrient line up with the world. Instances stay instances when all of them are frozen and bake alike (the same rotation and scale, with translate off); otherwise each gets a mesh of its own.
 
     Args:
         objects: objects.
@@ -5662,7 +5687,7 @@ def instance(*objects: Any, name: str | None = None, reference: bool | None = No
     """
 
 def instanceInfo(*objects: Any) -> Any:
-    """How a mesh shares data: {kind: none | source | instance | reference, source, members}.
+    """How a mesh shares data: {kind: none | source | instance | reference, source, members, separateInEngine}.
 
     Args:
         objects: mesh.
@@ -6190,7 +6215,7 @@ def looker(*objects: Any, aimAxis: str | None = None, upAxis: str | None = None,
     """
 
 def ls(*objects: Any, type: str | None = None, selection: bool | None = None, dag: bool | None = None, typ: str | None = None, sl: bool | None = None) -> Any:
-    """List nodes, optionally filtered by type or the selection.
+    """List nodes, optionally filtered by name, type or the selection. Names take wildcards, ignoring case: * any characters, ? one, [a-c] one of a range. A pattern with a | matches the full path.
 
     Args:
         objects: names.
@@ -10136,7 +10161,7 @@ def section(*objects: Any, point: Sequence[float] | None = None, normal: Sequenc
     """
 
 def select(*objects: Any, add: bool | None = None, deselect: bool | None = None, toggle: bool | None = None, clear: bool | None = None, d: bool | None = None, tgl: bool | None = None, cl: bool | None = None) -> Any:
-    """Select objects. Replaces the selection unless add/deselect/toggle.
+    """Select objects. Replaces the selection unless add/deselect/toggle. Names take wildcards, ignoring case, and pick every object that matches: select("UCX_*").
 
     Args:
         objects: objects.
@@ -10355,6 +10380,19 @@ def selectionCandidates(*objects: Any, face: int | None = None, position: Sequen
         face: Face id. Short form f.
         position: World hit point, to pick the child nearest it. Short form p.
         redirect: Follow selectAs. Off treats the dominant joint as the click. Short form r. Default True.
+    """
+
+def separateInEngine(*objects: Any, on: bool | None = None) -> Any:
+    """Send the instances of these meshes to game engines as separate objects that share the mesh, never merged into one instanced draw (Unreal's ISM and foliage, Godot's MultiMesh), so each can be painted or edited there. It is set for the whole instance group, and for what the mesh's geometry nodes instance. Nothing changes in Lila. Returns the sources it was set on.
+
+    Args:
+        objects: meshes.
+        on: False lets engines merge them again. Default True.
+
+    Examples:
+        separateInEngine("RoofRod")
+
+        separateInEngine("RoofRod", on=False)
     """
 
 def setActiveAnimLayer(*objects: Any) -> Any:
@@ -13681,7 +13719,7 @@ def unrealPlaceInstances(*objects: Any, folder: str | None = None, mode: str | N
     Args:
         objects: objects.
         folder: Content folder the assets go in. Each is SM_<source name>, with part of the source's link id appended when another mesh in the scene has the same name. The name is saved on the source, so it never changes. Short form f. Default '/Game/Lila/Instances'.
-        mode: How members are placed: actors, ism, hism, foliage (instances of the level's foliage, one foliage type per mesh, paintable with the Foliage tool), auto (foliage for trees and plants, otherwise actors up to threshold members, then hism), or customHlod (World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies). Short form m. One of 'auto', 'actors', 'ism', 'hism', 'foliage', 'customHlod'. Default 'auto'.
+        mode: How members are placed: actors, ism, hism, foliage (instances of the level's foliage, one foliage type per mesh, paintable with the Foliage tool), auto (foliage for trees and plants, otherwise actors up to threshold members, then hism), or customHlod (World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies). Meshes set to Separate in Engine (separateInEngine) always go as actors, except with customHlod. Short form m. One of 'auto', 'actors', 'ism', 'hism', 'foliage', 'customHlod'. Default 'auto'.
         threshold: auto switches to hism above this many members (default the unreal pref /instanceThreshold, 50). Short form t.
         lightingChannels: Set the actors' and lights' Lighting Channels from Lila's channels. The plan's lightingChannels lists the channels, lights and objects, the Unreal slot of each channel and any dropped. Short form lc. Default True.
         collision: Collision the assets get. With auto it is ucx for a source with UCX_ children or a Stagehand body's hulls, else complexAsSimple. With none, the placed actors and instances don't collide either. The others are box, convex (Unreal's auto convex decomposition), complexAsSimple (the render mesh) and ucx (the hulls only). With ucx, a source's UCX_ child meshes go with it, and its other children into the asset too. Short form col. One of 'auto', 'none', 'box', 'convex', 'complexAsSimple', 'ucx'. Default 'auto'.
