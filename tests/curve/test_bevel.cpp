@@ -184,6 +184,45 @@ TEST_CASE("bevel plus: holes, profiles and bevels wider than the shape")
     CHECK(r.mesh.bounds().max.z == doctest::Approx(2.0 + 1.0 / 3.0));
 }
 
+TEST_CASE("bevel plus: curved sides narrow from the middle to each end")
+{
+    curve::BevelPlusOptions o;
+    o.extrudeDepth = 4.0;
+    o.front.width = o.back.width = 0.0;
+    o.sideFront.width = o.sideBack.width = 1.0;
+    const curve::Splines square = {polyLoop({D3(0, 0, 0), D3(10, 0, 0), D3(10, 0, -10), D3(0, 0, -10)})};
+    curve::BevelPlusResult r = curve::bevelPlus(square, o);
+    CHECK(r.warnings.empty());
+    checkSolid(r.mesh);
+    // Two frustums from 10 x 10 in the middle to 8 x 8 at the ends.
+    CHECK(volume(r.mesh) == doctest::Approx(2 * 2.0 / 3.0 * (100.0 + 64.0 + 80.0)));
+    CHECK(partFaces(r.mesh, 2) == 8);
+    CHECK(partFaces(r.mesh, 1) == 0);
+
+    // Ends of different depth keep their own length, and the middle keeps extrudeDepth.
+    o.front.width = 0.5;
+    o.front.depth = 2.0;
+    o.back.width = 0.5;
+    o.back.depth = 0.25;
+    r = curve::bevelPlus(square, o);
+    checkSolid(r.mesh);
+    CHECK(partFaces(r.mesh, 1) == 4);
+    CHECK(r.mesh.bounds().max.y == doctest::Approx(6.0));
+    CHECK(r.mesh.bounds().min.y == doctest::Approx(-0.25));
+
+    const curve::Splines ring = {curve::circle(D3(0), D3(0, 0, 1), 10.0), curve::circle(D3(0), D3(0, 0, 1), 6.0)};
+    for (curve::BevelProfile prof : {curve::BevelProfile::Convex, curve::BevelProfile::Concave, curve::BevelProfile::Step})
+        for (double backWidth : {0.5, 0.0}) // curved both ways, then on the front half only
+        {
+            o.sideFront = {.width = 0.5, .profile = prof, .segments = 4};
+            o.sideBack = {.width = backWidth, .profile = prof, .segments = 4};
+            r = curve::bevelPlus(ring, o);
+            INFO(curve::bevelProfileName(prof));
+            CHECK(r.warnings.empty());
+            checkSolid(r.mesh);
+        }
+}
+
 TEST_CASE("bevel plus: degenerate input warns")
 {
     curve::BevelPlusOptions o;

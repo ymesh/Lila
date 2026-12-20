@@ -1025,7 +1025,8 @@ void registerCommands()
                 if (isSet(*n))
                     set = set == kNoNode ? n->id() : set;
                 else
-                    meshes.push_back(meshArg(g, name, "addToProxySet").id());
+                    for (const std::string& m : withGroupMeshes({name}))
+                        meshes.push_back(meshArg(g, m, "addToProxySet").id());
             }
             if (set == kNoNode || meshes.empty())
                 throw CommandError("addToProxySet: give one proxy set and the meshes to add");

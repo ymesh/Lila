@@ -157,7 +157,7 @@ class Attributes(Case):
         self.assertNotIn("visibility", cmds.listAttr("t", keyable=True))
 
     def test_unsupported_is_named(self):
-        with self.assertRaisesRegex(maya.LilaUnsupportedError, "cmds.ls: flag 'live'.*Report Issue"):
+        with self.assertRaisesRegex(maya.LilaUnsupportedError, "cmds.ls: flag 'live'.*Request Feature"):
             cmds.ls(live=True)
         self.assertFalse(hasattr(cmds, "noSuchCommand"))
 
@@ -623,8 +623,9 @@ class Deformers(Case):
         cmds.move(0.1, 0, 0, base, relative=True)
         self.near(self.at("box.vtx[1]"), (0.5, -0.5, 0.5), 3)
         self.assertEqual([cmds.getAttr(f"{cage}.{a}Divisions") for a in "stu"], [2, 3, 4])
-        with self.assertRaises(maya.LilaUnsupportedError):
-            cmds.setAttr(cage + ".sDivisions", 3)
+        cmds.setAttr(cage + ".sDivisions", 3)
+        self.assertEqual([cmds.getAttr(f"{cage}.{a}Divisions") for a in "stu"], [3, 3, 4])
+        cmds.setAttr(cage + ".sDivisions", 2)
         self.assertEqual(len(cmds.ls(cage + ".pt[*][*][*]", flatten=True)), 24)
         self.assertEqual(cmds.ls(cage + ".pt[1][2][3]", flatten=True), cmds.ls(cage + ".pt[23]", flatten=True))
         cmds.xform(cage + ".pt[0][1][2]", objectSpace=True, translation=(4, 5, 6))

@@ -782,9 +782,14 @@ bool vegetation(const json& list)
     return true;
 }
 
-/** The placement mode for a group under mode=auto: foliage for vegetation, else HISM past the threshold, else actors. */
-std::string autoMode(const PlacementOptions& o, const json& list, bool canInstance = true)
+/**
+ * The placement mode for a group: under mode=auto foliage for vegetation, else HISM past the threshold, else actors. A
+ * group kept separate never goes into an instanced mode, also when one is asked for.
+ */
+std::string autoMode(const PlacementOptions& o, const json& list, bool canInstance = true, bool separate = false)
 {
+    if (separate && o.mode != "customHlod")
+        return "actors";
     if (o.mode != "auto")
         return o.mode;
     if (vegetation(list))
@@ -1037,7 +1042,7 @@ json buildPlan(scene::Graph& g, const std::vector<scene::NodeId>& roots, const P
     json gnSources = json::array();
     json slotTable = json::array();
     auto group = [&](const std::string& key, const scene::Node& n, const std::string& asset, json list) {
-        const std::string mode = autoMode(o, list, !simulates(list));
+        const std::string mode = autoMode(o, list, !simulates(list), scene::instancing::separateInEngine(g, n.id()));
         json shared = mode != "actors" ? sharedComponents(list) : json();
         json out{{"key", key},
                  {"source", n.fullPath()},
@@ -1363,7 +1368,8 @@ void registerPlacementCommands()
                   {"mode", "m", T::String, "auto",
                    "How members are placed: actors, ism, hism, foliage (instances of the level's foliage, one foliage type per mesh, "
                    "paintable with the Foliage tool), auto (foliage for trees and plants, otherwise actors up to threshold members, then "
-                   "hism), or customHlod (World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies).",
+                   "hism), or customHlod (World Partition Custom HLOD actors in hlodLayer, shown while their cell is unloaded: HLOD proxies). "
+                   "Meshes set to Separate in Engine (separateInEngine) always go as actors, except with customHlod.",
                    {"auto", "actors", "ism", "hism", "foliage", "customHlod"}},
                   {"threshold", "t", T::Int, nullptr, "auto switches to hism above this many members (default the unreal pref /instanceThreshold, 50).", {}, {}, 0.0},
                   {"lightingChannels", "lc", T::Bool, true,

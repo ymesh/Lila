@@ -127,6 +127,8 @@ private:
     void importFile();
     void convertMayaFolder();
     void exportSelection();
+    /** Export Selection's option box: a format, its options and presets, and Export. */
+    void exportSelectionOptions();
     void exportWebViewer();
     void sendToUnreal();
 

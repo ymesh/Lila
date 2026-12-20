@@ -9,6 +9,11 @@
 #include <algorithm>
 #include <string_view>
 
+namespace lila::ui
+{
+struct ViewInfo;
+}
+
 namespace lila::ui::viewportDisplay
 {
 /**
@@ -88,6 +93,8 @@ inline constexpr const char* kHideUnusedItems = "/viewport/toolbar/hideUnused";
 inline constexpr const char* kSmoothSubdivisions = "/viewport/smoothPreview/subdivisions";
 /** Component editing on a mesh with modifiers also draws the edges the modifiers add, faintly. */
 inline constexpr const char* kModifierEdges = "/viewport/modifierEdgesWhileEditing";
+/** Collision meshes (UCX_, UBX_, USP_, UCP_) draw as coloured wire, and clicks and snaps go through to what is inside. */
+inline constexpr const char* kCollisionWireframe = "/viewport/collisionWireframe";
 /** Smooth preview keeps normals split along hard edges; off, it shades smooth across them, like Maya. */
 inline constexpr const char* kSmoothHardEdges = "/viewport/smoothPreview/hardEdges";
 inline constexpr const char* kVertexColors = "/viewport/vertexColors"; // "off", "shaded" (multiplied in) or "unlit"
@@ -163,6 +170,12 @@ LILA_UI_API ComponentThickness componentThickness();
  */
 inline float hairlineWidth(double logical, double dpr) { return float(std::max(1.0, 1.0 + (logical - 1.0) * dpr)); }
 
+/**
+ * How far, in cm, the component wire at a point is drawn toward the camera. A surface in front by less doesn't hide the
+ * wire, so it doesn't stop a pick either: a subdivided result lies just over its cage.
+ */
+LILA_UI_API double wirePull(const ViewInfo& view, const glm::dvec3& at, double dpr);
+
 /** Curve line and halo widths for the display scale: 2 px curves, 3 px highlighted, each with a 1 px dark rim. */
 inline void applyCurveWidths(render::FrameState& s, double dpr)
 {
@@ -198,6 +211,9 @@ LILA_UI_API double frameInterval();
 /** Shaded meshes ignore their materials and draw the plain default one. */
 LILA_UI_API bool defaultMaterial();
 LILA_UI_API bool randomColors();
+LILA_UI_API bool collisionWireframe();
+/** Whether a mesh node is collision that draws as wire, so it is no surface to land on or hide behind. */
+LILA_UI_API bool isCollisionWire(const scene::Node& mesh);
 enum class RandomPalette
 {
     Contrast,

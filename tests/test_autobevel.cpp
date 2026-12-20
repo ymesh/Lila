@@ -8,6 +8,7 @@
 #include "geo/Primitives.h"
 #include "scene/AutoBevel.h"
 #include "scene/Components.h"
+#include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
 #include "scene/MeshNodes.h"
@@ -535,4 +536,128 @@ TEST_CASE("the viewport tells a bevel's added edges from a deformer's moved poin
     ops::execute("autoBevel", {{"args", {cube}}});
     g.evaluate();
     CHECK(ui::modifiersAddEdges(scene::modifiers::cage(g, n->id()), n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh)));
+}
+
+TEST_CASE("freezeTransforms carries picked edges, extruded faces and stored normals along")
+{
+    run("newScene");
+    std::string cube = run("polyCube")[0];
+    scene::Graph& g = scene::Graph::current();
+    run("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    std::string extrude = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}});
+    std::string mod = run("autoBevel", {{"args", {cube}}})[0];
+    run("bevelEditEdges", {{"args", {mod}}});
+    run("selectComponents", {{"args", {cube}}, {"edges", {0}}});
+    run("bevelApplyEdges", {{"args", {mod}}});
+    run("select", {{"args", {cube}}});
+    run("polyLockNormals");
+    run("rotate", {{"args", {cube}}, {"by", {20, 90, 0}}});
+    run("freezeTransforms", {{"args", {cube}}});
+    g.evaluate();
+
+    auto overridesOf = [&] {
+        const scene::Node& n = *g.find(mod);
+        auto o = std::dynamic_pointer_cast<const scene::BevelOverrides>(n.as<scene::DataPtr>(n.type().attrIndex("overrides")));
+        REQUIRE(o);
+        return o;
+    };
+    const auto in = inputOf(mod);
+    const auto o = overridesOf();
+    REQUIRE(o->add.size() + o->remove.size() > 0);
+    const geo::EdgeMatcher matcher(*in);
+    for (const auto* refs : {&o->add, &o->remove})
+        for (geo::EdgeRef r : *refs)
+        {
+            // By position alone, as after an edit that renumbers the mesh.
+            r.edge = geo::kInvalid;
+            geo::EdgeMatch how;
+            matcher.find(r, false, &how);
+            CHECK(how == geo::EdgeMatch::Position);
+        }
+
+    const scene::MeshPtr base = std::get<scene::MeshPtr>(g.storedValue(scene::modifiers::editPlug(g, g.find(cube)->id())));
+    const auto normals = base->cornerAttrs().get<glm::vec3>(geo::attr::kNormal);
+    const scene::Node& ex = *g.find(extrude);
+    auto picked = std::dynamic_pointer_cast<const scene::ExtrudeComponents>(ex.as<scene::DataPtr>(ex.type().attrIndex("components")));
+    REQUIRE(picked);
+    REQUIRE(picked->faces.size() == 1);
+    CHECK(glm::length(picked->faces[0].centre - base->faceCentroid(picked->faces[0].face)) < 1e-6);
+
+    REQUIRE(!normals.empty());
+    for (Index f = 0; f < base->faceCapacity(); ++f)
+        if (base->faceValid(f))
+            base->forEachFaceCorner(f, [&](Index c) { CHECK(glm::dot(glm::dvec3(normals[c]), base->faceNormal(f)) > 0.5); });
+}
+
+TEST_CASE("auto bevel picks follow a split edge and go with a deleted one")
+{
+    run("newScene");
+    std::string cube = run("polyCube")[0];
+    std::string mod = run("autoBevel", {{"args", {cube}}, {"mode", "manual"}})[0];
+    const geo::Mesh in = *inputOf(mod);
+    const glm::dvec3 a = in.position(in.edgePoint(0, 0)), b = in.position(in.edgePoint(0, 1));
+    pickEdge(cube, mod, a, b);
+    auto info = [&] { return run("bevelEdgeInfo", {{"args", {mod}}}); };
+    CHECK(info()["count"] == 1);
+
+    run("polyKnife", {{"mesh", cube}, {"points", {{{"edge", edgeAt(*inputOf(mod), a, b)}, {"t", 0.3}}}}});
+    CHECK(info()["count"] == 2);
+    CHECK(info()["lost"] == 0);
+    run("undo");
+    CHECK(info()["count"] == 1);
+
+    const geo::Mesh whole = *inputOf(mod);
+    std::vector<Index> touching;
+    for (Index f = 0; f < whole.faceCapacity(); ++f)
+        for (Index p : whole.facePoints(f))
+            if (glm::length(whole.position(p) - a) < 1e-6)
+                touching.push_back(f);
+    run("selectComponents", {{"args", {cube}}, {"faces", touching}});
+    run("deleteComponents");
+    CHECK(info()["count"] == 0);
+    CHECK(info()["lost"] == 0);
+}
+
+TEST_CASE("auto bevel picks above a subdivision follow edits of the mesh under it")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}, {"params", {{"levels", 2}}}});
+    std::string mod = run("autoBevel", {{"args", {cube}}, {"mode", "manual"}, {"offset", 1.0}})[0];
+    auto info = [&] { return run("bevelEdgeInfo", {{"args", {mod}}}); };
+    run("bevelEditEdges", {{"args", {mod}}});
+    const geo::Mesh in = *inputOf(mod);
+    // Every edge on the +x half, so some sit on the face deleted below and the rest beside it.
+    std::vector<Index> picked;
+    int onTop = 0;
+    for (Index e = 0; e < in.edgeCapacity(); ++e)
+        if (const glm::dvec3 mid = (in.position(in.edgePoint(e, 0)) + in.position(in.edgePoint(e, 1))) * 0.5; in.edgeValid(e) && mid.x > 1.0)
+            picked.push_back(e);
+    run("selectComponents", {{"args", {cube}}, {"edges", picked}});
+    run("bevelApplyEdges", {{"args", {mod}}});
+    REQUIRE(info()["count"] == picked.size());
+
+    const geo::Mesh cage = *scene::modifiers::cage(scene::Graph::current(), scene::Graph::current().find(cube)->id());
+    Index top = geo::kInvalid;
+    for (Index f = 0; f < cage.faceCapacity(); ++f)
+        if (cage.faceNormal(f).y > 0.9)
+            top = f;
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(info()["lost"] == 0);
+    const geo::Mesh now = *inputOf(mod);
+    for (Index e = 0; e < now.edgeCapacity(); ++e)
+        onTop += now.edgeValid(e) && (now.position(now.edgePoint(e, 0)).x + now.position(now.edgePoint(e, 1)).x) * 0.5 > 1.0;
+    CHECK(info()["count"] == onTop);
+    run("undo");
+    CHECK(info()["count"] == picked.size());
+    CHECK(info()["lost"] == 0);
+
+    // A lower modifier's setting is no edit: the picks stay stored and come back with it.
+    const std::string sub = run("modifiers", {{"args", {cube}}})[0];
+    run("setAttr", {{"args", {sub + ".levels", 1}}});
+    CHECK(info()["lost"].get<int>() > 0);
+    run("setAttr", {{"args", {sub + ".levels", 2}}});
+    CHECK(info()["lost"] == 0);
+    CHECK(info()["count"] == picked.size());
 }

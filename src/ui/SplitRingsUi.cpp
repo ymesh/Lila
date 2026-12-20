@@ -6,6 +6,7 @@
 #include "scene/SplitRingsModifier.h"
 #include "ui/Actions.h"
 #include "ui/AttributeEditor.h"
+#include "ui/LostPicks.h"
 #include "ui/UiCommands.h"
 
 #include <QHBoxLayout>
@@ -39,9 +40,8 @@ QWidget* selectionPanel(NodeId mod)
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(8, 2, 4, 2);
     v->setSpacing(3);
-    auto* status = new QLabel;
-    status->setStyleSheet("color: #9a9a9a;");
-    v->addWidget(status);
+    const PickStatus status = pickStatus(mod);
+    v->addLayout(status.row);
 
     auto call = [mod](const char* cmd) {
         return [mod, cmd] {
@@ -75,7 +75,7 @@ QWidget* selectionPanel(NodeId mod)
             text += QString(", %1 lost").arg(sel.lost);
         if (editing)
             text += ", editing";
-        status->setText(text);
+        status.show(text, sel.lost, editing);
         edit->setEnabled(!editing);
         apply->setEnabled(editing);
         cancel->setEnabled(editing);

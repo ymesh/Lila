@@ -1579,9 +1579,8 @@ void registerCommands(ext::Context& ctx)
                                  {"sliceOversized", a.get<bool>("sliceOversized", true)}};
             Graph& g = Graph::current();
             std::vector<std::string> meshes;
-            for (scene::NodeId id : g.selection())
-                if (Node* n = g.node(id); n && n->type().isA("mesh"))
-                    meshes.push_back(n->path());
+            for (scene::NodeId id : scene::selectedMeshes(g))
+                meshes.push_back(g.path(id));
             if (meshes.empty())
                 throw CommandError("trimLive: select the meshes to keep trimmed");
             json out = json::object();
@@ -1693,10 +1692,7 @@ void registerCommands(ext::Context& ctx)
             const std::optional<std::filesystem::path> forced = a.has("sheet") ? std::optional(loadedPath(a, "trimCheck", "sheet", false)) : std::nullopt;
 
             Graph& g = Graph::current();
-            std::vector<scene::NodeId> targets;
-            for (scene::NodeId id : g.selection())
-                if (Node* n = g.node(id); n && n->type().isA("mesh"))
-                    targets.push_back(id);
+            std::vector<scene::NodeId> targets = scene::selectedMeshes(g);
             if (targets.empty())
                 for (scene::NodeId id : g.nodes())
                     if (Node* n = g.node(id); n && n->type().isA("mesh") && !sheetOf(*n).empty())

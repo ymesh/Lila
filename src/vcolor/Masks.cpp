@@ -41,7 +41,7 @@ std::vector<Node*> maskTargets(Graph& g, const Args& a)
         }
     if (a.positional.empty())
     {
-        for (scene::NodeId id : g.selection())
+        for (scene::NodeId id : scene::selectedMeshes(g))
             add(id);
         if (out.empty())
             for (scene::NodeId id : g.nodes())

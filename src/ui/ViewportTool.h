@@ -48,6 +48,8 @@ public:
      * yet committed. Keys no hotkey binds go to keyPress instead.
      */
     virtual bool hotkey(const QKeyEvent& e, std::string_view action) { (void)e, (void)action; return false; }
+    /** Alt+left click without a drag (a drag tumbles the camera); true when the tool used it. */
+    virtual bool altClick(QPointF px, const ViewInfo& view) { (void)px, (void)view; return false; }
 
     virtual void draw(render::FrameState& s, OverlayPainter& p, const ViewInfo& view) { (void)s, (void)p, (void)view; }
     /** The viewport's cursor while this tool is active; nullopt is the arrow. */

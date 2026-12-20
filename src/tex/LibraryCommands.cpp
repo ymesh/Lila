@@ -129,7 +129,7 @@ std::map<NodeId, std::vector<uint32_t>> targets(scene::Graph& g, const Args& a, 
     if (named.empty())
         for (NodeId id : g.selection())
             named.push_back(g.node(id)->path());
-    for (const std::string& name : named)
+    for (const std::string& name : scene::withGroupMeshes(named))
     {
         Node* n = g.find(name);
         if (!n)

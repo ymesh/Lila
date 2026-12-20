@@ -5,6 +5,7 @@
 #include <lila/Anim.h>
 #include <lila/Command.h>
 #include <lila/Graph.h>
+#include <lila/Mesh.h>
 #include <lila/Node.h>
 #include <lila/Paths.h>
 #include <lila/SceneFile.h>
@@ -64,11 +65,7 @@ NodeId domainArg(Graph& g, const Args& a, const char* command)
 
 std::vector<NodeId> selectedMeshes(Graph& g)
 {
-    std::vector<NodeId> out;
-    for (NodeId id : g.selection())
-        if (const Node* n = g.node(id); n && n->type().isA("mesh"))
-            out.push_back(id);
-    return out;
+    return scene::selectedMeshes(g);
 }
 
 void setValue(Graph& g, NodeId id, const char* attr, PlugValue v) { g.setValue({id, attrIndex(*g.node(id), attr)}, std::move(v)); }

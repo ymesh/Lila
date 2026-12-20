@@ -9,6 +9,7 @@
 #include "ui/Icons.h"
 #include "ui/Tools.h"
 #include "ui/ViewportTool.h"
+#include "ui/SpinScrub.h"
 
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -940,6 +941,7 @@ public:
         timeRow->addWidget(new QLabel("Seconds shown", this));
         auto* seconds = new QSpinBox(this);
         seconds->setRange(1, 30);
+        setSpinDefault(seconds, 4);
         seconds->setValue(int(std::lround(presenterDuration())));
         connect(seconds, &QSpinBox::valueChanged, this, [](int v) { PrefStore::get().set(kPresenterPrefs, presenterKey("duration"), double(v)); });
         timeRow->addWidget(seconds);
@@ -947,6 +949,7 @@ public:
         timeRow->addWidget(new QLabel("Cards", this));
         auto* count = new QSpinBox(this);
         count->setRange(1, 10);
+        setSpinDefault(count, 4);
         count->setValue(PrefStore::get().value<int>(kPresenterPrefs, presenterKey("maxCards"), 4));
         connect(count, &QSpinBox::valueChanged, this, [](int v) { PrefStore::get().set(kPresenterPrefs, presenterKey("maxCards"), v); });
         timeRow->addWidget(count);

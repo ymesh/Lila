@@ -2,6 +2,7 @@ find_package(Eigen3 CONFIG REQUIRED)
 
 lila_module(lila_nedo Scene
     Deformable.cpp
+    FleshSettle.cpp
     Deformable.h
     Network.cpp
     Network.h)

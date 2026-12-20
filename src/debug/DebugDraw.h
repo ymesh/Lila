@@ -74,7 +74,7 @@ public:
     void remove() const;
     void setVisible(bool visible) const;
     bool visible() const;
-    /** Lines, triangles, points and texts it holds now. */
+    /** Lines, triangles, points, texts and icons it holds now. */
     size_t primitiveCount() const;
 
     explicit operator bool() const { return valid(); }
@@ -136,6 +136,12 @@ LILA_FOUNDATION_API void solidPlane(const math::Vector& point, const math::Vecto
 /** Text at a world position, facing the screen. */
 LILA_FOUNDATION_API void text(const math::Vector& position, std::string_view text, const Style& style = {});
 
+/**
+ * A flat icon facing the screen, size pixels wide: a name from Lila's icon set ("map-pin") or an SVG or image file. Style::onTop
+ * draws it over every surface. tinted draws it in style.color; otherwise the image keeps its own colors.
+ */
+LILA_FOUNDATION_API void icon(const math::Vector& position, std::string_view icon, float size = 24.0f, bool tinted = true, const Style& style = {.onTop = true});
+
 /** Clears channel, or everything (every channel and the transient pool) when it is the default Channel. */
 LILA_FOUNDATION_API void flush(Channel channel = {});
 
@@ -143,7 +149,7 @@ struct Limits
 {
     /** Lines and triangles together; past it the oldest go first. */
     size_t maxPrimitives = 1'000'000;
-    /** Points and texts draw as screen overlays, so they have their own, smaller caps. */
+    /** Points and texts draw as screen overlays, so they have their own, smaller caps. maxTexts also caps icons, counted apart. */
     size_t maxPoints = 100'000;
     size_t maxTexts = 10'000;
     double defaultDuration = 5.0;
@@ -161,6 +167,7 @@ struct Stats
     size_t triangles = 0;
     size_t points = 0;
     size_t texts = 0;
+    size_t icons = 0;
     size_t channels = 0;
     /** Dropped for the cap since the last flush of everything. */
     size_t dropped = 0;
@@ -194,6 +201,16 @@ struct ScreenText
     glm::vec4 color;
     std::string text;
 };
+struct ScreenIcon
+{
+    glm::vec3 pos;
+    glm::vec4 color;
+    /** paths::iconPath: a stored path for paths::resolvePath. */
+    std::string path;
+    float size = 24.0f;
+    bool tinted = true;
+    bool onTop = true;
+};
 /** What is visible now, by kind. Immutable once made. */
 struct Snapshot
 {
@@ -202,7 +219,8 @@ struct Snapshot
     std::vector<Vertex> triangles;
     std::vector<ScreenPoint> points;
     std::vector<ScreenText> texts;
-    bool empty() const { return lines.empty() && triangles.empty() && points.empty() && texts.empty(); }
+    std::vector<ScreenIcon> icons;
+    bool empty() const { return lines.empty() && triangles.empty() && points.empty() && texts.empty() && icons.empty(); }
 };
 
 LILA_FOUNDATION_API double now();

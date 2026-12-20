@@ -55,12 +55,19 @@ LILA_UI_API size_t firstUnseen(const std::vector<Item>& items, const std::vector
 /** The showcase entry shown fewest times (views maps id to count), newest on a tie; -1 when there are none. */
 LILA_UI_API int pickShowcase(const std::vector<Item>& showcase, const nlohmann::json& views);
 
-/** One release from the changelog page: its "## <version> - <date>" heading and its bullets as plain text. */
+/** One bullet of a release, as plain text; fix when it sits under the release's "### Fixes" heading. */
+struct Change
+{
+    std::string text;
+    bool fix = false;
+};
+
+/** One release from the changelog page: its "## <version> - <date>" heading and its bullets in page order. */
 struct Release
 {
     std::string version;
     std::string date;
-    std::vector<std::string> changes;
+    std::vector<Change> changes;
 };
 
 /** The first count release sections of changelog markdown, newest first, with links, emphasis and code marks stripped. */

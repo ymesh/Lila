@@ -16,7 +16,9 @@
 #include "geo/Primitives.h"
 #include "math/MathCore.h"
 #include "scene/AttrBuilders.h"
+#include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
+#include "scene/Instancing.h"
 #include "scene/LastOp.h"
 #include "scene/Materials.h"
 #include "scene/Modifiers.h"
@@ -381,19 +383,21 @@ void MeshNode::compute(const EvalContext& ctx)
     Transform::compute(ctx);
     // A mesh still on disk stays there: outMesh reads it when something asks for it.
     if (paging::forward(*this, kInMesh, kOutMesh, [](MeshPtr m) -> MeshPtr {
-            if (!m || !geo::hasFitSpacing(*m))
+            if (!m || (!geo::hasFitSpacing(*m) && !extrudeModifier::hasMarks(*m)))
                 return m;
             auto copy = std::make_shared<geo::Mesh>(*m);
             geo::removeFitSpacing(*copy);
+            extrudeModifier::removeMarks(*copy);
             return copy;
         }))
         return;
     const MeshPtr& in = as<MeshPtr>(kInMesh);
-    // A stack whose subdivision is off or gone hands on the spacing layers its first modifier added.
-    if (in && geo::hasFitSpacing(*in))
+    // A stack hands on the marks its first modifier made for later ones, and spacing layers no subdivision took.
+    if (in && (geo::hasFitSpacing(*in) || extrudeModifier::hasMarks(*in)))
     {
         auto m = std::make_shared<geo::Mesh>(*in);
         geo::removeFitSpacing(*m);
+        extrudeModifier::removeMarks(*m);
         setOutput(kOutMesh, MeshPtr(std::move(m)));
         return;
     }
@@ -454,6 +458,12 @@ NodeType MeshNode::makeType(const NodeType& base)
         {.name = "drawOffset", .type = PlugType::Float, .defaultValue = 0.0, .flags = AttrInput | AttrStorable,
          .doc = "Display-only: draws the mesh this many cm closer to the camera, so a retopo mesh stays on top of the surface it "
                 "is built on. Exports, snapping and picking use the real positions.", .minValue = 0.0, .softMax = 2.0},
+        {.name = "uvSetNames", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "The UV sets' names in the file they came from (map1, UVChannel_1), a JSON list by set. Exports write them; an "
+                "empty entry or a set past the list goes out as uv0, uv1..."},
+        {.name = "separateInEngine", .type = PlugType::Bool, .defaultValue = false, .flags = AttrInput | AttrStorable | AttrHidden,
+         .doc = "Game engines get each instance of this mesh as an object of its own, sharing the mesh but never merged into one "
+                "instanced draw, so it can be painted or edited there. Read from the instances' source: see separateInEngine()."},
     };
     t.create = [] { return std::make_unique<MeshNode>(); };
     return t;
@@ -608,6 +618,63 @@ json meshStats(Node& n); // ComponentQuery.cpp
 glm::dvec3 sceneUp()
 {
     return math::upAxis() == math::UpAxis::Z ? glm::dvec3(0.0, 0.0, 1.0) : glm::dvec3(0.0, 1.0, 0.0);
+}
+
+namespace
+{
+/**
+ * Adds the meshes under a group to out, skipping instances of the meshes in roots, which grows with them. False when
+ * the node is not a group holding meshes.
+ */
+bool addGroupMeshes(const Graph& g, const Node& n, std::unordered_set<NodeId>& roots, std::vector<NodeId>& out)
+{
+    if (n.type().isA("mesh") || n.type().isA("joint") || n.type().isA("curve"))
+        return false;
+    bool any = false;
+    for (NodeId d : g.descendants(n.id()))
+        if (const Node* m = g.node(d); m && m->type().isA("mesh") && !m->type().isA("lattice"))
+        {
+            any = true;
+            if (roots.insert(instancing::root(g, d)).second)
+                out.push_back(d);
+        }
+    return any;
+}
+} // namespace
+
+std::vector<NodeId> selectedMeshes(const Graph& g)
+{
+    std::vector<NodeId> out;
+    std::unordered_set<NodeId> roots;
+    for (NodeId id : g.selection())
+        if (const Node* n = g.node(id); n && n->type().isA("mesh"))
+            roots.insert(instancing::root(g, id));
+    for (NodeId id : g.selection())
+        if (const Node* n = g.node(id); n && n->type().isA("mesh"))
+            out.push_back(id);
+        else if (n)
+            addGroupMeshes(g, *n, roots, out);
+    return out;
+}
+
+std::vector<std::string> withGroupMeshes(const std::vector<std::string>& names)
+{
+    Graph& g = Graph::current();
+    std::vector<std::string> out;
+    std::unordered_set<NodeId> roots;
+    for (const std::string& name : names)
+        if (const Node* n = g.find(name); n && n->type().isA("mesh"))
+            roots.insert(instancing::root(g, n->id()));
+    for (const std::string& name : names)
+    {
+        const Node* n = g.find(name);
+        std::vector<NodeId> meshes;
+        if (!n || !addGroupMeshes(g, *n, roots, meshes))
+            out.push_back(name);
+        for (NodeId m : meshes)
+            out.push_back(g.path(m));
+    }
+    return out;
 }
 
 std::vector<std::string> meshObjects(const Args& a, const char* cmd)

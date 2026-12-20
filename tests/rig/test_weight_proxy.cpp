@@ -1,11 +1,15 @@
 #include "TestUtil.h"
 
 #include "geo/ObjIO.h"
+#include "geo/Topology.h"
 #include "scene/Skin.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 
 using namespace rigtest;
 using namespace lila::scene;
@@ -52,16 +56,16 @@ int outerPoint(int r, int k) { return r * kAround + k; }
 int innerPoint(int r, int k) { return (kRows + 1) * kAround + r * kAround + k; }
 } // namespace
 
-TEST_CASE("a weight proxy is one sheet over a thick mesh, with loops at the joints, beside it")
+TEST_CASE("a weight proxy is one shell over a thick mesh, with rings at the joints, at the top of the outliner")
 {
     std::string mesh = thickTube();
+    run("group", {{"args", {mesh}}, {"name", "Character"}});
     std::string proxy = run("createWeightProxy", {{"args", {mesh}}, {"loopsPerBone", 3}});
     CHECK(proxy == "Sleeve_weightProxy");
     const auto& roots = graph().roots();
-    const auto it = std::find(roots.begin(), roots.end(), id(mesh));
-    REQUIRE(it != roots.end());
-    REQUIRE(it + 1 != roots.end());
-    CHECK(*(it + 1) == id(proxy));
+    CHECK(std::find(roots.begin(), roots.end(), id(proxy)) != roots.end());
+    CHECK(graph().selection() == std::vector<NodeId>{id(proxy)});
+    mesh = run("weightProxyInfo", {{"args", {proxy}}})["meshes"][0];
 
     json info = run("weightProxyInfo", {{"args", {mesh}}});
     CHECK(info["proxy"] == proxy);
@@ -79,7 +83,9 @@ TEST_CASE("a weight proxy is one sheet over a thick mesh, with loops at the join
             continue;
         ++total;
         const glm::dvec3 q = m->position(p);
-        CHECK(std::hypot(q.x, q.z) > kInner + 0.75);
+        // The caps over the open ends reach in to the lining; the rings stay on the outside.
+        if (std::abs(q.y) < kHalf - 5.0)
+            CHECK(std::hypot(q.x, q.z) > kInner + 0.75);
         nearJoint += std::abs(q.y) < 1.0;
     }
     REQUIRE(total > 20);
@@ -177,4 +183,177 @@ TEST_CASE("a proxy over a single-sided mesh")
         ring += lo < 0.0 && hi >= 0.0;
     }
     CHECK(ring >= 10);
+}
+
+namespace
+{
+/** Faces a horizontal plane at y cuts: the edges round whatever the plane crosses. */
+int facesAcross(const geo::Mesh& m, double y)
+{
+    int n = 0;
+    for (geo::Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        double lo = 1e300, hi = -1e300;
+        for (geo::Index p : m.facePoints(f))
+        {
+            lo = std::min(lo, m.position(p).y - y);
+            hi = std::max(hi, m.position(p).y - y);
+        }
+        n += lo < 0.0 && hi >= 0.0;
+    }
+    return n;
+}
+
+int mostEdgesAtAPoint(const geo::Mesh& m)
+{
+    std::vector<int> count(m.pointCapacity(), 0);
+    for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+        for (int k = 0; m.edgeValid(e) && k < 2; ++k)
+            ++count[m.edgePoint(e, k)];
+    return *std::max_element(count.begin(), count.end());
+}
+} // namespace
+
+TEST_CASE("where legs leave a torso the proxy is closed and mirrored, the torso's edges running down into the legs")
+{
+    run("newScene");
+    std::string torso = run("polyCylinder", {{"name", "Torso"}, {"radius", 14}, {"height", 60}, {"subdivisionsHeight", 12}, {"caps", true}})[0];
+    run("move", {{"args", {torso}}, {"by", v3(0, 100, 0)}});
+    std::vector<std::string> meshes{torso};
+    for (double x : {-9.0, 9.0})
+    {
+        std::string leg = run("polyCylinder", {{"name", x < 0 ? "LegR" : "LegL"}, {"radius", 5}, {"height", 80}, {"subdivisionsHeight", 16}, {"caps", true}})[0];
+        run("move", {{"args", {leg}}, {"by", v3(x, 35, 0)}});
+        meshes.push_back(leg);
+    }
+    run("select", {{"args", json::array()}});
+    run("joint", {{"position", v3(0, 75, 0)}, {"name", "pelvis"}});
+    run("joint", {{"position", v3(0, 100, 0)}, {"name", "spine"}});
+    run("joint", {{"position", v3(0, 125, 0)}, {"name", "chest"}});
+    for (double x : {-9.0, 9.0})
+    {
+        const std::string side = x < 0 ? "_r" : "_l";
+        run("select", {{"args", {"pelvis"}}});
+        run("joint", {{"position", v3(x, 72, 0)}, {"name", "hip" + side}});
+        run("joint", {{"position", v3(x, 40, 0)}, {"name", "knee" + side}});
+        run("joint", {{"position", v3(x, 5, 0)}, {"name", "ankle" + side}});
+    }
+    json args = json::array();
+    for (const std::string& m : meshes)
+        args.push_back(m);
+    std::string proxy = run("createWeightProxy", {{"args", args}, {"joints", {"pelvis", "spine", "chest", "hip_r", "knee_r", "ankle_r", "hip_l", "knee_l", "ankle_l"}}});
+    MeshPtr m = outMesh(proxy);
+    CHECK(geo::boundaryLoops(*m).empty());
+    // Mirrored across X: every point has a partner, and only the seam has a few faces that aren't quads.
+    int quads = 0, faces = 0;
+    for (geo::Index f = 0; f < m->faceCapacity(); ++f)
+        if (m->faceValid(f))
+        {
+            ++faces;
+            quads += m->faceSize(f) == 4;
+        }
+    CHECK(quads >= faces * 9 / 10);
+    for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+    {
+        if (!m->pointValid(p))
+            continue;
+        const glm::dvec3 q = m->position(p);
+        bool partner = false;
+        for (geo::Index o = 0; o < m->pointCapacity() && !partner; ++o)
+            partner = m->pointValid(o) && glm::length(m->position(o) - glm::dvec3(-q.x, q.y, q.z)) < 1e-3;
+        CHECK(partner);
+    }
+    // The legs' edges all run on into the torso, but for those that turn under the crotch, which its strip makes up for.
+    const int torsoAround = facesAcross(*m, 112.7), legsAround = facesAcross(*m, 27.3);
+    CHECK(legsAround >= 16);
+    CHECK(torsoAround == legsAround);
+    CHECK(mostEdgesAtAPoint(*m) <= 5);
+}
+
+TEST_CASE("a hand's proxy has a tube round every finger, with a loop at each joint")
+{
+    run("newScene");
+    // A hand built of centimetre blocks: forearm, palm, three fingers a block apart and a thumb off its side.
+    auto solid = [](int x, int y, int z) {
+        if (y < 0 || y >= 3)
+            return false;
+        const bool arm = x >= -14 && x < 0 && z >= 3 && z < 8, palm = x >= 0 && x < 9 && z >= 0 && z < 11;
+        const bool finger = x >= 9 && x < 20 && z >= 0 && z < 11 && z % 4 != 3, thumb = x >= 2 && x < 5 && z >= 11 && z < 20;
+        return arm || palm || finger || thumb;
+    };
+    json pts = json::array(), faces = json::array();
+    std::map<std::array<int, 3>, int> at;
+    auto point = [&](int x, int y, int z) {
+        const auto [it, added] = at.try_emplace({x, y, z}, int(pts.size()));
+        if (added)
+            pts.push_back({double(x), double(y), double(z)});
+        return it->second;
+    };
+    for (int x = -14; x < 20; ++x)
+        for (int y = 0; y < 3; ++y)
+            for (int z = 0; z < 20; ++z)
+                for (int axis = 0; solid(x, y, z) && axis < 3; ++axis)
+                    for (int side = 0; side < 2; ++side)
+                    {
+                        std::array<int, 3> n{x, y, z};
+                        n[size_t(axis)] += side ? 1 : -1;
+                        if (solid(n[0], n[1], n[2]))
+                            continue;
+                        json face = json::array();
+                        for (auto [u, v] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 1}})
+                        {
+                            std::array<int, 3> c{x, y, z};
+                            c[size_t(axis)] += side;
+                            c[size_t((axis + 1) % 3)] += side ? u : v;
+                            c[size_t((axis + 2) % 3)] += side ? v : u;
+                            face.push_back(point(c[0], c[1], c[2]));
+                        }
+                        faces.push_back(face);
+                    }
+    const std::string mesh = run("createMesh", {{"points", pts}, {"faces", faces}, {"name", "Hand"}});
+    run("select", {{"args", json::array()}});
+    run("joint", {{"position", v3(-13, 1.5, 5.5)}, {"name", "arm"}});
+    run("joint", {{"position", v3(0, 1.5, 5.5)}, {"name", "wrist"}});
+    for (int f = 0; f < 3; ++f)
+    {
+        run("select", {{"args", {"wrist"}}});
+        for (double x : {5.0, 10.5, 14.0, 17.0})
+            run("joint", {{"position", v3(x, 1.5, 4.0 * f + 1.5)}, {"name", "finger" + std::to_string(f) + "_" + std::to_string(int(x))}});
+    }
+    run("select", {{"args", {"wrist"}}});
+    for (double z : {9.0, 13.0, 17.0})
+        run("joint", {{"position", v3(3.5, 1.5, z)}, {"name", "thumb_" + std::to_string(int(z))}});
+    run("skinCluster", {{"args", {"arm", mesh}}});
+
+    for (int loops : {0, 1, 3})
+        for (int resolution : {32, 128})
+        {
+            CAPTURE(loops);
+            CAPTURE(resolution);
+            const std::string proxy = run("createWeightProxy", {{"args", {mesh}}, {"loopsPerBone", loops}, {"resolution", resolution}});
+            const MeshPtr m = outMesh(proxy);
+            int open = 0;
+            for (geo::Index e = 0; e < m->edgeCapacity(); ++e)
+                open += m->edgeValid(e) && m->edgeFaceCount(e) != 2;
+            CHECK(open == 0);
+            // With no loops between joints one ring on the palm serves the thumb and the fingers, and their poles can share a point.
+            CHECK(mostEdgesAtAPoint(*m) <= (loops ? 5 : 6));
+            auto ringAt = [&](auto&& near) {
+                int n = 0;
+                for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+                    n += m->pointValid(p) && near(m->position(p));
+                return n;
+            };
+            for (int f = 0; f < 3; ++f)
+                for (double x : {14.0, 17.0})
+                {
+                    CAPTURE(f);
+                    CAPTURE(x);
+                    CHECK(ringAt([&](const glm::dvec3& p) { return std::abs(p.x - x) < 0.1 && p.z > 4.0 * f - 0.1 && p.z < 4.0 * f + 3.1; }) == 6);
+                }
+            CHECK(ringAt([](const glm::dvec3& p) { return std::abs(p.z - 17.0) < 0.1; }) == 6);
+            run("delete", {{"args", {proxy}}});
+        }
 }

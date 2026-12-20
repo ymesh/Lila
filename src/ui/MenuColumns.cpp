@@ -1,5 +1,6 @@
 #include "ui/MenuColumns.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QEvent>
@@ -176,9 +177,19 @@ void layout(QMenu* menu)
         total += h;
     }
     const int start = menu->actionGeometry(items.front()).top();
-    const int limit = screen.bottom() + 1 - top - start - bottomPad;
-    if (limit <= 0 || start + total + bottomPad <= screen.bottom() + 1 - top)
+    int limit = screen.bottom() + 1 - top - start - bottomPad;
+    const int rows = menu->property(kMaxRowsProperty).toInt();
+    if (auto row = std::find_if(items.begin(), items.end(), [](QAction* a) { return !a->isSeparator(); }); rows > 0 && row != items.end())
+    {
+        limit = std::min(limit, rows * menu->actionGeometry(*row).height());
+    }
+    if (limit <= 0 || total <= limit)
         return;
+    // A button's menu Qt opened above the button keeps its bottom on the button once it shrinks.
+    int anchorBottom = -1;
+    if (auto* button = qobject_cast<QAbstractButton*>(menu->parentWidget()))
+        if (const int buttonTop = button->mapToGlobal(QPoint(0, 0)).y(); menu->geometry().top() < buttonTop)
+            anchorBottom = buttonTop - 1;
 
     const std::vector<int> breaks = pack(groups, limit);
     for (int b : breaks)
@@ -195,6 +206,8 @@ void layout(QMenu* menu)
     const QSize size(menu->sizeHint().width(), bottom + bottomPad);
     menu->setProperty(kSizeProp, size);
     QPoint at = menu->pos();
+    if (anchorBottom >= 0)
+        at.setY(anchorBottom + 1 - size.height());
     at.setY(std::clamp(at.y(), top, std::max(top, screen.bottom() + 1 - size.height())));
     at.setX(std::clamp(at.x(), screen.left(), std::max(screen.left(), screen.right() + 1 - size.width())));
     menu->setGeometry(QRect(at, size));

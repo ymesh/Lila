@@ -50,8 +50,10 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     remesh.ranges["middleSmoothing"] = {0.0, 1.0, 0.05, ""};
     remesh.enabledWhen["middleSmoothing"] = {"symmetry", {"x", "y", "z"}};
     remesh.choices["symmetry"] = {{"off", "Off"}, {"x", "X"}, {"y", "Y"}, {"z", "Z"}};
-    remesh.choices["method"] = {{"flow", "Flow"}, {"grid", "Grid (Flat Sheets)"}};
-    remesh.choiceDocs["method"] = {{"flow", "Quads follow the shape and loops run unbroken between a few poles. Use it for anything you deform, bake or edit by hand."},
+    remesh.choices["method"] = {{"auto", "Auto"}, {"flow", "Flow"}, {"patches", "Patches (Hard Surface)"}, {"grid", "Grid (Flat Sheets)"}};
+    remesh.choiceDocs["method"] = {{"auto", "Tries Flow and Patches on hard-surface meshes and uses the better one for each part. Anything else, or a mirrored result, gets Flow."},
+                                   {"flow", "Quads follow the shape and loops run unbroken between a few poles. Use it for anything you deform, bake or edit by hand."},
+                                   {"patches", "Splits a closed mesh along its creases and fills each patch with rows, for machines and props. It doesn't mirror or follow guides and poles."},
                                    {"grid", "A straight grid seen down the sheet's normal, for terrain tiles and panels. Closed shapes get Flow."}};
     for (const char* f : {"targetFaces", "countTolerance", "targetEdgeLength", "adaptivity", "jointDensity", "jointDensityReach", "edgesAround"})
         remesh.sections[f] = "Density";
@@ -87,6 +89,68 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     mirror.labels = {{"axis", "Mirror Axis"}, {"direction", "Mirror Direction"}, {"space", "Mirror Axis Position"}, {"tolerance", "Merge Threshold"}};
     mirror.ranges["tolerance"] = {0.0, 10.0, 0.001, " cm"};
     m["polyMirror"] = std::move(mirror);
+
+    O skinMirror;
+    skinMirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
+    skinMirror.order = {"axis", "positiveToNegative", "searchReplace", "tolerance"};
+    skinMirror.shown = {"searchReplace"};
+    skinMirror.choices["positiveToNegative"] = {{"true", "+ to -"}, {"false", "- to +"}};
+    skinMirror.labels = {{"axis", "Mirror Axis"}, {"positiveToNegative", "Mirror Direction"}, {"searchReplace", "Side Names"}};
+    skinMirror.ranges["tolerance"] = {0.0, 10.0, 0.01, " cm"};
+    m["mirrorSkinWeights"] = std::move(skinMirror);
+
+    O jointMirror;
+    jointMirror.choices["axis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}};
+    jointMirror.choices["behavior"] = {{"true", "Behavior"}, {"false", "Orientation"}};
+    jointMirror.choiceDocs["behavior"] = {{"true", "Mirrors the joint axes, so equal rotations make mirrored poses."},
+                                          {"false", "Keeps the joint axes pointing the same way in the world."}};
+    jointMirror.labels = {{"axis", "Mirror Axis"}, {"behavior", "Mirror Function"}, {"searchReplace", "Side Names"}};
+    m["puppeteerMirrorJoints"] = jointMirror;
+    jointMirror.shown = {"searchReplace"};
+    m["mirrorJoints"] = std::move(jointMirror);
+
+    const std::vector<std::pair<std::string, std::string>> signedAxes = {{"x", "X"}, {"y", "Y"}, {"z", "Z"},
+                                                                         {"-x", "-X"}, {"-y", "-Y"}, {"-z", "-Z"}};
+    O orient;
+    orient.choices["primaryAxis"] = signedAxes;
+    orient.choices["secondaryAxis"] = signedAxes;
+    orient.choices["secondaryWorldAxis"] = signedAxes;
+    orient.labels = {{"secondaryWorldAxis", "Secondary World Axis"}, {"children", "Orient Children"}};
+    orient.liveNotes["secondaryAxis"] = [](const json& v) -> std::string {
+        const std::string primary = v.value("primaryAxis", "x"), secondary = v.value("secondaryAxis", "y");
+        return primary.back() == secondary.back() ? "Primary and secondary must be different axes." : "";
+    };
+    m["orientJoint"] = std::move(orient);
+
+    O looker;
+    looker.choices["aimAxis"] = signedAxes;
+    looker.choices["upAxis"] = signedAxes;
+    m["looker"] = std::move(looker);
+
+    O moveOpts;
+    moveOpts.choices["space"] = {{"world", "World"}, {"object", "Object"}, {"parent", "Parent"}};
+    m["move"] = std::move(moveOpts);
+
+    O rotateOpts;
+    rotateOpts.choices["space"] = {{"world", "World"}, {"object", "Object"}, {"parent", "Parent"}, {"gimbal", "Gimbal"}};
+    m["rotate"] = std::move(rotateOpts);
+
+    O rename;
+    rename.choices["order"] = {{"selection", "Selection"}, {"outliner", "Outliner"}};
+    m["batchRename"] = std::move(rename);
+
+    O drive;
+    drive.choices["interpolation"] = {{"linear", "Linear"}, {"spline", "Spline"}, {"flat", "Flat"},
+                                      {"step", "Step"},     {"auto", "Auto"},     {"clamped", "Clamped"}};
+    m["driveChannel"] = std::move(drive);
+
+    O radius;
+    radius.choices["display"] = {{"radius", "Radius"}, {"diameter", "Diameter"}, {"both", "Both"}};
+    m["radiusMeasure"] = std::move(radius);
+
+    O symmetry;
+    symmetry.choices["axis"] = {{"", "Current"}, {"x", "X"}, {"y", "Y"}, {"z", "Z"}, {"radial", "Radial"}};
+    m["toggleSymmetry"] = std::move(symmetry);
 
     O quads;
     quads.ranges["maxAngle"] = {0.0, 180.0, 1.0, " deg"};
@@ -127,6 +191,11 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
                      {"removeLoose", "Remove Loose Vertices and Edges"}};
     repair.ranges["tolerance"] = {-1.0, 100.0, 0.001, " cm"};
     m["meshRepair"] = std::move(repair);
+
+    O check;
+    check.labels = {{"nonManifold", "Non-Manifold"},          {"lamina", "Lamina Faces"},           {"zeroAreaFaces", "Zero-Area Faces"},
+                    {"zeroLengthEdges", "Zero-Length Edges"}, {"flippedNormals", "Flipped Faces"}, {"ngons", "N-Gons"}};
+    m["checkMeshes"] = std::move(check);
 
     O voxel;
     voxel.ranges["resolution"] = {8.0, 1024.0, 8.0, ""};
@@ -447,7 +516,8 @@ std::vector<Field> fields(std::string_view command, const json& fixed)
         {
             if (auto it = o->choices.find(flag.name); it != o->choices.end())
             {
-                f.kind = FieldKind::Choice;
+                if (flag.type != ArgType::Bool)
+                    f.kind = FieldKind::Choice;
                 f.choices.clear();
                 f.choiceLabels.clear();
                 for (const auto& [value, label] : it->second)
@@ -482,7 +552,7 @@ std::vector<Field> fields(std::string_view command, const json& fixed)
                 f.step = it->second.step;
                 f.suffix = it->second.suffix;
             }
-            if (auto it = o->editors.find(flag.name); it != o->editors.end() && (f.kind == FieldKind::Text || f.kind == FieldKind::Choice))
+            if (auto it = o->editors.find(flag.name); it != o->editors.end() && (f.kind == FieldKind::Text || f.kind == FieldKind::Choice || f.kind == FieldKind::Vec3))
                 f.editor = it->second;
             if (auto it = o->presets.find(flag.name); it != o->presets.end())
                 f.presets = it->second;

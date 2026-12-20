@@ -11,6 +11,7 @@
 #include "math/MathCore.h"
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "scene/ComponentPick.h"
 #include "scene/Graph.h"
 #include "scene/Isolation.h"
 #include "scene/MeshNodes.h"
@@ -51,7 +52,7 @@ std::optional<D3> snapToGeometry(QPointF px, const ViewInfo& view, unsigned snap
         }
         if (geometrySnap::addPointObject(nearest, g, id, snaps))
             continue;
-        if (!n->type().isA("mesh") || !scene::effectivelyVisible(g, id) || !isolate::shows(iso, id))
+        if (!n->type().isA("mesh") || !scene::effectivelyVisible(g, id) || !isolate::shows(iso, id) || !scene::selectionMask::shown(*n))
             continue;
         scene::MeshPtr m = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
         if (!m)

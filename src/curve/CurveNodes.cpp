@@ -749,6 +749,7 @@ PlugValue rebuildRun(const Node& n)
     o.spans = int(std::max<int64_t>(1, i(n, "spans")));
     o.degree = int(std::clamp<int64_t>(i(n, "degree"), 1, 7));
     o.keepCorners = b(n, "keepCorners");
+    o.cornerAngle = glm::radians(std::clamp(f(n, "cornerAngle"), 0.0, 180.0));
     o.keepPointCount = b(n, "keepPointCount");
     o.pointPercent = std::max(1.0, f(n, "pointPercent"));
     Splines out;
@@ -866,7 +867,8 @@ void registerHistoryTypes()
                offsetRun);
     registerOp("rebuildCurve", "refresh", "Rebuilds curves with an even parameterisation and a given span count, keeping corners.",
                {curveIn(), eAttr("kind", {"poly", "bezier", "nurbs"}, 2, "What it rebuilds them as."), iAttr("spans", 8, "Spans.", 1),
-                iAttr("degree", 3, "NURBS degree.", 1, 7.0), bAttr("keepCorners", true, "Keep tangent breaks sharp."),
+                iAttr("degree", 3, "NURBS degree.", 1, 7.0), bAttr("keepCorners", true, "Keep corners sharp."),
+                fAttr("cornerAngle", 30.0, "With keepCorners, bends of this many degrees or more are corners. 0 keeps every bend.", 0.0, 180.0),
                 bAttr("keepPointCount", false,
                       "Even spacing: keep the kind and point count and spread the points evenly along the curve (kind, spans and degree are ignored)."),
                 fAttr("pointPercent", 100.0, "With keepPointCount: the point count as a percentage of the curve's own, so 50 halves it.", 1.0),

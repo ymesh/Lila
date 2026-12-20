@@ -1652,6 +1652,7 @@ struct TextureSetPanel::Impl
         for (const tex::Tile& t : settings.tiles)
             next = std::max(next, t.udim + 1);
         udim->setValue(std::min(next, 1999));
+        setSpinDefault(udim, std::min(next, 1999));
         auto* addTile = new QPushButton(icon("plus"), "Add UDIM Tile", tileRow);
         QObject::connect(addTile, &QPushButton::clicked, tileRow, [this, udim] {
             json s = settings.toJson();
@@ -2280,6 +2281,7 @@ struct TextureSetPanel::Impl
 
         auto* weight = new controls::SliderField(w);
         weight->setObjectName("stateWeight");
+        setSpinDefault(weight, 1.0);
         weight->setDecimals(2);
         weight->setRange(0.0, 1.0);
         weight->setSingleStep(0.05);

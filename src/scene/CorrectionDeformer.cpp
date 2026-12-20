@@ -170,7 +170,7 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             std::vector<NodeId> meshes;
-            for (const std::string& o : a.objects())
+            for (const std::string& o : withGroupMeshes(a.objects()))
             {
                 Node& n = nodeNamed(o, "correction");
                 if (!n.type().isA("mesh") || n.type().isA("lattice"))

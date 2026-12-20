@@ -62,7 +62,7 @@ public:
     void refresh();
     /** Shows a bake result (the bake command's return): stats, warnings and thumbnails, loaded off the main thread. */
     void showResult(const nlohmann::json& result);
-    /** Adds or drops the summary's Lighting row and its button: there while an occlusion result shows under sculpt lighting. */
+    /** Adds or drops the summary's Lighting row and its button: there while an occlusion result shows under form lighting. */
     void syncLightingNote();
     /**
      * Adds or drops the summary's Preview row and its button: there while a baked result shows and some low is shown without
@@ -165,7 +165,7 @@ private:
     int mBakeListener = 0;
     int mPrefListener = 0;
     int mArrangeListener = 0;
-    /** The shown result baked an occlusion map, which sculpt lighting all but hides. */
+    /** The shown result baked an occlusion map, which form lighting all but hides. */
     bool mResultOcclusion = false;
     /** Bytes of the shown result's snapshots the cache dropped, and what the cache held then; 0 when all fit. */
     double mCacheDropped = 0.0, mCacheBudget = 0.0;

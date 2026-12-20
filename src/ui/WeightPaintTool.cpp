@@ -36,12 +36,14 @@
 #include "ui/Tools.h"
 #include "ui/UiCommon.h"
 #include "ui/ViewportDisplay.h"
+#include "ui/RigViewport.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToast.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QCursor>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
@@ -49,6 +51,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineF>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -57,7 +60,9 @@
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
+#include <QScrollBar>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -177,7 +182,7 @@ QString hintText(PaintOutcome o)
     case PaintOutcome::Ambiguous: return "several joints could take it · set a receiver or lock";
     case PaintOutcome::NowhereToGo: return "nowhere for the weight to go · unlock a joint or set a receiver";
     case PaintOutcome::InfluenceLimit: return "influence limit reached · lock or remove a joint there";
-    case PaintOutcome::Locked: return "joint is locked";
+    case PaintOutcome::Locked: return "receiver is locked";
     default: return {};
     }
 }
@@ -255,13 +260,13 @@ public:
         mTree->header()->resizeSection(1, 22);
         mTree->header()->resizeSection(2, 22);
         mTree->setContextMenuPolicy(Qt::CustomContextMenu);
-        mTree->setMinimumHeight(180);
-        mTree->setToolTip("The joint painted. Click the lock to lock or unlock; Alt+click it to lock every other joint. Ctrl+click a "
+        mTree->setToolTip("The joint painted. Click the lock to lock or unlock; Alt+click it to lock every other joint. Click the arrow, or Ctrl+click a "
                           "joint here, or Ctrl+Alt+click it in the viewport, to make it the receiver, where removed weight goes.");
         connect(mTree, &QTreeWidget::itemPressed, this, [this](QTreeWidgetItem* item, int column) { pressed(item, column); });
         connect(mTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) { picked(item); });
         connect(mTree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint at) { contextMenu(at); });
-        infCol->addWidget(mTree, 1);
+        infCol->addWidget(mTree);
+        infCol->addWidget(controls::heightGrip(mTree, "/rig/weightPaintInfluencesHeight", 220, 80, infBox));
         mReceiverLabel = new QLabel(infBox);
         controls::setRole(mReceiverLabel, "dim");
         infCol->addWidget(mReceiverLabel);
@@ -290,6 +295,7 @@ public:
         mValue = new controls::SliderField(brushBox);
         mValue->setRange(0.0, 1.0);
         mValue->setSingleStep(0.05);
+        mValue->setProperty(controls::kScrubSnapsToStep, true);
         mValue->setDecimals(3);
         mValue->setToolTip("Value: the weight Replace paints toward, Add adds, Scale multiplies by");
         connect(mValue, &QDoubleSpinBox::valueChanged, this, [](double x) {
@@ -301,6 +307,7 @@ public:
         mStrength = new controls::SliderField(brushBox);
         mStrength->setRange(0.0, 1.0);
         mStrength->setSingleStep(0.05);
+        mStrength->setProperty(controls::kScrubSnapsToStep, true);
         mStrength->setDecimals(3);
         mStrength->setToolTip("Strength: how far each dab goes  (Shift+B drag)");
         connect(mStrength, &QDoubleSpinBox::valueChanged, this, [](double x) {
@@ -455,6 +462,7 @@ public:
         opacityForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
         mOpacity = new controls::SliderField(layerBox);
         mOpacity->setRange(0.0, 1.0);
+        setSpinDefault(mOpacity, 1.0);
         mOpacity->setSingleStep(0.05);
         mOpacity->setDecimals(2);
         mOpacity->setToolTip("Opacity: how much the current layer shows");
@@ -539,6 +547,7 @@ private:
     void rebuildTree(const PaletteState& st)
     {
         QSignalBlocker block(mTree);
+        const int scroll = mTree->verticalScrollBar()->value();
         mTree->clear();
         const WeightPaintSettings& s = weightPaintSettings();
         scene::Graph& g = scene::Graph::current();
@@ -550,12 +559,19 @@ private:
             item->setText(0, QString::fromStdString(i.name.empty() ? "(disconnected)" : i.name));
             item->setData(0, kInfluenceRole, qlonglong(i.index));
             item->setData(0, kLinkRole, QString::fromStdString(g.node(i.link) ? g.node(i.link)->path() : std::string()));
-            item->setIcon(1, icon(i.locked ? "lock" : "lock-open"));
-            item->setToolTip(1, i.locked ? "Locked: painting leaves it alone. Click to unlock." : "Click to lock; Alt+click to lock every other joint.");
+            // Locked reads from across the panel: a bright closed lock against faint open ones.
+            item->setIcon(1, i.locked ? controls::tintedIcon("lock", "brightText") : controls::tintedIcon("lock-open", "disabled"));
+            item->setToolTip(1, i.locked ? "Locked: painting other joints leaves its weights alone. Click to unlock." : "Click to lock; Alt+click to lock every other joint.");
+            // Every joint that can take weight shows the receiver mark faintly, so the column reads as a click target.
             if (int64_t(i.index) == s.receiver)
             {
-                item->setIcon(2, icon("arrow-bar-to-down"));
-                item->setToolTip(2, "Receiver: removed weight goes here");
+                item->setIcon(2, controls::tintedIcon("arrow-bar-to-down", "brightText"));
+                item->setToolTip(2, "Receiver: removed weight goes here. Click to clear.");
+            }
+            else if (!i.locked)
+            {
+                item->setIcon(2, controls::tintedIcon("arrow-bar-to-down", "disabled"));
+                item->setToolTip(2, "Click to make this the receiver, where removed weight goes.");
             }
             if (i.locked)
                 item->setForeground(0, themeColor("dimText"));
@@ -572,8 +588,6 @@ private:
                 parent->addChild(item);
             else
                 mTree->addTopLevelItem(item);
-            if (s.mapNode == kNoNode && int64_t(inf->index) == s.influence)
-                mTree->setCurrentItem(item);
         }
         for (const auto& m : st.maps)
         {
@@ -583,10 +597,23 @@ private:
             item->setData(0, kMapRole + 1, m.layer);
             item->setToolTip(0, m.layer < 0 ? "The deformer's weight map" : "A painted layer of the field the deformers read");
             mTree->addTopLevelItem(item);
-            if (s.mapNode == m.node && s.mapLayer == m.layer)
-                mTree->setCurrentItem(item);
         }
         mTree->expandAll();
+        // The current row is set once the tree is whole: an item set current before its parent is in the tree is lost.
+        mTree->verticalScrollBar()->setValue(scroll);
+        for (QTreeWidgetItemIterator it(mTree); *it; ++it)
+        {
+            QTreeWidgetItem* item = *it;
+            const bool current = item->data(0, kMapRole).isValid()
+                                     ? s.mapNode == NodeId(item->data(0, kMapRole).toULongLong()) && s.mapLayer == item->data(0, kMapRole + 1).toInt()
+                                     : s.mapNode == kNoNode && item->data(0, kInfluenceRole).toLongLong() == s.influence;
+            if (current)
+            {
+                mTree->setCurrentItem(item);
+                mTree->scrollToItem(item, QAbstractItemView::EnsureVisible);
+                break;
+            }
+        }
         QString receiver = "Receiver: none · Ctrl+click a joint";
         for (const auto& i : st.influences)
             if (int64_t(i.index) == s.receiver)
@@ -657,7 +684,7 @@ private:
                 setLocked({index}, !lockedNow(index));
             return;
         }
-        if (mods & Qt::ControlModifier)
+        if (column == 2 || (mods & Qt::ControlModifier))
         {
             WeightPaintSettings& s = weightPaintSettings();
             s.receiver = s.receiver == index || lockedNow(index) ? -1 : index;
@@ -668,6 +695,11 @@ private:
     void picked(QTreeWidgetItem* item)
     {
         if (!item || mSyncing)
+            return;
+        // A press on the lock or receiver column is that toggle, not a pick: picking would rebuild the list under the press,
+        // and the press would never arrive. The toggle's rebuild puts the current row back on the painted joint.
+        if (const int column = mTree->columnAt(mTree->viewport()->mapFromGlobal(QCursor::pos()).x());
+            (column == 1 || column == 2) && QApplication::mouseButtons() != Qt::NoButton)
             return;
         WeightPaintSettings& s = weightPaintSettings();
         if (item->data(0, kMapRole).isValid())
@@ -791,6 +823,8 @@ void showWeightPalette()
 
 // ------------------------------------------------------------------------------------------------ tool
 
+constexpr const char* kProxyTargetsHook = "lila.weightProxyTargets";
+
 class WeightPaintTool final : public ViewportTool, public brush::DabSink
 {
 public:
@@ -822,6 +856,10 @@ public:
                 retarget();
             });
         });
+        // A weight proxy sits inside its render meshes; they stay out of the view while it is painted.
+        viewportHooks::setHideHook(kProxyTargetsHook, [this, alive](NodeId id) {
+            return !alive.expired() && std::find(mProxyTargets.begin(), mProxyTargets.end(), id) != mProxyTargets.end();
+        });
         retarget();
         scene::skin::reportAutomatic(scene::Graph::current());
     }
@@ -830,6 +868,10 @@ public:
     {
         if (mStroking)
             endStroke();
+        viewportHooks::removeHideHook(kProxyTargetsHook);
+        setPaintedJoint(kNoNode);
+        setJointTints({});
+        viewportTools::requestRedraw();
         mControls.deactivate();
         scene::Graph::current().removeListener(mListener);
         mAlive.reset();
@@ -838,6 +880,16 @@ public:
     }
 
     bool ownsBrushRadius() const override { return true; }
+
+    NodeId paintedJoint() const
+    {
+        if (mapMode())
+            return kNoNode;
+        for (const auto& i : mInfluences)
+            if (int64_t(i.index) == weightPaintSettings().influence)
+                return i.joint;
+        return kNoNode;
+    }
 
     bool mousePress(QMouseEvent* e, const ViewInfo& view) override
     {
@@ -902,6 +954,7 @@ public:
 
     void draw(render::FrameState& s, OverlayPainter& p, const ViewInfo& view) override
     {
+        setPaintedJoint(paintedJoint());
         LILA_ZONE();
 
         scene::Graph& g = scene::Graph::current();
@@ -944,9 +997,10 @@ public:
                 st.fields.push_back({"proxy for", QString::fromStdString(g.node(targets.front())->name()) +
                                                       (targets.size() > 1 ? QString(" +%1").arg(targets.size() - 1) : QString())});
         }
-        st.keys = {{"Shift", "relax"}, {"Ctrl", "subtract"}, {"Ctrl+Alt+click", "receiver"}};
+        st.keys = {{"Shift", "relax"}, {"Ctrl", "subtract"}, {"Alt+click", "joint"}, {"Ctrl+Alt+click", "receiver"}, {"Ctrl+Alt+Shift", "inspect"}};
         st.symmetry = ToolSymmetry{ws.stroke.mirror, QString(QChar('X' + ws.mirrorAxis))};
         drawToolStatus(p, view, st);
+        drawInspect(p, view);
 
         // Refusals: the live stroke's, else what the brush would refuse where it hovers.
         const PaintOutcome refusal = mStroking ? mDabRefusal : mHoverRefusal;
@@ -1217,6 +1271,11 @@ private:
         mMesh = mesh;
         mSkin = skin;
         mMap = map;
+        if (auto targets = mesh != kNoNode ? scene::weightproxy::targetsOf(g, mesh) : std::vector<NodeId>{}; targets != mProxyTargets)
+        {
+            mProxyTargets = std::move(targets);
+            viewportTools::requestRedraw();
+        }
         mMaps = maps;
         mInfluences = skin != kNoNode ? scene::skin::influences(g, skin) : std::vector<scene::skin::Influence>{};
         WeightPaintSettings& s = weightPaintSettings();
@@ -1331,22 +1390,51 @@ private:
     }
 
     /**
+     * Every point inside the brush ring on screen, hidden or not, weighted by its distance from the centre: what inspect
+     * reads, so a vertex the weights have pulled behind or inside the surface still shows. Painting never uses it.
+     */
+    std::vector<std::pair<uint32_t, float>> pointsInRing(QPointF px, const ViewInfo& view)
+    {
+        std::vector<std::pair<uint32_t, float>> out;
+        if (!mBvhMesh)
+            return out;
+        const double radius = weightPaintSettings().stroke.radius;
+        const glm::dmat4 world = meshWorld();
+        for (geo::Index p = 0; p < mBvhMesh->pointCapacity(); ++p)
+        {
+            if (!mBvhMesh->pointValid(p))
+                continue;
+            const auto at = view.project(glm::dvec3(world * glm::dvec4(mBvhMesh->position(p), 1.0)));
+            if (!at)
+                continue;
+            const double d = QLineF(*at, px).length() / radius;
+            if (d <= 1.0)
+                out.push_back({uint32_t(p), float(1.0 - d * d)});
+        }
+        return out;
+    }
+
+    /**
      * Ctrl+Alt+click: the joint under the cursor becomes the receiver, else the heaviest other unlocked joint at the
      * vertex clicked. Clicking the receiver again clears it.
      */
-    void pickReceiver(QPointF at, const ViewInfo& view)
+    /**
+     * The influence under the cursor: a joint drawn there, else the heaviest joint at the surface point. Locked joints and
+     * skip (the painted joint, for a receiver) are passed over when forReceiver is set. -1 when there is none.
+     */
+    int64_t influenceAt(QPointF at, const ViewInfo& view, bool forReceiver)
     {
         if (mapMode() || mSkin == kNoNode)
-            return;
+            return -1;
         scene::Graph& g = scene::Graph::current();
-        WeightPaintSettings& s = weightPaintSettings();
+        const WeightPaintSettings& s = weightPaintSettings();
         int64_t pick = -1;
         double best = 1e300;
         for (const auto& picker : viewportHooks::pickers())
             for (const auto& h : picker(at, at, true, view))
                 if (const scene::Node* n = g.find(h.name); n && h.pixels < best)
                     for (const auto& i : mInfluences)
-                        if (i.joint == n->id() && !i.locked)
+                        if (i.joint == n->id() && (!forReceiver || !i.locked))
                         {
                             best = h.pixels;
                             pick = i.index;
@@ -1376,7 +1464,7 @@ private:
                     for (uint32_t k = w->offsets[point]; k < w->offsets[point + 1]; ++k)
                     {
                         const uint32_t i = w->influences[k];
-                        if (int64_t(i) != s.influence && !(i < locked.size() && locked[i]) && w->weights[k] > heaviest)
+                        if ((!forReceiver || (int64_t(i) != s.influence && !(i < locked.size() && locked[i]))) && w->weights[k] > heaviest)
                         {
                             heaviest = w->weights[k];
                             pick = i;
@@ -1384,11 +1472,34 @@ private:
                     }
             }
         }
+        return pick;
+    }
+
+    void pickReceiver(QPointF at, const ViewInfo& view)
+    {
+        WeightPaintSettings& s = weightPaintSettings();
+        const int64_t pick = influenceAt(at, view, true);
         if (pick < 0 || pick == s.influence)
             return;
         s.receiver = s.receiver == pick ? -1 : pick;
         syncPalette();
         viewportTools::requestRedraw();
+    }
+
+    /** Alt+click without a drag: the joint there becomes the painted one, and the influence list goes to it. */
+    bool altClick(QPointF at, const ViewInfo& view) override
+    {
+        WeightPaintSettings& s = weightPaintSettings();
+        const int64_t pick = influenceAt(at, view, false);
+        if (pick < 0)
+            return false;
+        s.mapNode = kNoNode;
+        s.influence = pick;
+        if (s.receiver == pick)
+            s.receiver = -1;
+        syncPalette();
+        viewportTools::requestRedraw();
+        return true;
     }
 
     /** What the brush would do under the cursor: its refusal and the joints with weight there. */
@@ -1603,13 +1714,15 @@ private:
         const bool invert = mMods & Qt::ControlModifier;
         const float amount = float(s.stroke.strength * d.opacity * d.flow);
         const brush::Falloff falloff = s.stroke.resolveFalloff();
+        // Strength hardens the edge as well as raising the amount: at 1 the whole radius takes the full value.
+        const float hardness = float(std::clamp(s.stroke.strength, 0.0, 1.0));
         std::vector<std::pair<uint32_t, float>> pts;
         for (brush::Dab copy : brush::radialDabs(d, s.stroke.radial))
         {
             geo::Index tri = geo::kInvalid;
             if (brush::SurfaceWalk::snap(mBvh, copy, tri))
                 for (auto [p, w] : mWalk.gather(*mBvhMesh, mBvh, tri, copy, falloff))
-                    pts.push_back({p, w});
+                    pts.push_back({p, w + (1.0f - w) * hardness});
         }
         if (s.stroke.radial.any())
             brush::mergeHits(pts);
@@ -1829,6 +1942,15 @@ private:
                 if (const geo::Index p = pick->vertexPoint[v]; p < m->pointCapacity())
                     mWeightPointVertices[fill[p]++] = uint32_t(v);
         }
+        else if (source != mWeightSource && source->edgePoints.size() == mWeightMesh->edgePoints.size() && source->edgePoints != mWeightMesh->edgePoints)
+        {
+            // A new evaluation (a stroke on a posed mesh) moves the wire's points too. The renderer re-reads them only from a
+            // new mesh object, so the weight mesh is copied around the same live vertices.
+            auto copy = std::make_shared<render::RenderMesh>(*mWeightMesh);
+            copy->edgePoints = source->edgePoints;
+            copy->edgeIndices = source->edgeIndices;
+            mWeightMesh = std::move(copy);
+        }
 
         // The ramp per point: all of it when what it shows changed, else the points painted since the last frame.
         const scene::DataPtr w = std::get<scene::DataPtr>(g.storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1}));
@@ -1953,6 +2075,114 @@ private:
             d.colorChannel = render::ColorChannel::Rgb;
         }
         return true;
+    }
+
+    /**
+     * Ctrl+Alt+Shift held: the joints with weight under the brush, heaviest first, in a panel by the cursor, and those
+     * joints drawn in the weight colour of their strongest weight there.
+     */
+    void drawInspect(OverlayPainter& p, const ViewInfo& view)
+    {
+        constexpr Qt::KeyboardModifiers kInspect = Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier;
+        scene::Graph& g = scene::Graph::current();
+        const auto* w = !mapMode() && mSkin != kNoNode && !mStroking && (QApplication::keyboardModifiers() & kInspect) == kInspect
+                            ? dynamic_cast<const scene::SkinWeights*>(
+                                  std::get<scene::DataPtr>(g.storedValue({mSkin, skinAttr(mSkin, &scene::skin::WeightHost::weights), -1})).get())
+                            : nullptr;
+        if (!w)
+        {
+            setJointTints({});
+            return;
+        }
+        struct Row
+        {
+            uint32_t index;
+            double sum = 0.0, weight = 0.0;
+            float max = 0.0f;
+        };
+        std::unordered_map<uint32_t, Row> rows;
+        double total = 0.0;
+        ensureBvh();
+        const auto pts = pointsInRing(mHover, view);
+        for (auto [pt, f] : pts)
+        {
+            if (pt >= w->pointCount())
+                continue;
+            total += f;
+            for (uint32_t k = w->offsets[pt]; k < w->offsets[pt + 1]; ++k)
+                if (w->weights[k] > 1e-4f)
+                {
+                    Row& r = rows.try_emplace(w->influences[k], Row{w->influences[k]}).first->second;
+                    r.sum += double(w->weights[k]) * f;
+                    r.max = std::max(r.max, w->weights[k]);
+                }
+        }
+        std::vector<Row> sorted;
+        for (auto& [i, r] : rows)
+        {
+            r.weight = total > 0.0 ? r.sum / total : 0.0;
+            sorted.push_back(r);
+        }
+        std::sort(sorted.begin(), sorted.end(), [](const Row& a, const Row& b) { return a.weight > b.weight; });
+
+        std::unordered_map<uint64_t, glm::vec4> tints;
+        const bool gray = viewportDisplay::grayscaleWeights();
+        for (const Row& r : sorted)
+            for (const auto& i : mInfluences)
+                if (i.index == r.index && i.joint != kNoNode)
+                    tints[uint64_t(i.joint)] = viewportDisplay::weightColor(r.max, gray);
+        setJointTints(std::move(tints));
+
+        // Columns: name, a bar of the average, the average and the strongest weight, sized to what they hold.
+        constexpr int kShown = 10;
+        const int count = int(std::min<size_t>(sorted.size(), kShown));
+        std::vector<QString> names(static_cast<size_t>(count), QString());
+        std::vector<char> locks(static_cast<size_t>(count), 0);
+        double nameW = 0.0;
+        for (int k = 0; k < count; ++k)
+        {
+            for (const auto& i : mInfluences)
+                if (i.index == sorted[size_t(k)].index)
+                {
+                    names[size_t(k)] = QString::fromStdString(i.name);
+                    locks[size_t(k)] = i.locked;
+                }
+            nameW = std::max(nameW, double(OverlayPainter::textWidth(names[size_t(k)])));
+        }
+        const double pad = 10.0, rowH = 20.0, gap = 12.0, lockW = 14.0, barW = 64.0, numW = OverlayPainter::textWidth("0.00");
+        if (!count)
+            return;
+        const double width = lockW + nameW + gap + barW + gap + numW + gap + numW + pad * 2;
+        const double height = pad * 2 + rowH * (1 + count + (sorted.size() > kShown ? 1 : 0)) - 4.0;
+        const double radius = weightPaintSettings().stroke.radius;
+        // Beside the brush ring, on the side with room.
+        QPointF at(mHover.x() + radius + 16.0, mHover.y() - height / 2);
+        if (at.x() + width > view.width)
+            at.setX(mHover.x() - radius - 16.0 - width);
+        at.setY(std::clamp(at.y(), 4.0, std::max(4.0, view.height - height - 4.0)));
+        p.rect(QRectF(at, QSizeF(width, height)), {0.06f, 0.06f, 0.06f, 0.92f});
+        const glm::vec4 bright(1.0f), text(0.85f, 0.85f, 0.85f, 1.0f), dim(0.5f, 0.5f, 0.5f, 1.0f);
+        const double left = at.x() + pad, barX = left + lockW + nameW + gap, avgR = barX + barW + gap + numW, maxR = avgR + gap + numW;
+        double y = at.y() + pad + 10.0;
+        p.text({avgR, y}, "avg", dim, OverlayPainter::Right, 0.9f);
+        p.text({maxR, y}, "max", dim, OverlayPainter::Right, 0.9f);
+        for (int k = 0; k < count; ++k)
+        {
+            const Row& r = sorted[size_t(k)];
+            y += rowH;
+            const bool painted = int64_t(r.index) == weightPaintSettings().influence;
+            const glm::vec4 c = painted ? bright : locks[size_t(k)] ? dim : text;
+            if (locks[size_t(k)])
+                p.icon(QRectF(left, y - 11.0, 12.0, 12.0), "lock", dim);
+            p.text({left + lockW, y}, names[size_t(k)], c);
+            const QRectF bar(barX, y - 9.0, barW, 6.0);
+            p.rect(bar, {0.22f, 0.22f, 0.22f, 1.0f});
+            p.rect(QRectF(bar.topLeft(), QSizeF(barW * std::clamp(r.weight, 0.0, 1.0), bar.height())), viewportDisplay::weightColor(float(r.weight), gray));
+            p.text({avgR, y}, QString::number(r.weight, 'f', 2), c, OverlayPainter::Right);
+            p.text({maxR, y}, QString::number(r.max, 'f', 2), dim, OverlayPainter::Right);
+        }
+        if (sorted.size() > kShown)
+            p.text({left, y + rowH}, QString("+%1 more").arg(sorted.size() - kShown), dim);
     }
 
     /** The painted mesh's wire: the Wireframe option and its opacity in place of the selection wire. A wireframe view keeps its own. */
@@ -2132,6 +2362,8 @@ private:
     bool mRefreshQueued = false;
 
     NodeId mMesh = kNoNode;
+    /** The painted mesh's render meshes when it is a weight proxy, hidden in the view meanwhile. */
+    std::vector<NodeId> mProxyTargets;
     NodeId mSkin = kNoNode;
     std::vector<scene::skin::Influence> mInfluences;
     scene::deformWeights::MapTarget mMap;
@@ -2313,6 +2545,8 @@ void registerWeightPaint()
     optionBoxFor("rig.settleWeights", "settleSkinWeights");
     optionBoxFor("rig.settleWeightsSimulate", "settleSkinWeights", {{"target", "simulate"}});
     optionBoxFor("rig.createWeightProxy", "createWeightProxy");
+    if (!overlayIcons::contains("lock"))
+        overlayIcons::add("lock", {.tabler = "lock"});
     actions::setEnabledWhen("rig.floodWeights", [] { return gWeightTool != nullptr; });
     if (Action* paint = actions::registry().find("rig.paintWeights"))
     {

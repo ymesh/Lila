@@ -317,10 +317,10 @@ Pixels readPixels(const std::string& file, std::string& error, bool allowBlocks 
             px.linear = true;
         }
     }
-    else if (ext == ".webp")
+    else if (ext == ".webp" || ext == ".svg")
     {
         std::string err;
-        px.floats = image::readWebp(path, &err);
+        px.floats = ext == ".svg" ? image::readSvg(path, 1024, &err) : image::readWebp(path, &err);
         if (px.floats.rgba.empty())
             error = err;
         else

@@ -7,6 +7,7 @@
 #include "ui/ViewportToolbar.h"
 #include "ui/GizmoMath.h"
 #include "ui/SurfaceSnap.h"
+#include "scene/Rig.h"
 #include "scene/HudStats.h"
 #include "scene/SoftSelect.h"
 #include "scene/Turntable.h"
@@ -936,6 +937,22 @@ double frameZoom(const char* key, double fallback)
 {
     return std::max(PrefStore::get().value<double>("general", key, fallback), 0.01);
 }
+
+/** How far a joint's bones reach: its longest bone to a child joint, or for an end joint the bone from its parent. */
+double jointReach(scene::Graph& g, scene::NodeId id)
+{
+    const glm::dvec3 at(g.node(id)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
+    auto distanceTo = [&](scene::NodeId o) {
+        const scene::Node* n = g.node(o);
+        return n && scene::rig::isJoint(*n) ? glm::length(glm::dvec3(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]) - at) : 0.0;
+    };
+    double reach = 0.0;
+    for (scene::NodeId c : g.children(id))
+        reach = std::max(reach, distanceTo(c));
+    if (reach <= 0.0)
+        reach = distanceTo(g.parent(id));
+    return std::max(reach, 1.0);
+}
 } // namespace
 
 void ViewportWidget::frameSelection(bool all)
@@ -1098,8 +1115,9 @@ void ViewportWidget::frameSelection(bool all)
         if (!geometry)
         {
             glm::dvec3 p(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
-            extend(p - 1.0);
-            extend(p + 1.0);
+            const double reach = scene::rig::isJoint(*n) ? jointReach(g, id) * frameZoom("/viewport/frameSelected/jointScale", 3.0) : 1.0;
+            extend(p - reach);
+            extend(p + reach);
         }
         ++count;
     }
@@ -1142,6 +1160,7 @@ std::optional<glm::dvec3> ViewportWidget::surfaceAt(QPointF px, double* radius)
         scene::Node* n = g.node(id);
         if (!n->type().isA("mesh") || overridden(*n) || !scene::effectivelyVisible(g, id, inherit) || !mIsolation.shows(id) ||
             !scene::selectionMask::shown(*n) || viewportHooks::hiddenInView(id) || lodHidden.contains(id) || n->type().isA("lattice") ||
+            viewportDisplay::isCollisionWire(*n) ||
             scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template)
             continue;
         const int smooth = int(n->as<int64_t>(scene::MeshNode::kSmoothPreview));

@@ -74,6 +74,9 @@ enum TargetAttr
     kResponse,
     kFitShapes,
     kFitTolerance,
+    kPiece,
+    kSeamLock,
+    kSeamRings,
 };
 
 /** How points travel from one shape to the next (the target's interpolation attr). */

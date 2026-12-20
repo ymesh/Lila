@@ -2,6 +2,7 @@
 
 #include "core/PrefStore.h"
 #include "scene/Graph.h"
+#include "scene/Morphs.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -168,6 +169,22 @@ QString niceName(const std::string& name)
         else
             out += QChar(c);
     }
+    return out;
+}
+
+QString enumLabel(const std::string& name)
+{
+    if (name.empty())
+        return {};
+    if (name.find_first_not_of("xyzXYZ") == std::string::npos)
+        return QString::fromStdString(name).toUpper();
+    bool acronym = name.find(' ') != std::string::npos;
+    for (size_t i = 1; i < name.size() && !acronym; ++i)
+        acronym = std::isupper(static_cast<unsigned char>(name[i])) && std::isupper(static_cast<unsigned char>(name[i - 1]));
+    if (!acronym)
+        return niceName(name);
+    QString out = QString::fromStdString(name);
+    out[0] = out[0].toUpper();
     return out;
 }
 
@@ -346,6 +363,16 @@ double scrubStep(double base, int dx)
     if (hyperbolicScrub())
         step *= 1.0 + std::abs(dx) * 0.25;
     return step;
+}
+
+DragRange dragRange(const scene::PlugRef& plug)
+{
+    const scene::Graph& g = scene::Graph::current();
+    const scene::Node* n = g.node(plug.node);
+    if (n && plug.attr == scene::morphs::kWeight && n->type().isA("morphTarget"))
+        return {n->as<double>(scene::morphs::kSliderMin), n->as<double>(scene::morphs::kSliderMax)};
+    const scene::AttrDef& def = g.attr(plug);
+    return {def.softMin ? def.softMin : def.minValue, def.softMax ? def.softMax : def.maxValue};
 }
 
 int addListener(std::function<void()> fn)

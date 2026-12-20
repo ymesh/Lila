@@ -846,6 +846,12 @@ public:
         update();
     }
 
+    void setText(const QString& text)
+    {
+        if (mLabel)
+            mLabel->setText(text);
+    }
+
 protected:
     bool eventFilter(QObject*, QEvent* e) override
     {
@@ -872,6 +878,9 @@ private:
 
 void setEmptyHint(QAbstractItemView* view, const QString& text)
 {
+    for (QObject* child : view->children())
+        if (auto* hint = dynamic_cast<EmptyHint*>(child))
+            return hint->setText(text);
     new EmptyHint(view, text);
 }
 

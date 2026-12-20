@@ -293,6 +293,12 @@ void settings(const Resolved& r, std::vector<Line>& lines)
             lines.push_back({label + ": " + QString::number(v.get<double>(), 'g', 4) + QString::fromStdString(f.suffix), kValueColor});
         else if (f.kind == FieldKind::Int && v.is_number())
             lines.push_back({label + ": " + QString::number(v.get<long long>()) + QString::fromStdString(f.suffix), kValueColor});
+        else if (f.kind == FieldKind::Check && !f.choices.empty() && v.is_boolean())
+        {
+            const size_t i = size_t(std::find(f.choices.begin(), f.choices.end(), v.get<bool>() ? "true" : "false") - f.choices.begin());
+            if (i < f.choiceLabels.size())
+                lines.push_back({label + ": " + QString::fromStdString(f.choiceLabels[i]), kOptionColor});
+        }
         else if (f.kind == FieldKind::Check && v.is_boolean() && v.get<bool>())
             lines.push_back({label, kOptionColor});
         else if (f.kind == FieldKind::Choice && v.is_string())

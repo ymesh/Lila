@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "curve/CurveNodes.h"
 #include "curve/Tessellate.h"
+#include "scene/ComponentPick.h"
 #include "scene/Graph.h"
 #include "scene/Isolation.h"
 #include "scene/Rig.h"
@@ -77,14 +78,14 @@ bool addPointObject(Nearest& n, scene::Graph& g, scene::NodeId id, unsigned snap
     // A point cloud's loaded points are vertex targets, so meshes and curves snap onto a scan.
     if (const scene::Node* node = g.node(id); node && node->type().isA("pointCloud"))
     {
-        if ((snaps & SnapVertex) && scene::effectivelyVisible(g, id))
+        if ((snaps & SnapVertex) && scene::effectivelyVisible(g, id) && scene::selectionMask::shown(*node))
             if (const std::optional<glm::dvec3> p = pointCloudDisplay::nearestPoint(g, id, n.view(), n.cursor(), n.radius()))
                 n.point(*p);
         return true;
     }
     if (!isPointObject(g, id))
         return false;
-    if ((snaps & SnapVertex) && scene::effectivelyVisible(g, id) && isolate::shows(scene::isolation::active(), id))
+    if ((snaps & SnapVertex) && scene::effectivelyVisible(g, id) && isolate::shows(scene::isolation::active(), id) && scene::selectionMask::shown(*g.node(id)))
         n.point(glm::dvec3(g.node(id)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]), scene::rig::isJoint(*g.node(id)));
     return true;
 }
@@ -95,7 +96,7 @@ void addCurve(Nearest& n, scene::Graph& g, scene::NodeId id, unsigned snaps, con
 
     scene::Node* node = g.node(id);
     if (!node || !node->type().isA("curve") || !(snaps & (SnapVertex | SnapEdge)) || !scene::effectivelyVisible(g, id) ||
-        !isolate::shows(scene::isolation::active(), id))
+        !isolate::shows(scene::isolation::active(), id) || !scene::selectionMask::shown(*node))
         return;
     const curve::Splines& ss = curve::shapeSplines(g, id);
     glm::dmat4 world = node->as<glm::dmat4>(scene::Transform::kWorldMatrix);

@@ -42,6 +42,12 @@ struct BevelPlusOptions
     int extrudeDivisions = 1;
     BevelSide front;
     BevelSide back;
+    /**
+     * Curves the side wall: from the outline, halfway along extrudeDepth, it narrows by width towards the front and the
+     * back, along each one's profile. The bevels start from there. Width 0 is a flat wall. Depth is ignored.
+     */
+    BevelSide sideFront{.width = 0.0};
+    BevelSide sideBack{.width = 0.0};
     bool frontCap = true;
     bool backCap = true;
     /** Quad grid spacing on the caps and longest outline edge (cm); 0 picks it from the outline. */

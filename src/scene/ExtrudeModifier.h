@@ -11,7 +11,7 @@
 
 namespace lila::geo
 {
-struct MeshRemap;
+class PickMap;
 }
 
 namespace lila::scene
@@ -62,17 +62,37 @@ struct Resolved
 /** Evaluates the graph. Empty when the modifier has no input. */
 LILA_SCENE_API std::optional<Resolved> resolve(Graph& g, NodeId modifier);
 
-/** Finds stored components on m; none stored means every face. */
-LILA_SCENE_API Resolved resolveComponents(const geo::Mesh& m, const ExtrudeComponents* c);
+/**
+ * Finds stored components on m; none stored means every face. With a modifier, the marks markComponents left for it stand
+ * in when some can't be found exactly, so they come through a subdivision or bevel under it.
+ */
+LILA_SCENE_API Resolved resolveComponents(const geo::Mesh& m, const ExtrudeComponents* c, NodeId modifier = kNoNode);
+
+/** The components a modifier stores (extrude, split rings), or null. */
+LILA_SCENE_API const ExtrudeComponents* storedComponents(const Node& modifier);
+
+/** Marks on m, in a layer of the modifier's own, where each of its stored components is: attributes follow topology changes. */
+LILA_SCENE_API void markComponents(geo::Mesh& m, const Node& modifier);
+LILA_SCENE_API bool hasMarks(const geo::Mesh& m, NodeId modifier);
+/** Whether m holds marks for any modifier. */
+LILA_SCENE_API bool hasMarks(const geo::Mesh& m);
+LILA_SCENE_API void removeMarks(geo::Mesh& m);
 
 /** The mesh's selected faces, or edges in edge mode, with their mirror images under symmetry; null in object mode or with none. */
 LILA_SCENE_API DataPtr selectedComponents(Graph& g, NodeId mesh);
 
-/** c moved to base's ids after a compaction, or null when c was taken on other topology. */
-LILA_SCENE_API DataPtr remapComponents(const ExtrudeComponents* c, const geo::MeshRemap& remap, const geo::Mesh& base);
-
-/** A direct edit compacted the base mesh: the components of an extrudeModifier first in the stack follow to the new ids. */
-LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
+/** Whether every stored component is on m, exactly where it was. */
+LILA_SCENE_API bool allFound(const geo::Mesh& m, const ExtrudeComponents& c);
+/** c, taken on before, on the edges or faces of base an edit left in place of its own; null when c is null. */
+LILA_SCENE_API DataPtr followComponents(const ExtrudeComponents* c, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
+/** A direct edit of the mesh under an extrudeModifier: its components follow. Records undo with the edit. */
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
+/** Drops the stored components (extrude, split rings) found nowhere on the modifier's input. Returns how many. */
+LILA_SCENE_API int dropLost(Graph& g, Node& modifier);
+/** Stored components moved with a mesh whose points were transformed; null when there are none. */
+LILA_SCENE_API DataPtr transformComponents(const ExtrudeComponents* c, const glm::dmat4& m);
+/** The mesh's points were transformed: an extrudeModifier's components move with them. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
 
 LILA_SCENE_API void registerTypes();
 } // namespace extrudeModifier

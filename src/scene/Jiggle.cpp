@@ -284,7 +284,7 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             std::vector<NodeId> meshes;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 Node& n = nodeNamed(name, "jiggle");
                 if (!n.type().isA("mesh") || n.type().isA("lattice"))

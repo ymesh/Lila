@@ -11,6 +11,7 @@
 #include "render/Renderer.h"
 #include "scene/LightingChannels.h"
 #include "scene/Anim.h"
+#include "scene/ComponentPick.h"
 #include "scene/Graph.h"
 #include "scene/Light.h"
 #include "scene/Materials.h"
@@ -25,6 +26,7 @@
 #include "scene/Relocate.h"
 #include "ui/Environments.h"
 #include "ui/Theme.h"
+#include "ui/ViewInfo.h"
 #include "ui/VolumeDisplay.h"
 #include "scene/SceneIndex.h"
 
@@ -757,6 +759,16 @@ bool randomColors()
     return PrefStore::get().value<bool>("general", kRandomColors, false);
 }
 
+bool collisionWireframe()
+{
+    return PrefStore::get().value<bool>("general", kCollisionWireframe, true);
+}
+
+bool isCollisionWire(const scene::Node& mesh)
+{
+    return scene::selectionMask::isCollisionName(mesh.name()) && collisionWireframe();
+}
+
 RandomPalette randomPalette()
 {
     return PrefStore::get().value<std::string>("general", kRandomColorsPalette, "contrast") == "pastel" ? RandomPalette::Pastel : RandomPalette::Contrast;
@@ -831,6 +843,11 @@ ComponentThickness componentThickness()
     return {get(kEdgeThickness, d.edge),     get(kEdgeThicknessHover, d.edgeHover),   get(kEdgeThicknessSelected, d.edgeSelected),
             get(kVertexThickness, d.vertex), get(kVertexThicknessHover, d.vertexHover), get(kVertexThicknessSelected, d.vertexSelected),
             get(kUvSeamThickness, d.uvSeam), get(kSymmetryEdgeThickness, d.symmetryEdge)};
+}
+
+double wirePull(const ViewInfo& view, const glm::dvec3& at, double dpr)
+{
+    return (render::kLinePullPixels + 0.5 * hairlineWidth(componentThickness().edge, dpr)) / dpr * view.unitsPerPixel(at);
 }
 
 bool accentColors(const char* key)

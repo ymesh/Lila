@@ -1179,7 +1179,7 @@ QWidget* BakerPanel::buildResults()
     });
     buttons->addWidget(clear);
     mEnvironmentLighting = bakerPush(mSummaryBox, "Environment Lighting",
-                                     "Environment Lighting: light the viewport with the HDRI, where baked occlusion shows. Sculpt lighting all but hides it");
+                                     "Environment Lighting: light the viewport with the HDRI, where baked occlusion shows. Form lighting all but hides it");
     mEnvironmentLighting->setObjectName("bakerEnvironmentLighting");
     mEnvironmentLighting->hide();
     connect(mEnvironmentLighting, &QToolButton::clicked, this, [] { actions::run(json("viewport.lighting.environment")); });

@@ -8,6 +8,7 @@
 #include "core/Profile.h"
 #include "curve/CurveControls.h"
 #include "scene/CenterInMesh.h"
+#include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
@@ -1244,7 +1245,7 @@ std::optional<glm::dvec3> Manipulator::snapTarget(QPointF px, unsigned snaps) co
         }
         if (geometrySnap::addPointObject(nearest, g, id, snaps))
             continue;
-        if (!n->type().isA("mesh") || !scene::effectivelyVisible(g, id) || !isolate::shows(scene::isolation::active(), id))
+        if (!n->type().isA("mesh") || !scene::effectivelyVisible(g, id) || !isolate::shows(scene::isolation::active(), id) || !scene::selectionMask::shown(*n))
             continue;
         scene::MeshPtr mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
         if (!mesh)

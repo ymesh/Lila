@@ -13,6 +13,7 @@
 #include "scene/ViewState.h"
 #include "ui/CameraBookmarks.h"
 #include "ui/DroneCamera.h"
+#include "ui/GeometrySnap.h"
 #include "ui/ViewportDisplay.h"
 
 #include <QElapsedTimer>
@@ -313,9 +314,10 @@ bool ViewportWidget::event(QEvent* e)
         mTabHeld = false;
         mTabUnder.reset();
     }
-    // Shift drives cursor badges (Shift clone drag), which redraw only with a frame.
+    // Modifiers drive cursor badges (Shift clone drag) and tool readouts (weight paint's inspect), which redraw only with a frame.
     if (e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease)
-        if (auto* k = static_cast<QKeyEvent*>(e); k->key() == Qt::Key_Shift && !k->isAutoRepeat())
+        if (auto* k = static_cast<QKeyEvent*>(e);
+            (k->key() == Qt::Key_Shift || k->key() == Qt::Key_Control || k->key() == Qt::Key_Alt) && !k->isAutoRepeat())
             requestFrame();
     // Tab is a held modifier for drag selection here, not focus navigation. Viewport tools (Retopo Draw) keep their own Tab.
     if (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease)
@@ -1050,6 +1052,15 @@ bool ViewportWidget::meshTouchesSelectRegion(const render::RenderMesh& rm, const
     return false;
 }
 
+/** Offers a mesh's wire edges as candidates for the one nearest the cursor. */
+static void offerEdges(geometrySnap::Nearest& nearest, const render::RenderMesh& rm, const glm::dmat4& world)
+{
+    auto at = [&](size_t k) { return glm::dvec3(world * glm::dvec4(glm::dvec3(rm.edgePoints[rm.edgeIndices.empty() ? k : rm.edgeIndices[k]]), 1.0)); };
+    const size_t count = rm.edgeIndices.empty() ? rm.edgePoints.size() : rm.edgeIndices.size();
+    for (size_t k = 0; k + 1 < count; k += 2)
+        nearest.segment(at(k), at(k + 1));
+}
+
 std::vector<std::string> ViewportWidget::hitTest(QPointF a, QPointF b)
 {
     LILA_ZONE();
@@ -1098,6 +1109,10 @@ std::vector<std::string> ViewportWidget::hitTest(QPointF a, QPointF b)
     view.ray(a, rayO, rayD);
     double nearest = 1e300;
     std::string nearestMesh;
+    // Collision drawn as wire is clicked on its edges. Its faces count only where the click finds nothing else.
+    geometrySnap::Nearest collisionEdge(a, view, drawOverrides::kClickPixels);
+    std::string collisionMesh, collisionBehind;
+    double collisionNearest = 1e300;
     const std::unordered_set<scene::NodeId> lodHidden = scene::lod::hidden(g, lodDisplay::view(mHudPanel, view));
     for (scene::NodeId id : g.nodes())
     {
@@ -1112,6 +1127,24 @@ std::vector<std::string> ViewportWidget::hitTest(QPointF a, QPointF b)
         glm::dmat4 world = shownWorld(*n);
         // Array copies pick as their array, so a click on one selects the generator rather than the source.
         const std::vector<scene::arrays::Copy> copies = scene::arrays::copiesOf(g, id);
+        if (click && viewportDisplay::isCollisionWire(*n))
+        {
+            auto pickWire = [&](const glm::dmat4& at, const std::string& path) {
+                const double before = collisionEdge.radius();
+                offerEdges(collisionEdge, *rm, at);
+                if (collisionEdge.radius() < before)
+                    collisionMesh = path;
+                if (auto t = isolate::raycast(&mIsolation, id, outMesh, at, rayO, rayD); t && t->distance < collisionNearest)
+                {
+                    collisionNearest = t->distance;
+                    collisionBehind = path;
+                }
+            };
+            pickWire(world, n->path());
+            for (const scene::arrays::Copy& c : copies)
+                pickWire(c.transform * world, g.node(c.array)->path());
+            continue;
+        }
         if (click)
         {
             if (auto t = isolate::raycast(&mIsolation, id, outMesh, world, rayO, rayD); t && t->distance < nearest)
@@ -1152,6 +1185,11 @@ std::vector<std::string> ViewportWidget::hitTest(QPointF a, QPointF b)
         if (meshTouchesSelectRegion(*rm, world, box))
             hits.push_back(n->path());
     }
+    // The wire is drawn on top where it lies on a surface, so it wins there too.
+    if (collisionEdge.hit() && glm::dot(*collisionEdge.hit() - rayO, rayD) <= nearest * 1.005)
+        nearestMesh = collisionMesh;
+    else if (nearestMesh.empty())
+        nearestMesh = collisionBehind;
     for (const auto& picker : viewportHooks::pickers())
         for (const viewportHooks::PickHit& h : picker(a, b, click, view))
         {

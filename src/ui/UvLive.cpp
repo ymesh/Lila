@@ -881,12 +881,15 @@ void install()
     settings();
     viewportHooks::addDrawer(draw3d);
     scene::components::addListener([] {
-        if (settings().islands && scene::components::mode() != scene::ComponentMode::Face)
+        // Object mode keeps it: picking another mesh lands there, and the UV Editor goes on picking islands.
+        const scene::ComponentMode m = scene::components::mode();
+        if (m == scene::ComponentMode::Vertex || m == scene::ComponentMode::Edge)
             setIslandSelect(false);
     });
     // Asking for faces while already in face mode (island select is face mode too) means plain faces.
     ops::addExecuteListener([](const ExecuteEvent& e) {
-        if (e.done && e.ok && (e.name == "selectMode" || e.name == "convertSelection") && e.call.contains("args") && e.call["args"].size() == 1 && e.call["args"][0] == "face")
+        const bool switches = e.name == "selectMode" || e.name == "selectModeOn" || e.name == "convertSelection";
+        if (e.done && e.ok && switches && e.call.contains("args") && !e.call["args"].empty() && e.call["args"].back() == "face")
             setIslandSelect(false);
     });
     // Per scene; the prefs keep the last values for scenes saved without them.

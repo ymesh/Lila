@@ -57,7 +57,8 @@ struct Field
      * A Text field's editor: "multiline" (a box of several lines), "code" (monospace, applied on Ctrl+Enter), "font" (font
      * pickers) or "uvSet" (the selected meshes' uv sets, given to every flag named uvSet); empty is one line. A Choice
      * field's editor: "segmented" (one strip of its values, for modes) or "grouped" (a long list picked by group, with a
-     * search; the groups come from Override::choiceGroups); empty is a dropdown.
+     * search; the groups come from Override::choiceGroups); empty is a dropdown. A Vec3 field's: "whole" for whole
+     * numbers; empty has decimals.
      */
     std::string editor;
     /** A Text or List field naming scene nodes: their type (FlagDef::nodeType), drawn as a node picker. */
@@ -74,7 +75,8 @@ struct Override
     std::vector<std::string> popupHidden; // flags the adjust-last-op popup leaves out though it could edit them
     std::map<std::string, std::string> labels;
     std::map<std::string, std::string> sections;
-    std::map<std::string, std::vector<std::pair<std::string, std::string>>> choices; // flag -> (value, label)
+    /** flag -> (value, label). A Bool flag takes "true" and "false": a dropdown naming both states, still stored as a bool. */
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> choices;
     std::map<std::string, std::map<std::string, std::string>> choiceDocs;            // flag -> value -> its doc
     std::map<std::string, std::map<std::string, std::string>> choiceGroups;          // flag -> value -> its group
     struct Range

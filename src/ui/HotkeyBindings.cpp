@@ -15,6 +15,10 @@
 #include <set>
 #include <sstream>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace lila::ui::hotkeys
 {
 using json = nlohmann::json;
@@ -136,9 +140,26 @@ bool keysByPosition()
     return PrefStore::get().value<std::string>("general", kKeysFollowPref, "labels") == "positions";
 }
 
+int eventKey(const QKeyEvent* e)
+{
+#ifdef _WIN32
+    if ((e->modifiers() & Qt::ControlModifier) && unshiftedUsKey(e->key()) != e->key())
+    {
+        const UINT scan = e->nativeScanCode(), vk = e->nativeVirtualKey();
+        // The scancode first: an input method replaces the virtual key with codes that type nothing.
+        for (UINT key : {scan ? MapVirtualKeyW(scan, MAPVK_VSC_TO_VK) : 0u, vk})
+            if (UINT ch = key ? MapVirtualKeyW(key, MAPVK_VK_TO_CHAR) & 0x7FFF : 0u; ch > 0x20)
+                return QChar(char16_t(ch)).toUpper().unicode();
+        if (scan || vk)
+            return Qt::Key_unknown;
+    }
+#endif
+    return e->key();
+}
+
 std::optional<QKeyCombination> chordFromEvent(QKeyEvent* e)
 {
-    int key = e->key();
+    int key = eventKey(e);
     if (isModifierKey(key))
         return std::nullopt;
     int mods = int(e->modifiers()) & kModMask;

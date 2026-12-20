@@ -1,6 +1,7 @@
 #include "ui/SpinScrub.h"
 
 #include "ops/Undo.h"
+#include "scene/Node.h"
 #include "ui/Controls.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
@@ -227,6 +228,7 @@ private:
         ScrubGesture::Target t;
         t.field = box;
         t.snap = true;
+        t.snapAcrossSpan = box->property(controls::kScrubSnapsToStep).toBool();
         t.decimals = d ? d->decimals() : 0;
         t.integer = !d || d->decimals() == 0;
         t.step = [b] {
@@ -277,6 +279,8 @@ private:
         t.end = [this, b](bool commit) {
             if (!commit && b && !controls::stepPresets(b, 0))
                 setSpinValue(b, mStart);
+            if (commit && b && spinValue(b) != mStart)
+                finishEditing(b);
             if (std::exchange(mChunk, false))
                 commit ? UndoStack::get().closeChunk() : UndoStack::get().cancelChunk();
         };
@@ -385,9 +389,15 @@ private:
         QVariant def = box->property(kDefaultProperty);
         if (!def.isValid())
             return;
+        const double was = spinValue(box);
         setSpinValue(box, def.toDouble());
         flashReset(box);
+        if (spinValue(box) != was)
+            finishEditing(box);
     }
+
+    /** Fields that apply their value only when typing ends hear about a drag or a reset too. */
+    static void finishEditing(QAbstractSpinBox* box) { Q_EMIT box->editingFinished(); }
 
     std::unique_ptr<ScrubGesture> mGesture;
     double mStart = 0.0;
@@ -506,6 +516,16 @@ void installSpinScrub(QObject* parent)
 void setSpinDefault(QAbstractSpinBox* box, double value)
 {
     box->setProperty(kDefaultProperty, value);
+}
+
+void setSpinAttrDefault(QAbstractSpinBox* box, std::string_view nodeType, std::string_view attr)
+{
+    const scene::NodeType* t = scene::types::find(std::string(nodeType));
+    const int i = t ? t->attrIndex(attr) : -1;
+    if (i < 0)
+        return;
+    if (const std::optional<json> d = valueReset::plugDefault(t->attrs[size_t(i)]); d && d->is_number())
+        setSpinDefault(box, d->get<double>());
 }
 
 void setCheckDefault(QCheckBox* box, bool on)

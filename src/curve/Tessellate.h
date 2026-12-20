@@ -51,6 +51,9 @@ struct LILA_SCENE_API Polyline
     size_t segmentAt(double s, double* frac) const;
 };
 
+/** Point i is a kink that turns by at least angle (radians). */
+LILA_SCENE_API bool cornerAt(const Polyline& pl, size_t i, double angle);
+
 /** Tessellates one spline. */
 LILA_SCENE_API Polyline tessellate(const Spline& s, const TessOptions& o = {});
 /** A polyline straight from points (tangents from the neighbours, every corner sharper than kinkAngle flagged). */

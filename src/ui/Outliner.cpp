@@ -13,11 +13,13 @@
 #include "scene/Instancing.h"
 #include "scene/Isolation.h"
 #include "scene/Light.h"
+#include "scene/ObjectNotes.h"
 #include "scene/ObjectSets.h"
 #include "ui/AchievementRules.h"
 #include "ui/Actions.h"
 #include "ui/BringBack.h"
 #include "ui/Deletion.h"
+#include "ui/GripSplitter.h"
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
 #include "ui/Icons.h"
@@ -72,6 +74,9 @@ constexpr int kSourceRowRole = Qt::UserRole + 7; // the ExtraRow id of a source'
 constexpr int kStatesRole = Qt::UserRole + 8;    // outlinerStates::packed
 constexpr int kIssueRole = Qt::UserRole + 9;     // worst own issue: severity * 2 + blocking, -1 for none
 constexpr int kIssueCountRole = Qt::UserRole + 10;
+constexpr int kLeftOutRole = Qt::UserRole + 11; // visible, but outside the active view's isolation
+
+constexpr int kNoteRole = Qt::UserRole + 12;    // the object's note
 
 constexpr int kOutlinerRowHeight = 24;
 constexpr int kStateIcon = 16;
@@ -84,7 +89,7 @@ QRect stateIconRect(const QRect& row, int slot)
     return QRect(row.right() - kStatePad - kStateIcon + 1 - slot * kStateStep, row.top() + (row.height() - kStateIcon) / 2, kStateIcon, kStateIcon);
 }
 
-/** Rows 24 px tall; the issue badge with its count, then the state icons, at the row's right edge. */
+/** Rows 24 px tall; the note after the name, then the issue badge with its count and the state icons at the right edge. */
 class OutlinerRowDelegate : public QStyledItemDelegate
 {
 public:
@@ -101,7 +106,8 @@ public:
     {
         const uint32_t states = index.data(kStatesRole).toUInt();
         const int issue = index.data(kIssueRole).isValid() ? index.data(kIssueRole).toInt() : -1;
-        if (states == 0 && issue < 0)
+        const QString note = index.data(kNoteRole).toString().simplified();
+        if (states == 0 && issue < 0 && note.isEmpty())
             return QStyledItemDelegate::paint(painter, option, index);
 
         QStyleOptionViewItem full(option);
@@ -128,6 +134,8 @@ public:
         QStyledItemDelegate::paint(painter, opt, index);
 
         painter->save();
+        if (!note.isEmpty())
+            paintNote(painter, full, right, note);
         if (issue >= 0)
         {
             const auto sev = scene::diagnostics::Severity(issue / 2);
@@ -143,13 +151,38 @@ public:
                                   Qt::AlignLeft | Qt::AlignVCenter, count);
             }
         }
-        paintStates(painter, option, states, slots);
+        paintStates(painter, option, states, slots, index.data(kLeftOutRole).toBool());
         painter->restore();
     }
 
 private:
+    /** The note, dimmed, in the space between the name and right. */
+    static void paintNote(QPainter* painter, const QStyleOptionViewItem& full, int right, const QString& note)
+    {
+        const QStyle* style = full.widget ? full.widget->style() : QApplication::style();
+        const QRect text = style->subElementRect(QStyle::SE_ItemViewItemText, &full, full.widget);
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &full, full.widget) + 1;
+        const int left = text.left() + margin + QFontMetrics(full.font).horizontalAdvance(full.text) + 10;
+        QFont font = full.font;
+        font.setItalic(false);
+        const QFontMetrics fm(font);
+        const int width = right - left;
+        if (width < fm.horizontalAdvance(QStringLiteral("...")) * 2)
+            return;
+        painter->setFont(font);
+        QColor color = themeColor("dimText");
+        if (full.state & QStyle::State_Selected)
+        {
+            color = full.palette.color(QPalette::HighlightedText);
+            color.setAlphaF(0.7f);
+        }
+        painter->setPen(color);
+        painter->drawText(QRect(left, full.rect.top(), width, full.rect.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                          fm.elidedText(note, Qt::ElideRight, width));
+    }
+
     /** An icon whose state is off shows only under the cursor, except the eye, unless Always Show Icons is on. */
-    static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots)
+    static void paintStates(QPainter* painter, const QStyleOptionViewItem& option, uint32_t states, const std::vector<int>& slots, bool leftOut)
     {
         using outlinerStates::Id;
         using outlinerStates::Value;
@@ -167,6 +200,12 @@ private:
             // Hidden reads dimmed, like the row; the other states read brighter on than off.
             const bool dim = v == Value::Inherited || (id == Id::Visibility ? v == Value::On : v == Value::Off);
             const bool slashed = v == Value::On || (v == Value::Inherited && id != Id::Visibility);
+            // A visible row isolated out of the view gets its own eye, so it doesn't read as hidden.
+            if (id == Id::Visibility && v == Value::Off && leftOut)
+            {
+                icon("eye-dotted").paint(painter, stateIconRect(option.rect, int(s)), Qt::AlignCenter, selected ? QIcon::Active : QIcon::Normal);
+                continue;
+            }
             icon(slashed ? d.iconOn : d.iconOff)
                 .paint(painter, stateIconRect(option.rect, int(s)), Qt::AlignCenter, dim ? QIcon::Disabled : selected ? QIcon::Active : QIcon::Normal);
         }
@@ -344,6 +383,24 @@ void copyToClipboard(bool fullPath)
         QApplication::clipboard()->setText(lines.join('\n'));
 }
 
+/** Asks for the selected objects' note, starting from the first one's; an empty text removes it. */
+void editNote()
+{
+    scene::Graph& g = scene::Graph::current();
+    std::vector<scene::NodeId> ids;
+    for (scene::NodeId id : g.selection())
+        if (const scene::Node* n = g.node(id); n && !n->referenceId())
+            ids.push_back(id);
+    if (ids.empty())
+        return log::warn("Note: select an object that isn't referenced");
+    const QString was = QString::fromStdString(scene::objectNotes::of(*g.node(ids.front())));
+    const json args = namesOf(ids);
+    bool ok = false;
+    const QString text = QInputDialog::getText(QApplication::activeWindow(), "Note", "Note", QLineEdit::Normal, was, &ok).trimmed();
+    if (ok)
+        runUi("note", {{"args", args}, {"text", text.toStdString()}});
+}
+
 void registerOutlinerActions()
 {
     if (actions::find("outliner.revealSelected"))
@@ -358,6 +415,13 @@ void registerOutlinerActions()
                   "Expands the outliner down to the selected objects and scrolls to them (F over the outliner)."});
     actions::add({"outliner.rename", "Rename", "Outliner", onOutliner(&Outliner::renameSelected), nullptr,
                   "Edits the selected object's name in place in the outliner."});
+    actions::add({"outliner.note", "Note...", "Outliner", editNote, nullptr,
+                  "Sets the note shown beside the selected objects' names in the outliner. Clear it to remove the note.",
+                  "note(text=\"weapon\")"});
+    actions::add({"outliner.selectMatches", "Select Matches", "Outliner", [] {
+                      if (Outliner* o = activeOutliner())
+                          o->selectMatches();
+                  }, nullptr, "Selects every object the outliner's filter matches (Enter in the filter)."});
     actions::add({"outliner.expandAll", "Expand All", "Outliner", onOutliner(&Outliner::expandEverything), nullptr,
                   "Opens every row of the outliner."});
     actions::add({"outliner.collapseAll", "Collapse All", "Outliner", onOutliner(&Outliner::collapseEverything), nullptr,
@@ -500,7 +564,7 @@ Outliner::Outliner(QWidget* parent) : QTreeWidget(parent)
     deletion::claimScene(this);
     Hotkeys::passThrough(this);
     // Drops land through dropEvent; drags start only from MMB (startMove), so an LMB drag selects instead.
-    setDragDropMode(QAbstractItemView::InternalMove);
+    setDragDropMode(QAbstractItemView::DragDrop);
     setDragEnabled(false);
     setDefaultDropAction(Qt::MoveAction);
     setContextMenuPolicy(Qt::CustomContextMenu);
@@ -602,12 +666,25 @@ Outliner::~Outliner()
     ops::removeExecuteListener(mExecListener);
 }
 
+std::vector<scene::NodeId> Outliner::sMoving;
+
+void Outliner::dragEnterEvent(QDragEnterEvent* e)
+{
+    if (sMoving.empty())
+        return e->ignore();
+    QTreeWidget::dragEnterEvent(e);
+}
+
 void Outliner::dropEvent(QDropEvent* e)
 {
+    const DropIndicatorPosition indicator = dropIndicatorPosition();
+    // Ends the view's drag state, which hides the drop line.
+    QDragLeaveEvent leave;
+    QTreeWidget::dragLeaveEvent(&leave);
     e->setDropAction(Qt::IgnoreAction);
     e->accept();
     scene::Graph& g = scene::Graph::current();
-    std::vector<scene::NodeId> moved = mMoving;
+    std::vector<scene::NodeId> moved = sMoving;
     std::erase_if(moved, [&](scene::NodeId id) { return !g.node(id); });
     if (moved.empty())
         return;
@@ -624,7 +701,7 @@ void Outliner::dropEvent(QDropEvent* e)
         return;
     }
     scene::NodeId targetId = target ? scene::NodeId(target->data(0, kIdRole).toULongLong()) : scene::kNoNode;
-    DropIndicatorPosition where = targetId != scene::kNoNode ? dropIndicatorPosition() : OnViewport;
+    DropIndicatorPosition where = targetId != scene::kNoNode ? indicator : OnViewport;
     scene::NodeId parent = scene::kNoNode;
     scene::NodeId anchor = scene::kNoNode; // the sibling the moved rows go in front of; none = the end
     bool place = true;
@@ -663,7 +740,12 @@ void Outliner::dropEvent(QDropEvent* e)
     if (place)
         call["index"] = outliner::dropIndex(parent == scene::kNoNode ? g.roots() : g.children(parent), moved, anchor);
     runUi("parent", call);
-    scheduleRebuild();
+    mDropRow = targetId;
+    for (Outliner* o : gOutliners)
+    {
+        o->mDropped = true;
+        o->scheduleRebuild();
+    }
 }
 
 void Outliner::keyPressEvent(QKeyEvent* e)
@@ -773,11 +855,11 @@ void Outliner::mousePressEvent(QMouseEvent* e)
     }
     if (e->button() == Qt::MiddleButton)
     {
-        mMoving.clear();
+        sMoving.clear();
         mMovePress = e->position().toPoint();
         if (QTreeWidgetItem* item = itemAt(mMovePress))
             if (scene::NodeId id = item->data(0, kIdRole).toULongLong())
-                mMoving = outliner::menuTargets(id, selectedIds());
+                sMoving = outliner::menuTargets(id, selectedIds());
         e->accept();
         return;
     }
@@ -795,7 +877,7 @@ void Outliner::mouseMoveEvent(QMouseEvent* e)
             mStateDrag.reset();
         return e->accept();
     }
-    if (!mMoving.empty() && (e->buttons() & Qt::MiddleButton))
+    if (!sMoving.empty() && (e->buttons() & Qt::MiddleButton))
     {
         if ((e->position().toPoint() - mMovePress).manhattanLength() >= QApplication::startDragDistance())
             startMove();
@@ -814,7 +896,7 @@ void Outliner::mouseReleaseEvent(QMouseEvent* e)
     }
     if (e->button() == Qt::MiddleButton)
     {
-        mMoving.clear();
+        sMoving.clear();
         e->accept();
         return;
     }
@@ -838,13 +920,13 @@ void Outliner::startMove()
     QStringList names;
     for (QTreeWidgetItemIterator it(this); *it; ++it)
         if (scene::NodeId id = (*it)->data(0, kIdRole).toULongLong();
-            id && std::find(mMoving.begin(), mMoving.end(), id) != mMoving.end())
+            id && std::find(sMoving.begin(), sMoving.end(), id) != sMoving.end())
         {
             rows.push_back(id);
             indexes << indexFromItem(*it);
             names << (*it)->text(0);
         }
-    mMoving = rows;
+    sMoving = rows;
     if (rows.empty())
         return;
     auto* drag = new QDrag(this);
@@ -857,8 +939,12 @@ void Outliner::startMove()
     drag->setMimeData(mime);
     drag->setPixmap(movePixmap(names, font(), palette(), devicePixelRatioF()));
     drag->setHotSpot(QPoint(-12, -4));
+    const int scroll = verticalScrollBar()->value();
     drag->exec(Qt::MoveAction | Qt::LinkAction, Qt::MoveAction);
-    mMoving.clear();
+    // Dragging out past an edge auto-scrolls the rows on the way.
+    if (drag->target() != viewport())
+        verticalScrollBar()->setValue(scroll);
+    sMoving.clear();
 }
 
 void Outliner::scheduleRebuild()
@@ -925,7 +1011,9 @@ void Outliner::rebuild()
     mSyncing = true;
     scene::Graph& g = scene::Graph::current();
     const int scroll = verticalScrollBar()->value();
-    // Selected rows that moved to another parent get revealed once the tree is back.
+    const std::vector<RowPlace> inView = rowsInView(std::exchange(mDropRow, scene::kNoNode));
+    // Selected rows that moved to another parent get revealed once the tree is back, unless they were dropped there.
+    const bool dropped = std::exchange(mDropped, false);
     std::vector<scene::NodeId> moved;
     for (scene::NodeId id : g.selection())
         if (auto it = mItems.find(id); it != mItems.end())
@@ -985,9 +1073,42 @@ void Outliner::rebuild()
     mSyncing = false;
     restyle();
     syncSelectionFromScene();
-    verticalScrollBar()->setValue(scroll);
-    if (!moved.empty())
+    restoreView(inView, scroll);
+    if (!moved.empty() && !dropped)
         reveal(moved);
+}
+
+std::vector<Outliner::RowPlace> Outliner::rowsInView(scene::NodeId first) const
+{
+    std::vector<RowPlace> rows;
+    for (QTreeWidgetItem* item = itemAt(0, 0); item; item = itemBelow(item))
+    {
+        const int top = visualItemRect(item).top();
+        if (top >= viewport()->height())
+            break;
+        if (const scene::NodeId id = item->data(0, kIdRole).toULongLong())
+            rows.insert(id == first ? rows.begin() : rows.end(), {id, top});
+    }
+    return rows;
+}
+
+void Outliner::restoreView(const std::vector<RowPlace>& rows, int scroll)
+{
+    verticalScrollBar()->setValue(scroll);
+    // At the very top it stays there, so a row added first is seen.
+    if (scroll == 0)
+        return;
+    for (const RowPlace& row : rows)
+    {
+        auto it = mItems.find(row.id);
+        const QRect now = it == mItems.end() ? QRect() : visualItemRect(it->second);
+        if (now.isEmpty())
+            continue;
+        const int shift = now.top() - row.top;
+        const int step = verticalScrollMode() == ScrollPerPixel ? shift : shift / now.height();
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + step);
+        return;
+    }
 }
 
 void Outliner::addSetRows()
@@ -1172,10 +1293,15 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
         const bool leftOut = iso && !iso->shows(id) && n->type().dag;
         if (leftOut)
             style += "/l";
+        const QString note = QString::fromStdString(scene::objectNotes::of(*n));
+        if (!note.isEmpty())
+            style += "/n" + note;
         if (item->data(0, kStyleRole).toString() == style)
             continue;
         item->setData(0, kStyleRole, style);
         item->setData(0, kStatesRole, states);
+        item->setData(0, kLeftOutRole, leftOut && !hidden);
+        item->setData(0, kNoteRole, note);
         item->setData(0, kIssueRole, marks.own ? QVariant(int(marks.own->severity) * 2 + (marks.own->blocking ? 1 : 0)) : QVariant());
         item->setData(0, kIssueCountRole, rowIssues ? int(rowIssues->size()) : 0);
         RowIssues iconMarks = marks;
@@ -1196,6 +1322,10 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
             item->setToolTip(0, QString::fromStdString(g.fullPath(id) + "\n" + n->type().name + (doc.empty() ? "" : "\n" + doc) +
                                                        (flagged ? "\nPlaceholder: no light extension renders this light." : "")));
         }
+        if (!note.isEmpty())
+            item->setToolTip(0, item->toolTip(0) + "\n\n" + note);
+        if (leftOut && !hidden)
+            item->setToolTip(0, item->toolTip(0) + "\nLeft out of Isolate Select in the active view.");
         if (rowIssues)
             item->setToolTip(0, item->toolTip(0) + "\n\n" + issues::lines(*rowIssues));
         QColor c = hidden || kept || leftOut ? themeShade(100) : referenced ? themeShade(150) : normal;
@@ -1209,6 +1339,29 @@ void Outliner::setFilter(outliner::Filter filter)
 {
     mFilter = std::move(filter);
     rebuild();
+}
+
+void Outliner::selectMatches(Qt::KeyboardModifiers mods)
+{
+    if (mFilter.empty() || !mFilter.valid())
+        return;
+    const scene::Graph& g = scene::Graph::current();
+    const std::set<scene::NodeId> matched = outliner::filterRows(g, mFilter).matched;
+    if (matched.empty())
+        return;
+    const scene::isolation::Set* iso = scene::isolation::active();
+    std::vector<scene::NodeId> ids;
+    for (scene::NodeId id : outliner::hierarchyNodes(g))
+        if (matched.contains(id) && (!iso || iso->shows(id)))
+            ids.push_back(id);
+    if (ids.empty())
+        return log::warn("Select Matches: none of the matches are in the isolated view");
+    json call = {{"args", namesOf(ids)}};
+    if (mods & Qt::ControlModifier)
+        call["toggle"] = true;
+    else if (mods & Qt::ShiftModifier)
+        call["add"] = true;
+    runUi("select", call);
 }
 
 void Outliner::applyFilter()
@@ -1455,6 +1608,10 @@ void Outliner::showContextMenu(const QPoint& pos)
         menu.addAction(icon("history"), "Bring Back from History...", [] { bringBack::open(); });
     menu.addSeparator();
     item("outliner.rename", targets.size() == 1 && clickedItem && (clickedItem->flags() & Qt::ItemIsEditable));
+    item("outliner.note", std::any_of(targets.begin(), targets.end(), [&](scene::NodeId id) {
+             const scene::Node* n = g.node(id);
+             return n && !n->referenceId();
+         }));
     item("edit.duplicate", any);
     item("edit.instance", anyMesh);
     if (anyShared)
@@ -1570,8 +1727,16 @@ protected:
     {
         if (e->key() == Qt::Key_Escape && !text().isEmpty())
             return clear();
+        if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && onEnter)
+        {
+            e->accept();
+            return onEnter(e->modifiers());
+        }
         QLineEdit::keyPressEvent(e);
     }
+
+public:
+    std::function<void(Qt::KeyboardModifiers)> onEnter;
 };
 
 const char* kFilterSyntax = "Filter the outliner by name. Matches keep their parents, dimmed.\n"
@@ -1580,7 +1745,8 @@ const char* kFilterSyntax = "Filter the outliner by name. Matches keep their par
                             "  !*Shape   leaves out what matches\n"
                             "  type:mesh   that type or one derived from it\n"
                             "  |rig|*   a term with | matches the full path\n"
-                            "Case is ignored. Esc clears.";
+                            "Case is ignored. Esc clears.\n\n"
+                            "Enter selects the matches, Shift+Enter adds them, Ctrl+Enter toggles them.";
 
 std::optional<bool> outlinerActionState(const std::string& id)
 {
@@ -1689,6 +1855,8 @@ QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nul
     regex->setCheckable(true);
     regex->setToolTip("Each space separated term is a regex searched in the name (in the full path when it holds \\|). "
                       "! and type: still apply.");
+    QAction* selectMatches = options->menu()->addAction("Select Matches\tEnter");
+    selectMatches->setObjectName("outlinerSelectMatches");
     options->menu()->addSeparator();
     QMenu* listMenu = options->menu();
     QList<QAction*> fixed = listMenu->actions();
@@ -1741,52 +1909,36 @@ QWidget* filteredOutliner(QWidget* parent, bool primary, QWidget* trailing = nul
     QObject::connect(debounce, &QTimer::timeout, pane, apply);
     QObject::connect(edit, &QLineEdit::textChanged, debounce, qOverload<>(&QTimer::start));
     QObject::connect(regex, &QAction::toggled, pane, apply);
+    auto select = [debounce, apply, tree](Qt::KeyboardModifiers mods) {
+        // Enter can beat the debounce, so the tree may still hold the filter from before the last keys.
+        if (debounce->isActive())
+        {
+            debounce->stop();
+            apply();
+        }
+        tree->selectMatches(mods);
+    };
+    edit->onEnter = [select, tree](Qt::KeyboardModifiers mods) {
+        select(mods);
+        // Hotkeys act on the new selection instead of typing in the field.
+        if (!(mods & (Qt::ShiftModifier | Qt::ControlModifier)))
+            tree->setFocus();
+    };
+    QObject::connect(selectMatches, &QAction::triggered, pane, [select] { select(Qt::NoModifier); });
+    QObject::connect(listMenu, &QMenu::aboutToShow, pane,
+                     [edit, selectMatches] { selectMatches->setEnabled(!edit->text().trimmed().isEmpty()); });
     return pane;
 }
-
-/** A splitter handle with a short grip line. */
-class GripHandle : public QSplitterHandle
-{
-public:
-    using QSplitterHandle::QSplitterHandle;
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), themeShade(underMouse() ? 70 : 52));
-        p.setPen(themeShade(120));
-        int y = height() / 2, half = std::min(14, width() / 4);
-        p.drawLine(width() / 2 - half, y, width() / 2 + half, y);
-    }
-    void enterEvent(QEnterEvent* e) override
-    {
-        QSplitterHandle::enterEvent(e);
-        update();
-    }
-    void leaveEvent(QEvent* e) override
-    {
-        QSplitterHandle::leaveEvent(e);
-        update();
-    }
-};
-
-class GripSplitter : public QSplitter
-{
-public:
-    using QSplitter::QSplitter;
-
-protected:
-    QSplitterHandle* createHandle() override { return new GripHandle(orientation(), this); }
-};
 } // namespace
 
 OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
 {
+    // Keys over any part of the panel (its filter row, the gap below the rows) are the outliner's, not the focused viewport's.
+    setProperty("hotkeyContext", "outliner");
+    setProperty("hotkeyHover", true);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto* split = new GripSplitter(Qt::Vertical, this);
-    split->setHandleWidth(5);
+    auto* split = new GripSplitter(this);
 
     auto* toggle = new QToolButton;
     toggle->setObjectName("outlinerSplit");

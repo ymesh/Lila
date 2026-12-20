@@ -270,6 +270,8 @@ Polyline tessellate(const Spline& s, const TessOptions& o)
     return pl;
 }
 
+bool cornerAt(const Polyline& pl, size_t i, double angle) { return pl.kink[i] && angleBetween(pl.tangentIn[i], pl.tangentOut[i]) >= angle - 1e-9; }
+
 Polyline polylineFrom(std::span<const glm::dvec3> pts, bool closed, double kinkAngle)
 {
     Polyline pl;

@@ -116,6 +116,41 @@ geo::Mesh steppedDisc()
 }
 } // namespace
 
+TEST_CASE("the remesh method picks patches or the flow")
+{
+    const geo::Mesh disc = steppedDisc();
+    retopo::QuadRemeshOptions o;
+    o.targetFaces = 1500;
+    o.sharpAngle = 30.0;
+    SUBCASE("patches are laid when asked for")
+    {
+        o.method = retopo::RemeshMethod::Patches;
+        o.autoSymmetry = true;
+        const retopo::QuadRemeshResult r = retopo::quadRemesh(disc, o);
+        REQUIRE(r.ok());
+        CHECK(r.layout == "patches");
+        CHECK(r.symmetryAxis < 0);
+    }
+    SUBCASE("flow never lays patches")
+    {
+        o.method = retopo::RemeshMethod::Flow;
+        const retopo::QuadRemeshResult r = retopo::quadRemesh(disc, o);
+        REQUIRE(r.ok());
+        for (const retopo::RemeshAttempt& a : r.attempts)
+            CHECK(a.layout != "patches");
+    }
+    SUBCASE("patches say why when they give way to the flow")
+    {
+        o.method = retopo::RemeshMethod::Patches;
+        o.symmetryAxis = 0;
+        const retopo::QuadRemeshResult r = retopo::quadRemesh(disc, o);
+        REQUIRE(r.ok());
+        CHECK(r.layout != "patches");
+        REQUIRE(!r.notes.empty());
+        CHECK(r.notes.front().find("can't mirror") != std::string::npos);
+    }
+}
+
 TEST_CASE("hard surface keeps closed crease loops with no corners as edge loops")
 {
     // The rims' polygons are 48-gons: their own loop measures their perimeter, not the circle's.

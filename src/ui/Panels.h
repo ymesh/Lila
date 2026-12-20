@@ -62,7 +62,7 @@ struct Panel
     /** The size floatFirst opens it at. */
     int floatWidth = 1000;
     int floatHeight = 750;
-    /** A docs page ("topology", "essentials?id=filter-the-outliner") for a help button in the dock's title bar; empty for none. */
+    /** A docs page ("topology", "essentials?id=filter-the-outliner") for a help button in the dock's title bar, comma-separated for a menu of several; empty for none. */
     std::string docs;
     /** A wide editor: docked at the side, it takes a full-height column of its own beside the channel box, like the UV Editor. */
     bool ownColumn = false;

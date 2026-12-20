@@ -10,7 +10,7 @@
 
 namespace lila::geo
 {
-struct MeshRemap;
+class PickMap;
 }
 
 namespace lila::scene
@@ -56,11 +56,13 @@ LILA_SCENE_API std::shared_ptr<const BevelEdgeSet> chosen(Graph& g, NodeId modif
 LILA_SCENE_API NodeId meshOf(Graph& g, NodeId modifier);
 LILA_SCENE_API bool editing(const Node& modifier);
 
-/**
- * A direct edit compacted the base mesh: overrides of an autoBevelModifier sitting first in the stack follow
- * their edges to the new ids. Records undo with the edit.
- */
-LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
+/** A direct edit of the mesh under the modifier: its overrides follow their edges. Records undo with the edit. */
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
+/** Drops the overrides matching no edge of the modifier's input. Returns how many. */
+LILA_SCENE_API int dropLost(Graph& g, Node& modifier);
+
+/** The mesh's points were transformed: a modifier's overrides move with their edges. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
 
 LILA_SCENE_API void registerTypes();
 LILA_SCENE_API void registerCommands();

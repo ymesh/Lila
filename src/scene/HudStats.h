@@ -55,6 +55,29 @@ LILA_SCENE_API uint64_t countUvs(const geo::Mesh& mesh, std::string_view uvSet);
 /** One mesh's counts, uncached. */
 LILA_SCENE_API PolyCount countMesh(const geo::Mesh& mesh, std::string_view uvSet);
 
+/** Faults the HUD counts on a mesh. As checks, nonzero means look for it. */
+struct LILA_SCENE_API MeshFaults
+{
+    uint64_t nonManifoldEdges = 0;
+    /** Points where parts touch at a single vertex, on no non-manifold edge. Found by the nonManifoldEdges check. */
+    uint64_t nonManifoldPoints = 0;
+    uint64_t lamina = 0;
+    uint64_t flipped = 0;
+    uint64_t ngons = 0;
+    uint64_t zeroAreaFaces = 0;
+    uint64_t zeroLengthEdges = 0;
+
+    MeshFaults& operator+=(const MeshFaults& o);
+    bool operator==(const MeshFaults&) const = default;
+    /** Only the faults that moving points can make or fix. */
+    MeshFaults shapeOnly() const;
+    /** Only the faults that depend on how the mesh is connected. */
+    MeshFaults topologyOnly() const;
+};
+
+/** One mesh's counts of the faults set in checks, uncached. The rest stay 0. */
+LILA_SCENE_API MeshFaults countFaults(const geo::Mesh& mesh, const MeshFaults& checks);
+
 /** effectivelyVisible() under the inherit visibility preference, as the viewports draw it. */
 LILA_SCENE_API bool visibleInHierarchy(const Graph& g, NodeId id);
 

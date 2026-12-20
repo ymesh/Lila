@@ -27,8 +27,8 @@ std::vector<scene::NodeId> sectionTargets()
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
     std::vector<scene::NodeId> out;
-    for (scene::NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh") && out.size() < kMaxMeshes)
+    for (scene::NodeId id : scene::selectedMeshes(g))
+        if (out.size() < kMaxMeshes)
             out.push_back(id);
     if (!out.empty())
         return out;

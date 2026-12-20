@@ -9,6 +9,7 @@
 #include "scene/MeshNodes.h"
 
 #include <filesystem>
+#include <fstream>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -143,6 +144,63 @@ TEST_CASE("textMesh makes live text as a mesh in one step")
     CHECK(baked[2].is_null());
     CHECK(meshOf(baked[0])->numFaces() > 0);
     CHECK(scene::Graph::current().find(text));
+}
+
+TEST_CASE("svgMesh outlines strokes, follows its file and survives losing it")
+{
+    const auto dir = std::filesystem::temp_directory_path() / "lila_curve_tests";
+    std::filesystem::create_directories(dir);
+    const std::string svg = (dir / "stroke_icon.svg").string();
+    auto write = [&](const char* body) { std::ofstream(svg, std::ios::binary) << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\">" << body << "</svg>"; };
+    // The icon sets' invisible frame, a stroked line, and a stroked ring overlapping it.
+    write(R"(<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path fill="none" stroke="currentColor" stroke-width="2" d="M4 12h16"/>
+             <circle fill="none" stroke="currentColor" stroke-width="2" cx="12" cy="12" r="5"/>)");
+    run("newScene");
+    json r = run("svgMesh", {{"args", {svg}}, {"scale", 1.0}, {"extrudeDepth", 3.0}, {"backCap", true}});
+    REQUIRE(r.size() == 3);
+    const std::string mesh = r[0], node = r[1];
+    auto width = [&] { auto b = meshOf(mesh)->bounds(); return b.max.x - b.min.x; };
+    CHECK(openEdges(*meshOf(mesh)) == 0);
+    CHECK(width() == doctest::Approx(16.0).epsilon(0.01));
+    CHECK(meshOf(mesh)->bounds().max.y == doctest::Approx(6.0).epsilon(0.01));
+    CHECK(meshOf(mesh)->bounds().max.z - meshOf(mesh)->bounds().min.z == doctest::Approx(3.0));
+
+    write(R"(<rect x="2" y="2" width="8" height="8"/>)");
+    run("reloadSvg");
+    CHECK(width() == doctest::Approx(8.0).epsilon(0.001));
+
+    const std::string path = (dir / "svg.lila").string();
+    run("saveScene", {{"args", {path}}});
+    std::filesystem::remove(svg);
+    run("newScene");
+    run("openScene", {{"args", {path}}});
+    CHECK(width() == doctest::Approx(8.0).epsilon(0.001));
+    CHECK(run("getAttr", {{"args", {node + ".warning"}}}).get<std::string>().find("copy saved with the scene") != std::string::npos);
+    CHECK_THROWS(run("svgMesh", {{"args", {svg}}}));
+}
+
+TEST_CASE("edits stacked on text and SVG meshes survive a change of the source")
+{
+    run("newScene");
+    json r = run("textMesh", {{"text", "Lo"}, {"extrudeDepth", 1.0}, {"sideProfile", "convex"}, {"sideWidth", 0.1}, {"backCap", true}});
+    const std::string mesh = r[0], text = r[1];
+    CHECK(openEdges(*meshOf(mesh)) == 0);
+    run("select", {{"args", {mesh}}});
+    run("addModifier", {{"args", {mesh}}, {"kind", "mirror"}});
+    const double one = meshOf(mesh)->numFaces();
+    run("setAttr", {{"args", {text + ".text", "Lola"}}});
+    const double longer = meshOf(mesh)->numFaces();
+    CHECK(longer > one);
+
+    // Moving a point by hand bakes the text in, so later text no longer reaches the mesh; undo makes it live again.
+    run("selectComponents", {{"args", {mesh}}, {"vertices", json::array({0})}});
+    run("moveComponents", {{"by", {0.0, 1.0, 0.0}}});
+    run("setAttr", {{"args", {text + ".text", "L"}}});
+    CHECK(meshOf(mesh)->numFaces() == longer);
+    run("undo");
+    run("undo");
+    run("setAttr", {{"args", {text + ".text", "L"}}});
+    CHECK(meshOf(mesh)->numFaces() < longer);
 }
 
 TEST_CASE("bevelPlus sits on the curve's transform and extrudes out of the text's front")

@@ -139,6 +139,70 @@ TEST_CASE("islands unwrapped in place that come out overlapping are packed at th
         }
 }
 
+TEST_CASE("unwrapping again keeps an island's turn, and a fresh island comes out upright")
+{
+    geo::PlaneOptions po;
+    po.width = 200.0;
+    po.depth = 100.0;
+    po.subdivX = 20;
+    po.subdivZ = 10;
+    const geo::Mesh plane = geo::makePlane(po);
+    enum class Old
+    {
+        Clean,
+        Folded,
+        Collapsed,
+    };
+    for (const Old was : {Old::Clean, Old::Folded, Old::Collapsed})
+        for (const double degrees : {0.0, 30.0})
+            for (const bool pack : {false, true})
+            {
+                CAPTURE(int(was));
+                CAPTURE(degrees);
+                CAPTURE(pack);
+                geo::Mesh m = plane;
+                const double a = glm::radians(degrees);
+                auto laid = [&](Index c) {
+                    const glm::dvec3 p = m.position(m.cornerPoint(c));
+                    const glm::dvec2 q(p.x * 0.004, -p.z * 0.004);
+                    return glm::dvec2(q.x * std::cos(a) - q.y * std::sin(a), q.x * std::sin(a) + q.y * std::cos(a)) + 0.5;
+                };
+                std::span<glm::vec2> uv = m.cornerAttrs().getOrAdd<glm::vec2>("uv0");
+                // One interior point dragged past its neighbours folds the faces around it.
+                Index dragged = geo::kInvalid;
+                for (Index p = 0; p < m.pointCapacity() && dragged == geo::kInvalid; ++p)
+                    if (m.pointValid(p) && glm::length(m.position(p)) < 1e-6)
+                        dragged = p;
+                REQUIRE(dragged != geo::kInvalid);
+                for (Index c = 0; c < m.cornerCapacity(); ++c)
+                    if (m.cornerValid(c))
+                        uv[c] = was == Old::Collapsed                              ? glm::vec2(0.0f)
+                                : was == Old::Folded && m.cornerPoint(c) == dragged ? glm::vec2(laid(c) + 0.1)
+                                                                                   : glm::vec2(laid(c));
+                uv::UnwrapFacesOptions o;
+                o.pack = pack;
+                REQUIRE(uv::unwrapFaces(m, {}, "uv0", o).failed == 0);
+                const std::vector<uv::Chart> charts = uv::buildCharts(m, {});
+                REQUIRE(charts.size() == 1);
+                if (pack || was == Old::Collapsed)
+                    CHECK(std::abs(glm::degrees(uv::gridAngle(charts[0]))) < 0.5);
+                else
+                {
+                    const std::span<const glm::vec2> out = m.cornerAttrs().get<glm::vec2>("uv0");
+                    double s = 0.0, k = 0.0;
+                    const glm::dvec2 mid = charts[0].uvCentroid();
+                    for (Index c = 0; c < m.cornerCapacity(); ++c)
+                        if (m.cornerValid(c))
+                        {
+                            const glm::dvec2 x = laid(c) - 0.5, y = glm::dvec2(out[c]) - mid;
+                            s += x.x * y.y - x.y * y.x;
+                            k += glm::dot(x, y);
+                        }
+                    CHECK(std::abs(glm::degrees(std::atan2(s, k))) < 0.5);
+                }
+            }
+}
+
 TEST_CASE("cylinder with one seam unwraps with low stretch")
 {
     geo::CylinderOptions co;

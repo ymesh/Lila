@@ -27,6 +27,9 @@ protected:
 
 private:
     void runOnSelected(const char* command);
+    /** Asks first: removing a reference clears undo. */
+    void removeSelected();
+    void showContextMenu(const QPoint& globalPos);
     /** Coalesces scene changes into one refresh; a hidden editor refreshes when it is shown. */
     void scheduleRefresh();
     void watchFiles();

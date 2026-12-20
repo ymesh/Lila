@@ -24,6 +24,7 @@
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/Pieces.h"
 #include "scene/Transform.h"
 #include "ui/Camera.h"
 #include "ui/DebugDrawUi.h"
@@ -588,7 +589,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
         // A smoothed or modified mesh also shows the cage being edited, as Lila's component mode does.
         if (o.display != "shaded")
         {
-            scene::MeshPtr cage = scene::modifiers::cage(g, id);
+            scene::MeshPtr cage = scene::components::mode() == scene::ComponentMode::Object ? scene::pieces::wireCage(g, id) : scene::modifiers::cage(g, id);
             if (cage && cage != shown)
                 if (auto crm = renderMeshFor(cage))
                 {

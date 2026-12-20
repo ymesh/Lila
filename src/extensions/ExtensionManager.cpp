@@ -865,7 +865,11 @@ void ExtensionManager::loadAutoload()
     for (const std::string& name : mStartupList ? *mStartupList : autoloadList())
         if (std::none_of(all.begin(), all.end(), [&](const ExtensionInfo& i) { return i.name == name; }))
             ids.push_back(name);
+    loadOrdered(ids, all);
+}
 
+void ExtensionManager::loadOrdered(const std::vector<std::string>& ids, const std::vector<ExtensionInfo>& all)
+{
     auto depsOf = [&](const std::string& id) {
         std::vector<std::string> out;
         for (const ExtensionInfo& info : all)
@@ -886,6 +890,38 @@ void ExtensionManager::loadAutoload()
             log::error("autoload: {}", e.what());
         }
     }
+    --mBatchDepth;
+    flushCommands();
+}
+
+void ExtensionManager::followWorkspace(const fs::path& old)
+{
+    LILA_ZONE();
+
+    auto keptIn = [](const ExtensionInfo& info, const fs::path& workspace) {
+        return !workspace.empty() && pathKey(info.path.parent_path()) == pathKey((workspace / ".lila" / "extensions").make_preferred());
+    };
+    ++mBatchDepth;
+    const std::vector<std::string> order = mOrder;
+    // Last loaded first, so one that depends on another goes before it.
+    for (auto n = order.rbegin(); n != order.rend(); ++n)
+        if (auto it = mLoaded.find(*n); it != mLoaded.end() && keptIn(it->second->info, old))
+        {
+            try
+            {
+                unload(*n);
+            }
+            catch (const ExtensionError& e)
+            {
+                log::warn("{}", e.what());
+            }
+        }
+    const std::vector<ExtensionInfo> all = available();
+    std::vector<std::string> ids;
+    for (const ExtensionInfo& info : all)
+        if (!info.loaded && keptIn(info, Workspace::get().root()) && (mStartupList ? contains(*mStartupList, info.name) : info.autoload))
+            ids.push_back(info.name);
+    loadOrdered(ids, all);
     --mBatchDepth;
     flushCommands();
 }
@@ -1224,5 +1260,10 @@ void autoload()
 {
     ExtensionManager::get().loadAutoload();
     ExtensionManager::get().loadWatches();
+    static bool following = false;
+    if (!std::exchange(following, true))
+        events::subscribe(events::Event::WorkspaceChanged, [](const events::EventData& e) {
+            ExtensionManager::get().followWorkspace(e.paths.empty() ? fs::path() : e.paths.front());
+        });
 }
 } // namespace lila::extensions

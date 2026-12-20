@@ -775,9 +775,8 @@ int deformSelected(const char* label, const PointTargetSetup& setup, const Provi
     if (whole)
     {
         kind = ComponentMode::Vertex;
-        for (NodeId id : g.selection())
-            if (Node* n = g.node(id); n && n->type().isA("mesh"))
-                selection[id] = {};
+        for (NodeId id : selectedMeshes(g))
+            selection[id] = {};
     }
     else if (kind == ComponentMode::Object)
         throw CommandError(std::string(label) + ": no components selected");

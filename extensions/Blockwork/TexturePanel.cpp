@@ -210,6 +210,7 @@ public:
             a = controls::axisField('U', lo, hi, dec, unit, row);
             b = controls::axisField('V', lo, hi, dec, unit, row);
             a->setToolTip(tip), b->setToolTip(tip);
+            setSpinDefault(a, 0.0), setSpinDefault(b, 0.0);
             h->addWidget(a), h->addWidget(b);
             f->addRow(label, row);
         };
@@ -217,6 +218,7 @@ public:
         pair("Scale", "Scale: cm per repeat. 0 uses the block's tile size", 0.0, 1e6, 1, "cm", mScaleU, mScaleV);
         mRotate = controls::valueField(-360.0, 360.0, 1, "\xc2\xb0", face);
         mRotate->setToolTip("Rotate: turn on the face");
+        setSpinDefault(mRotate, 0.0);
         f->addRow("Rotate", mRotate);
         for (QDoubleSpinBox* s : {mShiftU, mShiftV})
             s->setSingleStep(0.125);

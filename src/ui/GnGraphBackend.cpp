@@ -10,6 +10,7 @@
 #include "gn/NodeLib.h"
 #pragma pop_macro("emit")
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "ui/GnSpreadsheet.h"
 #include "ui/GnViewerDraw.h"
@@ -252,9 +253,8 @@ void GnBackend::addToolbarButtons(QBoxLayout* bar, NodeEditor& editor) const
             return;
         scene::Graph& g = scene::Graph::current();
         UndoChunk chunk("Apply Geometry Nodes");
-        for (scene::NodeId id : std::vector<scene::NodeId>(g.selection()))
-            if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                runGn("gnApply", argsCall({n->path(), group.toStdString()}));
+        for (scene::NodeId id : scene::selectedMeshes(g))
+            runGn("gnApply", argsCall({g.path(id), group.toStdString()}));
     });
 }
 } // namespace

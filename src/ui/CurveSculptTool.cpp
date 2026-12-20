@@ -20,6 +20,7 @@
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolMath.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -628,6 +629,13 @@ void openOptions()
     QCheckBox* interpolate = check(st.interpolate);
     QDoubleSpinBox* minDistance = spin(st.minDistance, 0.0, 1e3, 0.05, " cm");
     QDoubleSpinBox* density = spin(st.density, 0.0001, 1e4, 0.1, " /cm\xc2\xb2");
+    const CurveSculptSettings defaults;
+    setSpinDefault(strength, 0.5);
+    setSpinDefault(addCount, defaults.addCount);
+    setSpinDefault(addLength, defaults.addLength);
+    setSpinDefault(addPoints, defaults.addPoints);
+    setSpinDefault(minDistance, defaults.minDistance);
+    setSpinDefault(density, defaults.density);
     QCheckBox* keepLength = check(st.keepLength);
     QCheckBox* frontOnly = check(st.frontOnly);
     QCheckBox* settleGrab = check(st.settleWhileGrabbing);

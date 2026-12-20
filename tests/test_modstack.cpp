@@ -169,6 +169,21 @@ TEST_CASE("removeAllModifiers empties the stack and keeps the source")
     CHECK(faces(cube) == 48);
 }
 
+TEST_CASE("removeAllModifiers empties several stacks in one undo step")
+{
+    run("newScene");
+    std::string a = run("polyCube")[0];
+    std::string b = run("polyCube")[0];
+    run("addModifier", {{"args", {a}}, {"kind", "subdivision"}});
+    run("addModifier", {{"args", {b}}, {"kind", "subdivision"}});
+    CHECK(run("removeAllModifiers", {{"args", {a, b}}}).size() == 2);
+    CHECK(run("modifiers", {{"args", {a}}}).empty());
+    CHECK(run("modifiers", {{"args", {b}}}).empty());
+    run("undo");
+    CHECK(run("modifiers", {{"args", {a}}}).size() == 1);
+    CHECK(run("modifiers", {{"args", {b}}}).size() == 1);
+}
+
 TEST_CASE("bakeModifierStack leaves plain geometry")
 {
     run("newScene");

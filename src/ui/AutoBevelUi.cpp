@@ -11,6 +11,7 @@
 #include "scene/Transform.h"
 #include "ui/Actions.h"
 #include "ui/AttributeEditor.h"
+#include "ui/LostPicks.h"
 #include "ui/NodeLookup.h"
 #include "ui/UiCommands.h"
 #include "ui/ViewportHooks.h"
@@ -125,9 +126,8 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(8, 2, 4, 2);
     v->setSpacing(3);
-    auto* status = new QLabel;
-    status->setStyleSheet("color: #9a9a9a;");
-    v->addWidget(status);
+    const PickStatus status = pickStatus(mod);
+    v->addLayout(status.row);
 
     auto name = [mod] {
         scene::Node* n = Graph::current().node(mod);
@@ -170,7 +170,7 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
             text += QString(", %1 hand-picked edges lost").arg(set->lost);
         if (editing)
             text += ", editing";
-        status->setText(text);
+        status.show(text, set ? set->lost : 0, editing);
         edit->setEnabled(!editing);
         apply->setEnabled(editing);
         cancel->setEnabled(editing);
@@ -199,9 +199,8 @@ QWidget* debevelPanel(NodeId mod)
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(8, 2, 4, 2);
     v->setSpacing(3);
-    auto* status = new QLabel;
-    status->setStyleSheet("color: #9a9a9a;");
-    v->addWidget(status);
+    const PickStatus status = pickStatus(mod);
+    v->addLayout(status.row);
 
     auto name = [mod] {
         scene::Node* n = Graph::current().node(mod);
@@ -241,7 +240,7 @@ QWidget* debevelPanel(NodeId mod)
             text += QString(", %1 hand-picked faces lost").arg(st->lost);
         if (editing)
             text += ", editing";
-        status->setText(text);
+        status.show(text, st ? st->lost : 0, editing);
         edit->setEnabled(!editing);
         apply->setEnabled(editing);
         cancel->setEnabled(editing);

@@ -9,6 +9,7 @@
 #include "geo/ColorSets.h"
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
+#include "geo/Pieces.h"
 #include "geo/Triangulate.h"
 #include "scene/Anim.h"
 #include "scene/Georef.h"
@@ -26,6 +27,7 @@
 #include "scene/Pin.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
+#include "scene/Pieces.h"
 #include "scene/ProxySet.h"
 #include "scene/Rig.h"
 #include "scene/RigElements.h"
@@ -291,7 +293,8 @@ std::vector<int32_t> firstSeenIds(const std::vector<uint64_t>& keys, std::vector
     return ids;
 }
 
-Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const ExportOptions& opts)
+Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const ExportOptions& opts, bool triangulate,
+                       const std::vector<std::string>& uvSetNames)
 {
     LILA_ZONE();
 
@@ -320,14 +323,14 @@ Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const Expor
 
     geo::Triangulation tris;
     const bool wantTangents = opts.tangents && m.cornerAttrs().get<glm::vec2>(geo::attr::uvName(0)).size() == m.cornerCapacity();
-    if (opts.triangulate || wantTangents)
+    if (triangulate || wantTangents)
         tris = geo::triangulate(m);
 
     // Polygons as runs of source corners.
     std::vector<Index> corners;
     std::vector<Index> polyFace;
     std::vector<uint32_t> polyStart;
-    if (opts.triangulate)
+    if (triangulate)
     {
         corners = tris.corners;
         polyFace = tris.faces;
@@ -398,7 +401,11 @@ Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const Expor
 
     if (wantTangents)
     {
-        std::vector<glm::vec4> tan = geo::cornerTangents(m, tris, normals);
+        // Pieces store tangents made on the whole mesh, so they match across the seams.
+        std::span<const glm::vec4> stored = m.cornerAttrs().get<glm::vec4>(geo::attr::kTangent);
+        std::vector<glm::vec4> tan = stored.size() == m.cornerCapacity() && m.faceAttrs().has(geo::pieces::kLayer)
+                                         ? std::vector<glm::vec4>(stored.begin(), stored.end())
+                                         : geo::cornerTangents(m, tris, normals);
         if (tan.size() == m.cornerCapacity())
         {
             g.tangents.resize(corners.size() * 3);
@@ -428,7 +435,7 @@ Geometry buildGeometry(const geo::Mesh& m, const glm::dmat4& toFile, const Expor
         if (uv.size() != m.cornerCapacity())
             continue;
         Geometry::Uv layer;
-        layer.name = name;
+        layer.name = size_t(set) < uvSetNames.size() && !uvSetNames[size_t(set)].empty() ? uvSetNames[size_t(set)] : name;
         // Equal bits share an entry, as a hash on the bits would.
         std::vector<uint64_t> bits(corners.size());
         tbb::parallel_for(size_t(0), corners.size(), [&](size_t k) { std::memcpy(&bits[k], &uv[corners[k]], sizeof(uint64_t)); });
@@ -1147,6 +1154,31 @@ const char* profileName(AxisProfile p)
     return "ue5";
 }
 
+bool parseTriangulate(std::string_view name, Triangulate* out)
+{
+    std::string n = toLower(name);
+    if (n == "off")
+        *out = Triangulate::Off;
+    else if (n == "on")
+        *out = Triangulate::On;
+    else if (n == "auto")
+        *out = Triangulate::Auto;
+    else
+        return false;
+    return true;
+}
+
+const char* triangulateName(Triangulate t)
+{
+    switch (t)
+    {
+    case Triangulate::Off: return "off";
+    case Triangulate::On: return "on";
+    case Triangulate::Auto: return "auto";
+    }
+    return "off";
+}
+
 glm::dmat3 profileBasis(AxisProfile p, math::UpAxis up)
 {
     const math::AxisBasis& b = math::axisBasis(up);
@@ -1435,6 +1467,7 @@ struct Gather
 
     void addSkeletons();
     void buildMorphs();
+    void splitPieces();
     void buildCurves();
     void buildSkins();
     void applyBindPose();
@@ -1596,11 +1629,15 @@ void Gather::buildMorphs()
 
         auto base = std::make_shared<geo::Mesh>(*e.mesh);
         auto morphs = std::make_shared<ExportMorphs>();
-        for (const morphs::Target& t : targets)
+        for (size_t ti = 0; ti < targets.size(); ++ti)
         {
+            const morphs::Target& t = targets[ti];
             ExportMorphs::Target mt;
             mt.name = t.name;
             mt.weight = t.weight;
+            mt.source = ti;
+            if (const Node* tn = graph.node(t.node))
+                mt.piece = int(tn->as<int64_t>(morphs::kPiece));
             for (size_t k = 0; k < t.indices.size(); ++k)
             {
                 uint32_t p = t.indices[k];
@@ -1618,6 +1655,238 @@ void Gather::buildMorphs()
         e.mesh = std::move(base);
         e.morphs = std::move(morphs);
         morphed.push_back({i, bs});
+    }
+}
+
+/**
+ * Meshes with pieces (scene/Pieces.h) go out split by their piece layer: one node per piece named <mesh>_<piece>, or one
+ * mesh with a material slot per piece. Normals and tangents come from the whole mesh, skin weights and morph offsets
+ * follow each point to its piece, and a morph scoped to one piece goes out on that piece only.
+ */
+void Gather::splitPieces()
+{
+    LILA_ZONE();
+
+    using namespace scene;
+    const size_t count = out.nodes.size();
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (!out.nodes[i].mesh || out.nodes[i].joint || out.nodes[i].source == kNoNode)
+            continue;
+        const NodeId mod = pieces::find(graph, out.nodes[i].source);
+        if (mod == kNoNode)
+            continue;
+        if (const auto plane = pieces::planeSplit(graph, mod))
+        {
+            // Skin clusters and morph targets index the points, so a skinned mesh goes by face centres instead of being cut.
+            const bool cut = !out.nodes[i].skin && !out.nodes[i].morphs;
+            auto planed = std::make_shared<geo::Mesh>(*out.nodes[i].mesh);
+            if (const size_t crossing = geo::pieces::assignByPlane(*planed, plane->origin, plane->normal, plane->above, 0, cut, 1e-3,
+                                                                       plane->unbound ? std::function<bool(const glm::dvec3&)>{}
+                                                                                      : [&](const glm::dvec3& p) { return plane->contains(p); });
+                crossing && !cut)
+                out.warnings.push_back(std::format("{}: {} faces cross its split plane and went to the side their centre is on", out.nodes[i].name, crossing));
+            out.nodes[i].mesh = std::move(planed);
+        }
+        if (!out.nodes[i].mesh->faceAttrs().has(geo::pieces::kLayer))
+            continue;
+        const std::vector<pieces::PieceInfo> table = pieces::table(graph, mod);
+        auto info = [&](int id) { return id >= 0 && size_t(id) < table.size() ? table[size_t(id)] : pieces::PieceInfo{pieces::pieceName(table, id)}; };
+        geo::pieces::SplitOptions so;
+        so.capped = [&](int id) { return info(id).cap; };
+        so.tangents = opts.tangents;
+        std::vector<geo::pieces::Piece> parts = geo::pieces::split(*out.nodes[i].mesh, so);
+        if (parts.size() < 2 && !(parts.size() == 1 && parts[0].capFaces > 0))
+            continue;
+
+        const ExportNode whole = out.nodes[i];
+        // FBX control points are the valid points in order.
+        std::vector<int32_t> vertexOf(whole.mesh->pointCapacity(), -1);
+        int32_t next = 0;
+        for (geo::Index p = 0; p < whole.mesh->pointCapacity(); ++p)
+            if (whole.mesh->pointValid(p))
+                vertexOf[p] = next++;
+        std::vector<std::vector<std::pair<size_t, double>>> clustersAt;
+        if (whole.skin)
+        {
+            clustersAt.assign(size_t(next), {});
+            for (size_t c = 0; c < whole.skin->clusters.size(); ++c)
+                for (size_t k = 0; k < whole.skin->clusters[c].vertices.size(); ++k)
+                    if (const int32_t v = whole.skin->clusters[c].vertices[k]; v >= 0 && v < next)
+                        clustersAt[size_t(v)].push_back({c, whole.skin->clusters[c].weights[k]});
+        }
+        std::vector<std::unordered_map<int32_t, glm::dvec3>> deltaAt;
+        if (whole.morphs)
+            for (const ExportMorphs::Target& t : whole.morphs->targets)
+            {
+                auto& m = deltaAt.emplace_back();
+                for (size_t k = 0; k < t.vertices.size(); ++k)
+                    m[t.vertices[k]] = t.deltas[k];
+            }
+
+        struct Built
+        {
+            int piece = 0;
+            std::shared_ptr<geo::Mesh> mesh;
+            std::shared_ptr<ExportSkin> skin;
+            std::shared_ptr<ExportMorphs> morphs;
+        };
+        std::vector<Built> built;
+        for (geo::pieces::Piece& p : parts)
+        {
+            Built b;
+            b.piece = p.id;
+            if (whole.skin)
+            {
+                b.skin = std::make_shared<ExportSkin>(*whole.skin);
+                for (ExportSkin::Cluster& c : b.skin->clusters)
+                {
+                    c.vertices.clear();
+                    c.weights.clear();
+                }
+                for (geo::Index q = 0; q < p.mesh.pointCapacity(); ++q)
+                    if (const int32_t v = p.source[q] < vertexOf.size() ? vertexOf[p.source[q]] : -1; v >= 0)
+                        for (const auto& [c, w] : clustersAt[size_t(v)])
+                        {
+                            b.skin->clusters[c].vertices.push_back(int32_t(q));
+                            b.skin->clusters[c].weights.push_back(w);
+                        }
+            }
+            if (whole.morphs)
+            {
+                b.morphs = std::make_shared<ExportMorphs>();
+                for (size_t k = 0; k < whole.morphs->targets.size(); ++k)
+                {
+                    const ExportMorphs::Target& t = whole.morphs->targets[k];
+                    if (t.piece >= 0 && t.piece != p.id)
+                        continue;
+                    ExportMorphs::Target mt;
+                    mt.name = t.name;
+                    mt.weight = t.weight;
+                    mt.source = t.source;
+                    mt.piece = t.piece;
+                    for (geo::Index q = 0; q < p.mesh.pointCapacity(); ++q)
+                        if (const int32_t v = p.source[q] < vertexOf.size() ? vertexOf[p.source[q]] : -1; v >= 0)
+                            if (auto it = deltaAt[k].find(v); it != deltaAt[k].end())
+                            {
+                                mt.vertices.push_back(int32_t(q));
+                                mt.deltas.push_back(it->second);
+                            }
+                    if (!mt.vertices.empty())
+                        b.morphs->targets.push_back(std::move(mt));
+                }
+                if (b.morphs->targets.empty())
+                    b.morphs.reset();
+            }
+            b.mesh = std::make_shared<geo::Mesh>(std::move(p.mesh));
+            built.push_back(std::move(b));
+        }
+
+        if (pieces::layout(graph, mod) == pieces::Layout::Sections)
+        {
+            // One mesh: the pieces joined back, each material slot split by piece.
+            auto joined = std::make_shared<geo::Mesh>();
+            std::shared_ptr<ExportSkin> skin = whole.skin ? std::make_shared<ExportSkin>(*built[0].skin) : nullptr;
+            std::map<std::string, ExportMorphs::Target> targets;
+            std::vector<std::string> order;
+            std::vector<std::string> names;
+            std::map<std::pair<int32_t, int>, int32_t> slotOf;
+            for (size_t k = 0; k < built.size(); ++k)
+            {
+                const Built& b = built[k];
+                const std::vector<std::string> before = b.mesh->materialNames();
+                geo::Mesh part = *b.mesh;
+                std::span<int32_t> mat = part.faceAttrs().getOrAdd<int32_t>(geo::attr::kMaterial);
+                for (geo::Index f = 0; f < part.faceCapacity(); ++f)
+                {
+                    if (!part.faceValid(f))
+                        continue;
+                    auto key = std::pair{mat[f], b.piece};
+                    auto [it, added] = slotOf.emplace(key, int32_t(names.size()));
+                    if (added)
+                    {
+                        const std::string slot = slotName(before, mat[f]);
+                        const std::string name = slot + "_" + info(b.piece).name;
+                        names.push_back(name);
+                        if (auto m = out.materials.find(slot); m != out.materials.end())
+                            out.materials[name] = m->second;
+                    }
+                    mat[f] = it->second;
+                }
+                part.materialNames().clear();
+                const int32_t offset = int32_t(k == 0 ? 0 : joined->append(part));
+                if (k == 0)
+                    *joined = std::move(part);
+                if (skin && k > 0)
+                    for (size_t c = 0; c < skin->clusters.size(); ++c)
+                        for (size_t v = 0; v < b.skin->clusters[c].vertices.size(); ++v)
+                        {
+                            skin->clusters[c].vertices.push_back(b.skin->clusters[c].vertices[v] + offset);
+                            skin->clusters[c].weights.push_back(b.skin->clusters[c].weights[v]);
+                        }
+                if (b.morphs)
+                    for (const ExportMorphs::Target& t : b.morphs->targets)
+                    {
+                        auto [it, added] = targets.try_emplace(t.name, ExportMorphs::Target{t.name, {}, {}, t.weight, t.source, -1});
+                        if (added)
+                            order.push_back(t.name);
+                        for (size_t v = 0; v < t.vertices.size(); ++v)
+                        {
+                            it->second.vertices.push_back(t.vertices[v] + offset);
+                            it->second.deltas.push_back(t.deltas[v]);
+                        }
+                    }
+            }
+            joined->materialNames() = names;
+            ExportNode& e = out.nodes[i];
+            e.mesh = joined;
+            e.skin = skin;
+            if (whole.morphs)
+            {
+                auto m = std::make_shared<ExportMorphs>();
+                for (const std::string& n : order)
+                    m->targets.push_back(std::move(targets[n]));
+                e.morphs = std::move(m);
+            }
+            continue;
+        }
+
+        const NodeId morph = morphs::find(graph, whole.source);
+        const bool wasMorphed = std::any_of(morphed.begin(), morphed.end(), [&](const auto& m) { return m.first == i; });
+        int collisionNode = -1;
+        for (size_t k = 0; k < built.size(); ++k)
+        {
+            Built& b = built[k];
+            const size_t at = k == 0 ? i : out.nodes.size();
+            if (k > 0)
+            {
+                out.nodes.push_back(whole);
+                rootInv.push_back(rootInv[i]);
+                skinOf.push_back(skinOf[i]);
+                if (wasMorphed && b.morphs)
+                    morphed.push_back({at, morph});
+            }
+            ExportNode& e = out.nodes[at];
+            e.name = whole.name + "_" + info(b.piece).name;
+            e.mesh = b.mesh;
+            e.skin = b.skin;
+            e.morphs = b.morphs;
+            if (collisionNode < 0 && info(b.piece).collision)
+                collisionNode = int(at);
+        }
+        if (wasMorphed && !built[0].morphs)
+            std::erase_if(morphed, [&](const auto& m) { return m.first == i; });
+        // Collision made for the whole mesh goes with the piece that takes it.
+        const std::string prefix = "UCX_" + whole.name + "_";
+        bool hadCollision = false;
+        for (ExportNode& c : out.nodes)
+            if (c.name.starts_with(prefix) && !c.joint)
+            {
+                hadCollision = true;
+                c.name = "UCX_" + out.nodes[size_t(collisionNode >= 0 ? collisionNode : int(i))].name + "_" + c.name.substr(prefix.size());
+            }
+        if (hadCollision && collisionNode < 0)
+            out.warnings.push_back(std::format("{}: no piece takes collision, so it went to {}", whole.name, out.nodes[i].name));
     }
 }
 
@@ -1947,8 +2216,12 @@ std::optional<ExportTake> Gather::sampleRange(const std::string& name, double st
         {
             std::vector<double> weights = scene::morphs::weights(graph, bs);
             auto& perTarget = take.morphWeights[i];
+            const auto& sources = out.nodes[i].morphs->targets;
             for (size_t k = 0; k < perTarget.size(); ++k)
-                perTarget[k].push_back(k < weights.size() ? weights[k] : 0.0);
+            {
+                const size_t from = k < sources.size() ? sources[k].source : k;
+                perTarget[k].push_back(from < weights.size() ? weights[from] : 0.0);
+            }
         }
     }
     graph.setTime(saved);
@@ -1971,20 +2244,31 @@ std::optional<ExportTake> Gather::sampleRange(const std::string& name, double st
     }
 
     bool animated = false;
+    size_t posed = 0;
     for (size_t i = 0; i < count; ++i)
     {
         auto& samples = take.locals[i];
         bool still = std::all_of(samples.begin(), samples.end(), [&](const glm::dmat4& m) { return nearMat(m, out.nodes[i].local, 1e-9); });
         if (still)
             samples.clear();
+        // Held away from the bind pose for the whole range: a pose, not motion.
+        const bool held = !samples.empty() && std::all_of(samples.begin(), samples.end(), [&](const glm::dmat4& m) { return nearMat(m, samples.front(), 1e-9); });
+        posed += held ? 1 : 0;
+        if (held && opts.heldPoseTake)
+            animated = true;
         auto& cams = take.cameras[i];
         if (std::all_of(cams.begin(), cams.end(), [&](const ExportCamera& c) { return c == *out.nodes[i].camera; }))
             cams.clear();
-        animated = animated || !samples.empty() || take.curves[i] || !take.morphWeights[i].empty() || !cams.empty() || !take.meshPoints[i].empty();
+        animated = animated || (!samples.empty() && !held) || take.curves[i] || !take.morphWeights[i].empty() || !cams.empty() ||
+                   !take.meshPoints[i].empty();
     }
     animated = animated || !curveSources.empty();
     if (animated || keep || opts.kind == ExportKind::Animation)
         return take;
+    if (posed)
+        out.warnings.push_back(std::format("{} node(s) are posed away from the bind pose but nothing moves over the range, so no take "
+                                           "is written and they go out in the bind pose",
+                                           posed));
     return std::nullopt;
 }
 } // namespace
@@ -2050,6 +2334,31 @@ void gatherMaterials(scene::Graph& graph, ExportScene& out)
             m.normalMap = map(*n, material::kNormalMap);
             m.emissiveMap = map(*n, material::kEmissiveMap);
         }
+    }
+}
+
+/** What the file needs from the meshes' nodes and materials: UV set names, material export names, normal maps. */
+void addFileNames(scene::Graph& graph, ExportScene& out)
+{
+    using namespace scene;
+    for (ExportNode& e : out.nodes)
+    {
+        if (!e.mesh)
+            continue;
+        if (const Node* src = graph.node(e.source); src && src->type().isA("mesh") && src->type().attrs.size() > size_t(MeshNode::kUvSetNames))
+        {
+            const nlohmann::json names = nlohmann::json::parse(src->as<std::string>(MeshNode::kUvSetNames), nullptr, false);
+            if (names.is_array())
+                for (const nlohmann::json& n : names)
+                    e.uvSetNames.push_back(n.is_string() ? n.get<std::string>() : std::string());
+        }
+        for (const std::string& slot : e.mesh->materialNames())
+            if (const Node* n = materials::find(graph, slot))
+            {
+                e.normalMapped = e.normalMapped || !n->as<std::string>(material::kNormalMap).empty();
+                if (const std::string& name = n->as<std::string>(material::kExportName); !name.empty() && name != slot)
+                    out.materialNames[slot] = name;
+            }
     }
 }
 } // namespace
@@ -2153,10 +2462,12 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
 
     if (opts.kind == ExportKind::Static || opts.kind == ExportKind::Sequence)
     {
+        g.splitPieces();
         for (ExportNode& e : out.nodes)
             e.bindWorld = e.parent >= 0 ? out.nodes[size_t(e.parent)].bindWorld * e.local : e.local;
         if (opts.kind == ExportKind::Sequence && opts.animation)
             g.sampleTake();
+        addFileNames(graph, out);
         return out;
     }
     if (opts.worldSpace)
@@ -2173,11 +2484,14 @@ ExportScene gatherExport(scene::Graph& graph, const std::vector<scene::NodeId>& 
     g.applyBindPose();
     if (opts.kind == ExportKind::Skeletal)
         g.buildMorphs();
+    if (opts.kind != ExportKind::Animation)
+        g.splitPieces();
     if (opts.kind == ExportKind::Animation)
         g.keepSkeletonOnly();
     g.buildCurves();
     if (opts.animation)
         g.sampleTake();
+    addFileNames(graph, out);
     return out;
 }
 
@@ -2421,7 +2735,8 @@ std::string encodeFbx(const ExportScene& sceneIn, const ExportOptions& opts)
                     geometry = k;
         if (geometry == sharedGeometry.size())
         {
-            Geometry g = buildGeometry(*n.mesh, basis * n.bake, opts);
+            const bool triangulate = opts.triangulate == Triangulate::On || (opts.triangulate == Triangulate::Auto && n.normalMapped);
+            Geometry g = buildGeometry(*n.mesh, basis * n.bake, opts, triangulate, n.uvSetNames);
             int64_t id = nextId++;
             writeGeometry(objects, id, n.name, g);
             ++counts.geometries;
@@ -2437,7 +2752,9 @@ std::string encodeFbx(const ExportScene& sceneIn, const ExportOptions& opts)
             {
                 it->second = nextId++;
                 auto m = scene.materials.find(slot);
-                writeMaterial(objects, it->second, slot, m == scene.materials.end() ? nullptr : &m->second);
+                auto fileName = scene.materialNames.find(slot);
+                writeMaterial(objects, it->second, fileName == scene.materialNames.end() ? slot : fileName->second,
+                              m == scene.materials.end() ? nullptr : &m->second);
                 if (m != scene.materials.end())
                 {
                     const std::pair<const std::optional<ExportTexture>*, const char*> maps[] = {

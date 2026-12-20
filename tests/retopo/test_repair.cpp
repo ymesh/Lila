@@ -7,6 +7,7 @@
 #include "geo/TestUtil.h"
 #include "retopo/Retopo.h"
 #include "scene/Components.h"
+#include "scene/Diagnostics.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 
@@ -232,6 +233,39 @@ TEST_CASE("repair checks: summaries name each issue")
     CHECK(issues.summary() == "1 non-manifold vertices");
     CHECK(issues.elements(retopo::IssueElement::Point) == std::vector<Index>{0});
     CHECK(issues.elements(retopo::IssueElement::Face).empty());
+}
+
+TEST_CASE("commands: checkMeshes lists every bad mesh in the scene and changes nothing")
+{
+    namespace dx = scene::diagnostics;
+    scene::Graph& g = scene::Graph::current();
+    g.clear();
+    UndoStack::get().clear();
+    dx::clear();
+    makeMeshNode("fin", fin());
+    makeMeshNode("bow", bowtie());
+    makeMeshNode("pent", soup({{0, 0, 0}, {1, 0, 0}, {1.5, 1, 0}, {0.5, 2, 0}, {-0.5, 1, 0}}, {5}, {0, 1, 2, 3, 4}));
+    makeMeshNode("clean", soup({{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}, {4}, {0, 1, 2, 3}));
+
+    auto of = [&](const char* name) { return dx::issuesOf(g.find(name)->id()); };
+    const json r = ops::execute("checkMeshes", {{"flippedNormals", false}});
+    CHECK(r.size() == 3);
+    REQUIRE(of("fin").size() == 1);
+    CHECK(of("fin")[0]->message == "1 non-manifold edge or point");
+    CHECK(of("fin")[0]->severity == dx::Severity::Warning);
+    CHECK(of("bow").size() == 1);
+    REQUIRE(of("pent").size() == 1);
+    CHECK(of("pent")[0]->message == "1 n-gon");
+    CHECK(of("pent")[0]->severity == dx::Severity::Info);
+    CHECK(of("clean").empty());
+    CHECK(outMesh("fin").numFaces() == 3);
+
+    // Each run replaces the last one's list.
+    ops::execute("checkMeshes", {{"flippedNormals", false}, {"ngons", false}});
+    CHECK(of("pent").empty());
+    CHECK(dx::issues().size() == 2);
+    ops::execute("checkMeshes", {{"args", {"clean"}}});
+    CHECK(dx::issues().empty());
 }
 
 TEST_CASE("commands: meshRepair select mode selects issues in their component mode")

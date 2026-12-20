@@ -40,7 +40,8 @@ LILA_SCENE_API std::string applyCase(std::string_view name, CaseStyle style, con
 LILA_SCENE_API CaseStyle parseCaseStyle(std::string_view s);
 
 /**
- * Per-workspace naming rules (prefs file "naming", usually in .lila/naming.json):
+ * Naming rules, resolved setting by setting (see naming::settings): your preferences, then the workspace's
+ * .lila/naming.json, then the scene's own:
  *   enabled: bool
  *   mode: "fix" (rewrite to match) | "warn" | "block"
  *   rules: { "<nodeType>": "snake_case" | "PascalCase" | ..., "*": default }
@@ -75,4 +76,26 @@ struct LILA_SCENE_API NamingPolicy
     /** What the name should be under this policy (may equal name). */
     std::string conform(const NodeType& type, std::string_view name) const;
 };
+
+namespace naming
+{
+/** Who a naming setting is for. Each overrides the ones before it, one setting at a time. */
+enum class Scope
+{
+    User,      // the prefs file "naming"
+    Workspace, // .lila/naming.json
+    Scene,     // saved in the scene, as sceneData "naming"
+};
+
+/** Every setting as it stands with the scopes up to `top` applied. Settings a studio locks ignore them all. */
+LILA_SCENE_API nlohmann::json settings(Scope top = Scope::Scene);
+/** Only what a scope sets itself. */
+LILA_SCENE_API nlohmann::json overrides(Scope scope);
+/** Merges changes into a scope; a null goes back to the scope before it. The scene's are undoable. */
+LILA_SCENE_API void set(Scope scope, const nlohmann::json& changes);
+/** Drops everything a scope sets. */
+LILA_SCENE_API void clear(Scope scope);
+/** The narrowest scope that sets the key (a JSON pointer), or User. */
+LILA_SCENE_API Scope scopeOf(const std::string& key);
+} // namespace naming
 } // namespace lila::scene

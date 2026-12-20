@@ -127,6 +127,7 @@ bool ScrubGesture::press(QMouseEvent* e)
     mButton = int(e->button());
     mPress = mLast = e->globalPosition().toPoint();
     mPressMs = scrubNowMs();
+    mWrapShift = 0;
     mDragging = mRefused = false;
     mTotal = mPixels = mRowBase = mRowPixels = 0.0;
     mRow = -1;
@@ -206,6 +207,8 @@ bool ScrubGesture::move(QMouseEvent* e)
         return false;
     }
     const QPoint at = e->globalPosition().toPoint();
+    if (fromBeforeWrap(at))
+        return true;
     const int dx = at.x() - mLast.x();
     mLast = at;
     if (mRefused)
@@ -245,7 +248,7 @@ bool ScrubGesture::move(QMouseEvent* e)
         mTotal = mRowBase + std::trunc(mRowPixels / kScrubPixelsPerStep) * mSteps[size_t(mRow)];
         if (mDragging)
             mT.drag(mTotal, 0.0);
-        wrapAtScreenEdge(at);
+        wrapAtScreenEdge(at, dx);
         return true;
     }
     const double scale = modifierScale(e->modifiers());
@@ -257,9 +260,9 @@ bool ScrubGesture::move(QMouseEvent* e)
     if (mT.integer)
         perPixel = std::min(perPixel, perStep);
     mTotal += dx * perPixel * scale;
-    mSnap = mT.snap && span <= 0.0 ? (mT.step ? mT.step() : 1.0) * scale : 0.0;
+    mSnap = mT.snap && (span <= 0.0 || mT.snapAcrossSpan) ? (mT.step ? mT.step() : 1.0) * scale : 0.0;
     mT.drag(mTotal, mSnap);
-    wrapAtScreenEdge(at);
+    wrapAtScreenEdge(at, dx);
     return true;
 }
 
@@ -309,21 +312,43 @@ void ScrubGesture::finish(bool commit)
     mButton = 0;
 }
 
-void ScrubGesture::wrapAtScreenEdge(const QPoint& at)
+bool ScrubGesture::fromBeforeWrap(const QPoint& at)
+{
+    if (!mWrapShift)
+        return false;
+    const int half = std::abs(mWrapShift) / 2;
+    if (std::abs(at.x() - mLast.x()) <= half)
+    {
+        mWrapShift = 0;
+        return false;
+    }
+    // A pen puts the pointer straight back, so the drag carries on from where it really is.
+    if (std::abs(QCursor::pos().x() - mLast.x()) > half)
+    {
+        mPress.rx() -= mWrapShift;
+        mLast = at;
+        mWrapShift = 0;
+    }
+    return true;
+}
+
+void ScrubGesture::wrapAtScreenEdge(const QPoint& at, int dx)
 {
     QScreen* screen = QGuiApplication::screenAt(at);
     if (!screen)
         return;
     const QRect g = screen->geometry();
     int x = at.x();
-    if (x <= g.left() + 1)
+    // Only the edge being moved towards: a drag crossing onto a neighbouring screen enters at its near edge.
+    if (x <= g.left() + 1 && dx <= 0)
         x = g.right() - 2;
-    else if (x >= g.right() - 1)
+    else if (x >= g.right() - 1 && dx >= 0)
         x = g.left() + 2;
     else
         return;
     // The press point moves with the pointer so travel and the ladder row stay true.
-    mPress.rx() += x - at.x();
+    mWrapShift = x - at.x();
+    mPress.rx() += mWrapShift;
     mLast.setX(x);
     QCursor::setPos(screen, x, at.y());
 }

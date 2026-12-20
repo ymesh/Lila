@@ -665,6 +665,9 @@ void ImportGeometryCache(const FImportRequest& R, FImportOutcome& Out)
 	Settings->GeometryCacheSettings.bFlattenTracks = true;
 	// ML Deformer training maps cache vertices to the skeletal mesh's by these.
 	Settings->GeometryCacheSettings.bStoreImportedVertexNumbers = true;
+	// Otherwise the cache reorders its vertices every few dozen frames, and that mapping only holds for the first of them.
+	// The importer drops this for a mesh whose topology changes.
+	Settings->GeometryCacheSettings.bApplyConstantTopologyOptimizations = true;
 
 	TStrongObjectPtr<UAssetImportTask> Task(NewObject<UAssetImportTask>(GetTransientPackage()));
 	Task->Filename = R.File;

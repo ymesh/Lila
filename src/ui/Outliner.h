@@ -55,9 +55,15 @@ public:
     void scheduleRestyle();
     /** Shows only the rows the filter matches, with their ancestors dimmed and opened so the hierarchy reads. */
     void setFilter(outliner::Filter filter);
+    /**
+     * Selects every object the filter matches, without the ancestors kept around them. While a view isolates, only the
+     * objects it shows. Shift adds them to the selection and Ctrl toggles them.
+     */
+    void selectMatches(Qt::KeyboardModifiers mods = Qt::NoModifier);
 
 protected:
     void resizeEvent(QResizeEvent* e) override;
+    void dragEnterEvent(QDragEnterEvent* e) override;
     void dropEvent(QDropEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
@@ -108,6 +114,16 @@ private:
     /** Flips the clicked state, on the whole selection when the row is in it. */
     void startStateDrag(const StateHit& hit);
     void dragState(const QPoint& pos);
+    /** A row and where its top sits in the viewport. */
+    struct RowPlace
+    {
+        scene::NodeId id;
+        int top;
+    };
+    /** The rows in view from the top down, with first (when it is in view) ahead of them. */
+    std::vector<RowPlace> rowsInView(scene::NodeId first) const;
+    /** Scrolls so the first of these rows that is still shown sits where it did. */
+    void restoreView(const std::vector<RowPlace>& rows, int scroll);
     /** Shades the rows of the selection's unselected ancestors. */
     void shadeAncestors();
     /** Hides the rows the filter leaves out and opens the ones leading to a match. */
@@ -129,9 +145,13 @@ private:
     bool mRestyleQueued = false;
     std::unordered_set<scene::NodeId> mDirtyRows;
     bool mSyncing = false;
-    /** Rows being moved by an MMB drag. */
-    std::vector<scene::NodeId> mMoving;
+    /** Rows being moved by an MMB drag, shared so they can drop in another outliner. */
+    static std::vector<scene::NodeId> sMoving;
     QPoint mMovePress;
+    /** The next rebuild follows a drop, so it leaves the moved rows where they are instead of revealing them. */
+    bool mDropped = false;
+    /** The row dropped on, which the next rebuild keeps under the cursor. */
+    scene::NodeId mDropRow = scene::kNoNode;
     /** Set while an LMB drag selects rows, so the scene hears one selection at the end instead of one per row. */
     bool mDragSelecting = false;
     bool mSelectionPending = false;

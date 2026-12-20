@@ -1,16 +1,24 @@
 #include "ui/CurveUi.h"
 
 #include "core/Log.h"
+#include "core/Paths.h"
+#include "core/Workspace.h"
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
+#include "ops/Undo.h"
 #include "scene/Graph.h"
+#include "scene/SceneIndex.h"
 #include "ui/Actions.h"
 #include "ui/AttributeEditor.h"
 #include "ui/DocsUi.h"
+#include "ui/FileDialog.h"
 #include "ui/FontPicker.h"
 #include "ui/Icons.h"
 #include "ui/MultilineEdit.h"
 #include "ui/SpinScrub.h"
+#include "ui/ViewportTool.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -23,6 +31,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <set>
@@ -34,11 +43,75 @@ namespace
 using scene::Graph;
 using scene::NodeId;
 
-void addCommand(std::string id, std::string label, std::string category, const char* command, json call, std::string doc)
+void addCommand(std::string id, std::string label, std::string category, const char* command, json call, std::string doc,
+                std::vector<std::string> keywords = {})
 {
     std::string py = ops::toPython(command, call);
     actions::add({.id = std::move(id), .label = std::move(label), .category = std::move(category), .doc = std::move(doc), .python = py,
-                  .command = command, .call = std::move(call)});
+                  .command = command, .call = std::move(call), .keywords = std::move(keywords)});
+}
+
+/** Asks for SVG files and runs command on each with its option box settings, in one undo step with everything it made selected. */
+void pickSvgs(const char* command, const char* title)
+{
+    const QString start = Workspace::get().isOpen() ? QString::fromStdWString(Workspace::get().root().wstring()) : QString();
+    const fileDialog::ContextScope scope("svg", "SVG");
+    const QStringList files = fileDialog::getOpenFileNames(QApplication::activeWindow(), title, start, "SVG (*.svg)");
+    if (files.empty())
+        return;
+    UndoChunk chunk(title);
+    json made = json::array();
+    for (const QString& f : files)
+        try
+        {
+            ops::execute(command, ops::options::callWith(command, {{"args", {f.toStdString()}}}), CallSource::UI);
+            Graph& g = Graph::current();
+            for (NodeId id : g.selection())
+                made.push_back(g.node(id)->path());
+        }
+        catch (const CommandError& e)
+        {
+            log::error("{}", e.what());
+        }
+    if (files.size() > 1 && !made.empty())
+        ops::execute("select", {{"args", made}}, CallSource::UI);
+}
+
+/** Rebuilds what curveSvg nodes feed when their files change on disk. */
+void followSvgFiles()
+{
+    auto* timer = new QTimer(qApp);
+    timer->setInterval(1000);
+    QObject::connect(timer, &QTimer::timeout, [seen = std::map<NodeId, std::pair<std::string, std::filesystem::file_time_type>>()]() mutable {
+        Graph& g = Graph::current();
+        const std::vector<scene::Node*>& nodes = scene::sceneIndex::ofType(g, "curveSvg");
+        if (nodes.empty())
+        {
+            seen.clear();
+            return;
+        }
+        std::map<NodeId, std::pair<std::string, std::filesystem::file_time_type>> now;
+        bool changed = false;
+        for (const scene::Node* n : nodes)
+        {
+            const std::string& file = n->as<std::string>(n->type().attrIndex("file"));
+            std::error_code ec;
+            const auto stamp = std::filesystem::last_write_time(paths::resolvePath(file), ec);
+            const auto it = seen.find(n->id());
+            const bool used = !g.destinations({n->id(), n->type().attrIndex("outCurve"), -1}).empty();
+            if (used && it != seen.end() && it->second.first == file && it->second.second != stamp)
+            {
+                log::info("{} changed on disk, so {} was read again", file, n->name());
+                g.touch(n->id());
+                changed = true;
+            }
+            now[n->id()] = {file, stamp};
+        }
+        seen = std::move(now);
+        if (changed)
+            viewportTools::requestRedraw();
+    });
+    timer->start();
 }
 
 /** The curveText nodes a node is built from, nearest first. */
@@ -305,13 +378,36 @@ QWidget* textSection(NodeId id)
 void registerPlanarCurveUi()
 {
     addCommand("curve.text", "Text", "Curves", "textCurves", json::object(),
-        "Makes live text as closed Bezier curves from a font. Select the curve (or what you built from it) and edit the text, font and formatting in the Attribute Editor's Text section.");
+        "Makes live text as closed Bezier curves from a font. Select the curve (or what you built from it) and edit the text, font and formatting in the Attribute Editor's Text section.",
+        {"type", "font", "letters", "unicode", "symbol"});
     addCommand("curve.textMesh", "Text Mesh", "Curves", "textMesh", json::object(),
-        "Makes text as a bevelled solid mesh in one step. It is live, so you can select the mesh and edit the text, font, depth and bevels in the Attribute Editor.");
+        "Makes text as a bevelled solid mesh in one step. It is live, so you can select the mesh and edit the text, font, depth and bevels in the Attribute Editor.",
+        {"type", "font", "3d text", "letters", "extrude", "unicode", "symbol"});
+    actions::add({.id = "curve.importSvg",
+                  .label = "Import SVG...",
+                  .category = "Curves",
+                  .run = [] { pickSvgs("importSvg", "Import SVG"); },
+                  .doc = "Brings an SVG file in as Bezier curves, one per shape. Select them and use Bevel Plus to make them solid.",
+                  .python = "lila.ops.importSvg(\"logo.svg\")",
+                  .command = "importSvg",
+                  .call = json::object(),
+                  .keywords = {"vector", "logo", "icon", "illustrator", "inkscape"}});
+    actions::add({.id = "curve.svgMesh",
+                  .label = "SVG Mesh...",
+                  .category = "Curves",
+                  .run = [] { pickSvgs("svgMesh", "SVG Mesh"); },
+                  .doc = "Makes an SVG file as a solid mesh. It is live: saving the file again rebuilds the mesh, and the scale, depth and bevels stay "
+                         "editable in the Attribute Editor.",
+                  .python = "lila.ops.svgMesh(\"logo.svg\", extrudeDepth=2)",
+                  .command = "svgMesh",
+                  .call = json::object(),
+                  .keywords = {"vector", "logo", "icon", "extrude", "illustrator", "inkscape"}});
+    followSvgFiles();
     attributeEditor::addSection("curve", "Text", textSection);
     attributeEditor::addSection("mesh", "Text", textSection);
     addCommand("curve.bevelPlus", "Bevel Plus", "Curves", "bevelPlus", json::object(),
-        "Turns the selected closed planar curves into a bevelled solid with live history. Curves inside others become holes.");
+        "Turns the selected closed planar curves into a bevelled solid with live history. Curves inside others become holes.",
+        {"svg", "extrude", "logo", "solid"});
     addCommand("curve.booleanUnion", "Curve Union", "Curves", "curveBoolean", {{"operation", "union"}},
         "Joins the selected closed planar curves into one outline, live.");
     addCommand("curve.booleanSubtract", "Curve Subtract", "Curves", "curveBoolean", {{"operation", "subtract"}},

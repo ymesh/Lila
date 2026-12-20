@@ -76,11 +76,11 @@ public:
         try
         {
             const auto* stored = dynamic_cast<const ExtrudeComponents*>(as<DataPtr>(kComponents).get());
-            extrudeModifier::Resolved r = extrudeModifier::resolveComponents(*in, stored);
+            extrudeModifier::Resolved r = extrudeModifier::resolveComponents(*in, stored, id());
             setOutput(kLost, int64_t(r.lost));
             if (r.ids.empty())
                 return;
-            geo::Mesh m = *in;
+            geo::Mesh m = *modifiers::markedInput(*this, in);
             const bool across = as<int64_t>(kDirection) == 1;
             const std::vector<Index> ringEdges = r.kind == ComponentMode::Face ? geo::regionRingEdges(m, r.ids, across)
                                                  : across                      ? r.ids
@@ -178,21 +178,27 @@ Selection selection(Graph& g, NodeId modifier)
     out.whole = !stored;
     if (!in)
         return out;
-    extrudeModifier::Resolved r = extrudeModifier::resolveComponents(*in, stored);
+    extrudeModifier::Resolved r = extrudeModifier::resolveComponents(*in, stored, modifier);
     out.kind = r.kind;
     out.ids.assign(r.ids.begin(), r.ids.end());
     out.lost = r.lost;
     return out;
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
-    std::vector<NodeId> s = modifiers::stack(g, mesh);
-    if (s.empty() || !isSplitRings(*g.node(s.front())))
+    if (!isSplitRings(modifier))
         return;
-    Node& mod = *g.node(s.front());
-    if (DataPtr next = extrudeModifier::remapComponents(dynamic_cast<const ExtrudeComponents*>(mod.as<DataPtr>(splitRingsImpl::kComponents).get()), remap, base))
-        g.setValue({mod.id(), splitRingsImpl::kComponents, -1}, next);
+    if (DataPtr next = extrudeModifier::followComponents(extrudeModifier::storedComponents(modifier), follow, before, base))
+        g.setValue({modifier.id(), splitRingsImpl::kComponents, -1}, next);
+}
+
+void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
+{
+    if (!isSplitRings(modifier))
+        return;
+    if (DataPtr next = extrudeModifier::transformComponents(dynamic_cast<const ExtrudeComponents*>(modifier.as<DataPtr>(splitRingsImpl::kComponents).get()), m))
+        g.setValue({modifier.id(), splitRingsImpl::kComponents, -1}, next);
 }
 
 void registerTypes()
@@ -283,6 +289,7 @@ void registerCommands()
                 throw CommandError("splitRingsApplySelection: select the edges or faces to split, or cancel");
             const size_t count = c->edges ? c->edgeRefs.size() : c->faces.size();
             g.setValue({mod.id(), splitRingsImpl::kComponents, -1}, picked);
+            modifiers::remark(g, mod, mesh);
             splitRingsImpl::endEdit(g, mod, mesh);
             return count;
         },

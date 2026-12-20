@@ -25,6 +25,11 @@ struct SvgImportOptions
     SvgPlane plane = SvgPlane::XY;
     /** Centre the drawing on the origin; otherwise its top left corner sits there. */
     bool center = true;
+    /**
+     * What the drawing shows rather than its paths: unpainted shapes are left out, strokes become outlines of their
+     * width, and overlapping shapes join into one region.
+     */
+    bool painted = false;
 };
 
 struct SvgShape

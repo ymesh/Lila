@@ -543,6 +543,7 @@ public:
         mColor->setFixedWidth(36);
         mSize = settingSpin(this, 1.0, 1000.0, 5.0, 0, "Size: the stroke's dabs scaled, in percent");
         mSize->setObjectName("strokeSize");
+        setSpinDefault(mSize, 100.0);
         mSize->setSuffix(" %");
         mStrength = settingSpin(this, 0.0, 1.0, 0.05, 2, "Strength: the stroke's brush strength");
         mStrength->setObjectName("strokeStrength");

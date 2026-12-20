@@ -497,7 +497,7 @@ def test_menu_bar_layout():
 def test_unsupported_is_named():
     cmds.window()
     cmds.columnLayout()
-    e = raises(maya.LilaUnsupportedError, lambda: cmds.button(dragCallback=print), "cmds.button", "dragCallback", "Report Issue")
+    e = raises(maya.LilaUnsupportedError, lambda: cmds.button(dragCallback=print), "cmds.button", "dragCallback", "Request Feature")
     assert isinstance(e, RuntimeError)
     raises(maya.LilaUnsupportedError, lambda: cmds.button(notAFlag=1), "notAFlag")
     raises(AttributeError, lambda: cmds.hyperGraphPanelThing)

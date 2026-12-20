@@ -10,6 +10,7 @@ struct ImagePlanePush
     float4 texel;      // xy: half a texel, to keep bilinear taps off the far edge of the repeating sampler; w: 1 behind the scene
     float4 outline;    // rgb: line color, display-encoded; w: 1 draws only the image's edges
     float4 key;        // rgb: background color to clear, display-encoded; w: how far from it still clears, 0 for none
+    float4 tint;       // rgb: color for every visible texel, display-encoded; w: 1 to use it
 };
 
 [[vk::push_constant]] ImagePlanePush pc;
@@ -86,6 +87,8 @@ float4 imagePlanePS(VSOut i) : SV_Target
     // Clear texels write no depth, so geometry behind a cut-out reference stays visible.
     if (a < 0.002)
         discard;
+    if (pc.tint.w > 0.5)
+        d = pc.tint.rgb;
     if (pc.params.w > 0.5)
         d = dot(d, float3(0.2126, 0.7152, 0.0722));
     d = saturate((d - 0.5) * pc.params.z + 0.5 + pc.params.y);

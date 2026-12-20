@@ -12,6 +12,7 @@
 #include "ui/Overlay.h"
 #include "ui/RenderPasses.h"
 #include "ui/SelectionHandlers.h"
+#include "ui/SurfaceSnap.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
 
@@ -184,6 +185,36 @@ const char* buttonName(Qt::MouseButton b)
 }
 
 /** A viewport tool whose events go to one Python callable as {"type": ..., ...}; truthy results consume them. */
+glm::dvec3 worldPoint(const json& p)
+{
+    if (!p.is_array() || p.size() != 3)
+        throw std::invalid_argument("a point must be [x, y, z]");
+    return {p[0].get<double>(), p[1].get<double>(), p[2].get<double>()};
+}
+
+json hitJson(const std::optional<surfaceSnap::Hit>& hit)
+{
+    if (!hit)
+        return nullptr;
+    const scene::Node* n = scene::Graph::current().node(hit->node);
+    return {{"position", {hit->position.x, hit->position.y, hit->position.z}}, {"normal", {hit->normal.x, hit->normal.y, hit->normal.z}},
+            {"name", n ? n->path() : std::string()}};
+}
+
+/** The named nodes and everything under them, so a group stands for what it holds. */
+std::vector<scene::NodeId> meshesUnder(const json& names)
+{
+    scene::Graph& g = scene::Graph::current();
+    std::vector<scene::NodeId> out;
+    for (const json& name : names)
+        if (const scene::Node* n = name.is_string() ? g.find(name.get<std::string>()) : nullptr)
+            out.push_back(n->id());
+    for (size_t i = 0; i < out.size(); ++i)
+        for (scene::NodeId c : g.children(out[i]))
+            out.push_back(c);
+    return out;
+}
+
 class PyTool final : public ViewportTool
 {
 public:
@@ -453,6 +484,26 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
             throw std::invalid_argument("project: point must be [x, y, z]");
         std::optional<QPointF> px = viewFrom(a.value("view", json::object())).project({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
         return px ? json::array({px->x(), px->y()}) : json(nullptr);
+    }
+    if (op == "surface.cursor")
+    {
+        const ViewInfo view = viewFrom(a.value("view", json::object()));
+        return hitJson(surfaceSnap::underCursor({a.value("x", 0.0), a.value("y", 0.0)}, view, meshesUnder(a.value("exclude", json::array()))));
+    }
+    if (op == "surface.rays")
+    {
+        const std::vector<scene::NodeId> exclude = meshesUnder(a.value("exclude", json::array()));
+        json out = json::array();
+        for (const json& r : a.value("rays", json::array()))
+        {
+            if (!r.is_array() || r.size() != 2)
+                throw std::invalid_argument("raycast: each ray is [origin, direction]");
+            const glm::dvec3 origin = worldPoint(r[0]), dir = worldPoint(r[1]);
+            if (glm::length(dir) < 1e-12)
+                throw std::invalid_argument("raycast: a direction has no length");
+            out.push_back(hitJson(surfaceSnap::firstHit(origin, glm::normalize(dir), exclude)));
+        }
+        return out;
     }
     if (op == "owner.removeAll")
         return removeOwned(owner);

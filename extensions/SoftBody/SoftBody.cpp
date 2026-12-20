@@ -148,11 +148,7 @@ const nedo::Material& presetArg(const std::vector<Preset>& ps, const std::string
 /** The named meshes (default: the selection minus the colliders) and the colliders, as world distance grids. */
 std::vector<std::string> targets(const Args& a, const char* cmd)
 {
-    std::vector<std::string> out = a.objects();
-    if (out.empty())
-        for (NodeId id : Graph::current().selection())
-            if (const Node* n = Graph::current().node(id); n && n->type().isA("mesh"))
-                out.push_back(n->path());
+    std::vector<std::string> out = withGroupMeshes(a.objects());
     if (out.empty())
         throw CommandError(std::string(cmd) + ": select a mesh");
     return out;

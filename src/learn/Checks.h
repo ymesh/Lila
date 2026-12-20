@@ -59,6 +59,9 @@ LILA_SCENE_API std::function<Result()> deferred(const Check& check, const Lesson
 
 /** The scene's meshes, materials and counts, as the recorder stores at each marker: {meshes: {name: {...}}}. */
 LILA_SCENE_API json summarize();
+/** summarize, with the scene read here and the per-mesh measuring (hashes, UV overlap and stretch) left to the returned
+ *  function, which runs on any thread. */
+LILA_SCENE_API std::function<json()> summarizeDeferred();
 
 /**
  * Checks for a step from what it changed: before and after summaries and the commands it ran. All come back in state

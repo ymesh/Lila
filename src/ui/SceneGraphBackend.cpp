@@ -5,6 +5,7 @@
 #include "ops/Command.h"
 #include "ui/NodeEditor.h"
 #include "ui/Theme.h"
+#include "ui/SpinScrub.h"
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -156,6 +157,7 @@ public:
         auto* depthLabel = new QLabel("Depth", &editor);
         auto* depth = new QSpinBox(&editor);
         depth->setRange(1, 20);
+        setSpinDefault(depth, 2);
         depth->setValue(mDepth);
         depth->setToolTip("How many steps Upstream and Downstream follow from the selection");
         QObject::connect(depth, &QSpinBox::valueChanged, &editor, [this, &editor](int v) {

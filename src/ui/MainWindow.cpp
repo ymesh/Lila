@@ -1,4 +1,5 @@
 #include "ui/ParticleUi.h"
+#include "ui/PiecesUi.h"
 #include "ui/SceneSettingsPanel.h"
 #include "ui/Apprentice.h"
 #include "ui/GuideDrawer.h"
@@ -174,6 +175,7 @@ void MainWindow::registerPanels()
     issues::registerUi();
     registerOffsetsPanel();
     registerSlotsUi();
+    registerPiecesUi();
     registerRetargetUi();
     registerNotesPanel();
     registerRenamePanel();
@@ -252,7 +254,7 @@ void MainWindow::registerPanels()
     panels::add({.id = kVertexColorToolkitDock, .title = "Vertex Colors", .create = make([](QWidget* p) { return new VertexColorToolkit(p); }),
                  .area = Qt::LeftDockWidgetArea, .icon = "palette", .open = false, .toggleAction = "window.vertexColorToolkit"});
     panels::add({.id = kSkinToolkitDock, .title = "Skin", .create = make([](QWidget* p) { return new SkinToolkit(p); }),
-                 .area = Qt::LeftDockWidgetArea, .icon = "bone", .open = false, .toggleAction = "window.skinToolkit", .docs = "rigging"});
+                 .area = Qt::LeftDockWidgetArea, .icon = "bone", .open = false, .toggleAction = "window.skinToolkit", .docs = kSkinDocs});
     panels::add({.id = kTopologyToolkitDock, .title = "Topology", .create = make([](QWidget* p) { return new TopologyToolkit(p); }),
                  .area = Qt::LeftDockWidgetArea, .icon = "grid-dots", .open = false, .docs = "topology"});
     panels::add({.id = kLevelToolkitDock, .title = "Level", .create = make([](QWidget* p) { return new LevelToolkit(p); }),

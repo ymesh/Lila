@@ -8,6 +8,7 @@
 #include "PanelKit.h"
 
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Graph.h>
 #include <lila/LevelToolkit.h>
 #include <lila/Log.h>
@@ -348,6 +349,8 @@ QWidget* editor(const Field& f, std::vector<std::function<void()>>& shows)
         QDoubleSpinBox* b = panelkit::valueField(f.fieldMin * unit, f.fieldMax * unit, 3, suffix, w);
         a->setToolTip("Low");
         b->setToolTip("High");
+        setSpinDefault(a, f.defaultValue[0].get<double>() * unit);
+        setSpinDefault(b, f.defaultValue[1].get<double>() * unit);
         h->addWidget(a);
         h->addWidget(b);
         auto write = [key, a, b, unit, values] { values()[key] = json::array({a->value() / unit, b->value() / unit}); };
@@ -364,6 +367,7 @@ QWidget* editor(const Field& f, std::vector<std::function<void()>>& shows)
     case Kind::Float:
     {
         QDoubleSpinBox* s = panelkit::valueField(f.fieldMin * unit, f.fieldMax * unit, 3, suffix, nullptr);
+        setSpinDefault(s, f.defaultValue.get<double>() * unit);
         QObject::connect(s, &QDoubleSpinBox::valueChanged, s, [key, unit, values](double v) { values()[key] = v / unit; });
         shows.push_back([key, s, unit, values] {
             const QSignalBlocker b(s);
@@ -374,6 +378,7 @@ QWidget* editor(const Field& f, std::vector<std::function<void()>>& shows)
     case Kind::Int:
     {
         QDoubleSpinBox* s = panelkit::valueField(f.fieldMin, f.fieldMax, 0, {}, nullptr);
+        setSpinDefault(s, f.defaultValue.get<double>());
         QObject::connect(s, &QDoubleSpinBox::valueChanged, s, [key, values](double v) { values()[key] = int64_t(std::llround(v)); });
         shows.push_back([key, s, values] {
             const QSignalBlocker b(s);
@@ -397,6 +402,7 @@ QWidget* editor(const Field& f, std::vector<std::function<void()>>& shows)
         s->setRange(f.fieldMin, f.fieldMax);
         s->setDecimals(2);
         s->setSingleStep((f.sliderMax - f.sliderMin) / 100.0);
+        setSpinDefault(s, f.defaultValue.get<double>());
         QObject::connect(s, &QDoubleSpinBox::valueChanged, s, [key, values](double v) { values()[key] = v; });
         shows.push_back([key, s, values] {
             const QSignalBlocker b(s);

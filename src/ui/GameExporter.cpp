@@ -112,12 +112,14 @@ GameExporter::GameExporter(QWidget* parent) : QDialog(parent)
     addChoices(mFileType, {{"FBX", "fbx"}, {"OBJ", "obj"}});
     of->addRow("Type", mFileType);
     mProfile = new QComboBox(opts);
-    addChoices(mProfile, {{"Unreal 5 (Z up)", "ue5"}, {"Unreal 6 (Y up)", "ue6"}, {"Scene axes", "generic"}});
+    addChoices(mProfile, {{"Z up (Unreal 5)", "ue5"}, {"Y up (Unreal 6, Unity, Godot)", "ue6"}, {"Same as scene", "generic"}});
     of->addRow("Up axis", mProfile);
     mUnits = new QComboBox(opts);
     addChoices(mUnits, {{"Centimetres", "cm"}, {"Metres", "m"}, {"Millimetres", "mm"}, {"Inches", "in"}, {"Feet", "ft"}});
     of->addRow("Units", mUnits);
-    mTriangulate = new QCheckBox(opts);
+    mTriangulate = new QComboBox(opts);
+    addChoices(mTriangulate, {{"Off", "off"}, {"On", "on"}, {"Auto", "auto"}});
+    mTriangulate->setToolTip("Auto triangulates the meshes whose materials have a normal map, so Unreal shades the triangles the bake used.");
     of->addRow("Triangulate", mTriangulate);
     mSmoothing = new QCheckBox(opts);
     mSmoothing->setToolTip("Write hard and soft edges as smoothing groups.");
@@ -161,9 +163,9 @@ GameExporter::GameExporter(QWidget* parent) : QDialog(parent)
         connect(r, &QRadioButton::toggled, this, changed);
     connect(mSets, &QRadioButton::toggled, mSetList, &QWidget::setEnabled);
     connect(mSetList, &QListWidget::itemChanged, this, changed);
-    for (QComboBox* c : {mSeparate, mFileType, mProfile, mUnits})
+    for (QComboBox* c : {mSeparate, mFileType, mProfile, mUnits, mTriangulate})
         connect(c, &QComboBox::currentIndexChanged, this, changed);
-    for (QCheckBox* c : {mMoveToOrigin, mTriangulate, mSmoothing, mTangents})
+    for (QCheckBox* c : {mMoveToOrigin, mSmoothing, mTangents})
         connect(c, &QCheckBox::toggled, this, changed);
     for (QLineEdit* e : {mPath, mFilename})
         connect(e, &QLineEdit::textChanged, this, changed);
@@ -246,7 +248,7 @@ json GameExporter::settings() const
         {"separate", currentChoice(mSeparate)},
         {"moveToOrigin", mMoveToOrigin->isChecked()},
         {"profile", currentChoice(mProfile)},
-        {"triangulate", mTriangulate->isChecked()},
+        {"triangulate", currentChoice(mTriangulate)},
         {"smoothingGroups", mSmoothing->isChecked()},
         {"tangents", mTangents->isChecked()},
         {"units", currentChoice(mUnits)},
@@ -273,7 +275,8 @@ void GameExporter::apply(const json& s)
     mMoveToOrigin->setChecked(s.value("moveToOrigin", false));
     setChoice(mProfile, s.value("profile", json("ue5")));
     setChoice(mUnits, s.value("units", json("cm")));
-    mTriangulate->setChecked(s.value("triangulate", true));
+    const json tri = s.value("triangulate", json("off"));
+    setChoice(mTriangulate, tri.is_boolean() ? json(tri.get<bool>() ? "on" : "off") : tri);
     mSmoothing->setChecked(s.value("smoothingGroups", true));
     mTangents->setChecked(s.value("tangents", true));
     mApplying = false;

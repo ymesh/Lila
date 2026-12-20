@@ -6,6 +6,7 @@
 
 #include <lila/Actions.h>
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Events.h>
 #include <lila/Extension.h>
 #include <lila/Log.h>
@@ -583,6 +584,7 @@ QWidget* makeEditor(QWidget* parent)
     bevel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     bevel->setButtonSymbols(QAbstractSpinBox::NoButtons);
     bevel->setRange(0.0, 256.0);
+    setSpinDefault(bevel, Profile{}.bevelPx);
     bevel->setSuffix(" px");
     bevel->setToolTip("Width of the trim's bevelled edges on the sheet");
     auto* tags = new QLineEdit(props);

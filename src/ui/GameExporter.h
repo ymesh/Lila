@@ -56,7 +56,7 @@ private:
     QComboBox* mFileType = nullptr;
     QComboBox* mProfile = nullptr;
     QComboBox* mUnits = nullptr;
-    QCheckBox* mTriangulate = nullptr;
+    QComboBox* mTriangulate = nullptr;
     QCheckBox* mSmoothing = nullptr;
     QCheckBox* mTangents = nullptr;
     QCheckBox* mEmbedMedia = nullptr;

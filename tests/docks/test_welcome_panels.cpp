@@ -16,6 +16,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QKeyEvent>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -24,7 +25,9 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSplitter>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 
 #include <map>
@@ -199,8 +202,14 @@ TEST_CASE("material editor filters by name and shows icon-only buttons in order"
     filter->clear();
     CHECK(shown().size() == all + 1);
 
+    const QRect row = list->visualItemRect(list->findItems("M_RedBRICK", Qt::MatchExactly).value(0));
+    QHelpEvent hover(QEvent::ToolTip, row.center(), list->viewport()->mapToGlobal(row.center()));
+    QApplication::sendEvent(list->viewport(), &hover);
+    CHECK(QToolTip::text().contains("M_RedBRICK"));
+    QToolTip::hideText();
+
     QStringList tips;
-    for (QPushButton* b : editor.findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
+    for (QPushButton* b : editor.findChild<QWidget*>("materialEditorTop")->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
         if (b->text().isEmpty() && !b->icon().isNull())
             tips << b->toolTip().section(' ', 0, 0).remove(':');
     CHECK(tips == QStringList{"Assign", "New", "Create", "Delete", "Show", "Select"});
@@ -234,7 +243,7 @@ TEST_CASE("material editor lists the read-only Default and filters unused and se
     CHECK(list->currentItem()->text() == "M_Spare");
 
     QPushButton *assign = nullptr, *del = nullptr, *select = nullptr;
-    for (QPushButton* p : editor.findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
+    for (QPushButton* p : editor.findChild<QWidget*>("materialEditorTop")->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
     {
         const QString word = p->toolTip().section(' ', 0, 0).remove(':');
         (word == "Assign" ? assign : word == "Delete" ? del : word == "Select" ? select : p) = p;
@@ -313,6 +322,65 @@ TEST_CASE("material editor shows the read-only note only while Default is curren
     editor.showMaterial("Default");
     pump();
     CHECK(notes() == 1);
+}
+
+TEST_CASE("material editor rows are wide enough for an indented instance's whole name")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    ops::execute("createMaterial", {{"args", {"M_Base"}}});
+    const std::string name = "MI_House_Wall_Plaster_With_A_Name_Much_Wider_Than_The_List_It_Is_Shown_In";
+    ops::execute("createMaterialInstance", {{"args", json::array({"M_Base", name})}});
+    ui::MaterialEditor editor;
+    editor.show();
+    pump();
+    auto* list = editor.findChild<QListWidget*>();
+    REQUIRE(list);
+    const auto found = list->findItems(QString::fromStdString(name), Qt::MatchExactly);
+    REQUIRE(found.size() == 1);
+    const QRect row = list->visualItemRect(found[0]);
+    CHECK(row.width() >= list->fontMetrics().horizontalAdvance(found[0]->text()) + 18 + 4);
+    CHECK(list->horizontalScrollBar()->maximum() >= row.width() - list->viewport()->width());
+}
+
+TEST_CASE("material editor's list grows by dragging the bar under it, and keeps its height")
+{
+    registerWelcomeUi();
+    ops::execute("newScene", json::object());
+    int dragged = 0;
+    {
+        ui::MaterialEditor editor;
+        editor.resize(480, 900);
+        editor.show();
+        pump();
+        auto* split = editor.findChild<QSplitter*>("materialEditorSplit");
+        auto* list = editor.findChild<QListWidget*>();
+        REQUIRE(split);
+        const int before = list->height();
+        QWidget* bar = split->handle(1);
+        const QPointF at = QRectF(bar->rect()).center(), to = at + QPointF(0, 200);
+        const QPointF from = bar->mapToGlobal(at), end = bar->mapToGlobal(to);
+        QMouseEvent press(QEvent::MouseButtonPress, at, from, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(bar, &press);
+        QMouseEvent move(QEvent::MouseMove, to, end, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(bar, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, bar->mapFromGlobal(end), end, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(bar, &release);
+        pump();
+        dragged = list->height();
+        CHECK(dragged == before + 200);
+        editor.resize(480, 1000);
+        pump();
+        CHECK(list->height() == dragged);
+        if (const QString out = qEnvironmentVariable("LILA_TEST_GRAB"); !out.isEmpty())
+            editor.grab().save(out);
+    }
+    ui::MaterialEditor again;
+    again.resize(480, 900);
+    again.show();
+    pump();
+    CHECK(again.findChild<QListWidget*>()->height() == dragged);
+    PrefStore::get().set("general", "/materialEditor/listHeight", 0);
 }
 
 TEST_CASE("display layers panel marks empty layers")

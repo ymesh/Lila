@@ -352,6 +352,8 @@ private:
     std::map<std::string, CameraHistory> mCameraHistories;
     std::string historyKey() const;
     CameraView mNavStart;
+    /** Where an Alt+left press landed, until its release says click or tumble. */
+    std::optional<QPointF> mAltPress;
     bool mCameraRestoring = false;
     QPointF mLastPos;
     QPointF mPressPos;

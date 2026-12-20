@@ -1,13 +1,20 @@
 #include <doctest/doctest.h>
 
+#include "core/MainQueue.h"
+#include "ops/Command.h"
+#include "scene/Components.h"
+#include "scene/Graph.h"
+#include "scene/SceneCommands.h"
 #include "ui/MenuButtons.h"
 #include "ui/UvEditor.h"
+#include "ui/UvLive.h"
 #include "ui/UvPackPanel.h"
 
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QToolButton>
@@ -125,4 +132,66 @@ TEST_CASE("the UV toolkit sits beside a wide editor and below a tall one in two 
     QApplication::processEvents();
     CHECK(split->orientation() == Qt::Horizontal);
     CHECK(transform->mapTo(&editor, QPoint()).y() > unwrap->mapTo(&editor, QPoint()).y());
+}
+
+TEST_CASE("island select survives picking another mesh")
+{
+    using lila::CallSource;
+    using lila::scene::ComponentMode;
+    namespace components = lila::scene::components;
+    lila::mainq::init();
+    lila::ops::registerBuiltins();
+    lila::scene::types::registerBuiltins();
+    lila::scene::registerCommands();
+    uvLive::install();
+    lila::ops::execute("newScene", {}, CallSource::Script);
+    const std::string a = lila::ops::execute("polyCube", {}, CallSource::Script)[0];
+    const std::string b = lila::ops::execute("polyCube", {}, CallSource::Script)[0];
+    lila::ops::execute("select", {{"args", {a}}}, CallSource::UI);
+
+    UvEditor editor;
+    editor.resize(1200, 700);
+    editor.show();
+    QToolButton* island = buttonNamed(editor, "Island");
+    QToolButton* face = buttonNamed(editor, "Face");
+    REQUIRE(island);
+    REQUIRE(face);
+    island->click();
+    CHECK(components::mode() == ComponentMode::Face);
+    CHECK(uvLive::islandSelect());
+
+    lila::ops::execute("select", {{"args", {b}}}, CallSource::UI);
+    QApplication::processEvents();
+    CHECK(components::mode() == ComponentMode::Object);
+    CHECK(uvLive::islandSelect());
+    CHECK(island->isChecked());
+
+    // A click on the new mesh's layout takes the whole island, which is more than the face under it.
+    QWidget* left = editor.findChild<QSplitter*>()->widget(0);
+    QWidget* view = left->childAt(left->rect().center());
+    REQUIRE(view);
+    const QPointF at = view->rect().center() + QPointF(3, 3);
+    for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+    {
+        QMouseEvent e(type, at, view->mapToGlobal(at), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(view, &e);
+    }
+    const auto picked = components::selected(ComponentMode::Face);
+    REQUIRE(picked.size() == 1);
+    CHECK(picked.begin()->second.size() > 1);
+    CHECK(uvLive::islandSelect());
+
+    // Vertex, edge and plain face mode each end it.
+    for (const char* mode : {"vertex", "edge", "face"})
+    {
+        CAPTURE(mode);
+        lila::ops::execute("selectMode", {{"args", {"object"}}}, CallSource::UI);
+        uvLive::setIslandSelect(true);
+        lila::ops::execute("selectMode", {{"args", {mode}}}, CallSource::UI);
+        CHECK_FALSE(uvLive::islandSelect());
+        CHECK_FALSE(island->isChecked());
+    }
+    CHECK(face->isChecked());
+    lila::ops::execute("newScene", {}, CallSource::Script);
+    lila::ops::execute("selectMode", {{"args", {"object"}}}, CallSource::Script);
 }

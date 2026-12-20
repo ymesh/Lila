@@ -311,7 +311,7 @@ void writeRestFbx(geo::Mesh&& restMesh, const VatResult& r, const SequenceOption
     es.nodes.push_back(std::move(node));
     fbx::ExportOptions fo;
     fbx::parseProfile(so.profile, &fo.profile);
-    fo.triangulate = true;
+    fo.triangulate = fbx::Triangulate::On;
     fo.normals = true;
     fo.tangents = tangents;
     std::string err;

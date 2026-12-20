@@ -223,7 +223,7 @@ void registerCommands()
                 if (bits < 1 || bits > 30)
                     throw CommandError("exportGltf: Draco quantization bits must be 1 to 30");
             fbx::ExportOptions& go = opts.gather;
-            go.triangulate = true;
+            go.triangulate = fbx::Triangulate::On;
             go.tangents = a.get<bool>("tangents", true);
             go.normals = a.get<bool>("normals", true);
             go.worldSpace = a.get<bool>("worldSpace", false);

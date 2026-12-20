@@ -100,7 +100,7 @@ BareEarthStats bareEarth(Heightfield& h, const BareEarthParams& p)
     return st;
 }
 
-Heightfield amplify(const Heightfield& src, const AmplifyParams& p)
+Heightfield amplify(const Heightfield& src, const DemAmplifyParams& p)
 {
     LILA_ZONE();
 

@@ -53,6 +53,9 @@ public:
         kDrawOrder,
         kGuides,
         kViews,
+        kFaceCamera,
+        kRecolor,
+        kColor,
         kCount
     };
 };
@@ -143,6 +146,8 @@ LILA_SCENE_API std::vector<glm::dvec4> guides(const Node& n);
 /** drawOrder summed up the chain of image planes n is cut from: where it draws among planes with the same placement. */
 LILA_SCENE_API int64_t drawOrder(const Graph& g, const Node& n);
 LILA_SCENE_API Quad layoutFree(const Settings& s, const glm::dmat4& world, double imageAspect);
+/** world turned so its XY plane faces the camera, keeping its position and scale: the matrix a faceCamera plane lies in. */
+LILA_SCENE_API glm::dmat4 facing(const glm::dmat4& world, const CameraFrame& cam);
 LILA_SCENE_API Quad layoutAttached(const Settings& s, const CameraFrame& cam, double imageAspect);
 
 /**

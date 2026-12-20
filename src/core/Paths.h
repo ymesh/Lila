@@ -58,4 +58,10 @@ LILA_FOUNDATION_API std::string storedPath(const fs::path& path, const fs::path&
  * then the first base.
  */
 LILA_FOUNDATION_API fs::path resolvePath(std::string_view stored, const fs::path& sceneDir = currentSceneDir());
+
+/** Starts a stored path naming one of the icons Lila ships ("icon:map-pin"), so scenes using them open on any machine. */
+inline constexpr std::string_view kIconScheme = "icon:";
+LILA_FOUNDATION_API bool isBuiltinIcon(std::string_view stored);
+/** An icon given by a user: a bare name is one of Lila's, as a stored path; anything with a dot or a slash is a file, as is. */
+LILA_FOUNDATION_API std::string iconPath(std::string_view nameOrFile);
 } // namespace lila::paths

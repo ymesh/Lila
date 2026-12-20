@@ -516,6 +516,52 @@ Spline fitOutline(const std::vector<D3>& pts, double tolerance)
 }
 } // namespace
 
+CurveBooleanResult strokeOutline(const Splines& curves, const StrokeOptions& o)
+{
+    LILA_ZONE();
+
+    CurveBooleanResult res;
+    res.plane = planeFrame(curves.empty() || curves.front().points.empty() ? D3(0.0) : D3(curves.front().points.front()), o.normal);
+    TessOptions tess;
+    tess.chordError = std::max(o.tolerance * 0.25, 1e-5);
+    tess.maxAngle = 0.05;
+    c2::PathsD open, closed;
+    double extent = o.width;
+    for (const Spline& s : curves)
+    {
+        c2::PathD path;
+        for (const D3& p : tessellate(s, tess).points)
+        {
+            const D2 q = res.plane.to2(p);
+            extent = std::max({extent, std::abs(q.x), std::abs(q.y)});
+            path.emplace_back(q.x, q.y);
+        }
+        if (path.size() >= 2)
+            (s.closed ? closed : open).push_back(std::move(path));
+    }
+    const int precision = precisionFor(extent);
+    const c2::JoinType jt = o.join == JoinType::Round ? c2::JoinType::Round : o.join == JoinType::Miter ? c2::JoinType::Miter : c2::JoinType::Bevel;
+    const c2::EndType end = o.cap == CapType::Round ? c2::EndType::Round : o.cap == CapType::Square ? c2::EndType::Square : c2::EndType::Butt;
+    const double half = o.width * 0.5, miter = std::max(1.0, o.miterLimit);
+    c2::PathsD out = c2::InflatePaths(open, half, jt, end, miter, precision, tess.chordError);
+    const c2::PathsD rings = c2::InflatePaths(closed, half, jt, c2::EndType::Joined, miter, precision, tess.chordError);
+    out.insert(out.end(), rings.begin(), rings.end());
+    out = c2::SimplifyPaths(c2::Union(out, c2::FillRule::NonZero, precision), std::max(o.tolerance * 0.05, 1e-7));
+    for (const c2::PathD& p : out)
+    {
+        if (p.size() < 3)
+            continue;
+        std::vector<D3> pts;
+        for (const c2::PointD& q : p)
+            pts.push_back(res.plane.to3(D2(q.x, q.y)));
+        Spline s = fitOutline(pts, o.tolerance);
+        vectorHandlesOnLines(s);
+        if (s.size() >= 2 && isValid(s))
+            res.curves.push_back(std::move(s));
+    }
+    return res;
+}
+
 CurveBooleanResult regionOffset(const Splines& curves, const RegionOffsetOptions& o)
 {
     LILA_ZONE();

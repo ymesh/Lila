@@ -194,7 +194,7 @@ void ExtensionManagerDialog::refresh()
             status->setText(features::label(f->status));
             status->setToolTip(notReady ? "Not ready for use yet, so it stays off until you turn it on. Expect broken tools and lost work."
                                : f->status == features::Status::OnHold ? "Untested and may be unfinished. Work on it is paused."
-                                                                       : "Usable, with bugs to expect. Report them with Help > Report a Bug.");
+                                                                       : "Usable, with bugs to expect. Report them with Help > Report Issue.");
             if (notReady)
                 status->setIcon(icon("alert-triangle"));
         }

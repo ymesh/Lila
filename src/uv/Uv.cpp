@@ -26,7 +26,10 @@ size_t pinCount(const Chart& ch)
     return n;
 }
 
-/** Turns the chart about its centroid to best match a previous layout of the same vertices. */
+/** Below this fit (1 is a perfect match) a previous layout says nothing about the island's turn: collapsed or mirrored. */
+constexpr double kMinRotationFit = 0.5;
+
+/** Turns the chart about its centroid to best match a previous layout of the same vertices, or upright when none fits. */
 void matchRotation(Chart& ch, const std::vector<glm::dvec2>& old)
 {
     glm::dvec2 cn(0.0), co(0.0);
@@ -37,15 +40,21 @@ void matchRotation(Chart& ch, const std::vector<glm::dvec2>& old)
     }
     cn /= double(old.size());
     co /= double(old.size());
-    double s = 0.0, c = 0.0;
+    double s = 0.0, c = 0.0, aa = 0.0, bb = 0.0;
     for (size_t i = 0; i < old.size(); ++i)
     {
         glm::dvec2 a = ch.uv[i] - cn, b = old[i] - co;
+        aa += glm::dot(a, a);
+        bb += glm::dot(b, b);
         s += a.x * b.y - a.y * b.x;
         c += glm::dot(a, b);
     }
-    if (s == 0.0 && c == 0.0)
+    const double fit = std::hypot(s, c), full = std::sqrt(aa * bb);
+    if (!(full > 0.0) || !(fit >= kMinRotationFit * full))
+    {
+        orientChart(ch, OrientMode::Upright);
         return;
+    }
     transformChart(ch, cn, std::atan2(s, c));
 }
 
@@ -190,9 +199,13 @@ UnwrapFacesResult unwrapFaces(geo::Mesh& mesh, std::span<const Index> faceIds, s
         Chart& ch = charts[i];
         if (opts.unwrap.usePins && pinCount(ch) >= 2)
             continue;
+        // The solver's turn is arbitrary, and a pack only adds whole rotation steps to it.
+        if (!opts.pack && opts.keepPlacement)
+            matchRotation(ch, old[i]);
+        else if (opts.packing.preOrient)
+            orientChart(ch, OrientMode::Upright);
         if (!opts.pack && opts.keepPlacement && hadUvs[i])
         {
-            matchRotation(ch, old[i]);
             fitChart(ch, oldCentroid[i], oldArea[i]);
         }
         else if (!opts.pack && opts.keepPlacement && density > 0.0)

@@ -390,7 +390,7 @@ inline std::vector<scene::NodeId> hilited(const scene::isolation::Set& iso)
     std::vector<scene::NodeId> out;
     const bool inherit = scene::inheritVisibility();
     // Meshes under a selected group count too; hidden ones only when selected themselves.
-    for (scene::NodeId id : uv::meshesUnder(g, g.selection()))
+    for (scene::NodeId id : scene::components::hilitedMeshes())
         if ((std::ranges::find(g.selection(), id) != g.selection().end() || viewportPickable(g, id, inherit)) && iso.shows(id))
             out.push_back(id);
     if (out.empty() && !scene::components::selectionHasPointNodes(g))
@@ -410,7 +410,7 @@ inline std::vector<scene::NodeId> pointNodes(const scene::isolation::Set& iso)
         if (n && scene::components::pointProvider(*n) && iso.shows(id) && std::ranges::find(out, id) == out.end())
             out.push_back(id);
     };
-    for (scene::NodeId id : g.selection())
+    for (scene::NodeId id : scene::components::liveSelection())
         add(id);
     for (auto& [id, ids] : scene::components::selected(scene::ComponentMode::Vertex))
         add(id);
@@ -533,14 +533,26 @@ struct ComponentShape
     }
 };
 
-/** Whether the node's surface as drawn, smooth preview included, is hit along the ray nearer than dist. */
-inline bool occludes(const isolate::Set* set, scene::NodeId id, const glm::dvec3& eye, const glm::dvec3& dir, double dist)
+/** Whether the node's surface as drawn, smooth preview included, is hit along the ray more than slack (cm) nearer than dist. */
+inline bool occludes(const isolate::Set* set, scene::NodeId id, const glm::dvec3& eye, const glm::dvec3& dir, double dist, double slack)
 {
     scene::Node* n = scene::Graph::current().node(id);
     const int level = n->type().isA("mesh") ? int(n->as<int64_t>(scene::MeshNode::kSmoothPreview)) : 0;
     scene::MeshPtr shown = smoothedFor(n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh), level);
     auto hit = isolate::raycast(set, id, shown, shownWorld(*n), eye, dir, level);
-    return hit && hit->distance < dist * (1.0 - 1e-4) - 1e-3;
+    return hit && hit->distance < dist - std::max(slack, dist * 1e-4 + 1e-3);
+}
+
+/** Whether none of the meshes hides component wire at the point. */
+inline bool uncovered(const isolate::Set* set, const std::vector<scene::NodeId>& live, const ViewInfo& view, double dpr, const glm::dvec3& at)
+{
+    const glm::dvec3 fwd = -glm::dvec3(view.view[0][2], view.view[1][2], view.view[2][2]);
+    const glm::dvec3 from = view.ortho ? at - fwd * glm::dot(at - view.eye, fwd) : view.eye;
+    const double dist = glm::length(at - from);
+    if (dist <= 0.0)
+        return true;
+    const double slack = viewportDisplay::wirePull(view, at, dpr);
+    return std::ranges::none_of(live, [&](scene::NodeId id) { return occludes(set, id, from, (at - from) / dist, dist, slack); });
 }
 
 /** Provider points of the node, world space, with their component ids. */

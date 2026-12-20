@@ -298,10 +298,11 @@ void registerBuiltins()
          .readInto = readers::blend});
     add({.id = "fbx",
          .label = "FBX",
-         .doc = "Autodesk FBX: meshes, skeletons, skin weights, morph targets and animation. Exports convert to Unreal's axes.",
+         .doc = "Autodesk FBX: meshes, skeletons, skin weights, morph targets and animation. Exports use Unreal's axes unless "
+                "Up Axis says otherwise.",
          .extensions = {".fbx"},
          .import = {.command = "importFbx"},
-         .exportSelection = {.command = "exportFbx", .flags = {{"profile", "ue5"}}},
+         .exportSelection = {.command = "exportFbx"},
          .priority = 1,
          .readInto = readers::fbx});
     add({.id = "gltf",

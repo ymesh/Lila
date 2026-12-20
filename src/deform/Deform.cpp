@@ -174,9 +174,9 @@ glm::dvec3 latticeRest(const glm::ivec3& n, int i, int j, int k)
     return {at(i, n.x), at(j, n.y), at(k, n.z)};
 }
 
-geo::Mesh latticeMesh(const glm::ivec3& divisions)
+geo::Mesh latticeMesh(const glm::ivec3& pointsPerAxis)
 {
-    glm::ivec3 n = glm::max(divisions, glm::ivec3(2));
+    const glm::ivec3 n = glm::max(pointsPerAxis, glm::ivec3(2));
     std::vector<glm::dvec3> points;
     for (int k = 0; k < n.z; ++k)
         for (int j = 0; j < n.y; ++j)
@@ -201,6 +201,43 @@ geo::Mesh latticeMesh(const glm::ivec3& divisions)
             for (int j = 0; j + 1 < n.y; ++j)
                 quad(id(i, j, k), id(i, j, k + 1), id(i, j + 1, k + 1), id(i, j + 1, k));
     return geo::Mesh::fromPolygons(points, sizes, indices);
+}
+
+std::optional<glm::ivec3> latticePoints(const geo::Mesh& mesh)
+{
+    const Index count = mesh.numPoints();
+    if (count < 8 || count != mesh.pointCapacity())
+        return std::nullopt;
+    // Point 0 is a corner, so its three neighbours are one step along x, y and z.
+    std::vector<Index> steps;
+    mesh.forEachPointEdge(0, [&](Index e) { steps.push_back(mesh.edgePoint(e, 0) == 0 ? mesh.edgePoint(e, 1) : mesh.edgePoint(e, 0)); });
+    std::ranges::sort(steps);
+    if (steps.size() != 3 || steps[0] != 1 || steps[1] < 2 || steps[2] < steps[1] * 2 || steps[2] % steps[1] || count % steps[2] || count / steps[2] < 2)
+        return std::nullopt;
+    return glm::ivec3(int(steps[1]), int(steps[2] / steps[1]), int(count / steps[2]));
+}
+
+geo::Mesh resampleLattice(const geo::Mesh& mesh, const glm::ivec3& from, const glm::ivec3& to)
+{
+    std::vector<glm::dvec3> moved(mesh.pointCapacity());
+    for (int k = 0; k < from.z; ++k)
+        for (int j = 0; j < from.y; ++j)
+            for (int i = 0; i < from.x; ++i)
+            {
+                const size_t p = latticeIndex(from, i, j, k);
+                moved[p] = mesh.position(Index(p)) - latticeRest(from, i, j, k);
+            }
+    const glm::ivec3 n = glm::max(to, glm::ivec3(2));
+    geo::Mesh out = latticeMesh(n);
+    for (int k = 0; k < n.z; ++k)
+        for (int j = 0; j < n.y; ++j)
+            for (int i = 0; i < n.x; ++i)
+            {
+                const glm::dvec3 rest = latticeRest(n, i, j, k);
+                out.setPosition(Index(latticeIndex(n, i, j, k)),
+                                rest + ffdDisplacement(from, moved, rest + glm::dvec3(0.5), FfdBasis::Trilinear));
+            }
+    return out;
 }
 
 void ffdAxisWeights(int n, double s, FfdBasis basis, std::vector<std::pair<int, double>>& out)

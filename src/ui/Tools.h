@@ -107,6 +107,8 @@ LILA_UI_API void changed();
 LILA_UI_API bool softSelectAdjusting();
 /** A radius drag happened while the soft select key was down, so releasing it doesn't toggle. */
 LILA_UI_API void markSoftSelectAdjusted();
+/** The tool key that is down turned out to be part of a shortcut, so its release ends the hold without counting as a tap. */
+LILA_UI_API void forgetKeyTap();
 /**
  * A brush tool's press starts a radius drag: B held (or the tool's own armed key) with LMB, which drags from the current
  * radius, or MMB, which starts from the smallest. Marks the soft select key used.

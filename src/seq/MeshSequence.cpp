@@ -159,7 +159,7 @@ void writeFrame(const FrameMeshes& f, const fs::path& path, const SequenceOption
     fbx::ExportOptions fo;
     if (!fbx::parseProfile(o.profile, &fo.profile))
         throw std::invalid_argument("profile must be ue5, ue6 or generic");
-    fo.triangulate = o.triangulate;
+    fo.triangulate = o.triangulate ? fbx::Triangulate::On : fbx::Triangulate::Off;
     fo.normals = o.normals;
     fo.tangents = o.normals && o.uvs;
     std::string err;

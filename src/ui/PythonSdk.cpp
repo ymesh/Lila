@@ -13,6 +13,7 @@
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
 #include "ui/Layouts.h"
+#include "ui/LevelToolkit.h"
 #include "ui/MarkingMenu.h"
 #include "ui/Menus.h"
 #include "ui/Modes.h"
@@ -358,6 +359,19 @@ json dispatch(const std::string& op, const json& a, const std::vector<PyCall>& f
     }
     if (op == "shelf.remove")
         return shelves::registry().remove(str(a, "name"));
+    if (op == "levelSection.add")
+    {
+        levelToolkit::Section s{.id = str(a, "id"), .title = str(a, "title", str(a, "id")), .order = a.value("order", 100), .docs = str(a, "docs")};
+        if (const std::string* had = levelToolkit::registry().ownerOf(s.id); had && *had != owner)
+            throw std::invalid_argument("level section '" + s.id + "' already belongs to " + *had);
+        for (const json& i : a.value("items", json::array()))
+            s.items.push_back({.action = str(i, "action"), .icon = str(i, "icon"), .text = str(i, "text"), .shelf = str(i, "shelf"),
+                               .group = str(i, "group"), .rare = i.value("rare", false)});
+        levelToolkit::add(std::move(s), owner);
+        return true;
+    }
+    if (op == "levelSection.remove")
+        return levelToolkit::remove(str(a, "id"));
     if (op == "prefPage.add")
     {
         json rows = a.value("rows", json::array());

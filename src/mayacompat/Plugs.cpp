@@ -6,6 +6,7 @@
 #include "ops/Undo.h"
 #include "scene/MeshNodes.h"
 #include "scene/Deformers.h"
+#include "scene/Lattice.h"
 #include "scene/Morphs.h"
 #include "scene/Skin.h"
 #include "scene/Transform.h"
@@ -555,7 +556,6 @@ void addDerived(std::vector<AttrInfo>& out, const Obj& o, const Node& n)
                 add("worldMesh", "w", "mesh", true);
             if (n.type().isA("mesh"))
                 add("instObjGroups", "iog", "TdataCompound", true);
-            // Maya can set these; Lila fixes them when it makes the lattice, so setting raises unsupported.
             if (n.type().isA("lattice"))
                 for (const char* axis : {"s", "t", "u"})
                 {
@@ -1240,7 +1240,6 @@ json derived(const Plug& p)
     {
         if (const std::optional<std::array<int, 3>> n = latticeDivisions(p.obj))
             return (*n)[name[0] == 's' ? 0 : name[0] == 't' ? 1 : 2];
-        throw Unsupported(std::format("'{}' of a lattice that deforms nothing", plugName(p)));
     }
     if (name == "knots" || name == "controlPoints")
         return curveArrays(p);
@@ -2173,6 +2172,17 @@ void setValue(const Plug& p, const json& value)
             if (p.element < 0 || !v.is_number())
                 throw Unsupported(std::format("setting '{}' other than one point at a time", plugName(p)));
             ops::execute("setDeformerWeights", {{"args", {graph().path(p.obj.id)}}, {"points", {p.element}}, {"value", v.get<double>()}});
+            return;
+        }
+        if (p.obj.id != kNoNode && latticeDivisions(p.obj) && p.info.name.ends_with("Divisions"))
+        {
+            json v = value;
+            while (v.is_array() && v.size() == 1)
+                v = json(v[0]);
+            if (!v.is_number())
+                throw CommandError(std::format("setAttr: wrong value for {}", quoteError(p)));
+            const int axis = p.info.name[0] - 's';
+            g.setValue({p.obj.id, scene::LatticeNode::kDivisionsX + axis}, int64_t(std::clamp(v.get<int>() - 1, 1, scene::LatticeNode::kMaxDivisions)));
             return;
         }
         if (p.info.name == "relative")

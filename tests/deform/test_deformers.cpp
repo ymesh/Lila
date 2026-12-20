@@ -4,8 +4,10 @@
 
 #include "ops/Command.h"
 #include "geo/Mesh.h"
+#include "io/SceneFile.h"
 #include "scene/Deformers.h"
 #include "scene/Graph.h"
+#include "scene/Lattice.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
@@ -200,6 +202,82 @@ TEST_CASE("lattice: identity at rest, moving a lattice point or the lattice move
         CHECK(near(moved[i], rest[i] + glm::dvec3(0, 5, 0), 1e-6));
 }
 
+TEST_CASE("lattice: divisions default to 1, change later and keep the shape")
+{
+    run("newScene");
+    const std::string mesh = run("polySphere", {{"name", "Ball"}, {"radius", 10}})[0];
+    const std::string lat = run("lattice", {{"args", {mesh}}})[0];
+    Graph& g = Graph::current();
+    const NodeId id = g.find(lat)->id();
+    auto cage = [&] { return modifiers::cage(g, id); };
+    auto set = [&](const char* attr, int n) { run("setAttr", {{"args", {lat + attr, n}}}); };
+    CHECK(cage()->numPoints() == 8);
+
+    editPoints(lat, [](geo::Index, const glm::dvec3& p) { return p.y > 0 ? glm::dvec3(0.2, 0.5, 0) : glm::dvec3(0.0); });
+    const std::vector<glm::dvec3> shaped = points(mesh);
+    set(".divisionsX", 3);
+    set(".divisionsY", 2);
+    CHECK(cage()->numPoints() == 4 * 3 * 2);
+    CHECK(samePoints(points(mesh), shaped, 1e-6));
+
+    // An edit lands on the new points.
+    editPoints(lat, [](geo::Index p, const glm::dvec3&) { return p == 23 ? glm::dvec3(0, 1, 0) : glm::dvec3(0.0); });
+    CHECK(cage()->numPoints() == 24);
+    const std::vector<glm::dvec3> edited = points(mesh);
+    CHECK_FALSE(samePoints(edited, shaped, 1e-3));
+
+    // Fewer and back again loses nothing while no point is edited.
+    set(".divisionsX", 1);
+    CHECK(cage()->numPoints() == 12);
+    set(".divisionsX", 3);
+    CHECK(samePoints(points(mesh), edited, 1e-9));
+
+    const fs::path file = fs::temp_directory_path() / "lila_lattice_divisions.lila";
+    set(".divisionsZ", 4);
+    const std::vector<glm::dvec3> saved = points(mesh);
+    run("saveScene", {{"args", {file.string()}}});
+    run("openScene", {{"args", {file.string()}}, {"force", true}});
+    CHECK(Graph::current().find(lat)->as<int64_t>(LatticeNode::kDivisionsZ) == 4);
+    CHECK(samePoints(points(mesh), saved, 1e-6));
+    fs::remove(file);
+}
+
+TEST_CASE("lattice: one from before lattices had divisions takes them from its points")
+{
+    run("newScene");
+    const std::string mesh = run("polyCube", {{"name", "Box"}})[0];
+    const std::string lat = run("lattice", {{"args", {mesh}}, {"divisions", v3(3, 2, 4)}})[0];
+    json doc = io::serialize();
+    size_t stripped = 0;
+    for (json& n : doc["nodes"])
+        if (n["type"] == "lattice")
+            for (const char* a : {"divisionsX", "divisionsY", "divisionsZ", "divisionsFromPoints"})
+                stripped += n["attrs"].erase(a);
+    REQUIRE(stripped == 4);
+    io::deserialize(doc);
+    CHECK((lattice::pointsPerAxis(*Graph::current().find(lat)) == glm::ivec3(4, 3, 5)));
+
+    std::string name = "lattice";
+    CHECK(ops::upgradeCall(name, {{"divisions", {2, 5, 3}}}, 1)["divisions"] == json::array({1, 4, 2}));
+    CHECK(ops::upgradeCall(name, json::object(), 1)["divisions"] == json::array({3, 3, 3}));
+}
+
+TEST_CASE("controlledBy: a handle's deformers, grouped over the meshes it deforms")
+{
+    run("newScene");
+    const std::string a = run("polyCube", {{"name", "A"}})[0], b = run("polyCube", {{"name", "B"}})[0];
+    const json bend = run("nonlinear", {{"args", {a, b}}, {"type", "bend"}});
+    REQUIRE(bend.size() == 3);
+    Graph& g = Graph::current();
+    auto of = [&](const std::string& n) { return deformers::controlledBy(g, g.find(n)->id()); };
+    REQUIRE(of(bend[0]).size() == 1);
+    CHECK(of(bend[0])[0].size() == 2);
+    CHECK(of(a).empty());
+    const json lat = run("lattice", {{"args", {a}}});
+    REQUIRE(of(lat[0]).size() == 1);
+    CHECK(g.node(of(lat[0])[0][0])->name() == lat[1].get<std::string>());
+}
+
 TEST_CASE("wrap and cage follow their driver")
 {
     for (const char* cmd : {"wrap", "cage"})
@@ -315,7 +393,7 @@ TEST_CASE("morph targets export to FBX with weight curves and import back")
 
     std::string path = tempFile("morphs.fbx").string();
     run("exportFbx", {{"args", {path, mesh, "bone_a"}}, {"kind", "skeletal"}, {"start", 0}, {"end", 30}, {"profile", "generic"},
-                      {"triangulate", false}, {"tangents", false}});
+                      {"triangulate", "off"}, {"tangents", false}});
 
     ufbx_load_opts opts{};
     ufbx_error err{};

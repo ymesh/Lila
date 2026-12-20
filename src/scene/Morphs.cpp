@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "geo/Pieces.h"
 #include "geo/Symmetry.h"
 #include "scene/DeformerUtil.h"
 #include "scene/Deformers.h"
@@ -382,10 +383,61 @@ struct MorphLink final : Data
     Interpolation interpolation = Interpolation::Linear;
     glm::dvec3 pivot{0.0};
     int64_t response = 0;
+    int piece = -1;
+    bool seamLock = true;
+    int seamRings = 2;
     std::shared_ptr<const ShapeTable> table; // for compiled paths with stored shapes only
     const char* kind() const override { return "morphLink"; }
     json toJson() const override { return {{"kind", kind()}}; }
 };
+
+/**
+ * The weights confining a target to its piece (geo::pieces::scopeWeights), null for a target on every piece. Cached by
+ * the mesh's topology and piece layer, so a weight animating doesn't recompute it.
+ */
+std::shared_ptr<const std::vector<float>> scopeFor(const geo::Mesh& in, int piece, bool lock, int rings)
+{
+    if (piece < 0)
+        return nullptr;
+    const geo::Attribute* layer = in.faceAttrs().find(geo::pieces::kLayer);
+    struct Key
+    {
+        uint64_t topology = 0;
+        const void* layer = nullptr;
+        int piece = -1, rings = 0;
+        bool lock = true;
+        bool operator==(const Key&) const = default;
+    };
+    const Key key{in.topologyId(), layer && layer->size() ? layer->raw(0) : nullptr, piece, rings, lock};
+    static std::mutex mutex;
+    static std::vector<std::pair<Key, std::shared_ptr<const std::vector<float>>>> cache;
+    {
+        std::lock_guard lockGuard(mutex);
+        for (const auto& [k, v] : cache)
+            if (k == key)
+                return v;
+    }
+    auto w = std::make_shared<const std::vector<float>>(geo::pieces::scopeWeights(in, piece, lock, rings));
+    std::lock_guard lockGuard(mutex);
+    if (cache.size() >= 16)
+        cache.erase(cache.begin());
+    cache.push_back({key, w});
+    return w;
+}
+
+std::shared_ptr<const std::vector<float>> scopeOf(const Node& target, const geo::Mesh& in)
+{
+    return scopeFor(in, int(target.as<int64_t>(morphs::kPiece)), target.as<bool>(morphs::kSeamLock),
+                    int(std::clamp<int64_t>(target.as<int64_t>(morphs::kSeamRings), 0, 16)));
+}
+
+double maskAt(const PointWeights* pw, const std::vector<float>* scope, size_t p)
+{
+    double m = pw && p < pw->values.size() ? double(pw->values[p]) : 1.0;
+    if (scope)
+        m *= p < scope->size() ? double((*scope)[p]) : 0.0;
+    return m;
+}
 
 std::vector<double> knotsOf(const std::vector<ShapeRef>& shapes)
 {
@@ -414,10 +466,10 @@ std::vector<double> coefficients(const std::vector<double>& weights, double w, b
 
 /** Adds a target's Linear or Smooth shapes at weight w. */
 void addShapes(const geo::Mesh& in, std::vector<glm::dvec3>& points, const std::vector<ShapeRef>& shapes, double w, bool smooth,
-               const PointWeights* pw)
+               const PointWeights* pw, const std::vector<float>* scope)
 {
     std::vector<double> c = coefficients(knotsOf(shapes), w, smooth);
-    auto mask = [pw](size_t p) { return pw && p < pw->values.size() ? double(pw->values[p]) : 1.0; };
+    auto mask = [pw, scope](size_t p) { return maskAt(pw, scope, p); };
     for (size_t s = 0; s < shapes.size(); ++s)
     {
         const double k = c[s];
@@ -460,9 +512,10 @@ public:
             const double w = morphs::respond(link->response, link->weight);
             std::vector<ShapeRef> shapes = shapesOf(link->deltas, link->live, link->inBetweens, link->edit, link->editWeight);
             const auto* pw = dynamic_cast<const PointWeights*>(link->pointWeights.get());
+            std::shared_ptr<const std::vector<float>> scope = scopeFor(in, link->piece, link->seamLock, link->seamRings);
             if (!morphs::compiles(link->interpolation))
             {
-                addShapes(in, points, shapes, w, link->interpolation == Interpolation::Smooth, pw);
+                addShapes(in, points, shapes, w, link->interpolation == Interpolation::Smooth, pw, scope.get());
                 continue;
             }
             std::shared_ptr<const ShapeTable> tab = link->table && !link->live && !link->edit ? link->table : buildTable(shapes, &in);
@@ -470,7 +523,7 @@ public:
                 const uint32_t p = tab->points[i];
                 if (p >= points.size())
                     return;
-                const double m = pw && p < pw->values.size() ? double(pw->values[p]) : 1.0;
+                const double m = maskAt(pw, scope.get(), p);
                 points[p] += pathPoint(*tab, i, link->interpolation, w, in.position(geo::Index(p)), link->pivot) * m;
             });
         }
@@ -529,6 +582,9 @@ public:
         link->interpolation = interpolationOf(*this);
         link->pivot = as<glm::dvec3>(kPivot);
         link->response = as<int64_t>(kResponse);
+        link->piece = int(as<int64_t>(morphs::kPiece));
+        link->seamLock = as<bool>(morphs::kSeamLock);
+        link->seamRings = int(std::clamp<int64_t>(as<int64_t>(morphs::kSeamRings), 0, 16));
         if (morphs::compiles(link->interpolation) && !link->live && !link->edit)
             link->table = storedTable(link->deltas, link->inBetweens);
         setOutput(kLink, DataPtr(std::move(link)));
@@ -1233,11 +1289,12 @@ std::vector<std::vector<glm::dvec3>> paths(Graph& graph, NodeId target, int step
     const int64_t response = n->as<int64_t>(kResponse);
     const double lo = n->as<double>(kSliderMin), hi = n->as<double>(kSliderMax);
     const auto* pw = dynamic_cast<const PointWeights*>(n->as<DataPtr>(kPointWeights).get());
+    std::shared_ptr<const std::vector<float>> scope = scopeOf(*n, *base);
     std::vector<std::vector<glm::dvec3>> all(tab->points.size());
     parallelPoints(all.size(), [&](size_t i) {
         const uint32_t p = tab->points[i];
         const glm::dvec3 at = base->position(geo::Index(p));
-        const double m = pw && p < pw->values.size() ? double(pw->values[p]) : 1.0;
+        const double m = maskAt(pw, scope.get(), p);
         all[i].reserve(size_t(steps) + 1);
         for (int j = 0; j <= steps; ++j)
         {
@@ -1274,7 +1331,8 @@ std::vector<Target> targets(Graph& graph, NodeId morph)
         const std::vector<std::string> names = shapeNames(graph, t);
         const std::vector<double> c = shapeWeights(graph, t, n->as<double>(kWeight));
         const auto* pw = dynamic_cast<const PointWeights*>(n->as<DataPtr>(kPointWeights).get());
-        auto mask = [pw](size_t p) { return pw && p < pw->values.size() ? double(pw->values[p]) : 1.0; };
+        std::shared_ptr<const std::vector<float>> scope = base ? scopeOf(*n, *base) : nullptr;
+        auto mask = [pw, &scope](size_t p) { return maskAt(pw, scope.get(), p); };
         std::shared_ptr<const Compiled> comp = compiles(interpolationOf(*n)) ? compiledOf(graph, t) : nullptr;
         const std::vector<double> ws = knotWeightsOf(*n);
         for (size_t s = 0; s < names.size(); ++s)
@@ -1528,6 +1586,15 @@ void registerTypes()
         {.name = "fitTolerance", .type = PlugType::Float, .defaultValue = 0.01, .flags = AttrInput | AttrStorable,
          .doc = "Arc and Pivot: how far, in cm, the exported shapes may stray from the path before another is added.",
          .minValue = 0.0, .category = "Export"},
+        {.name = "piece", .type = PlugType::Int, .defaultValue = int64_t(-1), .flags = AttrInput | AttrStorable,
+         .doc = "The one piece the target moves and is exported on, such as a head's facial shapes; -1 for every piece. Other pieces' "
+                "points stay still.",
+         .minValue = -1.0, .category = "Pieces"},
+        {.name = "seamLock", .type = PlugType::Bool, .defaultValue = true, .flags = AttrInput | AttrStorable,
+         .doc = "With a piece: points on its seam with other pieces stay still, so the seam never opens.", .category = "Pieces"},
+        {.name = "seamRings", .type = PlugType::Int, .defaultValue = int64_t(2), .flags = AttrInput | AttrStorable,
+         .doc = "With seamLock: edge rings inside the piece over which the shape fades in from the seam.", .minValue = 0.0,
+         .maxValue = 16.0, .category = "Pieces"},
     };
     target.create = [] { return std::make_unique<MorphTargetNode>(); };
     types::registerType(std::move(target));

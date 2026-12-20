@@ -14,6 +14,7 @@
 #include <lila/Brush.h>
 #include <lila/BrushUi.h>
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Deformer.h>
 #include <lila/Extension.h>
 #include <lila/ExtensionScope.h>
@@ -83,6 +84,8 @@ constexpr std::array<BrushButton, 12> kBrushes = {{
     {SculptOp::Mask, "brush", "Mask", "Paint a mask. Ctrl erases."},
 }};
 
+constexpr double kDefaultRadius = 3000.0, kDefaultStrength = 0.5;
+
 struct Settings
 {
     SculptOp op = SculptOp::Raise;
@@ -105,8 +108,8 @@ Settings& settings()
     static Settings s = [] {
         Settings c;
         c.stroke.radiusUnit = brush::RadiusUnit::World;
-        c.stroke.worldRadius = 3000.0;
-        c.stroke.strength = 0.5;
+        c.stroke.worldRadius = kDefaultRadius;
+        c.stroke.strength = kDefaultStrength;
         c.stroke.loadPrefs(kPrefix);
         const PrefStore& p = PrefStore::get();
         auto key = [](const char* k) { return std::string(kPrefix) + "/" + k; };
@@ -270,12 +273,14 @@ public:
         mRadius = panelkit::valueField(10.0, 1e7, 0, "cm", brushBox);
         connectSpin(mRadius, "Radius", "brush radius  (B+drag, [ ])", [](double v) { settings().stroke.worldRadius = v; });
         brushForm->addRow("Radius", mRadius);
+        setSpinDefault(mRadius, kDefaultRadius);
         mStrength = panelkit::valueField(0, 1, 0, {}, brushBox);
         mStrength->setRange(0.0, 1.0);
         mStrength->setDecimals(2);
         mStrength->setSingleStep(0.05);
         connectSpin(mStrength, "Strength", "how much one stroke does  (M+drag)", [](double v) { settings().stroke.strength = v; });
         brushForm->addRow("Strength", mStrength);
+        setSpinDefault(mStrength, kDefaultStrength);
         mFalloff = new QComboBox(brushBox);
         for (int i = 0; i < int(brush::Shape::Count); ++i)
         {
@@ -306,15 +311,18 @@ public:
         mHeight = panelkit::valueField(1.0, 1e6, 0, "cm", mSettingsBox);
         connectSpin(mHeight, "Height", "raise, lower, noise and stamp: change at full strength", [](double v) { settings().height = v; });
         mSettingsForm->addRow("Height", mHeight);
+        setSpinDefault(mHeight, Settings{}.height);
         mStep = panelkit::valueField(1.0, 1e6, 0, "cm", mSettingsBox);
         connectSpin(mStep, "Step", "terrace step height", [](double v) { settings().step = v; });
         mSettingsForm->addRow("Step", mStep);
+        setSpinDefault(mStep, Settings{}.step);
         mSharpness = panelkit::valueField(0, 1, 0, {}, mSettingsBox);
         mSharpness->setRange(0.0, 1.0);
         mSharpness->setDecimals(2);
         mSharpness->setSingleStep(0.05);
         connectSpin(mSharpness, "Sharpness", "terrace: soft to sheer risers", [](double v) { settings().sharpness = v; });
         mSettingsForm->addRow("Sharpness", mSharpness);
+        setSpinDefault(mSharpness, Settings{}.sharpness);
         mStamp = new QComboBox(mSettingsBox);
         for (const std::string& s : stampNames())
             mStamp->addItem(terrainDisplayName(s), QString::fromStdString(s));
@@ -327,6 +335,7 @@ public:
         mAngle = panelkit::valueField(-360.0, 360.0, 0, "\xc2\xb0", mSettingsBox);
         connectSpin(mAngle, "Angle", "stamp turn", [](double v) { settings().angle = v; });
         mSettingsForm->addRow("Angle", mAngle);
+        setSpinDefault(mAngle, Settings{}.angle);
         mMask = new QComboBox(mSettingsBox);
         mMask->setEditable(true);
         mMask->setToolTip("Mask: the mask to paint. Type a new name to make one");
@@ -343,6 +352,7 @@ public:
         mIterations->setDecimals(0);
         connectSpin(mIterations, "Steps", "erode and relax steps", [](double v) { settings().iterations = int(std::lround(v)); });
         mSettingsForm->addRow("Steps", mIterations);
+        setSpinDefault(mIterations, Settings{}.iterations);
         mPlane = new QCheckBox("Plane", mSettingsBox);
         mPlane->setToolTip("Plane: flatten to the plane under the stroke instead of one height");
         connect(mPlane, &QCheckBox::clicked, this, [](bool on) {

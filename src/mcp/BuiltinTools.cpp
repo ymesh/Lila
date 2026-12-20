@@ -144,7 +144,7 @@ void describe(scene::Graph& g, scene::NodeId id, int depth, std::string& out, bo
         out += " | symmetry " + s.value("symmetry", std::string("off"));
         if (s.value("smoothPreview", 0) > 0)
             out += " | smooth preview " + std::to_string(s.value("smoothPreview", 0));
-        if (!s.value("closed", true))
+        if (!s.value("closed", true) && !n->type().isA("lattice"))
             out += std::format(" | OPEN: {} border edges, {} non-manifold", s.value("borderEdges", 0), s.value("nonManifoldEdges", 0));
         if (s.value("shells", 1) > 1)
             out += " | " + std::to_string(s.value("shells", 1)) + " shells";

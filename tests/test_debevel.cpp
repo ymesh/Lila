@@ -6,6 +6,7 @@
 #include "geo/FoldEdges.h"
 #include "geo/Ops.h"
 #include "geo/Primitives.h"
+#include "scene/Debevel.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 
@@ -271,3 +272,36 @@ TEST_CASE("debevel command swaps a baked bevel for a live one, and Edit Strips o
     CHECK(meshFaces(cube) == baked);
 }
 
+TEST_CASE("debevel picks follow direct edits and go with deleted faces")
+{
+    run("newScene");
+    const std::string cube = run("polyCube", {{"width", 10.0}, {"height", 10.0}, {"depth", 10.0}})[0];
+    run("autoBevel", {{"args", {cube}}, {"offset", 0.5}, {"segments", 2}});
+    run("bakeModifierStack", {{"args", {cube}}});
+    const std::string mod = run("debevel", {{"args", {cube}}})[0]["debevel"];
+    run("debevelEditStrips", {{"args", {mod}}});
+    run("selectComponents", {{"args", {cube}}, {"faces", {json::array({0, 100000})}}, {"deselect", true}});
+    run("debevelApplyStrips", {{"args", {mod}}});
+
+    auto counts = [&] {
+        scene::Graph& gr = scene::Graph::current();
+        gr.evaluate();
+        const scene::Node& n = *gr.find(mod);
+        auto o = std::dynamic_pointer_cast<const scene::DebevelOverrides>(n.as<scene::DataPtr>(n.type().attrIndex("overrides")));
+        REQUIRE(o);
+        return std::pair{int(o->add.size() + o->remove.size()), run("getAttr", {{"args", {mod + ".lostOverrides"}}}).get<int>()};
+    };
+    const auto [picks, lost] = counts();
+    REQUIRE(picks > 3);
+    CHECK(lost == 0);
+
+    scene::Graph& gr = scene::Graph::current();
+    const scene::Node& n = *gr.find(mod);
+    const auto o = std::dynamic_pointer_cast<const scene::DebevelOverrides>(n.as<scene::DataPtr>(n.type().attrIndex("overrides")));
+    run("selectComponents", {{"args", {cube}}, {"faces", {o->remove[0].face, o->remove[1].face}}});
+    run("deleteComponents");
+    CHECK(counts() == std::pair{picks - 2, 0});
+    CHECK(run("debevelInfo", {{"args", {mod}}})["strips"] == 0);
+    run("undo");
+    CHECK(counts() == std::pair{picks, 0});
+}

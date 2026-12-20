@@ -62,9 +62,15 @@ LILA_SCENE_API void setWorldPivotFrame(Graph& g, NodeId id, const glm::dmat3& wo
 
 /**
  * Applies an object-space matrix to the node's mesh points (its edit plug, unshared first) or provided points, so the
- * geometry can stay put in the world while the transform changes.
+ * geometry can stay put in the world while the transform changes. Stored normals and modifiers' picked components follow.
  */
 LILA_SCENE_API void bakeIntoGeometry(Graph& g, NodeId id, const glm::dmat4& bake);
+
+/**
+ * bakeIntoGeometry for several nodes. Meshes sharing one mesh keep sharing it when every one of them is here with the
+ * same matrix; otherwise they get copies of their own.
+ */
+LILA_SCENE_API void bakeIntoGeometry(Graph& g, const std::vector<std::pair<NodeId, glm::dmat4>>& bakes);
 
 /** Zeroes pivots, their compensation and the pivot orientation, keeping the object where it is. */
 LILA_SCENE_API void resetPivot(Graph& g, NodeId id);

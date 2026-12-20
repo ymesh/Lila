@@ -68,6 +68,8 @@ private:
     bool allInViewport() const;
     /** One undo step turning every modifier on or off in the viewport. */
     void setAllInViewport(bool on);
+    /** Runs a whole-stack command on every selected mesh, or on the shown mesh when it is pinned or none is selected. */
+    void runOnStacks(const char* command);
     scene::NodeId resolveMesh() const;
     std::vector<uint64_t> signature(scene::NodeId mesh) const;
     QWidget* buildSourceCard(scene::NodeId source);
@@ -108,14 +110,17 @@ private:
 /**
  * Fills menu with every registered modifier kind (from the type registry, so extension modifiers appear). Picking one adds
  * it to the selected meshes and shows the Modifier Stack panel. The rows refill each time the menu opens, ahead of any other
- * rows it holds. stackRow ends them with a Modifier Stack... row; without it they sit under an Add section, for a menu with
- * sections of its own.
+ * rows it holds, in sections by modifierCategory and wrapped into columns. stackRow ends them with a Modifier Stack... row.
  */
 LILA_UI_API void fillAddModifierMenu(QMenu* menu, bool stackRow = true);
 
 /** Tabler icon name for a modifier kind ("bevel") or node type; extensions may set their own. */
 LILA_UI_API void setModifierIcon(const std::string& kindOrType, const QString& tablerName);
 LILA_UI_API QString modifierIconName(const std::string& kindOrType);
+/** The Add Modifier menu section a kind ("bevel") or node type sits in; "Other" for one no section names. */
+LILA_UI_API QString modifierCategory(const std::string& kindOrType);
+/** Moves a kind into a section, made at the end of the menu if it is new; for extension modifiers. */
+LILA_UI_API void setModifierCategory(const std::string& kindOrType, const QString& category);
 
 /** Shows and raises the Modifier Stack dock. */
 LILA_UI_API void showModifierStack();

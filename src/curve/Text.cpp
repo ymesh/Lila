@@ -26,6 +26,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <tuple>
 
 namespace lila::curve
 {
@@ -256,6 +258,65 @@ const FontEntry* match(const std::vector<FontEntry>& fonts, const std::string& q
     return nullptr;
 }
 
+/** Inclusive code point ranges a font's Unicode cmap maps, read without loading the rest of the file. Empty for symbol fonts. */
+std::vector<std::pair<uint32_t, uint32_t>> readCoverage(const FontEntry& e)
+{
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    std::ifstream in(paths::fromUtf8(e.path), std::ios::binary);
+    std::vector<unsigned char> head, dir, map;
+    if (!in || !readAt(in, 0, 12, head))
+        return out;
+    uint32_t offset = 0;
+    if (be32(head.data()) == 0x74746366) // 'ttcf'
+    {
+        std::vector<unsigned char> at;
+        if (!readAt(in, 12 + uint64_t(e.index) * 4, 4, at))
+            return out;
+        offset = be32(at.data());
+    }
+    if (!readAt(in, offset, 12, head))
+        return out;
+    const uint16_t tables = be16(head.data() + 4);
+    if (!readAt(in, uint64_t(offset) + 12, size_t(tables) * 16, dir))
+        return out;
+    for (uint16_t t = 0; t < tables; ++t)
+        if (const unsigned char* rec = dir.data() + t * 16; be32(rec) == 0x636D6170) // 'cmap'
+            if (const uint32_t len = be32(rec + 12); len > (1u << 24) || !readAt(in, be32(rec + 8), len, map))
+                return out;
+    if (map.size() < 4)
+        return out;
+    size_t best = 0;
+    const uint16_t subtables = be16(map.data() + 2);
+    for (uint16_t k = 0; k < subtables && 4u + (k + 1u) * 8u <= map.size(); ++k)
+    {
+        const unsigned char* rec = map.data() + 4 + k * 8;
+        const uint16_t platform = be16(rec), encoding = be16(rec + 2);
+        const size_t at = be32(rec + 4);
+        if ((platform != 0 && !(platform == 3 && (encoding == 1 || encoding == 10))) || at + 16 > map.size())
+            continue;
+        const uint16_t format = be16(map.data() + at);
+        if (format == 12 || (format == 4 && !best))
+            best = at;
+    }
+    if (!best)
+        return out;
+    const unsigned char* s = map.data() + best;
+    const size_t left = map.size() - best;
+    if (be16(s) == 12)
+    {
+        const uint32_t groups = be32(s + 12);
+        for (uint32_t g = 0; g < groups && 16 + (size_t(g) + 1) * 12 <= left; ++g)
+            out.push_back({be32(s + 16 + size_t(g) * 12), be32(s + 20 + size_t(g) * 12)});
+    }
+    else
+    {
+        const size_t segs = be16(s + 6) / 2;
+        for (size_t g = 0; g < segs && 16 + segs * 2 + (g + 1) * 2 <= left; ++g)
+            out.push_back({be16(s + 16 + segs * 2 + g * 2), be16(s + 14 + g * 2)});
+    }
+    return out;
+}
+
 std::string entryPath(const FontEntry& e) { return e.index ? e.path + "#" + std::to_string(e.index) : e.path; }
 
 /** A loaded font, shared between evaluations. */
@@ -418,6 +479,88 @@ std::string findFont(std::string_view nameOrPath)
     return {};
 }
 
+namespace
+{
+struct Fallback
+{
+    std::shared_ptr<const Font> font;
+    std::string family;
+    int glyph = 0;
+};
+
+/** Fonts to look for a missing character in, in order: the bundled ones, families known for symbols and scripts, then the rest. */
+std::vector<FontEntry> fallbackOrder(const std::vector<FontEntry>& installed)
+{
+    static const std::vector<std::string> known = {"segoeuisymbol", "segoeui", "yugothic", "msgothic", "microsoftyahei", "malgungothic",
+                                                   "applesymbols", "hiraginosans", "arialunicodems", "notosans", "notosanssymbols",
+                                                   "notosanssymbols2", "notosansmath", "notosanscjkjp", "dejavusans"};
+    auto rank = [](const FontEntry& e) {
+        const auto it = std::find(known.begin(), known.end(), norm(e.family));
+        const std::string style = norm(e.style);
+        const bool regular = style.empty() || style == "regular" || style == "book" || style == "normal" || style == "roman";
+        return (it - known.begin()) * 2 + (regular ? 0 : 1);
+    };
+    std::vector<FontEntry> rest;
+    // macOS's LastResort has a box for every character.
+    std::copy_if(installed.begin(), installed.end(), std::back_inserter(rest), [](const FontEntry& e) { return norm(e.family).find("lastresort") == std::string::npos; });
+    std::stable_sort(rest.begin(), rest.end(), [&](const FontEntry& a, const FontEntry& b) {
+        return std::make_tuple(rank(a), a.family, a.style) < std::make_tuple(rank(b), b.family, b.style);
+    });
+    std::vector<FontEntry> out = bundledFonts();
+    out.insert(out.end(), rest.begin(), rest.end());
+    return out;
+}
+
+/** Another font that draws the character, without a font when none does. Remembered until the installed fonts change. */
+Fallback fallbackFor(uint32_t cp)
+{
+    LILA_ZONE();
+
+    struct Candidate
+    {
+        FontEntry entry;
+        std::optional<std::vector<std::pair<uint32_t, uint32_t>>> coverage;
+    };
+    static std::mutex mutex;
+    static std::vector<Candidate> candidates;
+    static std::map<uint32_t, Fallback> found;
+    static std::shared_ptr<const std::vector<FontEntry>> from;
+    const auto installed = systemFonts();
+    std::lock_guard lock(mutex);
+    if (from != installed)
+    {
+        from = installed;
+        candidates.clear();
+        found.clear();
+        for (FontEntry& e : fallbackOrder(*installed))
+            candidates.push_back({std::move(e), std::nullopt});
+    }
+    if (auto it = found.find(cp); it != found.end())
+        return it->second;
+    Fallback f;
+    for (Candidate& c : candidates)
+    {
+        if (!c.coverage)
+            c.coverage = readCoverage(c.entry);
+        if (std::none_of(c.coverage->begin(), c.coverage->end(), [cp](const auto& r) { return cp >= r.first && cp <= r.second; }))
+            continue;
+        std::string why;
+        std::shared_ptr<const Font> font = loadFont(entryPath(c.entry), &why);
+        // A covered range can still hold gaps, and bitmap-only glyphs have no outline.
+        const int g = font ? stbtt_FindGlyphIndex(&font->info, int(cp)) : 0;
+        if (g && !stbtt_IsGlyphEmpty(&font->info, g))
+        {
+            f = {std::move(font), c.entry.family, g};
+            break;
+        }
+    }
+    return found[cp] = f;
+}
+
+/** Joiners and variation selectors: they shape their neighbours and draw nothing themselves. */
+bool isInvisible(uint32_t c) { return (c >= 0x200B && c <= 0x200D) || (c >= 0xFE00 && c <= 0xFE0F); }
+} // namespace
+
 std::vector<std::string> fontNames()
 {
     std::vector<std::string> out;
@@ -569,6 +712,11 @@ TextResult textCurves(const TextOptions& o)
     const size_t n = cps.size();
     std::vector<int> glyph(n, 0);
     std::vector<double> advance(n, 0.0), kern(n, 0.0);
+    // The font each character draws with, and its scale: the em size matches whichever font it came from.
+    std::vector<const Font*> face(n, font.get());
+    std::vector<double> faceScale(n, scale);
+    std::vector<std::shared_ptr<const Font>> borrowed;
+    std::map<std::string, std::string> substituted; // family -> characters
     std::vector<std::string> missing;
     for (size_t k = 0; k < n; ++k)
     {
@@ -576,18 +724,33 @@ TextResult textCurves(const TextOptions& o)
             continue;
         uint32_t cp = isSpace(cps[k]) ? ' ' : cps[k];
         int g = stbtt_FindGlyphIndex(&font->info, int(cp));
+        if (g == 0 && isInvisible(cp))
+        {
+            face[k] = nullptr;
+            continue;
+        }
         if (g == 0 && cp != ' ')
         {
             std::string ch = encodeUtf8(cp);
-            if (std::find(missing.begin(), missing.end(), ch) == missing.end())
+            if (Fallback f = fallbackFor(cp); f.font)
+            {
+                g = f.glyph;
+                face[k] = f.font.get();
+                faceScale[k] = stbtt_ScaleForMappingEmToPixels(&f.font->info, float(size));
+                borrowed.push_back(f.font);
+                if (std::string& chars = substituted[f.family]; chars.find(ch) == std::string::npos)
+                    chars += ch;
+            }
+            else if (std::find(missing.begin(), missing.end(), ch) == missing.end())
                 missing.push_back(ch);
         }
         glyph[k] = g;
+        const double wide = faceScale[k] * (xScale / scale);
         int adv = 0, lsb = 0;
-        stbtt_GetGlyphHMetrics(&font->info, g, &adv, &lsb);
-        advance[k] = adv * xScale + o.letterSpacing + (cp == ' ' ? o.wordSpacing : 0.0);
-        if (o.kerning && k > 0 && glyph[k - 1] && g)
-            kern[k] = stbtt_GetGlyphKernAdvance(&font->info, glyph[k - 1], g) * xScale;
+        stbtt_GetGlyphHMetrics(&face[k]->info, g, &adv, &lsb);
+        advance[k] = adv * wide + o.letterSpacing + (cp == ' ' ? o.wordSpacing : 0.0);
+        if (o.kerning && k > 0 && glyph[k - 1] && g && face[k - 1] == face[k])
+            kern[k] = stbtt_GetGlyphKernAdvance(&face[k]->info, glyph[k - 1], g) * wide;
     }
 
     // From the first character's origin to the end of the last visible one, without its letter spacing.
@@ -695,10 +858,10 @@ TextResult textCurves(const TextOptions& o)
         {
             if (k > l.begin)
                 x += kern[k];
-            if (!isSpace(cps[k]))
+            if (!isSpace(cps[k]) && face[k])
             {
                 glm::dmat4 m = glm::translate(glm::dmat4(1.0), D3(x, y, 0.0)) * shape;
-                for (Spline& s : glyphCurves(*font, glyph[k], scale, D3(0.0)))
+                for (Spline& s : glyphCurves(*face[k], glyph[k], faceScale[k], D3(0.0)))
                 {
                     transform(s, m);
                     res.curves.push_back(std::move(s));
@@ -725,12 +888,14 @@ TextResult textCurves(const TextOptions& o)
             }
         }
     }
+    for (const auto& [family, chars] : substituted)
+        res.warnings.push_back("the font has no glyph for '" + chars + "', so " + family + " draws it");
     if (!missing.empty())
     {
         std::string list;
         for (const std::string& m : missing)
             list += m;
-        res.warnings.push_back("the font has no glyph for '" + list + "'");
+        res.warnings.push_back("no installed font has a glyph for '" + list + "'");
     }
 
     PlaneFrame plane = planeFrame(D3(0.0), D3(0.0, 0.0, 1.0));

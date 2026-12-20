@@ -250,6 +250,33 @@ TEST_CASE("relocateScene by an offset moves keys, locked channels and the displa
     CHECK(lockNoted);
 }
 
+TEST_CASE("relocateScene leaves a mesh cut by a split plane, its cap and applied modifiers as they were")
+{
+    run("newScene");
+    run("polyCube", {{"name", "Pillar"}, {"width", 100.0}, {"height", 200.0}, {"depth", 100.0}, {"subdivisionsY", 3}});
+    run("setAttr", {{"args", {"Pillar.translate", v3(5000, 100, -3000)}}});
+    run("setAttr", {{"args", {"Pillar.rotate", v3(0, 17, 0)}}});
+    const std::string bevel = run("autoBevel", {{"args", {"Pillar"}}, {"offset", 1.0}})[0].get<std::string>();
+    run("addModifier", {{"args", {"Pillar"}}, {"kind", "subdivision"}});
+    run("splitPlane", {{"args", {"Pillar"}}, {"height", 110.0}});
+    run("editPiece", {{"args", {"Pillar"}}, {"piece", "Bottom"}, {"cap", true}, {"capInset", 8.0}, {"capHeight", 4.0}});
+    // Applied, so the cap's bevel lives only in what Pieces kept of it.
+    run("applyModifier", {{"args", {bevel}}});
+    auto shown = [] {
+        graph().evaluate();
+        return *node("Pillar").as<MeshPtr>(MeshNode::kOutMesh);
+    };
+    const geo::Mesh before = shown();
+    run("relocateScene", {{"from", "Pillar"}, {"rotation", "yaw"}});
+    const geo::Mesh after = shown();
+    REQUIRE(after.pointCapacity() == before.pointCapacity());
+    REQUIRE(after.numFaces() == before.numFaces());
+    double worst = 0.0;
+    for (geo::Index p = 0; p < before.pointCapacity(); ++p)
+        worst = std::max(worst, glm::length(after.position(p) - before.position(p)));
+    CHECK(worst < 1e-6);
+}
+
 TEST_CASE("relocateScene refuses a node type it doesn't know and changes nothing")
 {
     registerTestTypes();

@@ -99,6 +99,8 @@ add_executable(lila_tests
     test_post2.cpp
     test_atmosphere.cpp
     test_float_precision.cpp
+    test_pieces.cpp
+    test_manifold_input.cpp
     test_locks.cpp
     test_paths.cpp
     test_project_textures.cpp

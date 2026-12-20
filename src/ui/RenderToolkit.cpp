@@ -348,6 +348,8 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         f->addRow("Camera", mCamera);
         mWidth = intField(16, 16384, box);
         mHeight = intField(16, 16384, box);
+        setSpinDefault(mWidth, scene::RenderSettings{}.width);
+        setSpinDefault(mHeight, scene::RenderSettings{}.height);
         mWidth->setSuffix(" px");
         mHeight->setSuffix(" px");
         mWidth->setToolTip("Render width. This is the scene's resolution, shared with the gates and Camera Settings");
@@ -360,6 +362,7 @@ RenderToolkit::RenderToolkit(QWidget* parent) : QWidget(parent)
         mSize->setMinimumWidth(80);
         f->addRow("Scale", hbox(box, {mScale, mSize}));
         mSamples = intField(1, 4096, box);
+        setSpinDefault(mSamples, 64);
         mSamples->setToolTip("Jittered frames averaged into each picture. More smooths edges, depth of field and motion blur.");
         f->addRow("Samples", mSamples);
         mShow = new controls::Segmented(box);
@@ -941,7 +944,8 @@ void RenderToolkit::refreshButtons()
         if (!a)
             continue;
         QString tip = QString::fromStdString(actions::tooltip(id));
-        if (optionBox::available(id))
+        // An option box registered after the panel was built gets its corner here.
+        if (optionBox::available(id) && optionBox::withOptionBox(b, id, nullptr) && b->property("lilaOptionBox").toBool())
             tip += "\nClick corner, right-click or Shift+click for options";
         b->setToolTip(tip);
         if (a->checked && b->isCheckable())

@@ -249,7 +249,7 @@ UvEditor::UvEditor(QWidget* parent) : QWidget(parent)
     });
     auto showMode = [modes, modeButtons] {
         ComponentMode m = scene::components::mode();
-        if (uvLive::islandSelect() && m != ComponentMode::Face)
+        if (uvLive::islandSelect() && (m == ComponentMode::Vertex || m == ComponentMode::Edge))
             uvLive::setIslandSelect(false);
         int i = uvLive::islandSelect() ? 3 : m == ComponentMode::Vertex ? 0 : m == ComponentMode::Edge ? 1 : m == ComponentMode::Face ? 2 : -1;
         if (i < 0)

@@ -238,7 +238,13 @@ QString tooltip(scene::Graph& g, scene::NodeId id, Id state)
     const bool on = v == Value::On;
     switch (state)
     {
-    case Id::Visibility: return on ? "<b>Hidden</b><br>Click to show." : "<b>Visible</b><br>Click to hide.";
+    case Id::Visibility:
+        if (on)
+            return "<b>Hidden</b><br>Click to show.";
+        if (const scene::isolation::Set* iso = scene::isolation::active(); iso && iso->active() && !iso->shows(id))
+            return "<b>Left Out of Isolation</b><br>Visible, but the active view isolates other objects. Click Isolated above "
+                   "the list to show everything, or click here to hide it.";
+        return "<b>Visible</b><br>Click to hide.";
     case Id::Lock:
         if (!on)
             return "<b>Unlocked</b><br>Click to stop the viewport picking it and its children.";

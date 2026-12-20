@@ -137,15 +137,22 @@ struct DensityHandle
 /** How quadRemesh lays the quads out. */
 enum class RemeshMethod
 {
+    /** Flow, or Patches for a closed hard-surface shape where they come out better; each part of an assembly picks its own. */
+    Auto,
     /** Quads that follow the shape's flow, from one global quad layout: loops run unbroken and poles stay few. */
     Flow,
+    /**
+     * Patches bounded by the creases, each filled with its own rows, for closed hard-surface shapes. Flow where they can't
+     * be laid, and for open, mirrored or steered (guides, poles, pinned points) remeshes.
+     */
+    Patches,
     /** A straight grid seen down the sheet's normal, for open sheets like terrain tiles and panels; Flow otherwise. */
     Grid,
 };
 
 struct QuadRemeshOptions
 {
-    RemeshMethod method = RemeshMethod::Flow;
+    RemeshMethod method = RemeshMethod::Auto;
     int targetFaces = 3000;
     /** Retries at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first. */
     double countTolerance = 0.1;

@@ -1,4 +1,5 @@
 #include "scene/Modifiers.h"
+#include "scene/Pieces.h"
 
 #include "ops/Command.h"
 #include "core/Log.h"
@@ -7,6 +8,7 @@
 #include "geo/Ops.h"
 #include "scene/DeformEval.h"
 #include "scene/Deformers.h"
+#include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
@@ -207,7 +209,8 @@ std::vector<NodeId> shownUnlikeExport(Graph& g, NodeId mesh)
 {
     std::vector<NodeId> out;
     for (NodeId id : stack(g, mesh))
-        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id)); mod->as<bool>(mod->enabledAttr) != exportEnabled(*mod))
+        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id));
+            !pieces::isPieces(*mod) && mod->as<bool>(mod->enabledAttr) != exportEnabled(*mod))
             out.push_back(id);
     return out;
 }
@@ -260,7 +263,7 @@ bool keepsExport(const ModifierNode& mod)
 {
     static const std::unordered_set<std::string> kinds = {"mirrorModifier",      "subdivisionModifier",     "bevelModifier",    "arrayModifier",
                                                          "triangulateModifier", "weightedNormalsModifier", "solidifyModifier", "decimateModifier",
-                                                         "autoBevelModifier"};
+                                                         "autoBevelModifier", "piecesModifier", "extrudeModifier"};
     return mod.apply && kinds.contains(mod.type().name);
 }
 } // namespace
@@ -278,11 +281,18 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
     std::vector<NodeId> mods = stack(g, mesh);
     auto ranInViewport = [](const ModifierNode& mod) { return mod.as<bool>(mod.enabledAttr) && !bypassed(mod.as<MeshPtr>(mod.inAttr)); };
     auto ranOnGpu = [](const ModifierNode& mod) { return (mod.traits() & Node::kDeformer) && static_cast<const DeformerNode&>(mod).ranOnGpu(); };
+    // Pieces exports split when modifiers above it work on its pieces or it caps one; otherwise exporters split it themselves.
+    auto exported = [&](const ModifierNode& mod) {
+        // Caps made on the base run through the stack under Pieces, which only Pieces can do: exports take its result then.
+        if (pieces::isPieces(mod))
+            return mod.as<bool>(mod.enabledAttr) && (mod.id() != mods.back() || pieces::capsAny(mod));
+        return exportEnabled(mod);
+    };
     // Evaluated results stay valid up to the first modifier whose export state differs from what the viewport ran, or
-    // that ran on the GPU in float: exports get the CPU reference.
+    // that ran on the GPU in float, or (Pieces) left hidden pieces out: exports get the CPU reference with every piece.
     auto split = std::find_if(mods.begin(), mods.end(), [&](NodeId id) {
         auto* mod = static_cast<ModifierNode*>(g.node(id));
-        return ranInViewport(*mod) != exportEnabled(*mod) || ranOnGpu(*mod);
+        return ranInViewport(*mod) != exported(*mod) || ranOnGpu(*mod) || (pieces::isPieces(*mod) && exported(*mod) && pieces::hidesAny(*mod));
     });
     if (split == mods.end())
         return m->as<MeshPtr>(MeshNode::kOutMesh);
@@ -293,7 +303,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
     const std::vector<NodeId> rerun(split, mods.end());
     bool keep = true;
     for (NodeId id : rerun)
-        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id)); exportEnabled(*mod) && !keepsExport(*mod))
+        if (const auto* mod = static_cast<const ModifierNode*>(g.node(id)); exported(*mod) && !keepsExport(*mod))
             keep = false;
     ExportCache& cache = exportCache(g);
     if (keep)
@@ -303,8 +313,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
     for (auto it = split; it != mods.end(); ++it)
     {
         auto* mod = static_cast<ModifierNode*>(g.node(*it));
-        bool exported = exportEnabled(*mod);
-        if (!exported || !cur)
+        if (!exported(*mod) || !cur)
             continue;
         if (!mod->apply)
         {
@@ -313,7 +322,7 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
         }
         try
         {
-            cur = std::make_shared<geo::Mesh>(mod->apply(*stackInput(*mod, cur), *mod));
+            cur = std::make_shared<geo::Mesh>(pieces::scoped(*stackInput(*mod, cur), *mod, [&](const geo::Mesh& m) { return mod->apply(m, *mod); }));
         }
         catch (const std::exception& e)
         {
@@ -321,10 +330,11 @@ MeshPtr exportMesh(Graph& g, NodeId mesh)
             keep = false;
         }
     }
-    if (cur && geo::hasFitSpacing(*cur))
+    if (cur && (geo::hasFitSpacing(*cur) || extrudeModifier::hasMarks(*cur)))
     {
         auto bare = std::make_shared<geo::Mesh>(*cur);
         geo::removeFitSpacing(*bare);
+        extrudeModifier::removeMarks(*bare);
         cur = bare;
     }
     if (keep && cur)
@@ -451,7 +461,7 @@ void registerStackCommands()
                 throw CommandError("pasteModifiers: no mesh");
             Graph& g = graph();
             json created = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 const NodeId mesh = meshNamed(name, "pasteModifiers").id();
                 if (a.get<bool>("replace"))
@@ -464,6 +474,25 @@ void registerStackCommands()
     });
 
     ops::registerCommand({
+        .name = "clearLostPicks",
+        .doc = "Drop the hand-picked edges and faces modifiers (auto bevel, extrude, split rings, debevel) no longer find on their "
+               "input mesh. Picks that still match stay. Returns how many were dropped.",
+        .positionalDoc = "modifiers or meshes",
+        .run = [](const Args& a) -> json {
+            Graph& g = graph();
+            int dropped = 0;
+            for (const std::string& name : withGroupMeshes(a.objects()))
+            {
+                Node* n = g.find(name);
+                const std::vector<NodeId> mods = n && n->type().isA("mesh") ? stack(g, n->id()) : std::vector<NodeId>{modifierNamed(name, "clearLostPicks").id()};
+                for (NodeId id : mods)
+                    dropped += dropLostPicks(g, id);
+            }
+            return dropped;
+        },
+    });
+
+    ops::registerCommand({
         .name = "showExportMesh",
         .doc = "Show meshes as they export: every modifier's viewport state takes its export state, so a Subdivision left off in the "
                "viewport but on for export runs in both, and baked maps preview on the mesh they were baked for. Returns the "
@@ -472,7 +501,7 @@ void registerStackCommands()
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json changed = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 const NodeId mesh = meshNamed(name, "showExportMesh").id();
                 for (NodeId id : shownUnlikeExport(g, mesh))
@@ -492,7 +521,7 @@ void registerStackCommands()
         .positionalDoc = "meshes",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 NodeId mesh = meshNamed(name, "applyAllModifiers").id();
                 std::vector<NodeId> mods = stack(g, mesh);
@@ -514,7 +543,7 @@ void registerStackCommands()
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             json removed = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 for (NodeId id : stack(g, meshNamed(name, "removeAllModifiers").id()))
                     removed.push_back(g.node(id)->path());
             if (!removed.empty())
@@ -529,7 +558,7 @@ void registerStackCommands()
         .positionalDoc = "objects",
         .run = [](const Args& a) -> json {
             Graph& g = graph();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 if (Node* n = g.find(name); n && !n->type().isA("mesh"))
                 {
@@ -538,6 +567,12 @@ void registerStackCommands()
                 }
                 Node& mesh = meshNamed(name, "bakeModifierStack");
                 std::vector<NodeId> mods = stack(g, mesh.id());
+                // Pieces stays with its names and settings: the stack and the split bake into the base.
+                if (!mods.empty() && pieces::isPieces(*g.node(mods.back())))
+                {
+                    pieces::commit(g, mods.back());
+                    continue;
+                }
                 for (NodeId id : mods)
                     if (static_cast<ModifierNode*>(g.node(id))->editingInput())
                         throw CommandError("bakeModifierStack: " + g.node(id)->path() + " is editing its edges: apply or cancel that first");

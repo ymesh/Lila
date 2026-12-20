@@ -140,7 +140,7 @@ FaceMap selectedFaces(Graph& g)
         out.push_back({n->id(), {faces.begin(), faces.end()}});
         seen.insert(n->id());
     }
-    for (NodeId id : g.selection())
+    for (NodeId id : selectedMeshes(g))
     {
         Node* n = g.node(id);
         if (!n || seen.count(id) || !n->type().isA("mesh") || n->type().isA("lattice"))
@@ -168,7 +168,7 @@ std::vector<NodeId> targetMeshes(Graph& g, const Args& a, const char* cmd)
                     named.push_back(x.get<std::string>());
     if (!named.empty())
     {
-        for (const std::string& name : named)
+        for (const std::string& name : withGroupMeshes(named))
             out.push_back(meshNamed(g, name, cmd).id());
         return out;
     }

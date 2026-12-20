@@ -12,6 +12,7 @@
 
 class QAction;
 class QMenu;
+class QString;
 class QToolButton;
 class QWidget;
 
@@ -42,6 +43,12 @@ LILA_UI_API bool openCommand(const std::string& title, const std::string& comman
  * so the dialog's settings stick.
  */
 LILA_UI_API bool shiftOpens(const std::string& command, const nlohmann::json& call, const std::string& title = {});
+
+/**
+ * The command's option box contents under a title, presets included, for embedding (an export dialog's options). Each
+ * change is remembered at once, as Save Settings does, so the next call with remembered values uses it.
+ */
+LILA_UI_API QWidget* fieldsPanel(const std::string& command, const nlohmann::json& call, const QString& title, QWidget* parent);
 
 /** Custom option boxes, by action id. */
 LILA_UI_API Registry<std::function<void()>>& customRegistry();

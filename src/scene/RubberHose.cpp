@@ -740,6 +740,7 @@ void registerHoseOptionBoxes()
     f.order = {"curlAxis", "curlMax", "spreadMax", "name"};
     f.hidden = {"name"};
     f.labels = {{"curlAxis", "Curl Axis"}, {"curlMax", "Full Curl"}, {"spreadMax", "Full Spread"}};
+    f.choices["curlAxis"] = {{"x", "X"}, {"y", "Y"}, {"z", "Z"}, {"-x", "-X"}, {"-y", "-Y"}, {"-z", "-Z"}};
     f.ranges = {{"curlMax", {0.0, 360.0, 5.0, " deg"}}, {"spreadMax", {0.0, 90.0, 1.0, " deg"}}};
     ops::options::setOverride("hoseFingers", std::move(f));
 }

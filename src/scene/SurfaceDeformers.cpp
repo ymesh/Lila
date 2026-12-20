@@ -1274,9 +1274,9 @@ std::pair<std::vector<NodeId>, Node*> meshesAndLast(const std::vector<std::strin
         throw CommandError(std::format("{}: give the meshes to deform, then the {} last", cmd, lastWhat));
     Node& last = nodeNamed(objs.back(), cmd);
     std::vector<NodeId> meshes;
-    for (size_t i = 0; i + 1 < objs.size(); ++i)
+    for (const std::string& name : withGroupMeshes({objs.begin(), objs.end() - 1}))
     {
-        NodeId m = meshNamed(objs[i], cmd).id();
+        NodeId m = meshNamed(name, cmd).id();
         if (m == last.id())
             throw CommandError(std::format("{}: a mesh can't be its own {}", cmd, lastWhat));
         meshes.push_back(m);
@@ -1833,7 +1833,7 @@ void registerSurfaceCommands()
                     throw CommandError("rigidify: select the components of each rigid region");
             }
             else
-                for (const std::string& name : a.objects())
+                for (const std::string& name : withGroupMeshes(a.objects()))
                     meshes.push_back(meshNamed(name, "rigidify").id());
             if (meshes.empty())
                 throw CommandError("rigidify: give or select at least one mesh");
@@ -1986,7 +1986,7 @@ void registerSurfaceCommands()
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             json out = json::array();
-            std::vector<std::string> names = a.objects();
+            std::vector<std::string> names = withGroupMeshes(a.objects());
             if (names.empty())
                 throw CommandError("skinSlide: give or select at least one mesh");
             for (const std::string& name : names)

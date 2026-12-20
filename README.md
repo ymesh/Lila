@@ -3,7 +3,7 @@
 **[Download Lila](https://lila-3d.github.io/#download)** for Windows 10 or 11. Free.
 
 > [!WARNING]
-> **Alpha.** Expect crashes, missing features, lost work, and an excessive and rapid quantity of commits. Testers welcome: report issues with `Help > Report a Bug` in Lila, or on the [Lila Dev Discord](https://discord.gg/kx3jxkksmf) (open until release).
+> **Alpha.** Expect crashes, missing features, lost work, and an excessive and rapid quantity of commits. Testers welcome: report issues with `Help > Report Issue` in Lila, or on the [Lila Dev Discord](https://discord.gg/kx3jxkksmf) (open until release).
 > <br>**Building from source? Use `git clone`, not Download ZIP.** Reports are only accepted from builds of a commit on `main`, and a zip has no commit. Run `git pull` before reporting.
 
 Lila is a 3D app for making game assets. It works like Maya, it's multithreaded, and its pipeline is made for Unreal first.

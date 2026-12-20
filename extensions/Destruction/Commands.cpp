@@ -561,7 +561,7 @@ void registerCommands(ext::Context& ctx)
                   {"colliders", "", AT::List, nullptr, "Meshes the pieces hit that never move or break (the ground around a pit, say)."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
-            std::vector<std::string> names = a.objects();
+            std::vector<std::string> names = scene::withGroupMeshes(a.objects());
             if (names.empty())
                 throw CommandError("breakApart: select a mesh");
             std::vector<Node*> meshes;

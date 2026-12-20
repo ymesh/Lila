@@ -177,6 +177,34 @@ TEST_CASE("choice fields give each option its own tip, and the closed combo the 
     CHECK(combo->toolTip() == "Constant speed.");
 }
 
+TEST_CASE("a bool with named states is a dropdown that still reads and writes a bool")
+{
+    if (!ops::find("boolChoiceProbe"))
+        ops::registerCommand({.name = "boolChoiceProbe",
+                               .doc = "Probe.",
+                               .flags = {{"behavior", "", ArgType::Bool, true, "Mirror behavior."}},
+                               .undoable = false,
+                               .run = [](const Args&) -> json { return nullptr; }});
+    ops::options::setOverride("boolChoiceProbe", {.choices = {{"behavior", {{"true", "Behavior"}, {"false", "Orientation"}}}}});
+    std::vector<ops::options::Field> fields = ops::options::fields("boolChoiceProbe");
+    REQUIRE(fields.size() == 1);
+    CHECK(fields[0].defaultValue == json(true));
+    QWidget parent;
+    json got;
+    ui::FlagFieldWidgets w = ui::makeFlagField(fields[0], false, [&](const json& v) { got = v; }, &parent);
+    auto* combo = qobject_cast<QComboBox*>(w.field);
+    REQUIRE(combo);
+    CHECK(combo->currentText() == "Orientation");
+    combo->setCurrentIndex(0);
+    CHECK(got == json(true));
+    w.set(false);
+    CHECK(combo->currentText() == "Orientation");
+    ops::options::setValue("boolChoiceProbe", "behavior", false);
+    CHECK(ops::options::callWith("boolChoiceProbe")["behavior"] == json(false));
+    ops::options::reset("boolChoiceProbe");
+    ops::options::clearOverride("boolChoiceProbe");
+}
+
 TEST_CASE("a number's scrub label shows the flag's doc, with the scrub and reset hints set apart under it")
 {
     if (!ops::find("scrubTipProbe"))

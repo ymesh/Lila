@@ -5,6 +5,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "scene/ComponentPick.h"
 #include "scene/Graph.h"
 #include "scene/Measure.h"
 #include "scene/MeasureMath.h"
@@ -563,6 +564,8 @@ Snap snapAt(QPointF px, const ViewInfo& view)
     for (NodeId id : g.nodes())
     {
         scene::Node* n = g.node(id);
+        if (!scene::selectionMask::shown(*n))
+            continue;
         if (geometrySnap::isPointObject(g, id))
         {
             glm::dvec3 w(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);

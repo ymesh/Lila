@@ -118,6 +118,7 @@ std::map<scene::NodeId, SceneDelta::Entry> SceneDelta::take()
         if (n->type().isA("mesh"))
         {
             e.mesh = true;
+            e.lattice = n->type().isA("lattice");
             e.out = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
         }
         for (scene::NodeId c : g.children(id))
@@ -176,7 +177,7 @@ SceneDelta::Report SceneDelta::report() const
             line += " (was " + was->name + ")";
         if (e.mesh && e.out)
         {
-            if (meshChanged)
+            if (meshChanged && !e.lattice)
             {
                 Health now = healthOf(e.out);
                 std::optional<Health> old;

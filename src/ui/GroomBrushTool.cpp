@@ -15,6 +15,7 @@
 #include "groom/Groom.h"
 #include "ui/Controls.h"
 #include "ui/Icons.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -576,9 +577,13 @@ public:
             return seg;
         };
         mRadius = number("radius", "Radius", 2.0, 2000.0, 0, "px", "the brush circle on screen  (B+drag, [ ], Ctrl+scroll)", [](Set& s, double x) { s.radius = x; });
+        setSpinDefault(mRadius, Set{}.radius);
         mStrength = number("strength", "Strength", -1.0, 1.0, 2, {}, "how much each dab does  (M+drag, Shift+scroll)", [](Set& s, double x) { s.strength = x; });
+        setSpinDefault(mStrength, Set{}.strength);
         mFalloff = number("falloff", "Falloff", 0.0, 1.0, 2, {}, "0 full strength to the edge, 1 fading from the centre", [](Set& s, double x) { s.falloff = x; });
+        setSpinDefault(mFalloff, Set{}.falloff);
         mSmooth = number("smoothStrength", "Smoothing", 0.0, 4.0, 2, {}, "how much Shift+drag smooths a map per dab", [](Set& s, double x) { s.smoothStrength = x; });
+        setSpinDefault(mSmooth, Set{}.smoothStrength);
         mTube = segmented("tubeChannel", "Paint", {{"Width", "width"}, {"Flatness", "flatness"}, {"Twist", "twist"}}, [](Set& s, const std::string& c) { s.tubeChannel = c; });
         mPaintOn = segmented("map", "Paint On", {{"Guides", "guides"}, {"Scalp", "vertices"}, {"Texture", "texture"}},
                              [](Set& s, const std::string& c) { s.paintKind = c; });
@@ -594,9 +599,13 @@ public:
         mForm->addRow("Map", mAttribute);
         mRows.push_back({"map", mAttribute});
         mValue = number("map", "Value", -1000.0, 1000.0, 2, {}, "what the map is painted toward; Ctrl paints toward 0", [](Set& s, double x) { s.value = x; });
+        setSpinDefault(mValue, Set{}.value);
         mLength = number("newGuides", "Length", 0.01, 1000.0, 2, "cm", "new guides' length where none are near to match", [](Set& s, double x) { s.placeLength = x; });
+        setSpinDefault(mLength, Set{}.placeLength);
         mSegments = number("newGuides", "Segments", 1.0, 256.0, 0, {}, "points along new guides", [](Set& s, double x) { s.placeSegments = int(std::lround(x)); });
+        setSpinDefault(mSegments, Set{}.placeSegments);
         mSpacing = number("spacing", "Spacing", 0.0, 100.0, 2, "cm", "no new root closer than this", [](Set& s, double x) { s.placeSpacing = x; });
+        setSpinDefault(mSpacing, Set{}.placeSpacing);
         mMatch = check("newGuides", "Match Neighbors", "new guides take the shape of the nearest ones", [](Set& s, bool on) { s.matchNeighbors = on; });
         mPartName = new QLineEdit(fields);
         mPartName->setToolTip("Name: the new part's name, made unique.");

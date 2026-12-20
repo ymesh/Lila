@@ -38,6 +38,7 @@ private:
         std::string path;
         scene::NodeId parent = scene::kNoNode;
         bool mesh = false;
+        bool lattice = false;
         scene::MeshPtr out;
         glm::dmat4 world{1.0};
     };

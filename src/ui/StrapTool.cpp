@@ -10,11 +10,12 @@
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
+#include "ui/AttributeEditor.h"
 #include "ui/Isolate.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolMath.h"
 
-#include <array>
+#include <cctype>
 
 namespace lila::ui
 {
@@ -24,8 +25,19 @@ using namespace curveTools;
 
 constexpr const char* kStrapPrefs = "/strapTool/";
 constexpr size_t kMaxStrapMeshes = 8;
-const std::array<const char*, 5> kStrapPresets = {"strap", "rope", "tape", "metalBand", "zipTie"};
-const std::array<const char*, 5> kStrapPresetLabels = {"strap", "rope", "tape", "metal band", "zip tie"};
+
+/** A preset's name as words: "metalBand" is "metal band". */
+std::string presetLabel(const std::string& name)
+{
+    std::string out;
+    for (char c : name)
+    {
+        if (std::isupper(static_cast<unsigned char>(c)))
+            out += ' ';
+        out += char(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
 
 double strapPrefD(const char* key, double def) { return prefs().value<double>("general", std::string(kStrapPrefs) + key, def); }
 bool strapPrefB(const char* key, bool def) { return prefs().value<bool>("general", std::string(kStrapPrefs) + key, def); }
@@ -42,8 +54,8 @@ std::vector<curve::StrapTarget> strapTargets()
 
 /**
  * Strap: drag a slash across the meshes and a strap goes round what it crosses, in the plane of the slash edge on to the view,
- * previewed as you drag. Several loops crossed are bundled into one strap. P cycles the presets (strap, rope, tape, metal band,
- * zip tie), Ctrl+scroll sets the width, Shift+scroll how wide a hollow it spans, T pulls it taut. Straps what was selected
+ * previewed as you drag. Several loops crossed are bundled into one strap. P cycles the presets, Ctrl+scroll sets the width,
+ * Shift+scroll how wide a hollow it spans, T pulls it taut, S curves it through low-poly facets. Straps what was selected
  * when the tool started (selected faces only, in component mode), or every visible mesh, so each new strap can go on the
  * same things. Hidden meshes and faces isolation hides are left out.
  */
@@ -55,12 +67,13 @@ public:
 
     void activate() override
     {
-        mPreset = int(strapPrefD("preset", 0.0)) % int(kStrapPresets.size());
+        mPreset = std::clamp(int(strapPrefD("preset", 0.0)), 0, int(curve::strapPresetNames().size()) - 1);
         mWidth = strapPrefD("width", presetWidth());
         mBridge = strapPrefD("bridge", 0.0);
         mTaut = strapPrefB("taut", false);
+        mSmooth = strapPrefB("smooth", true);
         mTargets = strapTargets();
-        log::info("Strap: drag a slash across what to strap. P sets the preset, Ctrl+scroll the width, Shift+scroll the bridge, T taut");
+        log::info("Strap: drag a slash across what to strap. P sets the preset, Ctrl+scroll the width, Shift+scroll the bridge, T taut, S smooth");
     }
 
     void deactivate() override { viewportTools::requestRedraw(); }
@@ -138,7 +151,7 @@ public:
         switch (e->key())
         {
         case Qt::Key_P:
-            mPreset = (mPreset + 1) % int(kStrapPresets.size());
+            mPreset = (mPreset + 1) % int(curve::strapPresetNames().size());
             setStrapPref("preset", mPreset);
             mWidth = presetWidth();
             setStrapPref("width", mWidth);
@@ -146,6 +159,10 @@ public:
         case Qt::Key_T:
             mTaut = !mTaut;
             setStrapPref("taut", mTaut);
+            break;
+        case Qt::Key_S:
+            mSmooth = !mSmooth;
+            setStrapPref("smooth", mSmooth);
             break;
         case Qt::Key_Escape:
             if (!mDragging)
@@ -163,8 +180,8 @@ public:
 
     bool hotkey(const QKeyEvent& e, std::string_view) override
     {
-        // P and T are app hotkeys too; the tool takes them while active.
-        return plainKey(e) && (e.key() == Qt::Key_P || e.key() == Qt::Key_T) && keyPress(const_cast<QKeyEvent*>(&e), ViewInfo{});
+        // P, T and S are app hotkeys too; the tool takes them while active.
+        return plainKey(e) && (e.key() == Qt::Key_P || e.key() == Qt::Key_T || e.key() == Qt::Key_S) && keyPress(const_cast<QKeyEvent*>(&e), ViewInfo{});
     }
 
     void draw(render::FrameState& f, OverlayPainter& p, const ViewInfo& view) override
@@ -188,23 +205,25 @@ public:
         }
         drawToolStatus(p, view,
                        {.tool = "Strap",
-                        .mode = kStrapPresetLabels[size_t(mPreset)],
+                        .mode = QString::fromStdString(presetLabel(preset())),
                         .fields = {{"width", QString("%1 cm").arg(mWidth, 0, 'f', 2)}, {"bridge", QString("%1 cm").arg(mBridge, 0, 'f', 1)}},
-                        .flags = {{"taut", mTaut}},
+                        .flags = {{"taut", mTaut}, {"smooth", mSmooth}},
                         .prompt = "drag a slash across what to strap",
-                        .keys = {{"P", "preset"}, {"Ctrl+scroll", "width"}, {"Shift+scroll", "bridge"}, {"T", "taut"}, {"Esc", "exit"}}});
+                        .keys = {{"P", "preset"}, {"Ctrl+scroll", "width"}, {"Shift+scroll", "bridge"}, {"T", "taut"}, {"S", "smooth"}, {"Esc", "exit"}}});
     }
 
 private:
-    double presetWidth() const { return curve::strapPreset(kStrapPresets[size_t(mPreset)]).value("width", 4.0); }
+    const std::string& preset() const { return curve::strapPresetNames()[size_t(mPreset)]; }
+    double presetWidth() const { return curve::strapPreset(preset()).value("width", 4.0); }
 
     /** The preset's values with the tool's own settings on top: what a strap is built with. */
     json values() const
     {
-        json v = curve::strapPreset(kStrapPresets[size_t(mPreset)]);
+        json v = curve::strapPreset(preset());
         v["width"] = mWidth;
         v["bridge"] = mBridge;
         v["taut"] = mTaut;
+        v["smooth"] = mSmooth;
         return v;
     }
 
@@ -224,7 +243,8 @@ private:
         for (const auto& [m, world] : mMeshes)
             meshes.push_back({m.get(), world});
         const json v = values();
-        mPreview = curve::strapPath(meshes, slashOf(view), {.gap = v.value("gap", 0.0), .bridge = mBridge, .taut = mTaut, .tolerance = 0.01, .width = mWidth});
+        mPreview = curve::strapPath(meshes, slashOf(view), {.gap = v.value("gap", 0.0), .bridge = mBridge, .taut = mTaut, .tolerance = 0.01, .width = mWidth,
+                                                             .cornerAngle = mSmooth ? curve::strapCornerAngle() : 0.0});
         mPreviewMesh = {};
         if (mPreview.path)
         {
@@ -271,7 +291,7 @@ private:
     geo::Mesh mPreviewMesh;
     int mPreset = 0;
     double mWidth = 4.0, mBridge = 0.0;
-    bool mTaut = false;
+    bool mTaut = false, mSmooth = true;
 };
 } // namespace
 
@@ -283,24 +303,39 @@ void registerStrapTool()
                   .label = "Strap Tool",
                   .category = "Curves",
                   .run = [] { viewportTools::activate("curve.strapTool"); },
-                  .doc = "Straps the selected meshes. Drag a slash across them and a strap, rope or band goes round what it crosses. "
+                  .doc = "Straps the selected meshes. Drag a slash across them and a strap, rope, band or string of beads goes round what it crosses. "
                          "You can edit it afterwards. P cycles the presets.",
                   .python = "lila.ui.run_action(\"curve.strapTool\")"});
-    for (size_t k = 0; k < kStrapPresets.size(); ++k)
+    for (const std::string& preset : curve::strapPresetNames())
     {
-        std::string label = kStrapPresetLabels[k];
+        const std::string words = presetLabel(preset);
+        std::string label = words;
         for (size_t c = 0; c < label.size(); ++c)
             if (c == 0 || label[c - 1] == ' ')
                 label[c] = char(std::toupper(label[c]));
-        std::string id = kStrapPresets[k];
+        std::string id = preset;
         id[0] = char(std::toupper(id[0]));
         actions::add({.id = "curve.strapPreset" + id,
                       .label = "Strap Preset: " + label,
                       .category = "Curves",
-                      .doc = "Applies the " + std::string(kStrapPresetLabels[k]) + " preset to the selected straps.",
-                      .python = ops::toPython("strapPreset", {{"preset", kStrapPresets[k]}}),
+                      .doc = "Applies the " + words + " preset to the selected straps.",
+                      .python = ops::toPython("strapPreset", {{"preset", preset}}),
                       .command = "strapPreset",
-                      .call = {{"preset", kStrapPresets[k]}}});
+                      .call = {{"preset", preset}}});
     }
+    actions::add({.id = "curve.strapBead",
+                  .label = "Use Mesh as Bead",
+                  .category = "Curves",
+                  .doc = "Strings the selected meshes along the selected strap as its beads. With several, they repeat in the order selected.",
+                  .python = ops::toPython("strapBead", json::object()),
+                  .command = "strapBead"});
+    for (const char* type : {"curveStrap", "curveStrapPath"})
+        attributeEditor::filters().put(std::string("lila.") + type,
+                                       {.typeName = type,
+                                        .triggers = {"style", "beadShape"},
+                                        .shows = [](const scene::Node& n, const std::string& attr) { return curve::strapAttrApplies(n, attr); },
+                                        .enabled = [](const scene::Node& n, const std::string& attr) {
+                                            return attr != "cornerAngle" || n.as<bool>(n.type().attrIndex("smooth"));
+                                        }});
 }
 } // namespace lila::ui

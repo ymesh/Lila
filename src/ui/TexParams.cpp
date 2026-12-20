@@ -23,6 +23,7 @@
 #include "ui/TexturePicker.h"
 #include "ui/Theme.h"
 #include "ui/ViewportWidget.h"
+#include "ui/SpinScrub.h"
 
 #include <QAction>
 #include <QApplication>
@@ -799,6 +800,7 @@ void addParam(QFormLayout* form, QWidget* parent, const json& p, const SetFn& se
         h->setContentsMargins(0, 0, 0, 0);
         auto* spin = new QSpinBox(row);
         spin->setRange(0, 1 << 30);
+        setSpinDefault(spin, number(p, "default").value_or(0.0));
         spin->setValue(value.is_number() ? int(value.get<double>()) : 0);
         spin->setKeyboardTracking(false);
         spin->setAlignment(Qt::AlignRight);

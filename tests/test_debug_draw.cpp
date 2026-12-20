@@ -132,6 +132,22 @@ TEST_CASE("debug draw: every draw expires unless persistent in a channel")
     }
 }
 
+TEST_CASE("debug draw: icons expire and name Lila's icons or files")
+{
+    Fresh fresh({.maxTexts = 20, .defaultDuration = 5.0});
+    const double t = dd::now();
+    dd::icon({0, 0, 0}, "map-pin");
+    dd::icon({0, 1, 0}, "C:/icons/tree.svg", 32.0f, false, {.duration = 1.0});
+    auto snap = dd::snapshot(t);
+    REQUIRE(snap->icons.size() == 2);
+    CHECK(snap->icons[0].path == "icon:map-pin");
+    CHECK(snap->icons[0].onTop);
+    CHECK(snap->icons[1].path == "C:/icons/tree.svg");
+    CHECK(!snap->icons[1].tinted);
+    CHECK(dd::snapshot(t + 2.0)->icons.size() == 1);
+    CHECK(dd::snapshot(t + 7.0)->empty());
+}
+
 TEST_CASE("debug draw: channels are cleared with the scene and their owner")
 {
     Fresh fresh;

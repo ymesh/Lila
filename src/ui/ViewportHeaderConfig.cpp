@@ -102,7 +102,8 @@ json defaultConfig()
     return {
         {"left",
          {"componentMode", "shading", "lighting", kSeparator, "symmetry", "softSelect", kSeparator, "selectionMasks",
-          {{"action", "viewport.toggleHighlightSelection"}}, {{"action", "viewport.togglePreselectObjects"}}, kSeparator,
+          {{"action", "viewport.toggleHighlightSelection"}}, {{"action", "viewport.togglePreselectObjects"}},
+          {{"action", "select.toggleModePerObject"}}, kSeparator,
           {{"menu", "Display"}, {"icon", "adjustments-horizontal"}, {"items",
             {"viewport.wireOnShaded", "viewport.modifierEdges", "viewport.defaultMaterial", "viewport.greyBaseColor", "viewport.randomColors",
              "viewport.toggleVertexColors", "viewport.monotone", "viewport.toggleBackfaceCulling", "viewport.toggleOutline", "viewport.toggleKuwahara",

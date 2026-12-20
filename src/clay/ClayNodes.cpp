@@ -525,7 +525,7 @@ static void fixCopies(Graph& g, const std::unordered_map<NodeId, NodeId>& copied
                 }
         if (n->type().isA("clay"))
             if (Node* surface = surfaceOfObject(g, *n); surface && surface != surfaceOfObject(g, *g.node(from)))
-                g.connect({to, Transform::kWorldMatrix, -1}, {surface->id(), idx(*surface, "objectMatrix"), -1});
+                g.connect({to, Transform::kWorldMatrix, -1}, {surface->id(), idx(*surface, "objectMatrix"), -1}, true);
         if (isItem(*n) || n->type().isA("clay"))
             if (Node* o = objectOfNode(g, to); o && std::ranges::find(objects, o->id()) == objects.end())
                 objects.push_back(o->id());

@@ -6,6 +6,7 @@
 
 #include <lila/Actions.h>
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Extension.h>
 #include <lila/ExtensionScope.h>
 #include <lila/Graph.h>
@@ -179,6 +180,7 @@ public:
             save();
         });
         brushForm->addRow("Radius", mRadius);
+        setSpinDefault(mRadius, Settings{}.radius);
         v->addWidget(kit::section("Brush", brushBox, this, kSections));
 
         // Growth: 0 or below means the plant's own value, shown as "Plant".
@@ -187,6 +189,7 @@ public:
         auto field = [&](const char* label, const char* tip, double lo, double hi, int decimals, const QString& unit, double Settings::* member) {
             QDoubleSpinBox* f = kit::valueField(lo, hi, decimals, unit, growBox);
             f->setSpecialValueText("Plant");
+            setSpinDefault(f, lo);
             f->setToolTip(QString("%1: %2. At the bottom of its range it uses the plant's own value.").arg(label, tip));
             connect(f, &QDoubleSpinBox::valueChanged, this, [member, lo](double x) {
                 settings().*member = x <= lo ? (lo < 0.0 ? -1.0 : 0.0) : x;

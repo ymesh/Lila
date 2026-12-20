@@ -794,6 +794,23 @@ void saveCopy(const fs::path& path)
     progress::runOnWorker([&] { writeAtomic(path, [&](const Sink& sink) { encodeFor(path, std::move(doc), sink); }, [] {}); });
 }
 
+std::function<void()> prepareCopy(const fs::path& path)
+{
+    LILA_ZONE();
+
+    runBeforeWrite();
+    std::vector<DeferredMesh> meshes;
+    json doc;
+    {
+        PassPaged pass(path.extension() != ".lilaa");
+        doc = serializeScene(path.parent_path(), true, &meshes);
+    }
+    return [path, doc = std::move(doc), meshes = std::move(meshes)]() mutable {
+        fillMeshes(doc, meshes);
+        writeAtomic(path, [&](const Sink& sink) { encodeFor(path, std::move(doc), sink); }, [] {});
+    };
+}
+
 void save(const fs::path& path)
 {
     LILA_ZONE();

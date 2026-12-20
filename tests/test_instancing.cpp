@@ -284,3 +284,52 @@ TEST_CASE("freezeTransforms on an instance makes it unique instead of moving eve
     CHECK(pointY(a, 0) == doctest::Approx(y + 100));
     CHECK(kind(a) == "none");
 }
+
+TEST_CASE("freezing a rotation every instance shares keeps them instances")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"name", "Src"}})[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    std::string a = run("instance", {{"args", {cube}}})[0];
+    run("move", {{"args", {a}}, {"by", {0, 100, 0}}});
+    std::string grp = run("group", {{"args", {cube, a}}}).get<std::string>();
+    run("rotate", {{"args", {grp}}, {"by", {0, 0, 30}}});
+    const json before = run("meshData", {{"args", {a}}, {"worldSpace", true}})["points"];
+
+    run("freezeTransforms", {{"args", {grp}}, {"translate", false}});
+    CHECK(kind(cube) == "source");
+    CHECK(kind(a) == "instance");
+    CHECK(run("getAttr", {{"args", {a + ".rz"}}}).get<double>() == doctest::Approx(0));
+    const json after = run("meshData", {{"args", {a}}, {"worldSpace", true}})["points"];
+    REQUIRE(before.size() == after.size());
+    for (size_t i = 0; i < before.size(); ++i)
+        for (int k = 0; k < 3; ++k)
+            CHECK(std::abs(after[i][k].get<double>() - before[i][k].get<double>()) < 1e-6);
+
+    // Frozen translations differ, so one mesh can't hold them all.
+    run("freezeTransforms", {{"args", {grp}}});
+    CHECK(kind(a) == "none");
+}
+
+TEST_CASE("separateInEngine is one setting per instance group and moves with its data")
+{
+    run("newScene");
+    const std::string rod = run("polyCube", {{"name", "Rod"}})[0];
+    const std::string a = run("instance", {{"args", {rod}}})[0];
+    const std::string b = run("instance", {{"args", {rod}}})[0];
+    CHECK_FALSE(run("instanceInfo", {{"args", {b}}})["separateInEngine"].get<bool>());
+
+    CHECK(run("separateInEngine", {{"args", {a}}}) == json::array({rod}));
+    for (const std::string& n : {rod, a, b})
+        CHECK(run("instanceInfo", {{"args", {n}}})["separateInEngine"].get<bool>());
+    run("undo");
+    CHECK_FALSE(inst::separateInEngine(g(), id(b)));
+    run("redo");
+
+    // The source goes: the instance that takes over its data keeps the setting.
+    run("delete", {{"args", {rod}}});
+    CHECK(inst::separateInEngine(g(), id(a)));
+    CHECK(inst::separateInEngine(g(), id(b)));
+    run("separateInEngine", {{"args", {b}}, {"on", false}});
+    CHECK_FALSE(inst::separateInEngine(g(), id(a)));
+}

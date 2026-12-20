@@ -3,6 +3,7 @@
 #include "core/Events.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
+#include "core/Paths.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "core/Registry.h"
@@ -71,6 +72,16 @@ struct Txt
     Meta m;
 };
 
+struct Ico
+{
+    glm::vec3 pos;
+    glm::vec4 color;
+    std::string path;
+    float size;
+    bool tinted;
+    Meta m;
+};
+
 struct ChannelInfo
 {
     std::string name;
@@ -85,6 +96,7 @@ struct Store
     std::deque<Tri> tris;
     std::deque<Pt> pts;
     std::deque<Txt> txts;
+    std::deque<Ico> icons;
     std::map<uint32_t, ChannelInfo> channels;
     std::map<std::pair<std::string, std::string>, uint32_t> byName; // (owner, name)
     uint32_t nextChannel = 1;
@@ -381,10 +393,12 @@ void enforceCap(Store& s, const Limits& lim, size_t skipped = 0)
         popFront(s.pts);
     while (s.txts.size() > lim.maxTexts)
         popFront(s.txts);
+    while (s.icons.size() > lim.maxTexts)
+        popFront(s.icons);
     if (s.dropped > droppedBefore && !s.capWarned)
     {
         s.capWarned = true;
-        log::warn("debug draw: over the limit of {} lines and triangles, {} points or {} texts, so the oldest are dropped. Something "
+        log::warn("debug draw: over the limit of {} lines and triangles, {} points or {} texts or icons, so the oldest are dropped. Something "
                   "draws every frame without a short duration, or never clears its channel. Raise debugDraw/maxPrimitives (or "
                   "maxPoints, maxTexts) in the general prefs if you need more.",
                   lim.maxPrimitives, lim.maxPoints, lim.maxTexts);
@@ -459,7 +473,7 @@ size_t eraseChannel(Store& s, uint32_t id)
 {
     auto in = [id](const auto& e) { return e.m.channel == id; };
     return eraseIf(s.segs, s.pendingFrame, in) + eraseIf(s.tris, s.pendingFrame, in) + eraseIf(s.pts, s.pendingFrame, in) +
-           eraseIf(s.txts, s.pendingFrame, in);
+           eraseIf(s.txts, s.pendingFrame, in) + eraseIf(s.icons, s.pendingFrame, in);
 }
 
 void clearAll(Store& s)
@@ -468,6 +482,7 @@ void clearAll(Store& s)
     s.tris.clear();
     s.pts.clear();
     s.txts.clear();
+    s.icons.clear();
     s.pendingFrame = 0;
     s.dropped = 0;
     s.capWarned = false;
@@ -583,7 +598,8 @@ size_t Channel::primitiveCount() const
         return 0;
     auto in = [this](const auto& e) { return e.m.channel == mId; };
     return size_t(std::count_if(s.segs.begin(), s.segs.end(), in) + std::count_if(s.tris.begin(), s.tris.end(), in) +
-                  std::count_if(s.pts.begin(), s.pts.end(), in) + std::count_if(s.txts.begin(), s.txts.end(), in));
+                  std::count_if(s.pts.begin(), s.pts.end(), in) + std::count_if(s.txts.begin(), s.txts.end(), in) +
+                  std::count_if(s.icons.begin(), s.icons.end(), in));
 }
 
 Channel channel(std::string_view name, std::string owner)
@@ -972,6 +988,28 @@ void text(const Vector& position, std::string_view str, const Style& style)
     notify(s, lock);
 }
 
+void icon(const Vector& position, std::string_view name, float size, bool tinted, const Style& style)
+{
+    if (!validPoint("icon", position) || name.empty())
+        return;
+    const Limits lim = limits();
+    Resolved r;
+    if (!resolve("icon", style, now(), lim, r))
+        return;
+    Store& s = store();
+    std::unique_lock lock(s.mutex);
+    if (!channelUsable(s, r.meta.channel, "icon"))
+        return;
+    size = std::isfinite(size) ? std::clamp(size, 1.0f, 1024.0f) : 24.0f;
+    Ico e{glm::vec3(position.toGlm()), r.color, paths::iconPath(name), size, tinted, r.meta};
+    e.m.seq = ++s.seq;
+    s.icons.push_back(std::move(e));
+    s.pendingFrame += (r.meta.flags & Frame) ? 1 : 0;
+    s.nextExpiry = std::min(s.nextExpiry, r.meta.expiry);
+    enforceCap(s, lim);
+    notify(s, lock);
+}
+
 void flush(Channel ch)
 {
     Store& s = store();
@@ -1023,7 +1061,7 @@ Stats stats()
 {
     Store& s = store();
     std::lock_guard lock(s.mutex);
-    return {s.segs.size(), s.tris.size(), s.pts.size(), s.txts.size(), s.channels.size(), s.dropped, gRejected.load()};
+    return {s.segs.size(), s.tris.size(), s.pts.size(), s.txts.size(), s.icons.size(), s.channels.size(), s.dropped, gRejected.load()};
 }
 
 // ---------------------------------------------------------------- for viewports
@@ -1056,6 +1094,7 @@ std::shared_ptr<const Snapshot> snapshot(double time)
         settle(s.tris);
         settle(s.pts);
         settle(s.txts);
+        settle(s.icons);
         s.pendingFrame = 0;
         s.nextExpiry = std::min(s.nextExpiry, time + kFrameGrace);
     }
@@ -1063,7 +1102,7 @@ std::shared_ptr<const Snapshot> snapshot(double time)
     {
         auto expired = [time](const auto& e) { return e.m.expiry <= time; };
         changed |= eraseIf(s.segs, s.pendingFrame, expired) + eraseIf(s.tris, s.pendingFrame, expired) + eraseIf(s.pts, s.pendingFrame, expired) +
-                       eraseIf(s.txts, s.pendingFrame, expired) >
+                       eraseIf(s.txts, s.pendingFrame, expired) + eraseIf(s.icons, s.pendingFrame, expired) >
                    0;
         double next = kInf;
         auto scan = [&](const auto& d) {
@@ -1074,6 +1113,7 @@ std::shared_ptr<const Snapshot> snapshot(double time)
         scan(s.tris);
         scan(s.pts);
         scan(s.txts);
+        scan(s.icons);
         s.nextExpiry = next;
     }
     if (changed)
@@ -1113,6 +1153,9 @@ std::shared_ptr<const Snapshot> snapshot(double time)
     for (const Txt& e : s.txts)
         if (shown(e.m.channel))
             snap->texts.push_back({e.pos, e.color, e.text});
+    for (const Ico& e : s.icons)
+        if (shown(e.m.channel))
+            snap->icons.push_back({e.pos, e.color, e.path, e.size, e.tinted, (e.m.flags & OnTop) != 0});
     s.cached = snap;
     return snap;
 }

@@ -8,6 +8,7 @@
 #include "ops/Undo.h"
 #include "render/FrameState.h"
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
@@ -772,11 +773,7 @@ private:
 
     void gatherTargets()
     {
-        mTargets.clear();
-        scene::Graph& g = scene::Graph::current();
-        for (NodeId id : g.selection())
-            if (const scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                mTargets.push_back(id);
+        mTargets = scene::selectedMeshes(scene::Graph::current());
         mPreviews.clear();
     }
 

@@ -1,11 +1,14 @@
 #include "ui/DebugDrawUi.h"
 
+#include "core/Log.h"
 #include "core/MainQueue.h"
+#include "core/Paths.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "debug/DebugDraw.h"
 #include "ui/Actions.h"
 #include "ui/Overlay.h"
+#include "ui/TextureCache.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
 
@@ -14,6 +17,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <set>
 
 namespace lila::ui
 {
@@ -121,6 +125,35 @@ void drawDebug(render::FrameState& s, OverlayPainter& p, const ViewInfo& view)
             const double h = pt.size * 0.5;
             p.rect(QRectF(at->x() - h, at->y() - h, pt.size, pt.size), srgb(pt.color));
         }
+    const glm::dmat4 cam = glm::inverse(view.view);
+    const glm::dvec3 right = glm::normalize(glm::dvec3(cam[0])), up = glm::normalize(glm::dvec3(cam[1]));
+    for (const debugDraw::ScreenIcon& i : snap->icons)
+    {
+        const glm::dvec3 at(i.pos);
+        if (std::optional<QPointF> px = view.project(at); !px || !bounds.contains(*px))
+            continue;
+        const std::string file = paths::toUtf8(paths::resolvePath(i.path));
+        render::ImagePlaneDraw d;
+        d.image = textures::get(file, true, false, textures::Usage::Color);
+        if (!d.image || d.image->width <= 0)
+        {
+            static std::set<std::string> warned;
+            if (const std::string e = textures::error(file); !e.empty() && warned.insert(file).second)
+                log::warn("debug draw: icon {}: {}", i.path, e);
+            continue;
+        }
+        const double half = i.size * 0.5 * view.unitsPerPixel(at);
+        const glm::dvec3 u = right * half, v = up * (half * d.image->height / d.image->width);
+        d.corners[0] = at - u + v;
+        d.corners[1] = at + u + v;
+        d.corners[2] = at + u - v;
+        d.corners[3] = at - u - v;
+        const glm::vec4 c = srgb(i.color);
+        d.tint = glm::vec4(glm::vec3(c), i.tinted ? 1.0f : 0.0f);
+        d.opacity = c.a;
+        d.depth = i.onTop ? render::ImagePlaneDraw::Depth::Front : render::ImagePlaneDraw::Depth::Scene;
+        s.imagePlanes.push_back(std::move(d));
+    }
     p.setShadow(true);
     for (const debugDraw::ScreenText& t : snap->texts)
         if (std::optional<QPointF> at = view.project(glm::dvec3(t.pos)); at && bounds.contains(*at))

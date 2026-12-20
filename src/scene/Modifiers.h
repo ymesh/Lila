@@ -77,9 +77,17 @@ LILA_SCENE_API bool feedsSubdivision(const ModifierNode& mod);
 
 /**
  * The modifier's input as it runs: the first modifier of a stack feeding a subdivision adds geo::addFitSpacing's layers,
- * so a Fit Surface subdivision measures island borders bunched as the modifiers before it bunch the uvs.
+ * so a Fit Surface subdivision measures island borders bunched as the modifiers before it bunch the uvs. Holds
+ * markedInput's marks too.
  */
 LILA_SCENE_API MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in);
+
+/** in with the components later modifiers in mod's stack stored marked on it, unless a modifier below already did. */
+LILA_SCENE_API MeshPtr markedInput(const ModifierNode& mod, const MeshPtr& in);
+/** markedInput on a mesh in place. */
+LILA_SCENE_API void markPicks(const ModifierNode& mod, geo::Mesh& m);
+/** mod's stored components changed: the modifiers of mesh's stack rerun to mark them. */
+LILA_SCENE_API void remark(Graph& g, const Node& mod, NodeId mesh);
 
 /** The storable plug holding the base mesh direct edits change. Bakes a procedural source into a stored one. */
 LILA_SCENE_API PlugRef editPlug(Graph& g, NodeId mesh);
@@ -116,8 +124,18 @@ LILA_SCENE_API NodeId meshOf(Graph& g, NodeId modifier);
 /** Runs as addModifier creates a modifier of the type, before it is wired in, so it can take context such as the selected components. */
 LILA_SCENE_API void setCreateHook(const std::string& type, std::function<void(Graph&, Node& modifier, NodeId mesh)> hook);
 
-/** A direct edit compacted the base mesh: modifiers holding component ids on it follow them. Records undo with the edit. */
-LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
+/**
+ * A direct edit compacted the base mesh: modifiers' picks follow their edges and faces, onto every piece of a split one, and
+ * go when the edit deleted theirs. Picks above other modifiers are traced through them by the base faces they come from, and
+ * stay as they are where that can't tell. Records undo with the edit.
+ */
+LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const MeshPtr& before, const geo::Mesh& base);
+
+/** Drops a modifier's picks that match nothing on its input. Returns how many went. */
+LILA_SCENE_API int dropLostPicks(Graph& g, NodeId modifier);
+
+/** The base mesh's points were transformed: modifiers that remember components by position follow them. Records undo with the edit. */
+LILA_SCENE_API void baseTransformed(Graph& g, NodeId mesh, const glm::dmat4& m);
 
 /** Whether a modifier is applied on export (its exportEnabled attr; true when the type has none). */
 LILA_SCENE_API bool exportEnabled(const Node& modifier);

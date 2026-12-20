@@ -164,6 +164,8 @@ enum Attr
     kInstanceOut,
     kParentMaterial,
     kOverrides,
+    // The name files get for it, when its node name can't be that (an FBX material named "ns:Skin #2"). Not inherited.
+    kExportName,
     // Names this material across renames and scenes, so Unreal finds the asset it made of it.
     kMaterialId,
     kCount

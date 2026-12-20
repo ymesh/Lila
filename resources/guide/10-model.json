@@ -32,12 +32,12 @@
        {"action": "topo.relax", "why": "Even out the spacing without pulling off the surface."},
        {"action": "topo.qualityOverlay", "why": "Shows poles, stretched quads and gaps to fix."}
      ]},
-    {"id": "model.curves", "area": "model", "title": "Curves, cables and pipes", "summary": "Draw curves and turn them into cables, pipes or swept shapes.", "keywords": ["spline", "bezier", "cable", "wire", "hose", "pipe", "strap", "rope", "sweep"], "layout": "Model", "panel": "curveToolkit", "docs": "curves",
+    {"id": "model.curves", "area": "model", "title": "Curves, cables and pipes", "summary": "Draw curves and turn them into cables, pipes or swept shapes.", "keywords": ["spline", "bezier", "cable", "wire", "hose", "pipe", "strap", "rope", "beads", "necklace", "sweep"], "layout": "Model", "panel": "curveToolkit", "docs": "curves",
      "steps": [
        {"action": "curve.bezierPen", "why": "Draw a curve point by point."},
        {"action": "curve.cableTool", "why": "Hang a cable between two points and let it sag."},
        {"action": "curve.pipeTool", "why": "Turn a curve into a pipe with bends and fittings."},
-       {"action": "curve.strapTool", "why": "Wrap a strap or belt over a surface."},
+       {"action": "curve.strapTool", "why": "Wrap a strap, rope or string of beads round a surface."},
        {"action": "curve.extrude", "why": "Sweep a profile along a curve for any other shape."}
      ]},
     {"id": "model.surfaces", "area": "model", "title": "Surfaces from curves", "summary": "Make smooth surfaces such as hulls and bottles from lofted and revolved curves.", "keywords": ["nurbs", "loft", "revolve", "lathe", "patch", "surface", "hull", "car"], "layout": "Model", "panel": "curveToolkit", "docs": "curves",

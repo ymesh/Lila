@@ -252,6 +252,7 @@ Placed solve(Graph& g, const Job& job, const Args& a)
             {{"radius", r}, {"height", h}, {"subdivisionsAxis", segments}, {"subdivisionsCaps", caps}}};
 }
 
+/** The mesh node for a solved shape. Only a kept generator gives it uvs. */
 Node* build(Graph& g, Placed& p, const std::string& name, bool history)
 {
     Node* mesh = g.createNode(*types::find("mesh"), freeName(g, name), kNoNode, false);
@@ -264,7 +265,11 @@ Node* build(Graph& g, Placed& p, const std::string& name, bool history)
         g.connect({gen->id(), static_cast<GeneratorNode*>(gen)->outAttr, -1}, {mesh->id(), MeshNode::kInMesh, -1});
     }
     else
+    {
+        p.mesh.cornerAttrs().remove(geo::attr::uvName(0));
+        p.mesh.edgeAttrs().remove(geo::attr::kSeam);
         g.setValue({mesh->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(p.mesh))));
+    }
     g.setValue({mesh->id(), Transform::kTranslate, -1}, p.center);
     g.setValue({mesh->id(), Transform::kRotate, -1}, xformops::closestEuler(p.axes, RotateOrder::XYZ, glm::dvec3(0.0)));
     return mesh;

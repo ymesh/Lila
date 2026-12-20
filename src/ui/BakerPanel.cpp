@@ -735,8 +735,8 @@ void BakerPanel::syncLightingNote()
     mEnvironmentLighting->setVisible(show);
     if (!show)
         return;
-    const QString tip = "Sculpt lighting has almost no ambient light, so the baked occlusion barely shows in the viewport";
-    auto* it = new QTreeWidgetItem(mSummary, {"Lighting", "Sculpt"});
+    const QString tip = "Form lighting has almost no ambient light, so the baked occlusion barely shows in the viewport";
+    auto* it = new QTreeWidgetItem(mSummary, {"Lighting", "Form"});
     it->setIcon(0, icon("alert-triangle"));
     it->setForeground(1, palette().color(QPalette::Disabled, QPalette::Text));
     it->setToolTip(0, tip);

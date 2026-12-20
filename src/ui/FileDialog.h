@@ -110,6 +110,22 @@ private:
     QString mKey, mNoun;
 };
 
+/** The options a save dialog shows for its chosen type: the type filter entry in, a widget out, or null for none. */
+using OptionsPanel = std::function<QWidget*(const QString& filter, QWidget* parent)>;
+
+/** Gives the dialogs shown while it lives an options pane on the right that follows the type filter. */
+class LILA_UI_API OptionsScope
+{
+public:
+    explicit OptionsScope(OptionsPanel make);
+    ~OptionsScope();
+    OptionsScope(const OptionsScope&) = delete;
+    OptionsScope& operator=(const OptionsScope&) = delete;
+
+private:
+    OptionsPanel mPrevious;
+};
+
 /** One row in a side section. Clicking a file shows it in its folder and picks it; double-clicking accepts it. */
 struct Item
 {

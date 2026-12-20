@@ -94,7 +94,7 @@ struct Command
 struct Unsupported : CommandError
 {
     explicit Unsupported(const std::string& what)
-        : CommandError(what + " is not supported by Lila's Maya Compatibility yet. Help > Report Issue to ask for it."), missing(what)
+        : CommandError(what + " is not supported by Lila's Maya Compatibility yet. Help > Request Feature to ask for it."), missing(what)
     {
     }
     std::string missing;

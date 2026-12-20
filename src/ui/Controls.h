@@ -97,6 +97,15 @@ private:
 LILA_UI_API QDoubleSpinBox* valueField(double lo, double hi, int decimals, const QString& unit, QWidget* parent);
 
 /** A bounded number with a fill showing its place between minimum and maximum. */
+/**
+ * A thin bar under target that drags its height, like the edge of a list in a panel. The height is kept in the general
+ * pref prefKey; minHeight is the least it goes to.
+ */
+LILA_UI_API QWidget* heightGrip(QWidget* target, const char* prefKey, int defaultHeight, int minHeight, QWidget* parent);
+
+/** A bool property on a slider field: a drag lands on whole single steps (0.05, 0.1, ...) instead of moving freely. */
+inline constexpr const char* kScrubSnapsToStep = "lilaScrubSnapsToStep";
+
 class LILA_UI_API SliderField : public QDoubleSpinBox
 {
 public:

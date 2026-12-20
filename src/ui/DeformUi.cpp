@@ -1,5 +1,6 @@
 #include "ui/DeformUi.h"
 
+#include "ops/CommandOptions.h"
 #include "ui/Actions.h"
 #include "ui/DeformHandles.h"
 #include "ui/MorphPanel.h"
@@ -16,6 +17,10 @@ void registerDeformActions()
     done = true;
     registerMorphUi();
     registerDeformFoundationUi();
+    ops::options::Override lattice;
+    lattice.ranges["divisions"] = {1.0, 31.0, 1.0, ""};
+    lattice.editors["divisions"] = "whole";
+    ops::options::setOverride("lattice", std::move(lattice));
     addDeformCommand("deform.lattice", "Lattice", "lattice", nlohmann::json::object(), "lattice()",
         "Wraps the selected meshes in a lattice. Edit its points in vertex mode to reshape them.");
     for (const char* kind : {"bend", "twist", "taper", "squash", "sine", "wave"})

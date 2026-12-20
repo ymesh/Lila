@@ -192,6 +192,7 @@ def addModifier(*objects: Any, kind: str | None = None, params: Any | None = Non
     - mirror: Adds a mirrored copy across a plane and welds the seam. Model one half of a symmetrical object and let this build the other.
     - outline: Outline: turns the mesh into an inverted hull outline, pushed out along smooth normals that never split, faces inside out. Give it an unlit material; in Unreal M_LilaOutline can widen it further.
     - panelLayout: Panel Layout: lines drawn on the mesh's surface with the Layout Pencil. Line sets render as grooves cut into the mesh (Geometry), grooves displaced into a dense mesh (Sculpt), or only feed other systems (Texture, Decal, None). Closed loops of lines bound panels that plates, texture masks and nodes read.
+    - pieces: Splits the mesh into pieces a game hides on their own, such as a door's top half or a character's head. The modifiers below it run on the whole mesh, so the pieces bevel, subdivide and shade as one. Always last in the stack. Exports write each piece as its own mesh, or as one mesh with a material slot per piece.
     - proxyNormals: Proxy Normals: shading normals from a soft stand-in for the mesh (its blurred hull, a sphere, a capsule or another mesh), so stylized hair, faces and foliage shade as one simple volume. Live: follows the mesh and the source.
     - solidify: Gives a surface thickness: an inner shell offset along the normals, joined to the outer one at open borders. Use it to turn planes and open shells into solid panels.
     - splitRings: Subdivides one way as a live modifier. It adds loops across the rings of the edges or faces selected when it was added, curved to the surface. Without a selection it splits the whole mesh.
@@ -214,6 +215,16 @@ def addMorphTarget(*objects: Any, live: bool | None = None, name: str | None = N
         objects: morph or mesh, targets...
         live: Keep the targets connected so editing them updates the morphs. Default False.
         name: Export name for a single or empty target. Default: the target mesh's name. Short form n.
+    """
+
+def addPieceModifier(*objects: Any, kind: str | None = None, piece: Any | None = None, faces: str | None = None, k: str | None = None, p: Any | None = None, f: str | None = None) -> Any:
+    """Add a modifier that works on one piece, or only its cap, such as an extrude raising a pillar's top or a bevel on a door's cut edge. It goes above Pieces, where the pieces and caps exist, so the split stays live. Returns the modifier.
+
+    Args:
+        objects: mesh.
+        kind: The modifier kind, as addModifier takes it (extrude, bevel, subdivision...). Short form k. Default 'extrude'.
+        piece: The piece, by name or id. Short form p. Default 0.
+        faces: cap: only the faces the piece's cap made. wholePiece: every face of the piece. Short form f. One of 'cap', 'wholePiece'. Default 'cap'.
     """
 
 def addPlantChannel(*objects: Any, chain: str | None = None, c: str | None = None) -> Any:
@@ -564,6 +575,14 @@ def assignMaterial(*objects: Any, faces: Sequence[Any] | None = None, f: Sequenc
     Args:
         objects: material [objects...].
         faces: Face ids of the one object given. Short form f.
+    """
+
+def assignSplitPlane(*objects: Any, remove: bool | None = None, r: bool | None = None) -> Any:
+    """Assign meshes to a split plane, so its +Y side becomes a piece of each, live. Name the plane first, or select it with the meshes. With remove, the meshes stop following it and their faces go back to the pieces they had.
+
+    Args:
+        objects: plane, then meshes.
+        remove: Unassign the meshes instead. Short form r. Default False.
     """
 
 def assignTexture(*objects: Any, mesh: str | None = None, face: int | None = None, map: str | None = None, normalFormat: str | None = None, m: str | None = None, f: int | None = None, mp: str | None = None, nf: str | None = None) -> Any:
@@ -1255,13 +1274,16 @@ def bevelMeasureThin(*objects: Any) -> Any:
         objects: modifier or mesh.
     """
 
-def bevelPlus(*objects: Any, extrudeDepth: float | None = None, extrudeDivisions: int | None = None, frontBevel: bool | None = None, frontWidth: float | None = None, frontDepth: float | None = None, frontProfile: str | None = None, frontSegments: int | None = None, backBevel: bool | None = None, backWidth: float | None = None, backDepth: float | None = None, backProfile: str | None = None, backSegments: int | None = None, customProfile: str | None = None, frontCap: bool | None = None, backCap: bool | None = None, capSpacing: float | None = None, capQuads: bool | None = None, smoothingAngle: float | None = None, uvScale: float | None = None, normal: Sequence[float] | None = None, tolerance: float | None = None, maxAngle: float | None = None, profileCurve: str | None = None, constructionHistory: bool | None = None, name: str | None = None, pc: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+def bevelPlus(*objects: Any, extrudeDepth: float | None = None, extrudeDivisions: int | None = None, sideProfile: str | None = None, sideWidth: float | None = None, sideSegments: int | None = None, frontBevel: bool | None = None, frontWidth: float | None = None, frontDepth: float | None = None, frontProfile: str | None = None, frontSegments: int | None = None, backBevel: bool | None = None, backWidth: float | None = None, backDepth: float | None = None, backProfile: str | None = None, backSegments: int | None = None, customProfile: str | None = None, frontCap: bool | None = None, backCap: bool | None = None, capSpacing: float | None = None, capQuads: bool | None = None, smoothingAngle: float | None = None, uvScale: float | None = None, normal: Sequence[float] | None = None, tolerance: float | None = None, maxAngle: float | None = None, profileCurve: str | None = None, constructionHistory: bool | None = None, name: str | None = None, pc: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Turn closed planar curves into a solid mesh with live history (Maya's Bevel Plus). Loops inside others are holes. The front and back bevels follow a profile (straight, convex, concave, step or a custom curve). They mitre along the straight skeleton and meet in a ridge where the shape is thinner than the bevel. The mesh has quad caps, hard edges by angle, and UVs (caps planar, sides along the outline). Returns [mesh, bevelPlus].
 
     Args:
         objects: curves.
         extrudeDepth: Length of the straight sides along the normal, cm. Negative extrudes the other way. Default 2.0.
-        extrudeDivisions: Rows of faces along the sides. Default 1.
+        extrudeDivisions: Rows of faces along flat sides. Default 1.
+        sideProfile: Shape of the sides: flat, or curved from the outline at the middle in to each end. matchEnds uses the front and back profiles and segments. One of 'flat', 'matchEnds', 'straight', 'convex', 'concave', 'step', 'custom'. Default 'flat'.
+        sideWidth: How far curved sides come in from the outline by the time they reach each end, cm. Default 0.3.
+        sideSegments: Segments from the middle to each end on curved sides. matchEnds uses the front's and back's. Default 6.
         frontBevel: Bevel the front. Default True.
         frontWidth: How far in from the outline the front bevel reaches, cm. Default 0.3.
         frontDepth: How far the front bevel rises past the sides, cm. Default 0.5.
@@ -1864,6 +1886,14 @@ def colorManagement(mode: str | None = None, configPath: str | None = None, disp
         look: OCIO look. Empty for none. Short form lk.
     """
 
+def combineAsPieces(*objects: Any, tolerance: float | None = None, t: float | None = None) -> Any:
+    """Join meshes that were split by hand (a door's halves, a head and a body) into one mesh with a piece per source, so they share one modifier stack and shade as one across the seam. Points that touch are welded, and faces closing a seam inside the other mesh are removed and turned into that piece's cap. Skin weights and morph targets are merged, and the first mesh's stack is kept. Returns what was welded and capped.
+
+    Args:
+        objects: meshes.
+        tolerance: Points this close weld, cm. Short form t. Default 0.01.
+    """
+
 def compatCheck(dir: str | None = None) -> Any:
     """Public names a release had that are gone now without an alias in resources/aliases.json, one line each. Empty when nothing was lost.
 
@@ -2073,12 +2103,16 @@ def copyModifiers(*objects: Any) -> Any:
         objects: mesh or modifiers.
     """
 
-def copySkinWeights(*objects: Any, surfaceAssociation: str | None = None, sa: str | None = None) -> Any:
-    """Copy weights from one skinned mesh to another by closest surface point (or point id). Influences match by joint name, and missing ones are added to the destination.
+def copySkinWeights(*objects: Any, surfaceAssociation: str | None = None, space: str | None = None, joints: str | None = None, uvSet: str | None = None, vertices: Sequence[Any] | None = None, sa: str | None = None, sp: str | None = None, j: str | None = None, uvs: str | None = None) -> Any:
+    """Copy weights from the first skinned mesh to the others. surfaceAssociation pairs points: auto uses point id when the meshes have the same points and faces, else closest point. Closest point is measured in the world or in each mesh's own space (space), the latter for a copy that was moved or rotated. Joints pair up by name (also without namespace or path) within each destination's skeleton, falling back to the nearest joint. In a component mode with no arguments, only the selected components' points receive weights, from the one selected mesh with none picked. Returns, per mesh, the points written and how they matched.
 
     Args:
-        objects: source, destination.
-        surfaceAssociation: closestPoint | pointIndex. Short form sa. Default 'closestPoint'.
+        objects: source, destinations...
+        surfaceAssociation: How points pair up: auto (point id when the meshes match, else closest point), closest point, point id or UV. Short form sa. One of 'auto', 'closestPoint', 'pointIndex', 'uv'. Default 'auto'.
+        space: Where closest points are measured: in the world, or in each mesh's own space. Short form sp. One of 'world', 'object'. Default 'world'.
+        joints: How joints pair up: by name falling back to the nearest, or always the nearest. Short form j. One of 'name', 'closestJoint'. Default 'name'.
+        uvSet: UV set for surfaceAssociation=uv. Short form uvs. Default 'uv0'.
+        vertices: Point ids of the destination that receive weights. Default: all of them.
     """
 
 def correction(*objects: Any, belowSkin: bool | None = None, name: str | None = None) -> Any:
@@ -2167,7 +2201,7 @@ def createGroom(*objects: Any, guides: str | None = None, count: int | None = No
         sides: Points around each lock.
     """
 
-def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, metallic: float | None = None, roughness: float | None = None, specular: float | None = None, emissive: Sequence[float] | None = None, emissiveIntensity: float | None = None, opacity: float | None = None, opacityMaskClipValue: float | None = None, blendMode: Any | None = None, twoSided: bool | None = None, uvSet: int | None = None, normalFormat: Any | None = None, flipGreen: bool | None = None, baseColorMap: str | None = None, metallicMap: str | None = None, roughnessMap: str | None = None, normalMap: str | None = None, ambientOcclusionMap: str | None = None, ormMap: str | None = None, packedLayout: Any | None = None, emissiveMap: str | None = None, shadingModel: Any | None = None, painterlyStrength: float | None = None, strokeNormal: float | None = None, strokeScale: float | None = None, strokeLayerRatio: float | None = None, strokeMapping: Any | None = None, strokeMap: str | None = None, paletteCount: int | None = None, paletteShadow: Sequence[float] | None = None, paletteLight: Sequence[float] | None = None, paletteAccent: Sequence[float] | None = None, paletteContrast: float | None = None, paletteSpread: float | None = None, specularTint: float | None = None, boil: bool | None = None, boilFps: float | None = None, toonShadowColor: Sequence[float] | None = None, toonLightTint: Sequence[float] | None = None, toonThreshold: float | None = None, toonSoftness: float | None = None, toonOuterOffset: float | None = None, toonOuterColor: Sequence[float] | None = None, rimColor: Sequence[float] | None = None, rimWidth: float | None = None, rimStrength: float | None = None, toonHairBand: float | None = None, toonBandWidth: float | None = None, toonBandShift: float | None = None, foliageBottomColor: Sequence[float] | None = None, foliageTopColor: Sequence[float] | None = None, foliageGradient: float | None = None, foliageBottomShadow: float | None = None, foliageTopHighlight: float | None = None, foliageTranslucency: float | None = None, foliageWrap: float | None = None, subsurfaceColor: Sequence[float] | None = None, subsurfaceAmount: float | None = None, sheenColor: Sequence[float] | None = None, sheenRoughness: float | None = None, clearcoat: float | None = None, clearcoatRoughness: float | None = None, anisotropy: float | None = None, anisotropyRotation: float | None = None, hairShift: float | None = None, irisRadius: float | None = None, irisDepth: float | None = None, limbalRing: float | None = None, bevelRadius: float | None = None, heightMap: str | None = None, normalFromHeight: bool | None = None, heightDepth: float | None = None, heightUvWidth: float | None = None, heightUvHeight: float | None = None, baseColorMapWrapU: Any | None = None, baseColorMapWrapV: Any | None = None, baseColorMapFilter: Any | None = None, baseColorMapColorSpace: Any | None = None, metallicMapWrapU: Any | None = None, metallicMapWrapV: Any | None = None, metallicMapFilter: Any | None = None, metallicMapColorSpace: Any | None = None, roughnessMapWrapU: Any | None = None, roughnessMapWrapV: Any | None = None, roughnessMapFilter: Any | None = None, roughnessMapColorSpace: Any | None = None, normalMapWrapU: Any | None = None, normalMapWrapV: Any | None = None, normalMapFilter: Any | None = None, normalMapColorSpace: Any | None = None, ambientOcclusionMapWrapU: Any | None = None, ambientOcclusionMapWrapV: Any | None = None, ambientOcclusionMapFilter: Any | None = None, ambientOcclusionMapColorSpace: Any | None = None, ormMapWrapU: Any | None = None, ormMapWrapV: Any | None = None, ormMapFilter: Any | None = None, ormMapColorSpace: Any | None = None, emissiveMapWrapU: Any | None = None, emissiveMapWrapV: Any | None = None, emissiveMapFilter: Any | None = None, emissiveMapColorSpace: Any | None = None, baseColorMapOcioSpace: str | None = None, emissiveMapOcioSpace: str | None = None, textureSet: str | None = None, volumeDensity: float | None = None, volumeScatterColor: Sequence[float] | None = None, volumeAbsorptionColor: Sequence[float] | None = None, volumeAnisotropy: float | None = None, volumeEmissionColor: Sequence[float] | None = None, volumeEmissionStrength: float | None = None, volumeVoxelSize: float | None = None, volumeNoise: float | None = None, volumeNoiseScale: float | None = None, volumeNoiseDetail: float | None = None, volumeNoiseRoughness: float | None = None, volumeNoiseCoverage: float | None = None, volumeNoiseOffset: Sequence[float] | None = None, volumeEdgeFade: float | None = None, instanceColor: bool | None = None, instanceColor2: bool | None = None, tintBaseColorMap: bool | None = None, inkLines: bool | None = None, inkWidth: float | None = None, inkColor: Sequence[float] | None = None, inkColorMix: float | None = None, bc: Sequence[float] | None = None) -> Any:
+def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, metallic: float | None = None, roughness: float | None = None, specular: float | None = None, emissive: Sequence[float] | None = None, emissiveIntensity: float | None = None, opacity: float | None = None, opacityMaskClipValue: float | None = None, blendMode: Any | None = None, twoSided: bool | None = None, uvSet: int | None = None, normalFormat: Any | None = None, flipGreen: bool | None = None, baseColorMap: str | None = None, metallicMap: str | None = None, roughnessMap: str | None = None, normalMap: str | None = None, ambientOcclusionMap: str | None = None, ormMap: str | None = None, packedLayout: Any | None = None, emissiveMap: str | None = None, shadingModel: Any | None = None, painterlyStrength: float | None = None, strokeNormal: float | None = None, strokeScale: float | None = None, strokeLayerRatio: float | None = None, strokeMapping: Any | None = None, strokeMap: str | None = None, paletteCount: int | None = None, paletteShadow: Sequence[float] | None = None, paletteLight: Sequence[float] | None = None, paletteAccent: Sequence[float] | None = None, paletteContrast: float | None = None, paletteSpread: float | None = None, specularTint: float | None = None, boil: bool | None = None, boilFps: float | None = None, toonShadowColor: Sequence[float] | None = None, toonLightTint: Sequence[float] | None = None, toonThreshold: float | None = None, toonSoftness: float | None = None, toonOuterOffset: float | None = None, toonOuterColor: Sequence[float] | None = None, rimColor: Sequence[float] | None = None, rimWidth: float | None = None, rimStrength: float | None = None, toonHairBand: float | None = None, toonBandWidth: float | None = None, toonBandShift: float | None = None, foliageBottomColor: Sequence[float] | None = None, foliageTopColor: Sequence[float] | None = None, foliageGradient: float | None = None, foliageBottomShadow: float | None = None, foliageTopHighlight: float | None = None, foliageTranslucency: float | None = None, foliageWrap: float | None = None, subsurfaceColor: Sequence[float] | None = None, subsurfaceAmount: float | None = None, sheenColor: Sequence[float] | None = None, sheenRoughness: float | None = None, clearcoat: float | None = None, clearcoatRoughness: float | None = None, anisotropy: float | None = None, anisotropyRotation: float | None = None, hairShift: float | None = None, irisRadius: float | None = None, irisDepth: float | None = None, limbalRing: float | None = None, bevelRadius: float | None = None, heightMap: str | None = None, normalFromHeight: bool | None = None, heightDepth: float | None = None, heightUvWidth: float | None = None, heightUvHeight: float | None = None, baseColorMapWrapU: Any | None = None, baseColorMapWrapV: Any | None = None, baseColorMapFilter: Any | None = None, baseColorMapColorSpace: Any | None = None, metallicMapWrapU: Any | None = None, metallicMapWrapV: Any | None = None, metallicMapFilter: Any | None = None, metallicMapColorSpace: Any | None = None, roughnessMapWrapU: Any | None = None, roughnessMapWrapV: Any | None = None, roughnessMapFilter: Any | None = None, roughnessMapColorSpace: Any | None = None, normalMapWrapU: Any | None = None, normalMapWrapV: Any | None = None, normalMapFilter: Any | None = None, normalMapColorSpace: Any | None = None, ambientOcclusionMapWrapU: Any | None = None, ambientOcclusionMapWrapV: Any | None = None, ambientOcclusionMapFilter: Any | None = None, ambientOcclusionMapColorSpace: Any | None = None, ormMapWrapU: Any | None = None, ormMapWrapV: Any | None = None, ormMapFilter: Any | None = None, ormMapColorSpace: Any | None = None, emissiveMapWrapU: Any | None = None, emissiveMapWrapV: Any | None = None, emissiveMapFilter: Any | None = None, emissiveMapColorSpace: Any | None = None, baseColorMapOcioSpace: str | None = None, emissiveMapOcioSpace: str | None = None, textureSet: str | None = None, volumeDensity: float | None = None, volumeScatterColor: Sequence[float] | None = None, volumeAbsorptionColor: Sequence[float] | None = None, volumeAnisotropy: float | None = None, volumeEmissionColor: Sequence[float] | None = None, volumeEmissionStrength: float | None = None, volumeVoxelSize: float | None = None, volumeNoise: float | None = None, volumeNoiseScale: float | None = None, volumeNoiseDetail: float | None = None, volumeNoiseRoughness: float | None = None, volumeNoiseCoverage: float | None = None, volumeNoiseOffset: Sequence[float] | None = None, volumeEdgeFade: float | None = None, instanceColor: bool | None = None, instanceColor2: bool | None = None, tintBaseColorMap: bool | None = None, inkLines: bool | None = None, inkWidth: float | None = None, inkColor: Sequence[float] | None = None, inkColorMix: float | None = None, exportName: str | None = None, bc: Sequence[float] | None = None) -> Any:
     """Create a material (Unreal default lit inputs). Faces use it through a slot of the same name. Returns its name.
 
     Args:
@@ -2298,6 +2332,7 @@ def createMaterial(*objects: Any, baseColor: Sequence[float] | None = None, meta
         inkWidth: Ink: scales the width of lines on this material.
         inkColor: Ink: line colour on this material, linear, mixed in by inkColorMix.
         inkColorMix: Ink: how much inkColor replaces the Line Set's colour, 0 to 1.
+        exportName: The name exported files give this material. Empty uses the node's name. Imports set it when the file's name has characters a node name can't.
     """
 
 def createMaterialInstance(*objects: Any) -> Any:
@@ -2397,14 +2432,15 @@ def createTake(name: str | None = None, root: str | None = None, activate: bool 
         folder: Folder path the take is filed under, '/' separated. Empty for the top level. Short form fo.
     """
 
-def createWeightProxy(*objects: Any, loopsPerBone: int | None = None, edgesAround: int | None = None, resolution: int | None = None, joints: Sequence[Any] | None = None, name: str | None = None, lpb: int | None = None, ea: int | None = None, res: int | None = None, j: Sequence[Any] | None = None, n: str | None = None) -> Any:
-    """Make a light, single-sided mesh to paint weights on in place of the render meshes (a coat with its lining, buttons and cuffs). It has edge loops at the joints with loopsPerBone more between each pair. It is bound to the same joints and takes their weights, and it goes beside the first mesh. Push its weights back with pushProxyWeights. Returns the proxy.
+def createWeightProxy(*objects: Any, loopsPerBone: int | None = None, edgesAround: int | None = None, maxAspect: float | None = None, resolution: int | None = None, joints: Sequence[Any] | None = None, name: str | None = None, lpb: int | None = None, ea: int | None = None, ma: float | None = None, res: int | None = None, j: Sequence[Any] | None = None, n: str | None = None) -> Any:
+    """Make a light mesh to paint weights on in place of the render meshes (a coat with its lining, buttons and cuffs). It has a ring of quads round each limb at every joint, loopsPerBone rings between, and more where a span would leave long faces. It is bound to the same joints, takes their weights, and goes at the top of the outliner, apart from the character. Push its weights back with pushProxyWeights. Returns the proxy.
 
     Args:
         objects: meshes...
-        loopsPerBone: Edge loops between each joint's loop and the next, at least. Short form lpb. Default 3.
-        edgesAround: Edges around a limb, at least. More makes the loops closer too. Short form ea. Default 8.
-        resolution: Voxels along the longest side when fusing the meshes. Lower fills more detail. Short form res. Default 128.
+        loopsPerBone: Rings between each joint's ring and the next. Short form lpb. Default 1.
+        edgesAround: Edges round the median limb. Thicker limbs get more, at the same edge length. Short form ea. Default 8.
+        maxAspect: Longest a face may run along a limb, in widths. Longer spans get more rings. Short form ma. Default 3.0.
+        resolution: Voxels along the longest side when fusing the meshes. Lower fills more detail. Fingers follow the meshes themselves, whatever this is. Short form res. Default 128.
         joints: Joints to bind to when the meshes aren't skinned. Short form j.
         name: Name of the proxy. Short form n.
     """
@@ -3172,6 +3208,21 @@ def editPicker(*objects: Any, page: str | None = None, rename: str | None = None
         snapGrid: Snap the items' positions and sizes to this grid. Short form sg.
     """
 
+def editPiece(*objects: Any, piece: Any | None = None, name: str | None = None, cap: bool | None = None, capInset: float | None = None, capHeight: float | None = None, capSides: str | None = None, collision: bool | None = None, hidden: bool | None = None, p: Any | None = None, n: str | None = None) -> Any:
+    """Change one piece of a mesh: its name, whether its seam border is capped, whether it takes the mesh's collision, and whether the viewport hides it to preview the game hiding it.
+
+    Args:
+        objects: mesh or piecesModifier.
+        piece: The piece, by name or id. Short form p. Default 0.
+        name: New name. Short form n.
+        cap: Close its border along seams with a face.
+        capInset: Inset the cap from its border, cm. With capHeight it makes a raised or sunk panel.
+        capHeight: Raise the cap along its normal, cm. Negative sinks it.
+        capSides: Where the inset applies. long: only along the two long sides of a wall, so the raised panel runs out flush through both ends and the piece across the seam is notched to fit over it. One of 'all', 'long'.
+        collision: Give it the mesh's simple collision on export.
+        hidden: Hide it in the viewport. Exports keep it.
+    """
+
 def editRetargetRig(*objects: Any, query: bool | None = None, definition: Any | None = None, chain: Any | None = None, removeChain: str | None = None, pelvis: str | None = None, ground: float | None = None, capturePose: bool | None = None, q: bool | None = None, d: Any | None = None, c: Any | None = None, rc: str | None = None, p: str | None = None, g: float | None = None, cp: bool | None = None) -> Any:
     """Edit or query a skeleton's retarget rig: its chains, pelvis, ground height and retarget pose.
 
@@ -3381,7 +3432,7 @@ def exportDxf(*objects: Any, unit: str | None = None, upAxis: str | None = None,
         tolerance: cm, for curves written as polylines. Short form tol. Default 0.01.
     """
 
-def exportFbx(*objects: Any, profile: str | None = None, kind: str | None = None, maxInfluences: int | None = None, animation: bool | None = None, bakeAnimation: bool | None = None, deformOnly: bool | None = None, start: float | None = None, end: float | None = None, take: str | None = None, takes: Any | None = None, triangulate: bool | None = None, tangents: bool | None = None, worldSpace: bool | None = None, atOrigin: bool | None = None, children: bool | None = None, smoothingGroups: bool | None = None, compress: bool | None = None, textures: bool | None = None, collision: bool | None = None, units: str | None = None, selectionOnly: bool | None = None, unrealCheck: bool | None = None, k: str | None = None, mi: int | None = None, anim: bool | None = None, bake: bool | None = None, do: bool | None = None, st: float | None = None, et: float | None = None, ws: bool | None = None, sg: bool | None = None, col: bool | None = None, u: str | None = None, sl: bool | None = None, uc: bool | None = None) -> Any:
+def exportFbx(*objects: Any, profile: str | None = None, kind: str | None = None, maxInfluences: int | None = None, animation: bool | None = None, bakeAnimation: bool | None = None, deformOnly: bool | None = None, start: float | None = None, end: float | None = None, take: str | None = None, takes: Any | None = None, triangulate: str | None = None, tangents: bool | None = None, worldSpace: bool | None = None, atOrigin: bool | None = None, children: bool | None = None, smoothingGroups: bool | None = None, compress: bool | None = None, textures: bool | None = None, collision: bool | None = None, units: str | None = None, selectionOnly: bool | None = None, unrealCheck: bool | None = None, k: str | None = None, mi: int | None = None, anim: bool | None = None, bake: bool | None = None, do: bool | None = None, st: float | None = None, et: float | None = None, ws: bool | None = None, sg: bool | None = None, col: bool | None = None, u: str | None = None, sl: bool | None = None, uc: bool | None = None) -> Any:
     """Export the evaluated meshes and transforms to a binary FBX 7.4 file. Objects default to the selection (or the whole scene with selectionOnly=False). Names go out intact, so UCX_/UBX_/USP_/UCP_ collision and SOCKET_ empties work in Unreal. kind=skeletal writes joints and skins (bind pose mesh, clusters, BindPose). It writes morph targets (in-betweens as their own targets) with their weight curves. It also writes driven channel curveNames as named curves on the root joint, and bakes the animation over the range.kind=animation writes only the skeleton and its curves. kind=sequence writes cameras and transforms with their animation but no meshes, for Unreal Sequencer's Import FBX. Its cameras go out as FBX cameras (focal length aperture mode, film back, clipping, focal length and clipping curves) and arrive as CineCameras. Cameras are written as FBX cameras in every kind. start/end are frames. Returns the path.
 
     Args:
@@ -3396,7 +3447,7 @@ def exportFbx(*objects: Any, profile: str | None = None, kind: str | None = None
         end: Last frame. The default is the playback end. Short form et.
         take: Take (AnimStack) name. The default is the active take's, else Take 001.
         takes: Scene takes to write, one AnimStack each: 'all' or a list of names.
-        triangulate: Write triangles exactly as the viewport splits faces. Default True.
+        triangulate: off writes the faces as they are, on writes triangles as the viewport splits them, auto does that only for meshes whose materials have a normal map, so Unreal shades the triangles the bake used. One of 'off', 'on', 'auto'. Default 'off'.
         tangents: Write MikkTSpace tangents and binormals from uv0. Default True.
         worldSpace: Bake world transforms into the meshes and flatten the hierarchy. Short form ws. Default False.
         atOrigin: Drop the exported roots' own transforms, keeping their children relative. Default False.
@@ -3500,7 +3551,7 @@ def exportKeymap(*objects: Any, name: str | None = None, n: str | None = None) -
         name: The keymap. Default is the current one. Short form n.
     """
 
-def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, simulate: str | None = None, stiffness: float | None = None, depth: float | None = None, settle: int | None = None, fo: str | None = None, cp: str | None = None, sim: str | None = None) -> Any:
+def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, simulate: str | None = None, stiffness: float | None = None, depth: float | None = None, settle: int | None = None, cell: float | None = None, skip: Sequence[Any] | None = None, fo: str | None = None, cp: str | None = None, sim: str | None = None) -> Any:
     """Training data for an Unreal ML Deformer. It uses a range-of-motion take (or the given take). The skinned mesh is a skeletal FBX (its non-linear skinning fitted to linear weights), with the take as an animation FBX and the full deformer stack over it as an Alembic geometry cache. When connected to Unreal it imports all three and creates the ML Deformer asset on them. You start the training in the ML Deformer editor. Returns {files, take, frames, assets}.
 
     Args:
@@ -3514,10 +3565,12 @@ def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None =
         contentPath: Unreal folder for the assets, like /Game/Characters/Hero/MLDeformer. Short form cp.
         send: Import into the connected Unreal editor and create the ML Deformer asset. Default True.
         save: Save the Unreal assets afterwards. Default True.
-        simulate: none trains on the deformer stack as it is. softBody adds a NeDO soft-body solve over the skinning per pose, so the cache carries the volume and the bulges at folded joints (baked as a meshCache on the mesh). Short form sim. One of 'none', 'softBody'. Default 'none'.
-        stiffness: With softBody: the flesh's stiffness, Pa. Default 20000.0.
+        simulate: none trains on the deformer stack as it is. softBody settles soft flesh over the skinning per pose, so the cache carries the volume and the bulges at folded joints (baked as a meshCache on the mesh). Short form sim. One of 'none', 'softBody'. Default 'none'.
+        stiffness: No effect: flesh settles until nothing pulls on it, and stiffness cancels out of that. Default 20000.0.
         depth: With softBody: how far under the surface the flesh follows the skinning exactly, cm. Default 2.0.
-        settle: With softBody: solver frames per pose. Default 3.
+        settle: With softBody: how long each pose settles. Raise it if bulges look unfinished. Default 3.
+        cell: With softBody: spacing of the simulated lattice, cm. 0 picks it per shell from its size. Default 0.0.
+        skip: With softBody: joints whose skin, and that of the joints below them, stays as skinned, such as hands whose fingers touch.
     """
 
 def exportMeshSequence(*objects: Any, start: float | None = None, end: float | None = None, step: float | None = None, playbackRange: bool | None = None, fps: float | None = None, scale: float | None = None, profile: str | None = None, applyModifiers: bool | None = None, worldSpace: bool | None = None, recenter: str | None = None, normals: bool | None = None, uvs: bool | None = None, colors: bool | None = None, triangulate: bool | None = None, dryRun: bool | None = None, format: str | None = None, folder: str | None = None, pattern: str | None = None, padding: int | None = None, path: str | None = None, st: float | None = None, e: float | None = None, s: float | None = None, pr: bool | None = None, sc: float | None = None, ax: str | None = None, am: bool | None = None, ws: bool | None = None, rc: str | None = None, n: bool | None = None, uv: bool | None = None, vc: bool | None = None, tri: bool | None = None, dr: bool | None = None, f: str | None = None, fo: str | None = None, pt: str | None = None, pad: int | None = None, p: str | None = None) -> Any:
@@ -3597,6 +3650,15 @@ def exportPointCloud(*objects: Any, spacing: float | None = None, clip: bool | N
         objects: path pointCloud.
         spacing: Keep one point per cube this many cm across; 0 keeps every point. Short form s. Default 0.0.
         clip: Apply the cloud's clip boxes. Default True.
+    """
+
+def exportSkinWeights(*objects: Any, file: str | None = None, uvSet: str | None = None, f: str | None = None, uvs: str | None = None) -> Any:
+    """Write a skinned mesh's weights as JSON, with its bind shape in world space and its UVs, so importSkinWeights can put them back by point id, closest point or UV. With file it writes the file and returns the points written. Without file it returns the JSON, which the Skin Toolkit puts on the clipboard.
+
+    Args:
+        objects: mesh.
+        file: The .json file to write. Short form f.
+        uvSet: UV set for match=uv. Short form uvs. Default 'uv0'.
     """
 
 def exportSoundCues(path: str | None = None, start: float | None = None, end: float | None = None, profile: str | None = None, *, p: str | None = None, s: float | None = None, e: float | None = None, ax: str | None = None) -> Any:
@@ -4082,7 +4144,7 @@ def fullBodyIk(pins: Sequence[Any] | None = None, hold: Sequence[Any] | None = N
         autoPose: Let the auto-poser place the unpinned body, as a person would stand to reach the pins (UE5 Manny joint names). Short form ap. Default False.
     """
 
-def gameExport(path: str | None = None, filename: str | None = None, fileType: str | None = None, mode: str | None = None, sets: Sequence[Any] | None = None, separate: str | None = None, moveToOrigin: bool | None = None, profile: str | None = None, triangulate: bool | None = None, smoothingGroups: bool | None = None, tangents: bool | None = None, units: str | None = None, embedMedia: bool | None = None, preset: str | None = None, dryRun: bool | None = None, *, p: str | None = None, fn: str | None = None, ft: str | None = None, m: str | None = None, s: Sequence[Any] | None = None, sep: str | None = None, mo: bool | None = None, sg: bool | None = None, u: str | None = None, em: bool | None = None, pr: str | None = None, dr: bool | None = None) -> Any:
+def gameExport(path: str | None = None, filename: str | None = None, fileType: str | None = None, mode: str | None = None, sets: Sequence[Any] | None = None, separate: str | None = None, moveToOrigin: bool | None = None, profile: str | None = None, triangulate: str | None = None, smoothingGroups: bool | None = None, tangents: bool | None = None, units: str | None = None, embedMedia: bool | None = None, preset: str | None = None, dryRun: bool | None = None, *, p: str | None = None, fn: str | None = None, ft: str | None = None, m: str | None = None, s: Sequence[Any] | None = None, sep: str | None = None, mo: bool | None = None, sg: bool | None = None, u: str | None = None, em: bool | None = None, pr: str | None = None, dr: bool | None = None) -> Any:
     """Export everything, the selection or object sets to FBX or OBJ. It writes one file, a file per set or a file per object. Returns the paths written, or with dryRun=True [{file, nodes}] without writing.
 
     Args:
@@ -4094,7 +4156,7 @@ def gameExport(path: str | None = None, filename: str | None = None, fileType: s
         separate: none writes one file, perSet a file per set named after it, perMember a file per object named after it. Short form sep. One of 'none', 'perSet', 'perMember'.
         moveToOrigin: Drop the exported roots' own transforms so they are at the origin. Short form mo.
         profile: FBX axes: ue5 (Z up), ue6 (Y up) or generic (the scene's own). One of 'ue5', 'ue6', 'generic'.
-        triangulate: Write triangles exactly as the viewport splits faces.
+        triangulate: off writes the faces as they are, on writes triangles as the viewport splits them, auto does that only for meshes whose materials have a normal map. One of 'off', 'on', 'auto'.
         smoothingGroups: Write edge smoothing (hard and soft edges). Short form sg.
         tangents: Write MikkTSpace tangents and binormals from uv0.
         units: File units: cm, m, mm, in or ft. Lengths are scaled to them. Short form u. One of 'cm', 'm', 'mm', 'in', 'ft'.
@@ -4114,7 +4176,7 @@ def gameExportDeletePreset(*objects: Any, scene: bool | None = None) -> Any:
 def gameExportPresets() -> Any:
     """Game exporter presets: {"scene": {name: settings}, "prefs": {name: settings}, "defaults": settings}."""
 
-def gameExportSavePreset(*objects: Any, path: str | None = None, filename: str | None = None, fileType: str | None = None, mode: str | None = None, sets: Sequence[Any] | None = None, separate: str | None = None, moveToOrigin: bool | None = None, profile: str | None = None, triangulate: bool | None = None, smoothingGroups: bool | None = None, tangents: bool | None = None, units: str | None = None, embedMedia: bool | None = None, settings: Any | None = None, scene: bool | None = None, p: str | None = None, fn: str | None = None, ft: str | None = None, m: str | None = None, s: Sequence[Any] | None = None, sep: str | None = None, mo: bool | None = None, sg: bool | None = None, u: str | None = None, em: bool | None = None) -> Any:
+def gameExportSavePreset(*objects: Any, path: str | None = None, filename: str | None = None, fileType: str | None = None, mode: str | None = None, sets: Sequence[Any] | None = None, separate: str | None = None, moveToOrigin: bool | None = None, profile: str | None = None, triangulate: str | None = None, smoothingGroups: bool | None = None, tangents: bool | None = None, units: str | None = None, embedMedia: bool | None = None, settings: Any | None = None, scene: bool | None = None, p: str | None = None, fn: str | None = None, ft: str | None = None, m: str | None = None, s: Sequence[Any] | None = None, sep: str | None = None, mo: bool | None = None, sg: bool | None = None, u: str | None = None, em: bool | None = None) -> Any:
     """Save game exporter settings under a name, in the prefs or (scene=True) in the scene. Replaces a preset of that name. Returns the settings saved.
 
     Args:
@@ -4127,7 +4189,7 @@ def gameExportSavePreset(*objects: Any, path: str | None = None, filename: str |
         separate: none writes one file, perSet a file per set named after it, perMember a file per object named after it. Short form sep. One of 'none', 'perSet', 'perMember'.
         moveToOrigin: Drop the exported roots' own transforms so they are at the origin. Short form mo.
         profile: FBX axes: ue5 (Z up), ue6 (Y up) or generic (the scene's own). One of 'ue5', 'ue6', 'generic'.
-        triangulate: Write triangles exactly as the viewport splits faces.
+        triangulate: off writes the faces as they are, on writes triangles as the viewport splits them, auto does that only for meshes whose materials have a normal map. One of 'off', 'on', 'auto'.
         smoothingGroups: Write edge smoothing (hard and soft edges). Short form sg.
         tangents: Write MikkTSpace tangents and binormals from uv0.
         units: File units: cm, m, mm, in or ft. Lengths are scaled to them. Short form u. One of 'cm', 'm', 'mm', 'in', 'ft'.
@@ -4602,10 +4664,10 @@ def gnUngroup(*objects: Any) -> Any:
     """
 
 def goToBindPose(*objects: Any) -> Any:
-    """Put a skinned mesh's joints back where they were bound.
+    """Put joints back where they were bound. Give skinned meshes, or joints to reset every skin bound to their skeletons.
 
     Args:
-        objects: mesh.
+        objects: objects...
     """
 
 def gradePreset(*objects: Any, node: str | None = None, save: bool | None = None, n: str | None = None, s: bool | None = None) -> Any:
@@ -5101,7 +5163,7 @@ def ikPose(*objects: Any, position: Sequence[float] | None = None, rotation: Seq
         rotateBy: World rotation added, degrees XYZ. Short form rb.
     """
 
-def imagePlane(*objects: Any, fileName: str | None = None, camera: str | None = None, name: str | None = None, showInAllViews: bool | None = None, skipSelect: bool | None = None, useFrameExtension: bool | None = None, frameOffset: int | None = None, startFrame: float | None = None, fps: float | None = None, fit: str | None = None, width: float | None = None, height: float | None = None, maintainRatio: bool | None = None, offsetX: float | None = None, offsetY: float | None = None, depth: float | None = None, rotation: float | None = None, alphaGain: float | None = None, brightness: float | None = None, contrast: float | None = None, displayColor: str | None = None, displayMode: str | None = None, placement: str | None = None, views: str | None = None, locked: bool | None = None, drawOrder: int | None = None, keyBackground: bool | None = None, keyTolerance: float | None = None, f: str | None = None, c: str | None = None, n: str | None = None, sia: bool | None = None, ss: bool | None = None, ufe: bool | None = None, fo: int | None = None, sf: float | None = None, fi: str | None = None, w: float | None = None, h: float | None = None, mr: bool | None = None, ox: float | None = None, oy: float | None = None, d: float | None = None, ro: float | None = None, ag: float | None = None, br: float | None = None, ct: float | None = None, dc: str | None = None, dm: str | None = None, pl: str | None = None, vw: str | None = None, lk: bool | None = None, do: int | None = None, kb: bool | None = None, kt: float | None = None) -> Any:
+def imagePlane(*objects: Any, fileName: str | None = None, camera: str | None = None, name: str | None = None, showInAllViews: bool | None = None, skipSelect: bool | None = None, useFrameExtension: bool | None = None, frameOffset: int | None = None, startFrame: float | None = None, fps: float | None = None, fit: str | None = None, width: float | None = None, height: float | None = None, maintainRatio: bool | None = None, offsetX: float | None = None, offsetY: float | None = None, depth: float | None = None, rotation: float | None = None, alphaGain: float | None = None, brightness: float | None = None, contrast: float | None = None, displayColor: str | None = None, displayMode: str | None = None, placement: str | None = None, views: str | None = None, locked: bool | None = None, drawOrder: int | None = None, faceCamera: bool | None = None, recolor: bool | None = None, color: Sequence[Any] | None = None, keyBackground: bool | None = None, keyTolerance: float | None = None, f: str | None = None, c: str | None = None, n: str | None = None, sia: bool | None = None, ss: bool | None = None, ufe: bool | None = None, fo: int | None = None, sf: float | None = None, fi: str | None = None, w: float | None = None, h: float | None = None, mr: bool | None = None, ox: float | None = None, oy: float | None = None, d: float | None = None, ro: float | None = None, ag: float | None = None, br: float | None = None, ct: float | None = None, dc: str | None = None, dm: str | None = None, pl: str | None = None, vw: str | None = None, lk: bool | None = None, do: int | None = None, fc: bool | None = None, rc: bool | None = None, col: Sequence[Any] | None = None, kb: bool | None = None, kt: float | None = None) -> Any:
     """Create an image plane for modelling from reference images, or edit the image plane named. Returns its name.
 
     Args:
@@ -5132,6 +5194,9 @@ def imagePlane(*objects: Any, fileName: str | None = None, camera: str | None = 
         views: Views it shows in, space separated (persp front ...). Empty for the default. Short form vw.
         locked: Not pickable in the viewport (reference mode). Short form lk.
         drawOrder: Higher draws in front of lower among planes with the same placement. Short form do.
+        faceCamera: Turn a free plane to face whichever view draws it. Short form fc.
+        recolor: Draw every visible pixel in color, keeping the image's alpha. Short form rc.
+        color: The color recolor draws in, linear [r, g, b]. Short form col.
         keyBackground: Clear the picture's background (its top left corner's color). Short form kb.
         keyTolerance: How far from the background color still clears, 0 to 1. Short form kt.
     """
@@ -5163,7 +5228,7 @@ def imagePlaneView(*objects: Any, view: str | None = None, mode: str | None = No
 
     Args:
         objects: image planes (omit for the selected ones).
-        view: View: persp, top, bottom, front, back, left, right or side. Short form v.
+        view: View: persp, top, bottom, front, back, left, right or side. Short form v. One of 'persp', 'top', 'bottom', 'front', 'back', 'left', 'right', 'side'.
         mode: only, add, remove, or all (the default views again). Short form m. One of 'only', 'add', 'remove', 'all'. Default 'only'.
     """
 
@@ -5428,6 +5493,18 @@ def importReference(*objects: Any) -> Any:
         objects: namespace.
     """
 
+def importSkinWeights(*objects: Any, file: str | None = None, data: str | None = None, match: str | None = None, joints: str | None = None, uvSet: str | None = None, f: str | None = None, d: str | None = None, m: str | None = None, j: str | None = None, uvs: str | None = None) -> Any:
+    """Read weights written by exportSkinWeights onto a skinned mesh, from file or from data (the JSON text). Joints match by name, and a joint the skin lacks is added when the scene has it. match picks how points pair up: pointIndex, closestPoint (to the exported bind shape) or uv. Returns the points written.
+
+    Args:
+        objects: mesh.
+        file: The .json file to read. Short form f.
+        data: The JSON itself, as exportSkinWeights returned it. Short form d.
+        match: How points pair up: auto (point id when the meshes match, else closest point), point id, closest point to the exported shape, or UV. Short form m. One of 'auto', 'pointIndex', 'closestPoint', 'uv'. Default 'auto'.
+        joints: How joints pair up: by name falling back to the nearest, or always the nearest. Short form j. One of 'name', 'closestJoint'. Default 'name'.
+        uvSet: UV set for match=uv. Short form uvs. Default 'uv0'.
+    """
+
 def importStl(*objects: Any, unit: str | None = None, upAxis: str | None = None, weld: bool | None = None, hardAngle: float | None = None) -> Any:
     """Import an STL file, binary or ASCII: one mesh per solid. Triangles sharing positions weld into a connected mesh, edges bent past hardAngle are hard, and binary per-triangle colors (VisCAM and Materialise) become a color set. Returns the new mesh names.
 
@@ -5690,7 +5767,7 @@ def lattice(*objects: Any, divisions: Sequence[float] | None = None, interpolati
 
     Args:
         objects: meshes.
-        divisions: Lattice points along x, y and z, each 2 to 32. Default [4, 4, 4].
+        divisions: Lattice cells along x, y and z, each 1 to 31. The lattice's divisionsX, Y and Z change them later. Default [1, 1, 1].
         interpolation: trilinear | bernstein | bspline. One of 'trilinear', 'bernstein', 'bspline'. Default 'bernstein'.
         name: Name for the lattice.
     """
@@ -6784,14 +6861,18 @@ def mute(*objects: Any, attribute: Any | None = None, disable: bool | None = Non
         query: Return whether the first channel is muted. Short form q. Default False.
     """
 
-def namingConvention(*objects: Any, enable: bool | None = None, mode: str | None = None, uniqueNames: bool | None = None, check: bool | None = None, fix: bool | None = None, e: bool | None = None, m: str | None = None, un: bool | None = None, c: bool | None = None, f: bool | None = None) -> Any:
-    """Naming rules for this workspace (.lila/naming.json). Query with no flags. check lists violations and fix renames them, even when enforcement is off. check and fix cover the given objects and their descendants, or the whole scene. Referenced nodes keep their names.
+def namingConvention(*objects: Any, enable: bool | None = None, mode: str | None = None, uniqueNames: bool | None = None, settings: Any | None = None, reset: bool | None = None, scene: bool | None = None, user: bool | None = None, check: bool | None = None, fix: bool | None = None, e: bool | None = None, m: str | None = None, un: bool | None = None, set: Any | None = None, s: bool | None = None, u: bool | None = None, c: bool | None = None, f: bool | None = None) -> Any:
+    """Naming rules: your preferences, which the workspace (.lila/naming.json) and then the scene can override one setting at a time. Query with no flags. check lists violations and fix renames them, even when enforcement is off. check and fix cover the given objects and their descendants, or the whole scene. Referenced nodes keep their names.
 
     Args:
         objects: [objects].
-        enable: Turn enforcement on or off for the workspace (user prefs if none open). Short form e.
+        enable: Turn enforcement on or off, where it is set now (scene, else the open workspace, else your preferences). Short form e.
         mode: fix | warn | block. Short form m.
-        uniqueNames: Make names unique across the whole scene, not just among siblings (workspace, else user prefs). Short form un.
+        uniqueNames: Make names unique across the whole scene, not just among siblings. Short form un.
+        settings: Settings to change, shaped like the query's result: {'rules': {'joint': 'camelCase'}}. None goes back to what it overrides. Short form set.
+        reset: Drop everything the workspace (or with scene or user, that one) sets. Default False.
+        scene: Change or query the scene's own overrides, saved with it. Short form s. Default False.
+        user: Change or query your preferences rather than the workspace's overrides. Short form u. Default False.
         check: Return [[node, expectedName], ...] for names that break the rules. Short form c. Default False.
         fix: Rename every node that breaks the rules. Short form f. Default False.
     """
@@ -6852,6 +6933,14 @@ def normalizeWeights(*objects: Any, vertices: Sequence[Any] | None = None, v: Se
     Args:
         objects: mesh.
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
+    """
+
+def note(*objects: Any, text: str | None = None, t: str | None = None) -> Any:
+    """Set or read the note on objects, shown beside their names in the outliner and saved with the scene. Without text, returns each object's note. An empty text removes it. Referenced objects can't take one.
+
+    Args:
+        objects: objects.
+        text: The note. Example: `note("root", text="weapon")`. Short form t.
     """
 
 def objExists(*objects: Any) -> Any:
@@ -7362,6 +7451,21 @@ def pickerSelect(*objects: Any, items: Sequence[Any] | None = None, page: str | 
         page: Page the items are on. Default: any page. Short form p.
         namespace: Namespace to resolve targets in. Short form ns.
         mode: replace, add, remove or toggle. Short form m. One of 'replace', 'add', 'remove', 'toggle'. Default 'replace'.
+    """
+
+def pieces(*objects: Any) -> Any:
+    """A mesh's pieces: {mesh, modifier, layout, plane, pieces: [{id, name, faces, cap, capInset, capHeight, capSides, capSidesFailed, collision, hidden}], seamEdges}.
+
+    Args:
+        objects: mesh or piecesModifier.
+    """
+
+def piecesFromSelection(name: str | None = None, piece: Any | None = None, *, n: str | None = None, p: Any | None = None) -> Any:
+    """Make the selected faces a piece of their own, such as a character's head, or move them into an existing piece. The mesh keeps one modifier stack, so the pieces shade as one where they meet. Split Pieces does the same with by=selection. Returns the piece per mesh.
+
+    Args:
+        name: The new piece's name. Default: Top. Short form n.
+        piece: An existing piece (name or id) to move the faces into instead. Short form p.
     """
 
 def pin(*objects: Any, source: str | None = None, follow: str | None = None, maintainOffset: bool | None = None, weight: float | None = None, shape: str | None = None, rebindByUv: bool | None = None, curveMode: str | None = None, along: float | None = None, upMode: str | None = None, upVector: Sequence[float] | None = None, upObject: str | None = None, aimCurve: str | None = None, roll: float | None = None, index: int | None = None, neighbor: int | None = None, fraction: float | None = None, faceMode: str | None = None, surfaceMode: str | None = None, uv: Sequence[Any] | None = None, uvSet: str | None = None, position: Sequence[float] | None = None, name: str | None = None, src: str | None = None, fo: str | None = None, mo: bool | None = None, w: float | None = None, sh: str | None = None, ruv: bool | None = None, cm: str | None = None, al: float | None = None, um: str | None = None, upv: Sequence[float] | None = None, uo: str | None = None, ac: str | None = None, r: float | None = None, i: int | None = None, nb: int | None = None, fr: float | None = None, fm: str | None = None, sm: str | None = None, n: str | None = None) -> Any:
@@ -8360,7 +8464,7 @@ def quadRemesh(*objects: Any, preset: str | None = None, method: str | None = No
     Args:
         objects: source.
         preset: Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop. Can also be the name of a preset saved from the option box. Flags set to other than their default win. Default 'none'.
-        method: With flow, quads follow the shape and loops run unbroken between a few poles. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'flow', 'grid'. Default 'flow'.
+        method: With flow, quads follow the shape and loops run unbroken between a few poles. patches splits a closed mesh along its creases and fills each patch with rows, for hard surfaces. auto tries both on hard-surface meshes and uses the better one for each part, and uses flow otherwise. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'auto', 'flow', 'patches', 'grid'. Default 'auto'.
         targetFaces: Approximate face count. Default 3000.
         countTolerance: Retry at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first try. Default 0.1.
         timeout: Seconds before giving up with an error saying how far it got, leaving the scene as it was; 0 waits until done or aborted. Default 0.0.
@@ -8456,7 +8560,7 @@ def rebindDeformer(*objects: Any) -> Any:
         objects: deformers.
     """
 
-def rebuildCurve(*objects: Any, kind: str | None = None, spans: int | None = None, degree: int | None = None, keepCorners: bool | None = None, keepPointCount: bool | None = None, pointPercent: float | None = None, constructionHistory: bool | None = None, replaceOriginal: bool | None = None, name: str | None = None, ch: bool | None = None, rpo: bool | None = None, n: str | None = None) -> Any:
+def rebuildCurve(*objects: Any, kind: str | None = None, spans: int | None = None, degree: int | None = None, keepCorners: bool | None = None, cornerAngle: float | None = None, keepPointCount: bool | None = None, pointPercent: float | None = None, constructionHistory: bool | None = None, replaceOriginal: bool | None = None, name: str | None = None, ch: bool | None = None, rpo: bool | None = None, n: str | None = None) -> Any:
     """Rebuild curves with even spans (poly, Bezier or NURBS), corners kept. Returns the curves.
 
     Args:
@@ -8464,7 +8568,8 @@ def rebuildCurve(*objects: Any, kind: str | None = None, spans: int | None = Non
         kind: What it rebuilds them as. One of 'poly', 'bezier', 'nurbs'.
         spans: Spans.
         degree: NURBS degree.
-        keepCorners: Keep tangent breaks sharp.
+        keepCorners: Keep corners sharp.
+        cornerAngle: With keepCorners, bends of this many degrees or more are corners. 0 keeps every bend.
         keepPointCount: Even spacing: keep the kind and point count and spread the points evenly along the curve (kind, spans and degree are ignored).
         pointPercent: With keepPointCount: the point count as a percentage of the curve's own, so 50 halves it.
         constructionHistory: Keep the history node so you can edit its settings. Short form ch. Default True.
@@ -8656,6 +8761,13 @@ def reloadReference(*objects: Any) -> Any:
 
     Args:
         objects: namespace.
+    """
+
+def reloadSvg(*objects: Any) -> Any:
+    """Read the files of curveSvg nodes again. Lila's window does this by itself when a file changes. Returns the nodes.
+
+    Args:
+        objects: curveSvg nodes (omit for all of them).
     """
 
 def relocateScene(*objects: Any, to: Sequence[float] | None = None, offset: Sequence[float] | None = None, axes: str | None = None, rotation: str | None = None, nodes: Sequence[Any] | None = None, selectedOnly: bool | None = None, dryRun: bool | None = None, **flags: Any) -> Any:
@@ -9257,7 +9369,7 @@ def retopoFillRest(preset: str | None = None, method: str | None = None, targetF
 
     Args:
         preset: Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop. Can also be the name of a preset saved from the option box. Flags set to other than their default win. Default 'none'.
-        method: With flow, quads follow the shape and loops run unbroken between a few poles. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'flow', 'grid'. Default 'flow'.
+        method: With flow, quads follow the shape and loops run unbroken between a few poles. patches splits a closed mesh along its creases and fills each patch with rows, for hard surfaces. auto tries both on hard-surface meshes and uses the better one for each part, and uses flow otherwise. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'auto', 'flow', 'patches', 'grid'. Default 'flow'.
         targetFaces: Approximate face count. Default 3000.
         countTolerance: Retry at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first try. Default 0.1.
         timeout: Seconds before giving up with an error saying how far it got, leaving the scene as it was; 0 waits until done or aborted. Default 0.0.
@@ -9293,7 +9405,7 @@ def retopoPoles(*objects: Any, preset: str | None = None, method: str | None = N
     Args:
         objects: source.
         preset: Starting settings for what the mesh is for: gameCharacter, midPoly, hero, stylized, hardSurface, prop. Can also be the name of a preset saved from the option box. Flags set to other than their default win. Default 'none'.
-        method: With flow, quads follow the shape and loops run unbroken between a few poles. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'flow', 'grid'. Default 'flow'.
+        method: With flow, quads follow the shape and loops run unbroken between a few poles. patches splits a closed mesh along its creases and fills each patch with rows, for hard surfaces. auto tries both on hard-surface meshes and uses the better one for each part, and uses flow otherwise. grid is a straight grid over an open sheet seen from one side (terrain tiles, panels), flow otherwise. One of 'auto', 'flow', 'patches', 'grid'. Default 'flow'.
         targetFaces: Approximate face count. Default 3000.
         countTolerance: Retry at a corrected size until the face count is within this fraction of targetFaces; 0 takes the first try. Default 0.1.
         timeout: Seconds before giving up with an error saying how far it got, leaving the scene as it was; 0 waits until done or aborted. Default 0.0.
@@ -9852,6 +9964,21 @@ def sceneGraphUngroup(*objects: Any) -> Any:
         objects: view node.
     """
 
+def sceneIcon(*objects: Any, position: Sequence[Any] | None = None, size: float | None = None, color: Sequence[Any] | None = None, faceCamera: bool | None = None, onTop: bool | None = None, parent: str | None = None, name: str | None = None, skipSelect: bool | None = None, p: Sequence[Any] | None = None, s: float | None = None, col: Sequence[Any] | None = None, fc: bool | None = None, ot: bool | None = None, n: str | None = None, ss: bool | None = None) -> Any:
+    """Place a flat icon in the scene: an SVG or image file, or one of Lila's own icons by name ("map-pin", "alert-triangle"). It is an image plane that faces the camera and is hidden by geometry in front of it. It moves, parents, hides and saves like any object, and makes no mesh. Returns its name.
+
+    Args:
+        objects: file or icon name.
+        position: World position, [x, y, z]. Default: the origin. Short form p.
+        size: Width, cm. Short form s. Default 20.0.
+        color: Linear [r, g, b] to draw it in. By default a file keeps its own colors, and a one-color icon (Lila's, or an SVG using currentColor) is white. Short form col.
+        faceCamera: Turn to face whichever view draws it. Short form fc. Default True.
+        onTop: Draw over all geometry. Short form ot. Default False.
+        parent: Object to parent it under.
+        name: Name; made unique. Default: the icon's. Short form n.
+        skipSelect: Don't select the new icon. Short form ss. Default False.
+    """
+
 def sceneInfo() -> Any:
     """Current scene file and whether it has unsaved changes."""
 
@@ -10190,6 +10317,13 @@ def selectMode(*objects: Any) -> Any:
 
     Args:
         objects: [mode].
+    """
+
+def selectModeOn(*objects: Any) -> Any:
+    """Add a mesh to the selection and switch to vertex, edge or face selection on it alone. The objects already selected stay as they are: whole when coming from object mode, or still editable in a component mode. A command can then work from the whole ones to the picked components (copySkinWeights). Returning to object mode ends it.
+
+    Args:
+        objects: mesh, mode.
     """
 
 def selectPathBetween(*objects: Any, kind: str | None = None, to: int | None = None, replace: bool | None = None, deselect: bool | None = None, symmetric: bool | None = None, **flags: Any) -> Any:
@@ -10651,7 +10785,7 @@ def shear(*objects: Any, axis: str | None = None, params: Any | None = None, nam
     """
 
 def show(*objects: Any, all: bool | None = None) -> Any:
-    """Show objects. all=True shows every hidden object.
+    """Show objects and any hidden ancestors. all=True shows every hidden object.
 
     Args:
         objects: objects.
@@ -11442,6 +11576,29 @@ def splitMesh(*objects: Any, planes: Any | None = None, suggest: bool | None = N
         splitMesh("Body", suggest=True, remesh="voxelRemesh", pieceSettings={"0": {"remesh": "none"}})
     """
 
+def splitPieces(*objects: Any, by: str | None = None, height: float | None = None, origin: Sequence[float] | None = None, normal: Sequence[float] | None = None, names: str | None = None, tolerance: float | None = None, planes: Sequence[Any] | None = None, b: str | None = None, h: float | None = None, o: Sequence[float] | None = None, n: Sequence[float] | None = None) -> Any:
+    """Split meshes into pieces a game hides on their own, such as the top half of a door or a character's head. by=selection makes the selected faces a piece. by=height and by=plane cut along a plane and give the faces above it a piece, cutting faces that cross it unless an edge loop already lies on it. The modifiers keep running on the whole mesh, so the pieces shade as one. Returns each mesh's new pieces.
+
+    Args:
+        objects: meshes.
+        by: selection: the selected faces. height: a level cut at a world height. plane: a cut through origin along normal. Short form b. One of 'selection', 'height', 'plane'. Default 'selection'.
+        height: by=height: the cut's world height along the scene's up axis, cm. Short form h. Default 0.0.
+        origin: by=plane: a point on the plane, world space. Short form o. Default [0.0, 0.0, 0.0].
+        normal: by=plane: the plane's normal, world space. Faces on its side get the new piece. Short form n. Default [0.0, 1.0, 0.0].
+        names: Piece names, comma separated: below and above a cut, or the rest and the selection. Default: Bottom,Top.
+        tolerance: Points this close to the plane count as on it, cm. Default 0.01.
+        planes: by=plane: discs as the Split Pieces tool places them, [{origin, normal, radius}] in world space, instead of origin and normal. A radius of 0 cuts within the cross-section loop around the origin, and -1 cuts everywhere.
+    """
+
+def splitPlane(*objects: Any, name: str | None = None, height: float | None = None, n: str | None = None, h: float | None = None) -> Any:
+    """Make a split plane: an object whose +Y side splits the meshes assigned to it into a piece of their own, live, as a top-down game hides the upper half of walls and doors. Move or turn it and the meshes split again. The selected meshes are assigned to it. Returns its name.
+
+    Args:
+        objects: meshes.
+        name: The plane's name. Short form n. Default 'SplitPlane'.
+        height: World height along the scene's up axis, cm. Default: the middle of the meshes. Short form h.
+    """
+
 def splitRingsApplySelection(*objects: Any) -> Any:
     """Store the selected edges or faces (with their mirror images under symmetry) as what a splitRings modifier splits, and end Edit Selection. Returns how many it stored.
 
@@ -11505,22 +11662,34 @@ def stitch(*objects: Any, pattern: str | None = None, stitchLength: float | None
 def stop() -> Any:
     """Stop playback."""
 
-def strap(*objects: Any, style: str | None = None, width: float | None = None, thickness: float | None = None, bevel: float | None = None, strands: int | None = None, strandSides: int | None = None, lay: float | None = None, buckle: bool | None = None, buckleAt: float | None = None, buckleLength: float | None = None, buckleScale: float | None = None, flip: bool | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, gap: float | None = None, bridge: float | None = None, taut: bool | None = None, tolerance: float | None = None, preset: str | None = None, faces: Sequence[Any] | None = None, start: Sequence[float] | None = None, end: Sequence[float] | None = None, view: Sequence[float] | None = None, startDir: Sequence[float] | None = None, endDir: Sequence[float] | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
-    """Strap meshes. The slash from start to end, seen along view, cuts them in its plane. A band or rope goes round the loops it crosses (several are bundled into one) and rests on the surface. The path curve and the strap update while history is on. Returns [mesh, curve, curveStrap, curveStrapPath].
+def strap(*objects: Any, style: str | None = None, width: float | None = None, thickness: float | None = None, bevel: float | None = None, strands: int | None = None, strandSides: int | None = None, lay: float | None = None, buckle: bool | None = None, buckleAt: float | None = None, buckleLength: float | None = None, buckleScale: float | None = None, beadShape: str | None = None, beadLength: float | None = None, beadRounding: float | None = None, beadGap: float | None = None, beadSides: int | None = None, beadRings: int | None = None, beadVariation: float | None = None, beadSeed: int | None = None, accentEvery: int | None = None, accentScale: float | None = None, cordWidth: float | None = None, beadAxis: str | None = None, flip: bool | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, gap: float | None = None, bridge: float | None = None, taut: bool | None = None, smooth: bool | None = None, cornerAngle: float | None = None, tolerance: float | None = None, preset: str | None = None, faces: Sequence[Any] | None = None, start: Sequence[float] | None = None, end: Sequence[float] | None = None, view: Sequence[float] | None = None, startDir: Sequence[float] | None = None, endDir: Sequence[float] | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+    """Strap meshes. The slash from start to end, seen along view, cuts them in its plane. A band, rope or beads go round the loops it crosses (several are bundled into one) and rest on the surface. The path curve and the strap update while history is on. Returns [mesh, curve, curveStrap, curveStrapPath].
 
     Args:
         objects: meshes (default: the selected meshes or components, else every visible mesh).
-        style: A flat band, or rope of twisted strands. One of 'band', 'rope'.
-        width: Width across, cm (rope: its diameter).
+        style: A flat band, rope of twisted strands, or beads in a row. One of 'band', 'rope', 'beads'.
+        width: Width across, cm. For rope and beads it is the diameter.
         thickness: Band thickness off the surface, cm.
         bevel: Band corners cut back this far, cm.
         strands: Rope strands.
         strandSides: Sides around each strand.
         lay: Rope length per turn of the strands, cm. Loops round it to whole turns.
-        buckle: A buckle on a band, a whipping on rope.
+        buckle: A buckle on a band, a whipping on rope, one large bead among beads.
         buckleAt: Where the buckle sits, as a fraction of the length.
         buckleLength: Buckle length along the strap, cm.
         buckleScale: Buckle width over the strap's.
+        beadShape: The bead. custom uses the meshes strapBead connected. One of 'round', 'bicone', 'cylinder', 'custom'.
+        beadLength: Bead length along the strap over its width.
+        beadRounding: Softens the ridge of a bicone and the rims of a cylinder.
+        beadGap: Least space between beads, cm. What is left over along the strap is shared between them.
+        beadSides: Sides around each bead.
+        beadRings: Segments along each bead. Odd counts round up.
+        beadVariation: Bead size varies by up to this fraction either way.
+        beadSeed: Changes which beads come out larger or smaller.
+        accentEvery: One bead in this many takes the accent size. 0 is none.
+        accentScale: Accent bead size over the others. Below 1 makes them smaller.
+        cordWidth: Cord diameter over the beads'. 0 is no cord.
+        beadAxis: World axis of a custom bead that runs along the strap. One of 'x', 'y', 'z'.
         flip: Put the strap on the other side of the path.
         uvLayout: around: U around the profile, V along the path. along: U along the path, V around it (a trim strip). One of 'around', 'along'.
         texelDensity: UV units per cm along the path. 0 fits each part to the rectangle.
@@ -11535,8 +11704,10 @@ def strap(*objects: Any, style: str | None = None, width: float | None = None, t
         gap: cm between the surface and the strap.
         bridge: Span hollows narrower than twice this many cm, as a stiff strap would. 0 follows every dip.
         taut: Pulled tight: span every hollow (the convex hull of what the strap goes around).
+        smooth: Curve through the facets of a round low-poly surface instead of following each one.
+        cornerAngle: With smooth, bends sharper than this many degrees stay corners.
         tolerance: Simplify the path within this many cm. 0 keeps every crossing.
-        preset: Starting settings: strap, rope, tape, metalBand or zipTie (flags given as well win). One of 'strap', 'rope', 'tape', 'metalBand', 'zipTie'.
+        preset: Starting settings: strap, rope, tape, metalBand, zipTie, beads or prayerBeads (flags given as well win). One of 'strap', 'rope', 'tape', 'metalBand', 'zipTie', 'beads', 'prayerBeads'.
         faces: Per mesh given, the face ids that count, or null for all of it.
         start: World point where the slash starts.
         end: World point where the slash ends.
@@ -11547,12 +11718,23 @@ def strap(*objects: Any, style: str | None = None, width: float | None = None, t
         name: Mesh name; made unique. Short form n.
     """
 
+def strapBead(*objects: Any, axis: str | None = None, a: str | None = None) -> Any:
+    """Use meshes as the beads of straps: the straps among the given or selected meshes take the others, repeating in the order given. Each bead is scaled to the strap's width, keeps its proportions and follows edits to its mesh. Returns the strap nodes.
+
+    Args:
+        objects: straps and bead meshes.
+        axis: World axis of the beads that runs along the strap. Short form a. One of 'x', 'y', 'z'.
+
+    Examples:
+        lila.ops.strapBead("Strap", "Bead", "Charm")
+    """
+
 def strapPreset(*objects: Any, preset: str | None = None) -> Any:
-    """Apply a strap preset to strap nodes, or the straps feeding the given or selected meshes. Presets are strap, rope, tape, metalBand and zipTie.
+    """Apply a strap preset to strap nodes, or the straps feeding the given or selected meshes.
 
     Args:
         objects: straps.
-        preset: strap, rope, tape, metalBand or zipTie. One of 'strap', 'rope', 'tape', 'metalBand', 'zipTie'. Default 'strap'.
+        preset: The preset: strap, rope, tape, metalBand, zipTie, beads or prayerBeads. One of 'strap', 'rope', 'tape', 'metalBand', 'zipTie', 'beads', 'prayerBeads'. Default 'strap'.
     """
 
 def studioRestrictions(*objects: Any, lockedOnly: bool | None = None, lo: bool | None = None) -> Any:
@@ -11612,6 +11794,44 @@ def surfacePin(*objects: Any, mode: str | None = None, uv: Sequence[Any] | None 
         uvSet: The uv set read. Default 'uv0'.
         position: With no objects: where the pin goes, world space.
         name: Name for the pin locator.
+    """
+
+def svgMesh(*objects: Any, file: str | None = None, scale: float | None = None, plane: str | None = None, center: bool | None = None, extrudeDepth: float | None = None, extrudeDivisions: int | None = None, sideProfile: str | None = None, sideWidth: float | None = None, sideSegments: int | None = None, frontBevel: bool | None = None, frontWidth: float | None = None, frontDepth: float | None = None, frontProfile: str | None = None, frontSegments: int | None = None, backBevel: bool | None = None, backWidth: float | None = None, backDepth: float | None = None, backProfile: str | None = None, backSegments: int | None = None, customProfile: str | None = None, frontCap: bool | None = None, backCap: bool | None = None, capSpacing: float | None = None, capQuads: bool | None = None, smoothingAngle: float | None = None, uvScale: float | None = None, normal: Sequence[float] | None = None, tolerance: float | None = None, maxAngle: float | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+    """Make an SVG file as a solid mesh in one step. A curveSvg node reads the file and feeds a bevelPlus, both live: saving the file again rebuilds the mesh, and the scale, depth and bevels stay editable. Strokes become outlines of their width, unpainted shapes are left out and overlapping ones join. Takes every curveSvg and bevelPlus setting. Returns [mesh, curveSvg, bevelPlus].
+
+    Args:
+        objects: file.
+        file: SVG file. Relative paths resolve from the workspace root, then the scene folder.
+        scale: cm per SVG unit (px). Default 0.1.
+        plane: Plane the drawing lies on: xy (front), xz (ground) or yz (side). One of 'xy', 'xz', 'yz'. Default 'xy'.
+        center: Centre the drawing on the origin. When off, its top left corner goes there. Default True.
+        extrudeDepth: Length of the straight sides along the normal, cm. Negative extrudes the other way. Default 0.5.
+        extrudeDivisions: Rows of faces along flat sides. Default 1.
+        sideProfile: Shape of the sides: flat, or curved from the outline at the middle in to each end. matchEnds uses the front and back profiles and segments. One of 'flat', 'matchEnds', 'straight', 'convex', 'concave', 'step', 'custom'. Default 'flat'.
+        sideWidth: How far curved sides come in from the outline by the time they reach each end, cm. Default 0.3.
+        sideSegments: Segments from the middle to each end on curved sides. matchEnds uses the front's and back's. Default 6.
+        frontBevel: Bevel the front. Default False.
+        frontWidth: How far in from the outline the front bevel reaches, cm. Default 0.3.
+        frontDepth: How far the front bevel rises past the sides, cm. Default 0.5.
+        frontProfile: Shape across the front bevel: straight, convex round, concave cove, steps or custom. One of 'straight', 'convex', 'concave', 'step', 'custom'. Default 'straight'.
+        frontSegments: Segments across the front bevel (steps for step). Default 1.
+        backBevel: Bevel the back. Default False.
+        backWidth: How far in from the outline the back bevel reaches, cm. Default 0.3.
+        backDepth: How far the back bevel reaches past the sides, cm. Default 0.5.
+        backProfile: Shape across the back bevel. One of 'straight', 'convex', 'concave', 'step', 'custom'. Default 'straight'.
+        backSegments: Segments across the back bevel. Default 1.
+        customProfile: Custom profile points "inset:rise ..." from the side to the cap, e.g. "0:0 0.2:0.7 1:1".
+        frontCap: Close the front. Default True.
+        backCap: Close the back. Default False.
+        capSpacing: Quad size on the caps and longest side edge, cm. 0 picks it from the outline. Default 0.0.
+        capQuads: Caps as quads where they fit. When off, they are triangles. Default True.
+        smoothingAngle: Edges where faces meet sharper than this (degrees) are hard. Default 30.0.
+        uvScale: cm per UV unit. 0 fits the caps into 0..1 with the sides to match. Default 0.0.
+        normal: Extrusion direction. Zero fits the plane to the curves (facing up or out). Default [0.0, 0.0, 0.0].
+        tolerance: Largest gap between the curves and the outline, cm. Default 0.01.
+        maxAngle: Largest turn between outline segments, degrees. Default 8.0.
+        constructionHistory: Keep the history node so you can edit its settings. Short form ch. Default True.
+        name: Mesh name; made unique. Default: the file name. Short form n.
     """
 
 def switchSpace(*objects: Any, space: Any | None = None, time: float | None = None, range: Sequence[Any] | None = None, bake: bool | None = None, preserve: str | None = None, key: bool | None = None, hold: bool | None = None, sp: Any | None = None, t: float | None = None, r: Sequence[Any] | None = None, b: bool | None = None, pr: str | None = None, k: bool | None = None, h: bool | None = None) -> Any:
@@ -12866,7 +13086,7 @@ def textCurves(text: str | None = None, font: str | None = None, size: float | N
         name: Curve name; made unique. Short form n.
     """
 
-def textMesh(*objects: Any, text: str | None = None, font: str | None = None, size: float | None = None, alignment: str | None = None, anchor: str | None = None, wrapWidth: float | None = None, letterSpacing: float | None = None, wordSpacing: float | None = None, lineSpacing: float | None = None, textCase: str | None = None, width: float | None = None, slant: float | None = None, weight: float | None = None, underline: bool | None = None, strikethrough: bool | None = None, kerning: bool | None = None, mergeOverlaps: bool | None = None, extrudeDepth: float | None = None, extrudeDivisions: int | None = None, frontBevel: bool | None = None, frontWidth: float | None = None, frontDepth: float | None = None, frontProfile: str | None = None, frontSegments: int | None = None, backBevel: bool | None = None, backWidth: float | None = None, backDepth: float | None = None, backProfile: str | None = None, backSegments: int | None = None, customProfile: str | None = None, frontCap: bool | None = None, backCap: bool | None = None, capSpacing: float | None = None, capQuads: bool | None = None, smoothingAngle: float | None = None, uvScale: float | None = None, normal: Sequence[float] | None = None, tolerance: float | None = None, maxAngle: float | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+def textMesh(*objects: Any, text: str | None = None, font: str | None = None, size: float | None = None, alignment: str | None = None, anchor: str | None = None, wrapWidth: float | None = None, letterSpacing: float | None = None, wordSpacing: float | None = None, lineSpacing: float | None = None, textCase: str | None = None, width: float | None = None, slant: float | None = None, weight: float | None = None, underline: bool | None = None, strikethrough: bool | None = None, kerning: bool | None = None, mergeOverlaps: bool | None = None, extrudeDepth: float | None = None, extrudeDivisions: int | None = None, sideProfile: str | None = None, sideWidth: float | None = None, sideSegments: int | None = None, frontBevel: bool | None = None, frontWidth: float | None = None, frontDepth: float | None = None, frontProfile: str | None = None, frontSegments: int | None = None, backBevel: bool | None = None, backWidth: float | None = None, backDepth: float | None = None, backProfile: str | None = None, backSegments: int | None = None, customProfile: str | None = None, frontCap: bool | None = None, backCap: bool | None = None, capSpacing: float | None = None, capQuads: bool | None = None, smoothingAngle: float | None = None, uvScale: float | None = None, normal: Sequence[float] | None = None, tolerance: float | None = None, maxAngle: float | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Make text as a solid mesh in one step. A curveText node feeds a bevelPlus and both are live. You can still edit the text, font, layout, depth and bevels afterwards. If text curves are given or selected, it bevels those instead (the text settings don't change) and the mesh goes on their transform. Takes every textCurves and bevelPlus setting. Returns [mesh, curveText, bevelPlus].
 
     Args:
@@ -12889,7 +13109,10 @@ def textMesh(*objects: Any, text: str | None = None, font: str | None = None, si
         kerning: Use the font's kerning. Default True.
         mergeOverlaps: Join a glyph's overlapping contours so each area fills once (variable fonts overlap them). Default True.
         extrudeDepth: Length of the straight sides along the normal, cm. Negative extrudes the other way. Default 0.5.
-        extrudeDivisions: Rows of faces along the sides. Default 1.
+        extrudeDivisions: Rows of faces along flat sides. Default 1.
+        sideProfile: Shape of the sides: flat, or curved from the outline at the middle in to each end. matchEnds uses the front and back profiles and segments. One of 'flat', 'matchEnds', 'straight', 'convex', 'concave', 'step', 'custom'. Default 'flat'.
+        sideWidth: How far curved sides come in from the outline by the time they reach each end, cm. Default 0.3.
+        sideSegments: Segments from the middle to each end on curved sides. matchEnds uses the front's and back's. Default 6.
         frontBevel: Bevel the front. Default False.
         frontWidth: How far in from the outline the front bevel reaches, cm. Default 0.3.
         frontDepth: How far the front bevel rises past the sides, cm. Default 0.5.

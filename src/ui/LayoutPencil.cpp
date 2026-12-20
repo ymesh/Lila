@@ -376,10 +376,12 @@ public:
         mForm = form;
         mWidth = controls::valueField(0.0, 1e4, 3, "cm", lineBox);
         mWidth->setObjectName("width");
+        setSpinDefault(mWidth, LineSet{}.width);
         connect(mWidth, &QDoubleSpinBox::editingFinished, this, [this] { setValue("width", mWidth->value()); });
         form->addRow("Width", mWidth);
         mDepth = controls::valueField(-1e4, 1e4, 3, "cm", lineBox);
         mDepth->setObjectName("depth");
+        setSpinDefault(mDepth, LineSet{}.depth);
         connect(mDepth, &QDoubleSpinBox::editingFinished, this, [this] { setValue("depth", mDepth->value()); });
         form->addRow("Depth", mDepth);
         mProfile = new controls::Segmented(lineBox);
@@ -816,7 +818,10 @@ public:
         if (patn)
         {
             for (const auto& [attr, f] : mPatternFields)
+            {
                 f->setValue(patn->as<double>(patn->type().attrIndex(attr)));
+                setSpinAttrDefault(f, "patternModifier", attr);
+            }
             mPatternKind->setCurrentIndex(int(patn->as<int64_t>(patn->type().attrIndex("pattern"))));
             mProjection->setCurrent(int(patn->as<int64_t>(patn->type().attrIndex("projection"))));
             const bool pickedOnly = patn->as<bool>(patn->type().attrIndex("pickedOnly"));
@@ -834,7 +839,10 @@ public:
         if (fn)
         {
             for (const auto& [attr, f] : mFastenerFields)
+            {
                 f->setValue(fn->as<double>(fn->type().attrIndex(attr)));
+                setSpinAttrDefault(f, "fastenersModifier", attr);
+            }
             mKind->setCurrentIndex(int(fn->as<int64_t>(fn->type().attrIndex("kind"))));
             mPlacement->setCurrent(int(fn->as<int64_t>(fn->type().attrIndex("placement"))));
             mFastenerSet->clear();
@@ -853,7 +861,10 @@ public:
         if (pn)
         {
             for (const auto& [attr, f] : mPlateFields)
+            {
                 f->setValue(pn->as<double>(pn->type().attrIndex(attr)));
+                setSpinAttrDefault(f, "platesModifier", attr);
+            }
             mKeepBase->setChecked(pn->as<bool>(pn->type().attrIndex("keepBase")));
             const json values = pickedValues(t);
             mPanelHint->setVisible(values.is_null());
@@ -861,8 +872,13 @@ public:
             if (!values.is_null())
             {
                 mPanelHidden->setChecked(values.value("hidden", false));
-                mPanelElevation->setValue(values.value("elevation", pn->as<double>(pn->type().attrIndex("elevation"))));
-                mPanelThickness->setValue(values.value("thickness", pn->as<double>(pn->type().attrIndex("thickness"))));
+                // A panel without its own values uses the plates'.
+                for (auto [field, attr] : {std::pair{mPanelElevation, "elevation"}, {mPanelThickness, "thickness"}})
+                {
+                    const double shared = pn->as<double>(pn->type().attrIndex(attr));
+                    field->setValue(values.value(attr, shared));
+                    setSpinDefault(field, shared);
+                }
             }
         }
         mCleanup->setValue(settings().cleanup);

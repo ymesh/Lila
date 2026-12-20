@@ -153,7 +153,7 @@ void Surface::detectFeatures(double sharpAngleDeg, double cornerDeficitDeg, doub
             }
         const double inv2s2 = 1.0 / (2.0 * 0.3 * 0.3);
         std::vector<glm::dvec3> next(tris.size());
-        for (int it = 0; it < 6; ++it)
+        for (int it = 0; it < creaseFilterPasses; ++it)
         {
             tbb::parallel_for(size_t(0), tris.size(), [&](size_t t) {
                 glm::dvec3 sum = filtered[t] * triArea[t];

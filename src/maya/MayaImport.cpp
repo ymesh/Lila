@@ -825,7 +825,7 @@ struct Nested
 };
 
 /** Bumped when a conversion would come out differently, so cached .lila files of referenced Maya files are redone. */
-constexpr int kConverterVersion = 7;
+constexpr int kConverterVersion = 8;
 
 /**
  * How a referenced file's node is named relative to its namespace: the bare name when no other node has it, else its
@@ -1060,7 +1060,9 @@ private:
             }
         }
         mR.upAxis = zUp ? "z" : "y";
-        mC3 = glm::transpose(fbx::profileBasis(zUp ? fbx::AxisProfile::Ue5 : fbx::AxisProfile::Ue6, math::upAxis()));
+        // Maya's front camera looks down -Z (Y up) or +Y (Z up); both land on Lila's front view, Maya's X on its screen right.
+        const math::AxisBasis& b = math::axisBasis(math::upAxis());
+        mC3 = zUp ? glm::dmat3(-b.right, -b.forward, b.up) : glm::dmat3(-b.right, b.up, b.forward);
         mAxes = fbx::axisMap(mC3);
         mIdentityAxes = mC3 == glm::dmat3(1.0);
     }

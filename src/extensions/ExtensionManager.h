@@ -118,6 +118,11 @@ public:
     void setAutoload(const std::string& name, bool on);
     /** Loads every extension that autoloads, dependencies first, logging failures. */
     void loadAutoload();
+    /**
+     * After the workspace changed from `old`: unloads the extensions kept in it and loads the open one's that autoload.
+     * One whose node types the scene still uses stays, with a warning.
+     */
+    void followWorkspace(const fs::path& old);
     /** For this session only (lilabatch --extensions): loadAutoload loads these and their dependencies instead. */
     void setStartupList(std::vector<std::string> names) { mStartupList = std::move(names); }
 
@@ -144,6 +149,7 @@ private:
     void loadPython(Loaded& rec, const fs::path& module);
     void removeOwned(Loaded& rec);
     void checkUnloadable(const std::string& name) const;
+    void loadOrdered(const std::vector<std::string>& ids, const std::vector<ExtensionInfo>& all);
     void addWatch(const std::string& name, WatchOptions options);
     void startWatcher();
     void watchLoop();
@@ -176,6 +182,6 @@ LILA_SCENE_API ext::Context* contextOf(std::string_view name);
 /** loadExtension, unloadExtension, reloadExtension, listExtensions, extensionInfo. */
 LILA_SCENE_API void registerCommands();
 
-/** Startup: load the extensions that autoload. After python::init so Python extensions can load. */
+/** Startup: load the extensions that autoload, and from then on the ones of each workspace opened. After python::init so Python extensions can load. */
 LILA_SCENE_API void autoload();
 } // namespace lila::extensions

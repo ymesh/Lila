@@ -847,7 +847,7 @@ json exportBakes(Graph& g, NodeId grp, const std::string& folderText, const std:
         json args = json::array({path});
         for (const std::string& o : objects)
             args.push_back(o);
-        ops::execute("exportFbx", {{"args", args}, {"kind", "static"}, {"profile", "generic"}, {"worldSpace", true}, {"triangulate", true},
+        ops::execute("exportFbx", {{"args", args}, {"kind", "static"}, {"profile", "generic"}, {"worldSpace", true}, {"triangulate", "on"},
                                    {"tangents", true}, {"smoothingGroups", true}});
     };
 

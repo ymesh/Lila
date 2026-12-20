@@ -7,6 +7,7 @@
 #include "ui/Hotbox.h"
 #include "ui/HotkeyBindings.h"
 #include "ui/MarkingMenu.h"
+#include "ui/Tools.h"
 #include "ui/ViewportTool.h"
 
 #include <QAbstractItemView>
@@ -25,10 +26,6 @@
 #include <QTextEdit>
 
 #include <algorithm>
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace lila::ui
 {
@@ -74,25 +71,7 @@ uint32_t eventScancode(QKeyEvent* e)
 #endif
 }
 
-/**
- * The key pressed, by its label. Windows reports Ctrl with a symbol key by the control character it types, so Ctrl+`
- * arrives as '@' and would read as Ctrl+Shift+2; the layout's own character for the virtual key is the key pressed.
- */
-int eventKey(QKeyEvent* e)
-{
-#ifdef _WIN32
-    const auto mods = e->modifiers();
-    if ((mods & Qt::ControlModifier) && !(mods & Qt::ShiftModifier) && hotkeys::unshiftedUsKey(e->key()) != e->key())
-    {
-        UINT vk = e->nativeVirtualKey();
-        if (!vk && e->nativeScanCode())
-            vk = MapVirtualKeyW(e->nativeScanCode(), MAPVK_VSC_TO_VK);
-        if (UINT ch = MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) & 0x7FFF; ch > 0x20)
-            return QChar(char16_t(ch)).toUpper().unicode();
-    }
-#endif
-    return e->key();
-}
+using hotkeys::eventKey;
 
 bool isStandardTextEdit(int mods, int key)
 {
@@ -137,6 +116,9 @@ int buttonIndex(Qt::MouseButton b)
     default: return -1;
     }
 }
+
+/** Two keys struck together land within this; longer, the first key was held on purpose. */
+constexpr std::chrono::milliseconds kRolloverTime{100};
 
 bool isBareModifier(int key)
 {
@@ -525,15 +507,17 @@ std::string describeWidget(const QWidget* w)
            (ctx.isEmpty() ? "" : " [" + ctx.toStdString() + "]");
 }
 
-/** Where a press of F went, so a report of it not framing says whether it reached the viewport. Typing into text fields isn't logged. */
-void logFrameKey(const QKeyEvent* k, const char* outcome, const std::string& action = {})
+/** Where a press of F or Ctrl+B went, so a report of it doing nothing says whether it reached the viewport. Typing into text fields isn't logged. */
+void logTracedKey(const QKeyEvent* k, const char* outcome, const std::string& action = {})
 {
-    if (k->key() != Qt::Key_F || k->modifiers() != Qt::NoModifier || k->isAutoRepeat() || k->type() != QEvent::KeyPress)
+    const bool frame = k->key() == Qt::Key_F && k->modifiers() == Qt::NoModifier;
+    const bool bevel = k->key() == Qt::Key_B && k->modifiers() == Qt::ControlModifier;
+    if (!(frame || bevel) || k->isAutoRepeat() || k->type() != QEvent::KeyPress)
         return;
     const QWidget* focus = QApplication::focusWidget();
     if (focus && focus->testAttribute(Qt::WA_InputMethodEnabled) && action.empty() && !overViewport())
         return;
-    log::info("key F: {}{}; focus {}, under cursor {}, popup {}", outcome, action.empty() ? "" : " " + action, describeWidget(focus),
+    log::info("key {}: {}{}; focus {}, under cursor {}, popup {}", frame ? "F" : "Ctrl+B", outcome, action.empty() ? "" : " " + action, describeWidget(focus),
               describeWidget(QApplication::widgetAt(QCursor::pos())), describeWidget(QApplication::activePopupWidget()));
 }
 } // namespace
@@ -564,7 +548,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     if (mPending && (mPending->scan ? mPending->scan == eventScancode(k) : mPending->qtKey == eventKey(k)))
     {
         const bool pass = buttonsOnly(mPending->binding.targets);
-        logFrameKey(k, "taken by a held key");
+        logTracedKey(k, "taken by a held key");
         if (e->type() == QEvent::KeyPress || k->isAutoRepeat())
             return !pass;
         Pending p = std::move(*mPending);
@@ -599,7 +583,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
         bool same = mRepeat->scan ? mRepeat->scan == eventScancode(k) : mRepeat->qtKey == eventKey(k);
         if (same)
         {
-            logFrameKey(k, "taken by a repeating key");
+            logTracedKey(k, "taken by a repeating key");
             if (e->type() == QEvent::KeyRelease && !k->isAutoRepeat())
                 stopRepeat();
             return true;
@@ -634,23 +618,25 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     // A modal dialog (file dialog, message box) owns the keyboard; app hotkeys would act on the window behind it.
     if (QApplication::activeModalWidget())
     {
-        logFrameKey(k, "left to the modal dialog");
+        logTracedKey(k, "left to the modal dialog");
         return false;
     }
     QWidget* focus = QApplication::focusWidget();
     // A widget mid-gesture (a node editor grab) owns every key until the gesture ends.
     if (focus && focus->property("keysCaptured").toBool())
     {
-        logFrameKey(k, "captured by the focused widget");
+        logTracedKey(k, "captured by the focused widget");
         return false;
     }
     // An open menu takes typing as a search (MenuSearch).
     if (MarkingMenu::active() || qobject_cast<QMenu*>(QApplication::activePopupWidget()))
     {
-        logFrameKey(k, MarkingMenu::active() ? "left to the marking menu" : "left to the open menu");
+        logTracedKey(k, MarkingMenu::active() ? "left to the marking menu" : "left to the open menu");
         return false;
     }
     int mods = int(k->modifiers()) & kModMask;
+    if (k->key() == Qt::Key_Control && !k->isAutoRepeat())
+        rollIntoCtrl(k, focus);
     std::optional<Binding> hoverFound = hoverTakesKey(focus, mods, k) ? lookup(k, focus, true) : std::nullopt;
     if (!hoverFound && textInputFocused(focus))
         mTextInputAt = ++mInputSeq;
@@ -663,7 +649,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
         return false;
     if (itemRenameFocused(focus, mods, k->key()))
     {
-        logFrameKey(k, "left to the focused list");
+        logTracedKey(k, "left to the focused list");
         return false;
     }
     if (mods == 0 && startsNumber(k->text()) && focus && focus->property("numericEntry").toBool())
@@ -673,7 +659,7 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     const Binding* b = found ? &*found : nullptr;
     if (!b)
     {
-        logFrameKey(k, "found no binding");
+        logTracedKey(k, "found no binding");
         // Eats unbound letters so the view doesn't jump to the first item starting with one.
         bool typed = (mods & ~Qt::ShiftModifier) == 0 && !k->text().isEmpty() && k->text().front().isPrint() &&
                      k->key() != Qt::Key_Space;
@@ -686,11 +672,11 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
     if (ViewportTool* tool = viewportTools::active();
         tool && tool->hotkey(*k, t.press.is_string() ? std::string_view(t.press.get_ref<const std::string&>()) : std::string_view()))
     {
-        logFrameKey(k, "taken by the viewport tool");
+        logTracedKey(k, "taken by the viewport tool");
         viewportTools::requestRedraw();
         return true;
     }
-    logFrameKey(k, "runs", t.press.is_string() ? t.press.get<std::string>() : t.press.dump());
+    logTracedKey(k, "runs", t.press.is_string() ? t.press.get<std::string>() : t.press.dump());
     if (t.hold.is_null() && t.release.is_null() && !t.hasButtons())
     {
         runFromKey(t.press);
@@ -713,6 +699,46 @@ bool Hotkeys::eventFilter(QObject* obj, QEvent* e)
         if (Hotbox* hb = Hotbox::instance())
             hb->showAt(QCursor::pos(), true);
     return !buttonsOnly(t);
+}
+
+void Hotkeys::rollIntoCtrl(QKeyEvent* ctrl, QWidget* focus)
+{
+    const bool pending = mPending.has_value();
+    if ((!pending && mHeldKeys.empty()) || QGuiApplication::mouseButtons() != Qt::NoButton)
+        return;
+    const Pending held = pending ? *mPending : mHeldKeys.back();
+    if (isHotbox(held.binding.targets.hold))
+        return;
+    QKeyEvent chord(QEvent::KeyPress, held.qtKey, ctrl->modifiers() | Qt::ControlModifier, held.scan, 0, 0);
+    const std::optional<Binding> found = lookup(&chord, focus);
+    if (!found || found->targets.press.is_null() || !found->targets.hold.is_null() || !found->targets.release.is_null())
+        return;
+    const auto gap = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - held.downAt);
+    if (gap >= kRolloverTime)
+    {
+        logTracedKey(&chord, "left to the key held before Ctrl");
+        return;
+    }
+    if (pending)
+    {
+        mPending.reset();
+        mHoldTimer.stop();
+    }
+    else
+    {
+        mHeldKeys.pop_back();
+        tools::forgetKeyTap();
+        actions::run(held.binding.targets.release);
+    }
+    const json& press = found->targets.press;
+    const std::string id = press.is_string() ? press.get<std::string>() : std::string();
+    if (ViewportTool* tool = viewportTools::active(); tool && tool->hotkey(chord, id))
+    {
+        viewportTools::requestRedraw();
+        return;
+    }
+    logTracedKey(&chord, "pressed before Ctrl, runs", id);
+    runFromKey(press);
 }
 
 bool Hotkeys::onMousePress(QObject* obj, QMouseEvent* e)

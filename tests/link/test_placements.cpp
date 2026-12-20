@@ -1348,3 +1348,25 @@ TEST_CASE("validation gates Unreal sends: blocking issues stop them, the rest co
     dg::validators().remove("testUnrealGate");
     dg::clear();
 }
+
+TEST_CASE("separateInEngine keeps a group out of instanced modes")
+{
+    setupPlacementTest();
+    buildKit();
+    scene::Graph& g = scene::Graph::current();
+    const std::vector<scene::NodeId> roots{g.find("BoltA")->id()};
+    PlacementOptions o;
+    o.threshold = 1;
+    auto mode = [&](const char* asked) {
+        o.mode = asked;
+        return placementPlan(g, roots, o)["groups"][0]["mode"].get<std::string>();
+    };
+    CHECK(mode("auto") == "hism");
+    run("separateInEngine", {{"args", {"BoltB"}}});
+    for (const char* m : {"auto", "hism", "ism", "foliage"})
+        CHECK(mode(m) == "actors");
+    CHECK(mode("customHlod") == "customHlod");
+    CHECK(placementPlan(g, roots, o)["groups"].size() == 1);
+    run("separateInEngine", {{"args", {"Bolt"}}, {"on", false}});
+    CHECK(mode("hism") == "hism");
+}

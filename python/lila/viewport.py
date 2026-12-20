@@ -225,6 +225,17 @@ def project(view, point):
     return _call("project", view=view, point=list(point))
 
 
+def surface_under(view, x, y, exclude=()):
+    """The visible mesh surface under widget pixel x, y in a view dict: {"position", "normal", "name"}, or None.
+    exclude takes node names; a group leaves out everything under it."""
+    return _call("surface.cursor", view=view, x=x, y=y, exclude=list(exclude))
+
+
+def raycast(rays, exclude=()):
+    """The first visible mesh surface along each (origin, direction) world ray, as surface_under gives it, or None."""
+    return _call("surface.rays", rays=[[list(o), list(d)] for o, d in rays], exclude=list(exclude))
+
+
 def remove_owned(owner):
     """Remove everything owner registered in the viewport."""
     return _call("owner.removeAll", owner=owner)

@@ -56,7 +56,8 @@ struct Axes
     static Axes zUp()
     {
         Axes a;
-        a.c3 = glm::transpose(fbx::profileBasis(fbx::AxisProfile::Ue5, math::upAxis()));
+        const math::AxisBasis& b = math::axisBasis(math::upAxis());
+        a.c3 = glm::dmat3(-b.right, -b.forward, b.up);
         a.map = fbx::axisMap(a.c3);
         return a;
     }

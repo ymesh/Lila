@@ -63,6 +63,51 @@ TEST_CASE("hud uv count: one per point per distinct uv")
     CHECK(c == PolyCount{6, 7, 2, 4, 8});
 }
 
+TEST_CASE("hud mesh issues: counts only the faults asked for")
+{
+    const hud::MeshFaults every{.nonManifoldEdges = 1, .lamina = 1, .flipped = 1, .ngons = 1, .zeroAreaFaces = 1, .zeroLengthEdges = 1};
+    CHECK(hud::countFaults(*sharedTwoQuads(false), every) == hud::MeshFaults{});
+
+    auto build = [](const std::vector<glm::dvec3>& points, const std::vector<std::vector<geo::Index>>& faces) {
+        geo::Mesh m;
+        for (const glm::dvec3& p : points)
+            m.addPoint(p);
+        for (const std::vector<geo::Index>& f : faces)
+            m.addFace(f);
+        return m;
+    };
+
+    SUBCASE("lamina copies count however their points are ordered")
+    {
+        geo::Mesh m = build({{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}, {{0, 1, 2, 3}, {2, 1, 0, 3}, {1, 2, 3, 0}});
+        CHECK(hud::countFaults(m, {.lamina = 1}) == hud::MeshFaults{.lamina = 2});
+        CHECK(hud::countFaults(m, {.ngons = 1}) == hud::MeshFaults{});
+    }
+
+    SUBCASE("n-gons")
+    {
+        geo::Mesh m = build({{0, 0, 0}, {1, 0, 0}, {2, 1, 0}, {1, 2, 0}, {0, 2, 0}}, {{0, 1, 2, 3, 4}});
+        CHECK(hud::countFaults(m, every) == hud::MeshFaults{.ngons = 1});
+        CHECK(hud::countFaults(m, {.lamina = 1}) == hud::MeshFaults{});
+    }
+
+    SUBCASE("a collapsed edge and face are shape faults, not topology ones")
+    {
+        geo::Mesh m = build({{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {1, 0, 0}}, {{0, 1, 2, 3}, {2, 1, 4}});
+        const hud::MeshFaults f = hud::countFaults(m, every);
+        CHECK(f.zeroAreaFaces == 1);
+        CHECK(f.zeroLengthEdges == 1);
+        CHECK(f.topologyOnly() == hud::MeshFaults{});
+        CHECK(f.shapeOnly() == f);
+    }
+
+    SUBCASE("a face wound against its neighbour")
+    {
+        geo::Mesh m = build({{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {2, 0, 0}, {2, 1, 0}}, {{0, 1, 2, 3}, {1, 2, 5, 4}});
+        CHECK(hud::countFaults(m, {.flipped = 1}).flipped == 1);
+    }
+}
+
 TEST_CASE("hud poly count: scene, selected objects and selected components")
 {
     run("newScene");

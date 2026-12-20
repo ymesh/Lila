@@ -1,22 +1,32 @@
 #include "ui/SkinToolkit.h"
 
 #include "core/PrefStore.h"
+#include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/Skin.h"
 #include "ui/Actions.h"
 #include "ui/AdjustLastOp.h"
+#include "ui/AttrView.h"
+#include "ui/ChoiceTips.h"
 #include "ui/Controls.h"
 #include "ui/DockSidebar.h"
+#include "ui/DocsUi.h"
 #include "ui/OptionBox.h"
 #include "ui/ToolkitLayout.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QComboBox>
 #include <QDockWidget>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QScrollArea>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <optional>
 
 namespace lila::ui
 {
@@ -64,11 +74,31 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
         root->addWidget(collapsibleSection(title, content, body, kSkinCollapsedPref, open));
     };
 
+    auto* infoRow = new QHBoxLayout;
+    infoRow->setContentsMargins(0, 0, 0, 0);
     mInfo = new QLabel(body);
     mInfo->setContentsMargins(2, 2, 2, 2);
     mInfo->setWordWrap(true);
     controls::setRole(mInfo, "hint");
-    root->addWidget(mInfo);
+    infoRow->addWidget(mInfo, 1);
+    // Tabbed docks hide their title bar and its docs button, so the toolkit carries its own.
+    infoRow->addWidget(docs::helpButton(kSkinDocs, body), 0, Qt::AlignTop);
+    root->addLayout(infoRow);
+
+    mMethodRow = new QWidget(body);
+    auto* methodLayout = new QHBoxLayout(mMethodRow);
+    methodLayout->setContentsMargins(2, 0, 0, 4);
+    methodLayout->setSpacing(6);
+    methodLayout->addWidget(new QLabel("Method", mMethodRow));
+    mMethod = new QComboBox(mMethodRow);
+    const scene::AttrDef& methodDef = scene::types::find("skinCluster")->attrs[scene::SkinClusterNode::kSkinningMethod];
+    for (const std::string& e : methodDef.enumNames)
+        mMethod->addItem(attrView::enumLabel(e));
+    choiceTips::apply(mMethod, choiceTips::forAttr(methodDef));
+    mMethod->setToolTip(QString::fromStdString(methodDef.doc));
+    connect(mMethod, &QComboBox::activated, this, [this](int i) { setMethod(i); });
+    methodLayout->addWidget(mMethod, 1);
+    root->addWidget(mMethodRow);
 
     // The weight paint tool's palette, shown only while it is active.
     mPaintHost = new QWidget(body);
@@ -87,7 +117,8 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
     add("Weights", skinGroup({row("rig.paintWeights", "Paint", body), row("rig.mirrorSkinWeights", "Mirror", body), row("rig.copySkinWeights", "Copy", body),
                           row("rig.relaxWeights", "Relax", body), row("rig.settleWeights", "Settle", body), row("rig.normalizeWeights", "Normalize", body),
                           row("rig.pruneWeights", "Prune", body)},
-                         {"rig.settleWeightsSimulate"}, body));
+                         {"rig.settleWeightsSimulate", "rig.copySkinWeightsClipboard", "rig.pasteSkinWeights", "rig.exportSkinWeights", "rig.importSkinWeights"},
+                         body));
     add("Automatic Weights", skinGroup({row("rig.selectAutomaticWeights", "Select", body), row("rig.acceptWeights", "Accept", body)}, {}, body));
     add("Weight Proxy",
         skinGroup({row("rig.createWeightProxy", "Create", body), row("rig.pushProxyWeights", "Push", body), row("rig.pullProxyWeights", "Pull", body)}, {}, body),
@@ -164,7 +195,8 @@ void SkinToolkit::refreshState()
         if (!a)
             continue;
         QString tip = QString::fromStdString(actions::tooltip(id));
-        if (optionBox::available(id))
+        // An option box registered after the panel was built gets its corner here.
+        if (optionBox::available(id) && optionBox::withOptionBox(b, id, nullptr) && b->property("lilaOptionBox").toBool())
             tip += "\nClick corner, right-click or Shift+click for options";
         b->setToolTip(tip);
         if (a->checked && b->isCheckable())
@@ -173,12 +205,24 @@ void SkinToolkit::refreshState()
 
     scene::Graph& g = scene::Graph::current();
     scene::Node* mesh = nullptr;
-    for (scene::NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
+    std::optional<int64_t> method;
+    bool mixed = false, anySkin = false;
+    for (scene::NodeId id : scene::selectedMeshes(g))
+        if (scene::Node* n = g.node(id); n)
         {
-            mesh = n;
-            break;
+            if (!mesh)
+                mesh = n;
+            if (const scene::NodeId s = scene::skin::find(g, id); s != scene::kNoNode)
+            {
+                const int64_t m = g.node(s)->as<int64_t>(scene::SkinClusterNode::kSkinningMethod);
+                mixed |= anySkin && method != m;
+                method = m;
+                anySkin = true;
+            }
         }
+    mMethodRow->setVisible(anySkin);
+    if (anySkin && !mMethod->view()->isVisible())
+        mMethod->setCurrentIndex(mixed ? -1 : int(*method));
     if (!mesh)
     {
         mInfo->setText("No mesh selected");
@@ -200,6 +244,22 @@ void SkinToolkit::refreshState()
     if (locked)
         text += QString(", %1 locked").arg(locked);
     mInfo->setText(text);
+}
+
+void SkinToolkit::setMethod(int method)
+{
+    scene::Graph& g = scene::Graph::current();
+    const auto& names = scene::types::find("skinCluster")->attrs[scene::SkinClusterNode::kSkinningMethod].enumNames;
+    if (method < 0 || method >= int(names.size()))
+        return;
+    json meshes = json::array();
+    for (scene::NodeId id : scene::selectedMeshes(g))
+        if (scene::Node* n = g.node(id); n && scene::skin::find(g, id) != scene::kNoNode)
+            meshes.push_back(n->path());
+    if (meshes.empty())
+        return;
+    ops::execute("skinningMethod", {{"args", meshes}, {"method", names[size_t(method)]}}, CallSource::UI);
+    mRefresh->start();
 }
 
 bool hostSkinPaintSettings(QWidget* settings)

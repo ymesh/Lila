@@ -179,7 +179,7 @@ CurveToolkit::CurveToolkit(QWidget* parent) : QWidget(parent)
                     push("curve.stitch", "Stitch", body), push("curve.pipeRouteTool", "Route Tool", body), push("curve.pipeSupports", "Supports", body)},
                    {"curve.pipe", "curve.cable", "curve.carveChannel", "curve.pipePresetPipe", "curve.pipePresetHose", "curve.pipePresetCable",
                     "curve.pipePresetConduit", "curve.strapPresetStrap", "curve.strapPresetRope", "curve.strapPresetTape", "curve.strapPresetMetalBand",
-                    "curve.strapPresetZipTie"},
+                    "curve.strapPresetZipTie", "curve.strapPresetBeads", "curve.strapPresetPrayerBeads", "curve.strapBead"},
                    2, body));
 
     add("Deform",
@@ -204,9 +204,10 @@ CurveToolkit::CurveToolkit(QWidget* parent) : QWidget(parent)
                                                  "layers-subtract", body, "Boolean"),
                               "curve.booleanUnion");
     add("Planar",
-        curveGroup({push("curve.text", "Text", body), push("curve.textMesh", "Text Mesh", body), push("curve.bevelPlus", "Bevel+", body), planarBoolean,
+        curveGroup({push("curve.text", "Text", body), push("curve.textMesh", "Text Mesh", body), push("curve.svgMesh", "SVG Mesh", body), push("curve.bevelPlus", "Bevel+", body),
+                    planarBoolean,
                     push("curve.offsetRegion", "Offset Region", body), push("curve.insetSkeleton", "Skeleton", body)},
-                   {"curve.centerLine", "curve.roof"}, 2, body),
+                   {"curve.importSvg", "curve.centerLine", "curve.roof"}, 2, body),
         false);
     add("Sections and Groom",
         curveGroup({push("curve.contour", "Contour", body), push("curve.sectionTool", "Section", body), push("groom.create", "New Groom", body),
@@ -287,7 +288,8 @@ void CurveToolkit::refreshState()
             continue;
         // Hotkeys are live-editable, so tooltips pick up the current keys.
         QString tip = QString::fromStdString(actions::tooltip(id));
-        if (optionBox::available(id))
+        // An option box registered after the panel was built gets its corner here.
+        if (optionBox::available(id) && optionBox::withOptionBox(b, id, nullptr) && b->property("lilaOptionBox").toBool())
             tip += "\nClick corner, right-click or Shift+click for options";
         b->setToolTip(tip);
         if (a->checked && b->isCheckable())

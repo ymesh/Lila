@@ -77,6 +77,7 @@ void addPlainOutline(QHBoxLayout* row, QWidget* parent)
     const bool cm = p.value<std::string>("general", vd::kOutlineUnits, "cm") == "cm";
     QDoubleSpinBox* width = controls::valueField(0.0, 100.0, 2, cm ? "cm" : "px", parent);
     width->setSingleStep(cm ? 0.1 : 0.5);
+    setSpinDefault(width, cm ? 0.5 : 1.5);
     width->setValue(p.value<double>("general", vd::kOutlineWidth, cm ? 0.5 : 1.5));
     width->setToolTip("cm: part of the object, thinner further away. px: one width at any distance.");
     QObject::connect(width, &QDoubleSpinBox::valueChanged, width, [](double v) { PrefStore::get().set("general", vd::kOutlineWidth, v); });
@@ -91,6 +92,7 @@ void addPlainOutline(QHBoxLayout* row, QWidget* parent)
         // The other unit's number means something else: start it from that unit's default.
         width->setSuffix(toCm ? " cm" : " px");
         width->setSingleStep(toCm ? 0.1 : 0.5);
+        setSpinDefault(width, toCm ? 0.5 : 1.5);
         width->setValue(toCm ? 0.5 : 1.5);
     });
     row->addWidget(units);
@@ -218,6 +220,7 @@ private:
                 QDoubleSpinBox* width = controls::valueField(0.0, 100.0, 1, n->as<int64_t>(ik::kWidthUnits) == 1 ? "cm" : "px", mBody);
                 width->setSingleStep(0.5);
                 width->setValue(n->as<double>(ik::kWidth));
+                setSpinAttrDefault(width, "inkSet", "width");
                 width->setToolTip("Line width");
                 width->setFixedWidth(72);
                 connect(width, &QDoubleSpinBox::valueChanged, this, [name](double v) { setAttr(name + ".width", v); });

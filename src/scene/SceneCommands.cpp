@@ -3,6 +3,7 @@
 #include "ops/Command.h"
 #include "core/Events.h"
 #include "core/PrefStore.h"
+#include "core/TextMatch.h"
 #include "core/Workspace.h"
 #include "scene/Anim.h"
 #include "media/Media.h"
@@ -45,6 +46,7 @@
 #include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
 #include "scene/FloatPrecision.h"
+#include "scene/ManifoldInput.h"
 #include "scene/ColorManagement.h"
 #include "scene/Relocate.h"
 #include "scene/Georef.h"
@@ -55,6 +57,7 @@
 #include "slots/Slots.h"
 #include "scene/RenderSettings.h"
 #include "scene/Rig.h"
+#include "scene/Naming.h"
 #include "scene/SceneData.h"
 #include "scene/SceneGraph.h"
 #include "scene/SceneScripts.h"
@@ -66,6 +69,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <functional>
+#include <unordered_set>
 
 namespace lila::scene
 {
@@ -96,6 +100,45 @@ std::vector<NodeId> idsOf(const std::vector<std::string>& names)
     std::vector<NodeId> ids;
     for (const std::string& n : names)
         ids.push_back(nodeNamed(n).id());
+    return ids;
+}
+
+/** The nodes a name, path or wildcard pattern stands for. A pattern with a '|' is matched against full paths. */
+std::vector<NodeId> nodesMatching(const std::string& pattern)
+{
+    const Graph& g = Graph::current();
+    std::vector<NodeId> out = g.findAll(pattern);
+    if (!out.empty() || !textMatch::isGlob(pattern))
+        return out;
+    const bool onPath = pattern.find('|') != std::string::npos;
+    const std::string want = onPath && pattern.front() != '|' ? "*|" + pattern : pattern;
+    for (NodeId id : g.nodes())
+        if (textMatch::glob(want, onPath ? g.fullPath(id) : g.node(id)->name()))
+            out.push_back(id);
+    return out;
+}
+
+/** The objects select() is given: each name must be one node, each wildcard pattern at least one object. */
+std::vector<NodeId> selectTargets(const std::vector<std::string>& names)
+{
+    const Graph& g = Graph::current();
+    std::vector<NodeId> ids;
+    for (const std::string& name : names)
+    {
+        if (!textMatch::isGlob(name) || !g.findAll(name).empty())
+        {
+            ids.push_back(nodeNamed(name).id());
+            continue;
+        }
+        std::vector<NodeId> found = nodesMatching(name);
+        std::erase_if(found, [&](NodeId id) { return !g.node(id)->type().dag; });
+        if (found.empty())
+            throw CommandError("no object matches '" + name + "'");
+        ids.insert(ids.end(), found.begin(), found.end());
+    }
+    // Overlapping patterns name an object more than once, which would toggle it back off.
+    std::unordered_set<NodeId> seen;
+    std::erase_if(ids, [&](NodeId id) { return !seen.insert(id).second; });
     return ids;
 }
 
@@ -237,7 +280,7 @@ NodeId walkFromGhost(const Graph& g, const WalkGhost& ghost, const std::string& 
 
 void loadNamingPolicy()
 {
-    Graph::current().setNamingPolicy(NamingPolicy::fromJson(PrefStore::get().merged("naming")));
+    Graph::current().setNamingPolicy(NamingPolicy::fromJson(naming::settings()));
 }
 
 void registerTransformCommands();
@@ -290,6 +333,7 @@ void registerCommands()
     ink::registerCommands();
     skyAtmosphere::registerCommands();
     floatPrecision::registerCommands();
+    manifoldInput::registerCommands();
     colorManagement::registerCommands();
     spaces::registerCommands();
     anim::registerCommands();
@@ -328,30 +372,59 @@ void registerCommands()
         if (file == "naming")
             loadNamingPolicy();
     });
+    data::onChanged("naming", loadNamingPolicy);
 
     ops::registerCommand({
         .name = "namingConvention",
-        .doc = "Naming rules for this workspace (.lila/naming.json). Query with no flags. check lists violations and fix "
-               "renames them, even when enforcement is off. check and fix cover the given objects and their descendants, "
-               "or the whole scene. Referenced nodes keep their names.",
+        .doc = "Naming rules: your preferences, which the workspace (.lila/naming.json) and then the scene can override one "
+               "setting at a time. Query with no flags. check lists violations and fix renames them, even when enforcement is "
+               "off. check and fix cover the given objects and their descendants, or the whole scene. Referenced nodes keep "
+               "their names.",
         .positionalDoc = "[objects]",
         .flags = {
-            {"enable", "e", T::Bool, nullptr, "Turn enforcement on or off for the workspace (user prefs if none open)."},
+            {"enable", "e", T::Bool, nullptr, "Turn enforcement on or off, where it is set now (scene, else the open workspace, else your preferences)."},
             {"mode", "m", T::String, nullptr, "fix | warn | block"},
-            {"uniqueNames", "un", T::Bool, nullptr,
-             "Make names unique across the whole scene, not just among siblings (workspace, else user prefs)."},
+            {"uniqueNames", "un", T::Bool, nullptr, "Make names unique across the whole scene, not just among siblings."},
+            {"settings", "set", T::Any, nullptr,
+             "Settings to change, shaped like the query's result: {'rules': {'joint': 'camelCase'}}. None goes back to what it overrides."},
+            {"reset", "", T::Bool, false, "Drop everything the workspace (or with scene or user, that one) sets."},
+            {"scene", "s", T::Bool, false, "Change or query the scene's own overrides, saved with it."},
+            {"user", "u", T::Bool, false, "Change or query your preferences rather than the workspace's overrides."},
             {"check", "c", T::Bool, false, "Return [[node, expectedName], ...] for names that break the rules."},
             {"fix", "f", T::Bool, false, "Rename every node that breaks the rules."},
         },
         .run = [](const Args& a) -> json {
-            PrefScope scope = Workspace::get().isOpen() ? PrefScope::Workspace : PrefScope::User;
+            using naming::Scope;
+            const bool scene = a.get<bool>("scene"), user = a.get<bool>("user");
+            if (scene && user)
+                throw CommandError("namingConvention: scene and user are two different places, so give one");
+            const Scope shared = Workspace::get().isOpen() ? Scope::Workspace : Scope::User;
+            const Scope scope = scene ? Scope::Scene : user ? Scope::User : shared;
+            // Without a place named, a setting changes where it takes effect: one the scene overrides changes there.
+            const auto change = [&](const char* key, const json& value) {
+                const Scope now = naming::scopeOf(std::string("/") + key);
+                naming::set(!scene && !user && now == Scope::Scene ? Scope::Scene : scope, {{key, value}});
+            };
+            if (a.get<bool>("reset"))
+                naming::clear(scope);
             if (a.has("enable"))
-                PrefStore::get().set("naming", "/enabled", a.get<bool>("enable"), scope);
+                change("enabled", a.get<bool>("enable"));
             if (a.has("mode"))
-                PrefStore::get().set("naming", "/mode", a.get<std::string>("mode"), scope);
+                change("mode", a.get<std::string>("mode"));
             if (a.has("uniqueNames"))
-                PrefStore::get().set("naming", "/uniqueNames", a.get<bool>("uniqueNames"), scope);
-            if (a.has("enable") || a.has("mode") || a.has("uniqueNames"))
+                change("uniqueNames", a.get<bool>("uniqueNames"));
+            if (a.has("settings"))
+            {
+                const json changes = a.get<json>("settings");
+                if (!changes.is_object())
+                    throw CommandError("namingConvention: settings is a dict, like {'mode': 'warn'}");
+                const json known = NamingPolicy::defaults();
+                for (const auto& [key, value] : changes.items())
+                    if (!known.contains(key) || (known[key].is_object() && !value.is_object() && !value.is_null()))
+                        throw CommandError("namingConvention: no setting '" + key + "' of that kind. Query with no flags to see them");
+                naming::set(scope, changes);
+            }
+            if (a.get<bool>("reset") || a.has("enable") || a.has("mode") || a.has("uniqueNames") || a.has("settings"))
                 loadNamingPolicy();
 
             if (a.get<bool>("check") || a.get<bool>("fix"))
@@ -387,9 +460,7 @@ void registerCommands()
                 }
                 return out;
             }
-            json q = NamingPolicy::defaults();
-            q.merge_patch(PrefStore::get().merged("naming"));
-            return q;
+            return scene || user ? naming::overrides(scope) : naming::settings();
         },
     });
 
@@ -955,7 +1026,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "ls",
-        .doc = "List nodes, optionally filtered by type or the selection.",
+        .doc = "List nodes, optionally filtered by name, type or the selection. Names take wildcards, ignoring case: * any characters, ? one, "
+               "[a-c] one of a range. A pattern with a | matches the full path.",
         .positionalDoc = "names",
         .flags = {
             {"type", "typ", T::String, nullptr, "Only nodes of this type (or derived)."},
@@ -966,14 +1038,14 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             std::vector<NodeId> ids = a.get<bool>("selection") ? Graph::current().selection() : Graph::current().nodes();
             // A short name matching several nodes lists them all, like a pattern would.
-            std::vector<NodeId> wanted;
+            std::unordered_set<NodeId> wanted;
             bool filtered = false;
             for (const json& v : a.positional)
                 if (v.is_string())
                 {
                     filtered = true;
-                    for (NodeId id : Graph::current().findAll(v.get<std::string>()))
-                        wanted.push_back(id);
+                    for (NodeId id : nodesMatching(v.get<std::string>()))
+                        wanted.insert(id);
                 }
             json out = json::array();
             for (NodeId id : ids)
@@ -983,7 +1055,7 @@ void registerCommands()
                     continue;
                 if (a.get<bool>("dag") && !n->type().dag)
                     continue;
-                if (filtered && std::find(wanted.begin(), wanted.end(), id) == wanted.end())
+                if (filtered && !wanted.contains(id))
                     continue;
                 out.push_back(Graph::current().path(id));
             }
@@ -993,7 +1065,8 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "select",
-        .doc = "Select objects. Replaces the selection unless add/deselect/toggle.",
+        .doc = "Select objects. Replaces the selection unless add/deselect/toggle. Names take wildcards, ignoring case, and pick every object "
+               "that matches: select(\"UCX_*\").",
         .positionalDoc = "objects",
         .flags = {
             {"add", "add", T::Bool, false, ""},
@@ -1019,7 +1092,7 @@ void registerCommands()
                               : a.get<bool>("deselect") ? SelectMode::Remove
                               : a.get<bool>("toggle") ? SelectMode::Toggle
                                                      : SelectMode::Replace;
-            Graph::current().select(idsOf(names), mode);
+            Graph::current().select(selectTargets(names), mode);
             // Replacing the selection with nothing selects nothing at all, components included.
             if (names.empty() && mode == SelectMode::Replace)
                 components::clear();

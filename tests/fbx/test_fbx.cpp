@@ -201,7 +201,7 @@ void roundTrip(fbx::AxisProfile profile, math::UpAxis up, bool triangulate)
 
     fbx::ExportOptions opts;
     opts.profile = profile;
-    opts.triangulate = triangulate;
+    opts.triangulate = triangulate ? fbx::Triangulate::On : fbx::Triangulate::Off;
     fs::path path = tempFile(std::string("roundtrip_") + fbx::profileName(profile) + (up == math::UpAxis::Z ? "_z" : "_y") +
                              (triangulate ? "_tri" : "") + ".fbx");
     std::string err;
@@ -402,7 +402,7 @@ TEST_CASE("fbx export is deterministic and carries tangents, sockets and collisi
     const ufbx_mesh* body = byName["Body"]->mesh;
     REQUIRE(body);
     CHECK(body->num_triangles == 12);
-    CHECK(body->num_faces == 12);
+    CHECK(body->num_faces == 6);
     CHECK(body->uv_sets.count == 2);
     CHECK(body->color_sets.count == 1);
     CHECK(byName["Body"]->materials.count == 2);
@@ -483,8 +483,8 @@ TEST_CASE("compressed fbx arrays import back exactly")
     MeshPtr source = n->as<MeshPtr>(MeshNode::kOutMesh);
     REQUIRE(source);
     fs::path packed = tempFile("compressed.fbx"), raw = tempFile("uncompressed.fbx");
-    ops::execute("exportFbx", {{"args", {packed.string(), "Dense"}}, {"triangulate", false}});
-    ops::execute("exportFbx", {{"args", {raw.string(), "Dense"}}, {"triangulate", false}, {"compress", false}});
+    ops::execute("exportFbx", {{"args", {packed.string(), "Dense"}}, {"triangulate", "off"}});
+    ops::execute("exportFbx", {{"args", {raw.string(), "Dense"}}, {"triangulate", "off"}, {"compress", false}});
     MESSAGE("compressed " << fs::file_size(packed) << " bytes, raw " << fs::file_size(raw));
     CHECK(fs::file_size(packed) < fs::file_size(raw) * 3 / 4);
     {

@@ -67,6 +67,8 @@ public:
      */
     Node* createNode(const NodeType& type, std::string_view name = {}, NodeId parent = kNoNode, bool applyNaming = true);
     void deleteNode(NodeId id);
+    /** Deletes them all with their descendants. Faster than one deleteNode each: values driven into nodes that are going too are not kept. */
+    void deleteNodes(const std::vector<NodeId>& ids);
     Node* node(NodeId id) const;
     /**
      * Resolves a short name ("Arm"), a partial path ("L|Arm", any unique run of parents ending at the node) or a full
@@ -378,6 +380,8 @@ private:
     void replaceAttrRaw(NodeId id, int index, const AttrState& state);
     void moveAttrRaw(NodeId id, int from, int to);
     void disconnectRaw(const PlugRef& dst);
+    /** keepValue false skips evaluating the source first, for a destination that is being deleted. */
+    void disconnect(const PlugRef& dst, bool keepValue);
     void selectRaw(std::vector<NodeId> ids);
     void holdRaw(const PlugRef& dst, const PlugValue& v);
     bool setDrivenVec(const PlugRef& dst, const PlugRef& src, const glm::dvec3& v);
@@ -439,6 +443,7 @@ private:
     DrivenVecSetHook mDrivenVecSet;
     DeleteHook mDeleteHook;
     int mDeleteDepth = 0;
+    std::unordered_set<NodeId> mDoomed; // nodes the running delete removes, see deleteNodes
     struct ListenerEntry
     {
         Listener fn;

@@ -2788,7 +2788,8 @@ void registerCommands(ext::Context& ctx)
                   {"cellSize", "cs", T::Float, 0.0, "Elevation: grid spacing, cm; 0 keeps the data's own.", {}, {}, 0.0},
                   {"exaggeration", "ex", T::Float, 1.0, "Elevation: multiplies heights.", {}, {}, 0.0},
                   {"fromLowest", "fl", T::Bool, false, "Elevation: lowest point at 0 instead of sea level."},
-                  {"format", "f", T::String, "auto", "Elevation: file type (auto, geotiff, hgt, asc, xyz, terrarium, terrainrgb)."},
+                  {"format", "f", T::String, "auto", "Elevation: file type (auto, geotiff, hgt, asc, xyz, terrarium, terrainrgb).",
+                   {"auto", "geotiff", "hgt", "asc", "xyz", "terrarium", "terrainrgb"}},
                   {"erosion", "e", T::Float, 0.5, "Guide and uplift: 0 to 1, how far erosion may move the painting.", {}, {}, 0.0, 1.0},
                   {"name", "n", T::String, "Terrain", "Name of the mesh."}},
         .run = [](const Args& a) -> json {

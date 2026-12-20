@@ -1,3 +1,4 @@
+#include "core/Paths.h"
 #include "debug/DebugDraw.h"
 #include "math/Math.h"
 
@@ -98,7 +99,7 @@ void bindDebugDraw(nb::module_& top)
         .def_prop_ro("name", &Channel::name)
         .def_prop_ro("owner", &Channel::owner)
         .def_prop_rw("visible", &Channel::visible, &Channel::setVisible, "Hides its draws without removing them.")
-        .def_prop_ro("primitive_count", &Channel::primitiveCount, "Lines, triangles, points and texts it holds now.")
+        .def_prop_ro("primitive_count", &Channel::primitiveCount, "Lines, triangles, points, texts and icons it holds now.")
         .def("clear", &Channel::clear, "Removes everything drawn into it. The channel stays usable.")
         .def("remove", &Channel::remove, "Clears it for good: later draws into it are dropped.")
         .def(nb::self == nb::self)
@@ -220,6 +221,18 @@ void bindDebugDraw(nb::module_& top)
         "location"_a, "text"_a, "color"_a = white, "duration"_a = nb::none(), nb::kw_only(), "persistent"_a = false, "channel"_a = nb::none(),
         "Text centered on a world position, facing the screen, over every surface.");
 
+    m.def(
+        "draw_debug_icon",
+        [](const Vector& location, const std::string& icon, float size, std::optional<LinearColor> color, std::optional<double> duration, bool onTop,
+           bool persistent, const std::optional<Channel>& channel) {
+            const bool tinted = color || paths::isBuiltinIcon(paths::iconPath(icon));
+            debugDraw::icon(location, icon, size, tinted, style(color.value_or(LinearColor::white()), duration, 0.0f, onTop, persistent, channel));
+        },
+        "location"_a, "icon"_a, "size"_a = 24.0f, "color"_a = nb::none(), "duration"_a = nb::none(), nb::kw_only(), "on_top"_a = true,
+        "persistent"_a = false, "channel"_a = nb::none(),
+        "A flat icon facing the screen, size pixels wide: a name from Lila's icon set (\"map-pin\") or an SVG or image file. A file keeps its own "
+        "colors unless color is given. Lila's icons are white by default. For icons that save with the scene use lila.ops.sceneIcon.");
+
     m.def("flush_debug_draw", [](const std::optional<Channel>& channel) { debugDraw::flush(channel ? *channel : Channel()); },
           "channel"_a = nb::none(), "Clears channel, or everything (every channel included) when None.");
     m.def("flush_persistent_debug_lines", [] { debugDraw::flush(); }, "Clears everything, as Unreal's FlushPersistentDebugLines.");
@@ -232,6 +245,7 @@ void bindDebugDraw(nb::module_& top)
             d["triangles"] = s.triangles;
             d["points"] = s.points;
             d["texts"] = s.texts;
+            d["icons"] = s.icons;
             d["channels"] = s.channels;
             d["dropped"] = s.dropped;
             d["rejected"] = s.rejected;

@@ -16,6 +16,7 @@
 #include "ui/Animation.h"
 #include "ui/TextureCache.h"
 #include "ui/VideoTextures.h"
+#include "ui/SpinScrub.h"
 
 #include <QActionGroup>
 #include <QApplication>
@@ -593,6 +594,7 @@ ReferenceWindow::ReferenceWindow(std::string windowId, QWidget* parent) : QWidge
         vb->addWidget(label);
         mVideoOffset = new QSpinBox(mVideoBar);
         mVideoOffset->setRange(-100000, 100000);
+        setSpinDefault(mVideoOffset, 0);
         mVideoOffset->setSuffix(" f");
         mVideoOffset->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         mVideoOffset->setKeyboardTracking(false);

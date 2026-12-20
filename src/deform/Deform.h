@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -93,8 +94,14 @@ enum class FfdBasis : uint8_t
 inline size_t latticeIndex(const glm::ivec3& n, int i, int j, int k) { return size_t(i) + size_t(n.x) * (size_t(j) + size_t(n.y) * size_t(k)); }
 LILA_SCENE_API glm::dvec3 latticeRest(const glm::ivec3& n, int i, int j, int k);
 
-/** The lattice as a mesh: points in latticeIndex order, a quad for every cell face. Divisions are points per axis, at least 2. */
-LILA_SCENE_API geo::Mesh latticeMesh(const glm::ivec3& divisions);
+/** The lattice as a mesh: points in latticeIndex order, a quad for every cell face. n is points per axis, at least 2. */
+LILA_SCENE_API geo::Mesh latticeMesh(const glm::ivec3& n);
+
+/** Points per axis of a mesh latticeMesh made (its points may have moved), nullopt for any other mesh. */
+LILA_SCENE_API std::optional<glm::ivec3> latticePoints(const geo::Mesh& mesh);
+
+/** A lattice with another number of points per axis and the same shape, interpolated linearly inside each cell. */
+LILA_SCENE_API geo::Mesh resampleLattice(const geo::Mesh& mesh, const glm::ivec3& from, const glm::ivec3& to);
 
 /**
  * Displacement at lattice coordinates stu (each 0..1) from per-point displacements (current - rest). Displacement form

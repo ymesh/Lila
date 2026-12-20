@@ -12,6 +12,7 @@ add_executable(lila_fbx_tests
     test_clean_bake.cpp
     test_game_export.cpp
     test_fbx_lod.cpp
+    test_fbx_pieces.cpp
     test_precision.cpp)
 target_link_libraries(lila_fbx_tests PRIVATE LilaScene lila_ufbx ZLIB::ZLIB doctest::doctest)
 add_test(NAME lila_fbx_tests COMMAND lila_fbx_tests)

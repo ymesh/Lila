@@ -84,6 +84,7 @@ struct TextResult
     std::vector<std::string> warnings;
 };
 
+/** A character the font lacks is drawn from another installed font that has it, named in the warnings. */
 LILA_SCENE_API TextResult textCurves(const TextOptions& o);
 
 /** The font file for a path, or a family and style among the bundled then installed fonts; empty when nothing matches. */

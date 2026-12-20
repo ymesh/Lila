@@ -127,11 +127,11 @@ inline Node& meshNamed(const std::string& name, const char* cmd)
     return n;
 }
 
-/** The named meshes; a CommandError when there are none. */
+/** The named meshes, and those under named groups; a CommandError when there are none. */
 inline std::vector<NodeId> meshesOf(const std::vector<std::string>& names, const char* cmd)
 {
     std::vector<NodeId> out;
-    for (const std::string& name : names)
+    for (const std::string& name : withGroupMeshes(names))
         out.push_back(meshNamed(name, cmd).id());
     if (out.empty())
         throw CommandError(std::string(cmd) + ": give or select at least one mesh");

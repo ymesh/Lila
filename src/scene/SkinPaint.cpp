@@ -75,7 +75,7 @@ const char* refusalHint(PaintOutcome o)
     case PaintOutcome::Ambiguous: return "more than one unlocked joint could take the weight: set a receiver or lock the others";
     case PaintOutcome::NowhereToGo: return "no other unlocked joint has weight here: unlock one or set a receiver";
     case PaintOutcome::InfluenceLimit: return "the point is at its influence limit: lock or remove a joint there, or raise maxInfluences";
-    case PaintOutcome::Locked: return "the joint is locked";
+    case PaintOutcome::Locked: return "the receiver is locked";
     default: return "";
     }
 }

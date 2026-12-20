@@ -497,7 +497,8 @@ void TopologyToolkit::refreshState()
             continue;
         // Hotkeys are live-editable, so tooltips pick up the current keys.
         QString tip = QString::fromStdString(actions::tooltip(id));
-        if (optionBox::available(id))
+        // An option box registered after the panel was built gets its corner here.
+        if (optionBox::available(id) && optionBox::withOptionBox(b, id, nullptr) && b->property("lilaOptionBox").toBool())
             tip += "\nClick corner, right-click or Shift+click for options";
         b->setToolTip(tip);
         if (a->checked)

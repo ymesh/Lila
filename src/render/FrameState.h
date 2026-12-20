@@ -16,6 +16,9 @@ namespace lila::render
 /** FrameState::frameCap: draw at the display's refresh rate. */
 inline constexpr int kFrameCapRefresh = -1;
 
+/** Device pixels' worth of world distance that lines over meshes are pulled toward the camera, plus half their width. */
+inline constexpr double kLinePullPixels = 2.0;
+
 /**
  * A world-space (or, in FrameState::overlay, NDC) vertex. World positions are double: the renderer rebases them on the
  * eye before they become float, so lines stay exact far from the origin.
@@ -232,6 +235,8 @@ struct ImagePlaneDraw
     float brightness = 0.0f; // added in display space
     float contrast = 1.0f;   // around mid gray, in display space
     bool grayscale = false;
+    /** rgb: a color (display-encoded) every visible texel draws in, w 1 to use it; the image keeps only its alpha. */
+    glm::vec4 tint{0.0f};
     /** Only the image's edges, in outlineColor (display-encoded): a tracing sheet that leaves what is under it visible. */
     bool outline = false;
     glm::vec3 outlineColor{0.25f, 0.85f, 1.0f};
@@ -541,9 +546,9 @@ struct FrameState
     glm::vec3 gridAxisZ{0.0f};
     /** Where the grid and its axes put zero: the scene's display origin, world cm. */
     glm::dvec3 gridOrigin{0.0};
-    /** Linear object wire colours: selected, selected secondary (see selectionOrderColors), preselected, under a selected parent, and the default. */
+    /** Linear object wire colours: selected, selected secondary (see selectionOrderColors), preselected, under a selected parent, and the default. The default theme draws these, not its hex values: keep the two matched. */
     glm::vec4 wireSelected{0.92f, 0.92f, 0.92f, 1.0f};
-    glm::vec4 wireSelectedOther{0.92f, 0.92f, 0.92f, 1.0f};
+    glm::vec4 wireSelectedOther{0.604f, 0.604f, 0.604f, 1.0f};
     glm::vec4 wirePreselect{0.75f, 0.75f, 0.75f, 1.0f};
     glm::vec4 wireUnderSelected{0.55f, 0.55f, 0.55f, 1.0f};
     glm::vec4 wireDefault{0.02f, 0.02f, 0.02f, 1.0f};

@@ -57,6 +57,25 @@ TEST_CASE("image plane fit")
     }
 }
 
+TEST_CASE("scene icons face the camera where they are placed")
+{
+    run("newScene");
+    const std::string name = run("sceneIcon", {{"args", {"map-pin"}}, {"position", {1.0, 2.0, 3.0}}, {"size", 10.0}});
+    const Node* n = Graph::current().find(name);
+    REQUIRE(n);
+    Graph::current().evaluate();
+    CHECK(n->as<std::string>(ImagePlane::kImageName) == "icon:map-pin");
+    CHECK(n->as<bool>(ImagePlane::kRecolor));
+    ip::CameraFrame cam;
+    cam.right = {0, 0, 1};
+    cam.forward = {1, 0, 0};
+    const ip::Quad q = ip::layoutFree(ip::settings(*n), ip::facing(n->as<glm::dmat4>(Transform::kWorldMatrix), cam), 1.0);
+    CHECK(glm::length(q.center - glm::dvec3(1, 2, 3)) < 1e-9);
+    CHECK(glm::length(q.halfU - glm::dvec3(0, 0, 5)) < 1e-9);
+    CHECK(glm::length(q.halfV - glm::dvec3(0, 5, 0)) < 1e-9);
+    CHECK_THROWS(run("sceneIcon", {{"args", {"no-such-icon-here"}}}));
+}
+
 TEST_CASE("image plane layout")
 {
     ip::Settings s;

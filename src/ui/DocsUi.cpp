@@ -30,6 +30,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
+#include <QCursor>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QNetworkAccessManager>
@@ -1431,16 +1432,35 @@ std::string pageAction(const std::string& page)
     return id;
 }
 
+void openPages(const std::string& pages, QWidget* below)
+{
+    const QStringList list = qs(pages).split(',', Qt::SkipEmptyParts);
+    if (list.size() == 1)
+        open(list[0].trimmed().toStdString());
+    if (list.size() < 2)
+        return;
+    QMenu menu(below);
+    for (const QString& p : list)
+    {
+        const std::string one = p.trimmed().toStdString();
+        menu.addAction(icon("book"), qs(pageTitle(one)), [one] { open(one); });
+    }
+    menu.exec(below ? below->mapToGlobal(QPoint(0, below->height())) : QCursor::pos());
+}
+
 QToolButton* helpButton(const std::string& page, QWidget* parent)
 {
     auto* b = new QToolButton(parent);
     b->setIcon(icon("book"));
     b->setIconSize(QSize(14, 14));
-    b->setToolTip(qs("Open " + pageTitle(page) + " docs"));
     b->setAutoRaise(true);
     b->setFixedSize(18, 18);
     b->setFocusPolicy(Qt::NoFocus);
-    QObject::connect(b, &QToolButton::clicked, b, [page] { open(page); });
+    QStringList titles;
+    for (const QString& p : qs(page).split(',', Qt::SkipEmptyParts))
+        titles << qs(pageTitle(p.trimmed().toStdString()));
+    b->setToolTip("Open " + titles.join(", ") + " docs");
+    QObject::connect(b, &QToolButton::clicked, b, [page, b] { openPages(page, b); });
     return b;
 }
 

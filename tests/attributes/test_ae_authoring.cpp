@@ -8,6 +8,7 @@
 #include "ui/AttributeEditor.h"
 #include "ui/ModifierStack.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -389,6 +390,35 @@ TEST_CASE("Modifier stack: a real press and drag on a number field changes it, a
     mouse(QEvent::MouseButtonRelease, at + QPoint(20, 0), Qt::NoButton, Qt::LeftButton);
     settle();
     CHECK(cmd("getAttr", {{"args", {mod + ".levels"}}}).get<int>() == 3);
+}
+
+TEST_CASE("Modifier stack: Delete All empties every selected mesh's stack, also when the last one has none")
+{
+    cmd("newScene");
+    json cubes = json::array();
+    for (int i = 0; i < 4; ++i)
+        cubes.push_back(cmd("polyCube")[0]);
+    for (int i = 0; i < 3; ++i)
+        cmd("addModifier", {{"args", {cubes[i]}}, {"kind", "subdivision"}});
+    // The first cube stays out of the selection.
+    cmd("select", {{"args", {cubes[1], cubes[2], cubes[3]}}});
+    ui::ModifierStackWidget stack;
+    stack.show();
+    settle();
+    QAction* deleteAll = nullptr;
+    for (QAction* action : stack.findChildren<QAction*>())
+        if (action->text() == "Delete All")
+            deleteAll = action;
+    REQUIRE(deleteAll);
+    deleteAll->trigger();
+    settle();
+    auto count = [&](int i) { return cmd("modifiers", {{"args", {cubes[i]}}}).size(); };
+    CHECK(count(0) == 1);
+    CHECK(count(1) == 0);
+    CHECK(count(2) == 0);
+    cmd("undo");
+    CHECK(count(1) == 1);
+    CHECK(count(2) == 1);
 }
 
 TEST_CASE("Attribute Editor: a real middle click on a vector row's label resets every component")

@@ -1,6 +1,8 @@
 #include "scene/Naming.h"
 
+#include "core/PrefStore.h"
 #include "scene/Node.h"
+#include "scene/SceneData.h"
 
 #include <algorithm>
 #include <optional>
@@ -141,7 +143,7 @@ std::string applyCase(std::string_view name, CaseStyle style, const Underscores&
             c = style == CaseStyle::UpperSnake ? upperChar(c) : lowerChar(c);
         if (style == CaseStyle::Pascal || (style == CaseStyle::Camel && i > 0))
             w[0] = upperChar(w[0]);
-        if ((style == CaseStyle::Snake || style == CaseStyle::UpperSnake) && i > 0 && !isDigit(w[0]))
+        if ((style == CaseStyle::Snake || style == CaseStyle::UpperSnake) && i > 0)
             out += '_';
         out += w;
     }
@@ -275,6 +277,93 @@ std::string NamingPolicy::conform(const NodeType& type, std::string_view name) c
     while (digits > 0 && isDigit(shortName[digits - 1]))
         --digits;
     std::string body = applyCase(shortName.substr(0, digits), style, underscoresFor(type));
+    // spine_01: snake_case separates the number as typed.
+    if ((style == CaseStyle::Snake || style == CaseStyle::UpperSnake) && digits > 0 && digits < shortName.size() && shortName[digits - 1] == '_')
+        body += '_';
     return ns + prefix + body + std::string(shortName.substr(digits));
 }
+
+namespace naming
+{
+namespace
+{
+constexpr const char* kKey = "naming"; // the prefs file and the scene data key
+
+/** Calls fn(pointer, value) for each setting in a document. */
+template <typename Fn>
+void eachSetting(const nlohmann::json& doc, const std::string& at, Fn&& fn)
+{
+    for (const auto& [name, value] : doc.items())
+    {
+        const std::string key = at + "/" + name;
+        if (value.is_object())
+            eachSetting(value, key, fn);
+        else
+            fn(key, value);
+    }
+}
+} // namespace
+
+nlohmann::json overrides(Scope scope)
+{
+    if (scope == Scope::User)
+        return PrefStore::get().userDoc(kKey);
+    if (scope == Scope::Workspace)
+        return PrefStore::get().workspaceDoc(kKey);
+    const nlohmann::json own = data::get(kKey, nlohmann::json::object());
+    return own.is_object() ? own : nlohmann::json::object();
+}
+
+nlohmann::json settings(Scope top)
+{
+    nlohmann::json out = NamingPolicy::defaults();
+    out.merge_patch(PrefStore::get().merged(kKey, top == Scope::User ? PrefScope::User : PrefScope::Workspace));
+    if (top == Scope::Scene)
+        eachSetting(overrides(Scope::Scene), "", [&](const std::string& key, const nlohmann::json& value) {
+            if (!PrefStore::get().isLocked(kKey, key))
+                out[nlohmann::json::json_pointer(key)] = value;
+        });
+    return out;
+}
+
+void set(Scope scope, const nlohmann::json& changes)
+{
+    if (scope == Scope::Scene)
+    {
+        nlohmann::json own = overrides(Scope::Scene);
+        own.merge_patch(changes);
+        for (const char* group : {"rules", "allowUnderscores"})
+            if (own.contains(group) && own[group].empty())
+                own.erase(group);
+        data::set(kKey, own.empty() ? nlohmann::json() : own);
+        return;
+    }
+    const PrefScope to = scope == Scope::Workspace ? PrefScope::Workspace : PrefScope::User;
+    eachSetting(changes, "", [&](const std::string& key, const nlohmann::json& value) {
+        if (value.is_null())
+            PrefStore::get().remove(kKey, key, to);
+        else
+            PrefStore::get().set(kKey, key, value, to);
+    });
+}
+
+void clear(Scope scope)
+{
+    if (scope == Scope::Scene)
+        return data::set(kKey, nullptr);
+    const PrefScope from = scope == Scope::Workspace ? PrefScope::Workspace : PrefScope::User;
+    const nlohmann::json own = overrides(scope);
+    for (const auto& [name, value] : own.items())
+        PrefStore::get().remove(kKey, "/" + name, from);
+}
+
+Scope scopeOf(const std::string& key)
+{
+    const nlohmann::json::json_pointer at(key);
+    for (Scope s : {Scope::Scene, Scope::Workspace})
+        if (overrides(s).contains(at))
+            return s;
+    return Scope::User;
+}
+} // namespace naming
 } // namespace lila::scene

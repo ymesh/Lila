@@ -368,7 +368,7 @@ void registerTextureCommands()
             const char* cmd = "textureDeformer";
             Graph& graph = Graph::current();
             std::vector<NodeId> meshes;
-            for (const std::string& o : a.objects())
+            for (const std::string& o : withGroupMeshes(a.objects()))
                 meshes.push_back(meshNamed(o, cmd).id());
             if (meshes.empty())
                 throw CommandError("textureDeformer: give or select at least one mesh");

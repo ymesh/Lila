@@ -9,6 +9,7 @@
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
+#include "scene/Pieces.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
 #include "ui/Controls.h"
@@ -28,6 +29,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QCursor>
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QDialogButtonBox>
@@ -352,6 +354,8 @@ bool askSliderRange(QWidget* parent, double& lo, double& hi)
     };
     QDoubleSpinBox* min = spin(lo);
     QDoubleSpinBox* max = spin(hi);
+    setSpinDefault(min, 0.0);
+    setSpinDefault(max, 1.0);
     form->addRow("Min", min);
     form->addRow("Max", max);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
@@ -451,8 +455,8 @@ MorphTargetsPanel::MorphTargetsPanel(QWidget* parent) : QWidget(parent)
         if (std::string t = currentMorphTarget(); !t.empty())
             runUi("removeMorphTarget", {{"args", {t}}});
     });
-    mTree->setColumnCount(5);
-    mTree->setHeaderLabels({"Target", "Weight", "", "", ""});
+    mTree->setColumnCount(6);
+    mTree->setHeaderLabels({"Target", "Weight", "", "", "Scope", ""});
     mTree->setRootIsDecorated(false);
     mTree->setIndentation(0);
     mTree->setUniformRowHeights(true);
@@ -469,6 +473,9 @@ MorphTargetsPanel::MorphTargetsPanel(QWidget* parent) : QWidget(parent)
     header->resizeSection(kValue, 52);
     header->setSectionResizeMode(kEdit, QHeaderView::Fixed);
     header->resizeSection(kEdit, 26);
+    header->setSectionResizeMode(kScope, QHeaderView::Interactive);
+    header->resizeSection(kScope, 64);
+    mTree->setColumnHidden(kScope, true);
     setEmptyHint(mTree, "No morph targets. Select the target meshes, then the base mesh, and click Add Targets.");
     v->addWidget(mTree, 1);
 
@@ -476,6 +483,13 @@ MorphTargetsPanel::MorphTargetsPanel(QWidget* parent) : QWidget(parent)
         gCurrentTarget = item ? item->data(kName, kTargetRole).toString().toStdString() : std::string();
     });
     connect(mTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int column) {
+        if (column == kScope)
+        {
+            QMenu menu;
+            fillScopeMenu(&menu, item->data(kName, kTargetRole).toString().toStdString());
+            menu.exec(QCursor::pos());
+            return;
+        }
         if (column != kName)
             return;
         const std::string t = item->data(kName, kTargetRole).toString().toStdString();
@@ -555,6 +569,12 @@ void MorphTargetsPanel::refresh()
             meshName = g.node(mesh)->path();
     mHeader->setText(QString::fromStdString(meshName + "  /  " + mMorph));
     mHeader->setVisible(!mMorph.empty());
+    std::vector<scene::pieces::PieceInfo> pieceTable;
+    if (scene::Node* m = findNode(mMorph))
+        if (scene::NodeId mesh = scene::modifiers::meshOf(g, m->id()); mesh != scene::kNoNode)
+            if (const scene::NodeId pm = scene::pieces::find(g, mesh); pm != scene::kNoNode)
+                pieceTable = scene::pieces::table(g, pm);
+    mTree->setColumnHidden(kScope, pieceTable.size() < 2);
 
     const std::string keep = gCurrentTarget;
     mTree->setUpdatesEnabled(false);
@@ -586,6 +606,12 @@ void MorphTargetsPanel::refresh()
             info << niceName(t["response"].get<std::string>()).toLower();
         item->setText(kInfo, info.join(" | "));
         item->setToolTip(kInfo, item->text(kInfo));
+        if (const scene::Node* tn = findNode(node); tn && pieceTable.size() >= 2)
+        {
+            const int64_t piece = tn->as<int64_t>(scene::morphs::kPiece);
+            item->setText(kScope, piece < 0 ? QString("All") : QString::fromStdString(scene::pieces::pieceName(pieceTable, int(piece))));
+            item->setToolTip(kScope, "The pieces this target moves and is exported on. Double-click to change.");
+        }
 
         const double weight = t["weight"].get<double>();
         const double lo = t["sliderMin"].get<double>(), hi = std::max(t["sliderMax"].get<double>(), lo + 1e-3);
@@ -642,12 +668,45 @@ void MorphTargetsPanel::refresh()
     mTree->setUpdatesEnabled(true);
 }
 
+void MorphTargetsPanel::fillScopeMenu(QMenu* menu, const std::string& node)
+{
+    Graph& g = Graph::current();
+    scene::Node* n = findNode(node);
+    const scene::NodeId morph = n ? scene::morphs::morphOf(g, n->id()) : scene::kNoNode;
+    const scene::NodeId mesh = morph != scene::kNoNode ? scene::modifiers::meshOf(g, morph) : scene::kNoNode;
+    const scene::NodeId pm = mesh != scene::kNoNode ? scene::pieces::find(g, mesh) : scene::kNoNode;
+    if (pm == scene::kNoNode)
+        return;
+    const std::vector<scene::pieces::PieceInfo> table = scene::pieces::table(g, pm);
+    const int64_t current = n->as<int64_t>(scene::morphs::kPiece);
+    auto pick = [&](const QString& label, int64_t id) {
+        QAction* a = menu->addAction(label, this, [node, id] { runUi("setAttr", {{"args", {node + ".piece", id}}}); });
+        a->setCheckable(true);
+        a->setChecked(current == id);
+    };
+    pick("All Pieces", -1);
+    for (size_t i = 0; i < table.size(); ++i)
+        pick(QString::fromStdString(table[i].name), int64_t(i));
+    menu->addSeparator();
+    const bool lock = n->as<bool>(scene::morphs::kSeamLock);
+    QAction* seam = menu->addAction("Lock Seam", this, [node, lock] { runUi("setAttr", {{"args", {node + ".seamLock", !lock}}}); });
+    seam->setCheckable(true);
+    seam->setChecked(lock);
+    seam->setEnabled(current >= 0);
+    seam->setToolTip("Keep the points on the seam still, so the piece never opens away from its neighbour.");
+}
+
 void MorphTargetsPanel::fillTargetMenu(QMenu* menu, QTreeWidgetItem* item)
 {
     const std::string node = item->data(kName, kTargetRole).toString().toStdString();
     scene::Node* n = findNode(node);
     if (!n)
         return;
+    if (!mTree->isColumnHidden(kScope))
+    {
+        fillScopeMenu(menu->addMenu("Scope"), node);
+        menu->addSeparator();
+    }
     const double lo = n->as<double>(scene::morphs::kSliderMin), hi = n->as<double>(scene::morphs::kSliderMax);
     auto* slider = qobject_cast<QSlider*>(mTree->itemWidget(item, kSlider));
     menu->addAction("Reset Weight", this, [node] { runUi("setAttr", {{"args", {node + ".weight", 0.0}}}); })

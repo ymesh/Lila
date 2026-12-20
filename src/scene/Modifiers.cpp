@@ -8,6 +8,8 @@
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
 #include "geo/Ops.h"
+#include "geo/PickFollower.h"
+#include "geo/Pieces.h"
 #include "geo/Reduce.h"
 #include "geo/Topology.h"
 #include "scene/AttrBuilders.h"
@@ -17,12 +19,17 @@
 #include "scene/ExtrudeModifier.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
+#include "scene/Lattice.h"
 #include "scene/MeshNodes.h"
+#include "scene/Pieces.h"
 #include "scene/SplitRingsModifier.h"
 #include "scene/Transform.h"
 
 #include <map>
+#include <optional>
 #include <set>
+#include <unordered_set>
+#include <utility>
 
 namespace lila::scene
 {
@@ -102,10 +109,12 @@ std::vector<geo::Index> sharpEdges(const geo::Mesh& m, double degrees)
 {
     std::vector<geo::Index> out;
     auto hard = m.edgeAttrs().get<bool>(geo::attr::kHard);
+    // A cap's rim stays sharp so it meets the piece beside it unchanged.
+    std::span<const bool> keep = m.edgeAttrs().get<bool>(geo::pieces::kKeepSharpLayer);
     double cosLimit = std::cos(glm::radians(degrees));
     for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
     {
-        if (!m.edgeValid(e) || m.edgeFaceCount(e) != 2)
+        if (!m.edgeValid(e) || m.edgeFaceCount(e) != 2 || (e < keep.size() && keep[e]))
             continue;
         if (degrees < 0.0)
         {
@@ -327,7 +336,8 @@ void ModifierNode::compute(const EvalContext&)
     }
     try
     {
-        setOutput(outAttr, MeshPtr(std::make_shared<geo::Mesh>(apply(*modifiers::stackInput(*this, in), *this))));
+        setOutput(outAttr, MeshPtr(std::make_shared<geo::Mesh>(
+                               pieces::scoped(*modifiers::stackInput(*this, in), *this, [&](const geo::Mesh& m) { return apply(m, *this); }))));
     }
     catch (const std::exception& e)
     {
@@ -353,11 +363,111 @@ void setCreateHook(const std::string& type, std::function<void(Graph&, Node& mod
     createHooks()[type] = std::move(hook);
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+namespace
 {
-    autoBevel::baseRemapped(g, mesh, remap, base);
-    extrudeModifier::baseRemapped(g, mesh, remap, base);
-    splitRingsModifier::baseRemapped(g, mesh, remap, base);
+/** Whether a modifier stores hand-picked edges or faces. */
+bool holdsPicks(const Node& mod)
+{
+    if (extrudeModifier::storedComponents(mod))
+        return true;
+    if (!autoBevel::isAutoBevel(mod) && !debevel::isDebevel(mod))
+        return false;
+    return mod.as<DataPtr>(mod.type().attrIndex("overrides")) != nullptr;
+}
+
+/** One modifier on a mesh as the viewport runs it, or nullopt when it only runs inside the graph. */
+std::optional<geo::Mesh> runModifier(Graph& g, NodeId id, const geo::Mesh& in)
+{
+    const auto& mod = *static_cast<const ModifierNode*>(g.node(id));
+    if (!mod.as<bool>(mod.enabledAttr))
+        return in;
+    if (!mod.apply || mod.editingInput())
+        return std::nullopt;
+    try
+    {
+        return pieces::scoped(in, mod, [&](const geo::Mesh& m) { return mod.apply(m, mod); });
+    }
+    catch (const std::exception&)
+    {
+        return std::nullopt;
+    }
+}
+
+/** Fills each modifier's input from the first one's. */
+void runStack(Graph& g, const std::vector<NodeId>& mods, std::vector<std::optional<geo::Mesh>>& inputs)
+{
+    for (size_t i = 1; i < mods.size(); ++i)
+        inputs[i] = inputs[i - 1] ? runModifier(g, mods[i - 1], *inputs[i - 1]) : std::nullopt;
+}
+
+void followPicks(Graph& g, Node& mod, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& after)
+{
+    autoBevel::baseRemapped(g, mod, follow, before, after);
+    extrudeModifier::baseRemapped(g, mod, follow, before, after);
+    splitRingsModifier::baseRemapped(g, mod, follow, before, after);
+    debevel::baseRemapped(g, mod, follow, before, after);
+}
+} // namespace
+
+void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const MeshPtr& before, const geo::Mesh& base)
+{
+    const std::vector<NodeId> s = stack(g, mesh);
+    if (s.empty() || !before)
+        return;
+    const geo::PickFollower follow(*before, base, remap);
+    // What the modifiers below each one made of the mesh before, run while their settings are still those of then.
+    std::vector<std::optional<geo::Mesh>> was(s.size()), now(s.size());
+    const bool above = std::any_of(s.begin() + 1, s.end(), [&](NodeId id) { return holdsPicks(*g.node(id)); });
+    if (above)
+    {
+        was[0].emplace(*before);
+        now[0].emplace(base);
+        follow.tagFaces(*was[0], *now[0]);
+        runStack(g, s, was);
+    }
+    followPicks(g, *g.node(s.front()), follow, *before, base);
+    if (!above)
+        return;
+
+    std::unordered_set<int32_t> alive;
+    for (int32_t tag : std::as_const(*now[0]).faceAttrs().get<int32_t>(geo::PickFollower::kOriginLayer))
+        alive.insert(tag);
+    for (size_t i = 1; i < s.size(); ++i)
+    {
+        Node& mod = *g.node(s[i]);
+        now[i] = now[i - 1] ? runModifier(g, s[i - 1], *now[i - 1]) : std::nullopt;
+        if (!holdsPicks(mod))
+            continue;
+        // Extrude and Split Rings store faces picked on the base mesh, which their marks carry up the stack.
+        if (const ExtrudeComponents* c = extrudeModifier::storedComponents(mod); c && extrudeModifier::allFound(*before, *c))
+            followPicks(g, mod, follow, *before, base);
+        else if (was[i] && now[i])
+            followPicks(g, mod, geo::TrackedPicks(*was[i], *now[i], alive), *was[i], *now[i]);
+    }
+}
+
+int dropLostPicks(Graph& g, NodeId modifier)
+{
+    g.evaluate();
+    Node& mod = *g.node(modifier);
+    const int dropped = autoBevel::dropLost(g, mod) + debevel::dropLost(g, mod) + extrudeModifier::dropLost(g, mod);
+    // Marks number the stored components, so they are made again.
+    if (dropped > 0)
+        if (const NodeId mesh = meshOf(g, modifier); mesh != kNoNode)
+            remark(g, mod, mesh);
+    return dropped;
+}
+
+void baseTransformed(Graph& g, NodeId mesh, const glm::dmat4& m)
+{
+    for (NodeId id : stack(g, mesh))
+    {
+        Node& mod = *g.node(id);
+        autoBevel::baseTransformed(g, mod, m);
+        extrudeModifier::baseTransformed(g, mod, m);
+        splitRingsModifier::baseTransformed(g, mod, m);
+        debevel::baseTransformed(g, mod, m);
+    }
 }
 
 std::vector<NodeId> stack(Graph& g, NodeId mesh)
@@ -384,11 +494,15 @@ bool isSubdivision(const Node& n)
 }
 } // namespace
 
-bool feedsSubdivision(const ModifierNode& mod)
+namespace
 {
+/** The modifiers after mod in its stack, in every stack it feeds. */
+std::vector<const ModifierNode*> modifiersAfter(const ModifierNode& mod)
+{
+    std::vector<const ModifierNode*> out;
     const Graph* g = mod.graph();
     if (!g)
-        return false;
+        return out;
     std::vector<PlugRef> todo = g->destinations({mod.id(), mod.outAttr, -1});
     std::unordered_set<NodeId> seen;
     while (!todo.empty())
@@ -398,16 +512,52 @@ bool feedsSubdivision(const ModifierNode& mod)
         const ModifierNode* next = asModifier(g->node(p.node));
         if (!next || p.attr != next->inAttr || !seen.insert(next->id()).second)
             continue;
-        if (isSubdivision(*next))
-            return true;
+        out.push_back(next);
         for (const PlugRef& d : g->destinations({next->id(), next->outAttr, -1}))
             todo.push_back(d);
     }
-    return false;
+    return out;
 }
 
-MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& in)
+/** The modifiers after mod whose stored components m has no marks for. */
+std::vector<const ModifierNode*> unmarked(const ModifierNode& mod, const geo::Mesh& m)
 {
+    std::vector<const ModifierNode*> out = modifiersAfter(mod);
+    std::erase_if(out, [&](const ModifierNode* n) { return !extrudeModifier::storedComponents(*n) || extrudeModifier::hasMarks(m, n->id()); });
+    return out;
+}
+} // namespace
+
+bool feedsSubdivision(const ModifierNode& mod)
+{
+    return std::ranges::any_of(modifiersAfter(mod), [](const ModifierNode* n) { return isSubdivision(*n); });
+}
+
+void markPicks(const ModifierNode& mod, geo::Mesh& m)
+{
+    for (const ModifierNode* n : unmarked(mod, m))
+        extrudeModifier::markComponents(m, *n);
+}
+
+MeshPtr markedInput(const ModifierNode& mod, const MeshPtr& in)
+{
+    if (!in || unmarked(mod, *in).empty())
+        return in;
+    auto m = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
+    markPicks(mod, *m);
+    return m;
+}
+
+void remark(Graph& g, const Node& mod, NodeId mesh)
+{
+    if (extrudeModifier::storedComponents(mod))
+        for (NodeId id : stack(g, mesh))
+            g.touch(id);
+}
+
+MeshPtr stackInput(const ModifierNode& mod, const MeshPtr& input)
+{
+    const MeshPtr in = markedInput(mod, input);
     if (!in || isSubdivision(mod) || geo::hasFitSpacing(*in) || !feedsSubdivision(mod))
         return in;
     auto m = std::make_shared<geo::Mesh>(*in, geo::Mesh::Share{});
@@ -453,6 +603,7 @@ PlugRef editPlug(Graph& g, NodeId mesh)
     for (NodeId id : stack(g, mesh))
         if (static_cast<ModifierNode*>(g.node(id))->editingInput())
             throw CommandError(g.node(id)->path() + " is editing its edges: apply or cancel that first");
+    lattice::settle(g, mesh);
     auto [base, src] = chainBase(g, mesh);
     if (!src)
         return base;
@@ -552,7 +703,7 @@ MeshPtr cage(Graph& g, NodeId mesh)
             return m->as<MeshPtr>(m->inAttr);
     auto [base, src] = chainBase(g, mesh);
     if (!src)
-        return std::get<MeshPtr>(g.value(base));
+        return std::get<MeshPtr>(g.value(g.node(base.node)->type().isA("lattice") ? PlugRef{base.node, MeshNode::kOutMesh, -1} : base));
     return std::get<MeshPtr>(g.value(*src));
 }
 
@@ -618,6 +769,8 @@ void registerTypes()
                     p.childNames[k] = p.name + char('X' + k);
             t.ownAttrs.push_back(p);
         }
+        for (AttrDef& a : pieces::scopeAttrs())
+            t.ownAttrs.push_back(std::move(a));
         t.ownAttrs.push_back({.name = "outMesh", .type = PlugType::Mesh, .defaultValue = MeshPtr(), .flags = AttrOutput | AttrHidden});
         int out = int(t.ownAttrs.size()) - 1;
         ModifierNode::Apply apply = m.apply;
@@ -637,6 +790,7 @@ void registerTypes()
     registerProxyNormalsModifier();
     registerOutlineModifier();
     registerBooleanModifier();
+    pieces::registerTypes();
 }
 
 void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
@@ -646,6 +800,10 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
         throw std::invalid_argument(mod.path() + " is not a modifier");
     if (auto hook = createHooks().find(mod.type().name); hook != createHooks().end())
         hook->second(g, mod, mesh);
+    // Pieces stays last: anything added on top goes under it.
+    if (into.node == mesh && !pieces::isPieces(mod))
+        if (auto src = g.source(into); src && pieces::isPieces(*g.node(src->node)))
+            into = {src->node, asModifier(g.node(src->node))->inAttr, -1};
     if (auto src = g.source(into))
     {
         g.disconnect(into);
@@ -653,6 +811,7 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
     }
     else
     {
+        lattice::settle(g, into.node);
         // The mesh's stored base moves into a source node so it stays editable under the stack.
         Node* source = g.createNode(*types::find("meshSource"), {}, kNoNode, true);
         g.setValue({source->id(), MeshSourceNode::kMesh, -1}, g.storedValue(into));
@@ -664,6 +823,7 @@ void insert(Graph& g, Node& mod, NodeId mesh, PlugRef into)
     if (isSubdivision(mod))
         for (NodeId id : stack(g, mesh))
             g.touch(id);
+    remark(g, mod, mesh);
 }
 
 NodeId add(Graph& g, NodeId meshId, const std::string& kind, const json& params)
@@ -690,6 +850,7 @@ void registerCommands()
     autoBevel::registerCommands();
     debevel::registerCommands();
     splitRingsModifier::registerCommands();
+    pieces::registerCommands();
     registerStackCommands();
     using T = ArgType;
     std::string kindList;
@@ -812,9 +973,25 @@ void registerCommands()
                 Node* n = g.find(name);
                 if (!n || !isModifier(*n))
                     throw CommandError("applyModifier: " + name + " is not a modifier");
+                if (pieces::isPieces(*n))
+                {
+                    pieces::commit(g, n->id());
+                    continue;
+                }
+                const NodeId onMesh = meshOf(g, n->id());
+                const NodeId above = onMesh != kNoNode ? pieces::find(g, onMesh) : kNoNode;
+                const MeshPtr caps = above != kNoNode ? pieces::capsThrough(g, above, n->id()) : nullptr;
                 auto* mn = static_cast<ModifierNode*>(n);
                 g.evaluate();
                 MeshPtr baked = n->as<MeshPtr>(mn->outAttr);
+                if (const MeshPtr jointed = above != kNoNode ? pieces::jointedThrough(g, above, n->id()) : nullptr)
+                    baked = jointed;
+                if (baked && extrudeModifier::hasMarks(*baked))
+                {
+                    auto bare = std::make_shared<geo::Mesh>(*baked);
+                    extrudeModifier::removeMarks(*bare);
+                    baked = bare;
+                }
                 // Walk down to the source and drop every modifier below this one along the way.
                 PlugRef plug{n->id(), mn->inAttr, -1};
                 std::vector<NodeId> below;
@@ -843,6 +1020,8 @@ void registerCommands()
                 g.deleteNode(n->id());
                 for (NodeId id : below)
                     g.deleteNode(id);
+                if (caps)
+                    pieces::storeCaps(g, above, caps);
             }
             return nullptr;
         },

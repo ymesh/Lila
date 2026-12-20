@@ -12,6 +12,7 @@
 #include "render/VulkanContext.h"
 #include "ui/Actions.h"
 #include "ui/FileDialog.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -459,6 +460,7 @@ public:
         mSeconds = new QSpinBox(this);
         mSeconds->setRange(1, kMaxSeconds);
         mSeconds->setValue(kDefaultSeconds);
+        setSpinDefault(mSeconds, kDefaultSeconds);
         mSeconds->setSuffix(" s");
         durationRow->addWidget(mSeconds);
         durationRow->addStretch();

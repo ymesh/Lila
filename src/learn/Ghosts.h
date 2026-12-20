@@ -6,6 +6,7 @@
 #include <glm/vec3.hpp>
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,8 @@ struct Mesh
 
 /** Writes the current scene's meshes to file. Meshes over maxEdges edges are left out, with a log line. */
 LILA_SCENE_API void write(const std::filesystem::path& file, size_t maxEdges = 400000);
+/** write, with the scene read here and the conversion and file write left to the returned function, for any thread. */
+LILA_SCENE_API std::function<void()> prepare(const std::filesystem::path& file, size_t maxEdges = 400000);
 /** Throws std::runtime_error. */
 LILA_SCENE_API std::vector<Mesh> read(const std::filesystem::path& file);
 

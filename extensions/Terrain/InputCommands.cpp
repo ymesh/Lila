@@ -295,7 +295,7 @@ gn::NodeDecl bareEarthDecl()
 
 gn::NodeDecl amplifyDecl()
 {
-    const AmplifyParams p;
+    const DemAmplifyParams p;
     return {
         .type = "AmplifyTerrain",
         .label = "Amplify Terrain",
@@ -313,7 +313,7 @@ gn::NodeDecl amplifyDecl()
                 LILA_ZONE();
 
                 GeometryPtr g = c.geometry("heightfield");
-                AmplifyParams p;
+                DemAmplifyParams p;
                 p.factor = int(std::clamp<int64_t>(c.i("factor"), 1, 16));
                 p.detail = std::max(0.0, c.f("detail"));
                 p.iterations = int(std::clamp<int64_t>(c.i("iterations"), 0, 500));
@@ -911,7 +911,7 @@ json runImportDem(const Args& a)
         const auto [to, socket] = linkFrom(e.group, afterSource(e.group, sourceNodeName));
         gn::GNode& n = insertOnChain(e.group, "AmplifyTerrain", e.group.uniqueNodeName("Amplify"), to, socket, cmd);
         n.values["factor"] = factor;
-        n.values["detail"] = a.get<double>("amplifyDetail", AmplifyParams().detail);
+        n.values["detail"] = a.get<double>("amplifyDetail", DemAmplifyParams().detail);
     }
     restamp(e, t.modifier, std::nullopt);
     commit(e, cmd);
@@ -1680,7 +1680,7 @@ bool registerInputs(ext::Context& ctx)
                   {"bareEarthHeight", "beh", T::Float, BareEarthParams().maxHeight, "Tallest object removed, cm.", {}, {}, 0.0},
                   {"bareEarthMask", "bem", T::String, nullptr, "Only where this mask is."},
                   {"amplify", "am", T::Int, int64_t(1), "Refine with erosion: 2, 4 or 8 samples per data sample; 1 is off.", {}, {}, 1.0, 16.0},
-                  {"amplifyDetail", "ad", T::Float, AmplifyParams().detail, "Strength of the added detail.", {}, {}, 0.0},
+                  {"amplifyDetail", "ad", T::Float, DemAmplifyParams().detail, "Strength of the added detail.", {}, {}, 0.0},
                   {"cache", "ca", T::String, nullptr, "Tile cache folder. The default is the workspace's terrain/dem_cache."},
                   {"offline", "off", T::Bool, false, "Use cached tiles only."},
                   {"name", "n", T::String, "Terrain", "Name of the mesh."}},

@@ -1,6 +1,7 @@
 #include "ui/ImagePlaneUi.h"
 
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/PrefStore.h"
@@ -8,6 +9,7 @@
 #include "core/Workspace.h"
 #include "curve/RegionSplit.h"
 #include "geo/Triangulate.h"
+#include "math/Color.h"
 #include "media/Media.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
@@ -55,7 +57,7 @@ namespace ip = scene::imagePlane;
 using scene::ImagePlane;
 
 constexpr const char* kHiddenKey = "/viewport/imagePlanes/hidden";
-const char* const kImageFilter = "Images and Videos (*.png *.jpg *.jpeg *.tga *.hdr *.bmp *.tif *.tiff *.webp *.mp4 *.mov *.mkv *.webm *.avi *.m4v);;"
+const char* const kImageFilter = "Images and Videos (*.svg *.png *.jpg *.jpeg *.tga *.hdr *.bmp *.tif *.tiff *.webp *.mp4 *.mov *.mkv *.webm *.avi *.m4v);;"
                                   "All Files (*)";
 const glm::vec4 kSelectedColor(0.95f, 0.95f, 0.95f, 1.0f);
 
@@ -309,7 +311,9 @@ std::vector<Placed> placedIn(const ViewInfo& view)
             continue;
         double aspect = double(image->width) / double(image->height);
         ip::Settings s = ip::settings(*n);
-        const glm::dmat4& world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+        glm::dmat4 world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+        if (!frame && n->as<bool>(ImagePlane::kFaceCamera))
+            world = ip::facing(world, frameOf(view));
         ip::Quad q = frame ? ip::layoutAttached(s, *frame, aspect) : ip::layoutFree(s, world, aspect);
         Placed& p = out.emplace_back(Placed{n, q, std::move(image)});
         // Only free planes are cut: the region is in their local frame.
@@ -433,6 +437,11 @@ void drawInto(render::FrameState& s, const ViewInfo& view)
         d.brightness = float(n.as<double>(ImagePlane::kBrightness));
         d.contrast = float(n.as<double>(ImagePlane::kContrast));
         d.grayscale = n.as<int64_t>(ImagePlane::kDisplayColor) == 1;
+        if (n.as<bool>(ImagePlane::kRecolor))
+        {
+            const glm::dvec3& c = n.as<glm::dvec3>(ImagePlane::kColor);
+            d.tint = {math::linearToSRGB(float(c.r)), math::linearToSRGB(float(c.g)), math::linearToSRGB(float(c.b)), 1.0f};
+        }
         d.depth = depthOf(n);
         if (n.as<bool>(ImagePlane::kKeyBackground))
             d.key = keyOf(*p.image, float(n.as<double>(ImagePlane::kKeyTolerance)));
@@ -1358,6 +1367,31 @@ void install(std::function<ViewportWidget*()> active)
                   .run = [] { importImage(QApplication::activeWindow(), {}); },
                   .doc = "Creates a free image plane from an image file. Its transform places it like any object.",
                   .python = "lila.ops.imagePlane(fileName=\"refs/side.png\")"});
+    actions::add({.id = "create.sceneIcon",
+                  .label = "Scene Icon...",
+                  .category = "Create",
+                  .run =
+                      [] {
+                          QString start = Workspace::get().isOpen() ? QString::fromStdWString(Workspace::get().root().wstring()) : QString();
+                          const ui::fileDialog::ContextScope scope("sceneIcon", "Icons");
+                          const QStringList files = ui::fileDialog::getOpenFileNames(QApplication::activeWindow(), "Scene Icon", start,
+                                                                                     "Icons (*.svg *.png *.webp *.tga);;All Files (*)");
+                          UndoChunk chunk("Scene Icon");
+                          for (const QString& f : files)
+                              try
+                              {
+                                  ops::execute("sceneIcon", ops::options::callWith("sceneIcon", {{"args", {f.toStdString()}}}), CallSource::UI);
+                              }
+                              catch (const CommandError& e)
+                              {
+                                  log::error("{}", e.what());
+                              }
+                      },
+                  .doc = "Places an SVG or image in the scene as a flat icon that faces the camera, without making a mesh.",
+                  .python = "lila.ops.sceneIcon(\"map-pin\", position=(0, 100, 0))",
+                  .command = "sceneIcon",
+                  .call = json::object(),
+                  .keywords = {"svg", "symbol", "billboard", "sprite", "marker"}});
     actions::add({.id = "viewport.imagePlaneImport",
                   .label = "Import Image...",
                   .category = "View",

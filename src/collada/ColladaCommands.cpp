@@ -142,7 +142,7 @@ void registerCommands()
             opts.copyTextures = a.get<bool>("copyTextures", false);
             opts.lights = a.get<bool>("lights", true);
             fbx::ExportOptions& go = opts.gather;
-            go.triangulate = false;
+            go.triangulate = fbx::Triangulate::Off;
             go.tangents = false;
             go.normals = a.get<bool>("normals", true);
             go.worldSpace = a.get<bool>("worldSpace", false);

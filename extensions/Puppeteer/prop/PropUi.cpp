@@ -468,11 +468,13 @@ public:
         mReach->setToolTip("Reach: the share of the arm's length an extend or guard aim holds the grip out");
         connect(mReach, &QDoubleSpinBox::editingFinished, this, [this] { setPropAttr("aimReach", mReach->value()); });
         mReachLabel = label(form, "Reach", row, setBox);
+        setSpinDefault(mReach, 0.9);
         form->addWidget(mReach, row++, 1);
         mDrop = controls::valueField(0.0, 100.0, 1, "cm", setBox);
         mDrop->setToolTip("Drop: how far below the line to the target a guard holds the grip");
         connect(mDrop, &QDoubleSpinBox::editingFinished, this, [this] { setPropAttr("aimDrop", mDrop->value()); });
         mDropLabel = label(form, "Drop", row, setBox);
+        setSpinDefault(mDrop, 0.0);
         form->addWidget(mDrop, row++, 1);
         mHolster = new QComboBox(setBox);
         for (int i = 0; i < int(HolsterSpot::Count); ++i)
@@ -556,6 +558,7 @@ public:
             saveSettings();
         });
         label(blendRow, "Blend", 0, holdBox);
+        setSpinDefault(mBlend, PanelPrefs{}.blendFrames);
         blendRow->addWidget(mBlend, 0, 1);
         blendRow->setColumnStretch(1, 1);
         hv->addLayout(blendRow);
@@ -582,6 +585,7 @@ public:
         aimForm->setHorizontalSpacing(8);
         mWeight = new controls::SliderField(aimBox);
         mWeight->setRange(0.0, 1.0);
+        setSpinDefault(mWeight, PanelPrefs{}.aimWeight);
         mWeight->setDecimals(2);
         mWeight->setSingleStep(0.05);
         mWeight->setToolTip("Weight: how fully Aim turns the prop onto the target");

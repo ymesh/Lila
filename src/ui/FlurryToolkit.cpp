@@ -17,6 +17,7 @@
 #include "ui/NodeEditor.h"
 #include "ui/Panels.h"
 #include "ui/ParticleUi.h"
+#include "ui/SpinScrub.h"
 
 #include <QFormLayout>
 #include <QLabel>
@@ -274,6 +275,23 @@ private:
         return w;
     }
 
+    /** A middle click restores the default of the node input the field edits. */
+    static void setInputDefault(QAbstractSpinBox* box, const char* node, const char* input, int component)
+    {
+        const gn::NodeDecl* decl = gn::findDecl(node);
+        if (!decl)
+            return;
+        for (const gn::SocketDecl& s : decl->sockets.inputs)
+            if (s.id == input)
+            {
+                const json& d = s.defaultValue;
+                if (component >= 0 && d.is_array() && size_t(component) < d.size())
+                    setSpinDefault(box, d[size_t(component)].get<double>());
+                else if (d.is_number())
+                    setSpinDefault(box, d.get<double>());
+            }
+    }
+
     void addField(QFormLayout* form, const Field& f, QWidget* parent)
     {
         auto* s = new controls::SliderField(parent);
@@ -291,6 +309,7 @@ private:
             if (!mFilling)
                 writeField(f, v);
         });
+        setInputDefault(s, f.node, f.input, f.component);
         form->addRow(formLabel(f.label, parent), s);
         mBound.push_back({&f, s, form});
     }
@@ -371,6 +390,7 @@ private:
             if (!mFilling)
                 setDisplay("pointSize", v, "Point Size");
         });
+        setInputDefault(mPointSize, "ParticleDisplay", "pointSize", -1);
         form->addRow(formLabel("Point Size", w), mPointSize);
         return w;
     }

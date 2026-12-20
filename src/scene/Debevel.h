@@ -8,6 +8,11 @@
 #include <memory>
 #include <vector>
 
+namespace lila::geo
+{
+class PickMap;
+}
+
 namespace lila::scene
 {
 /**
@@ -40,10 +45,18 @@ struct DebevelState final : Data
 
 namespace debevel
 {
+/** A direct edit of the mesh under the modifier: its overrides follow their faces. Records undo with the edit. */
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
+/** Drops the overrides matching no face of the modifier's input. Returns how many. */
+LILA_SCENE_API int dropLost(Graph& g, Node& modifier);
+
 LILA_SCENE_API bool isDebevel(const Node& n);
 LILA_SCENE_API bool editing(const Node& modifier);
 /** The modifier's last result, null before it evaluated. Evaluates the graph. */
 LILA_SCENE_API std::shared_ptr<const DebevelState> state(Graph& g, NodeId modifier);
+
+/** The mesh's points were transformed: a modifier's overrides move with their faces. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
 
 LILA_SCENE_API void registerTypes();
 LILA_SCENE_API void registerCommands();

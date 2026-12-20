@@ -620,7 +620,7 @@ Spline rebuild(const Spline& s, const RebuildOptions& o)
     LILA_ZONE();
 
     if (o.keepPointCount)
-        return evenSpacing(s, o.keepCorners, size_t(std::max(1L, std::lround(double(s.size()) * o.pointPercent / 100.0))));
+        return evenSpacing(s, o.keepCorners, size_t(std::max(1L, std::lround(double(s.size()) * o.pointPercent / 100.0))), o.cornerAngle);
 
     TessOptions to;
     to.chordError = 1e-3;
@@ -632,7 +632,7 @@ Spline rebuild(const Spline& s, const RebuildOptions& o)
     std::vector<double> cuts;
     if (o.keepCorners)
         for (size_t i = 0; i < pl.size(); ++i)
-            if (pl.kink[i])
+            if (cornerAt(pl, i, o.cornerAngle))
                 cuts.push_back(pl.arcLength[i]);
     bool closed = s.closed;
     std::vector<std::pair<double, double>> runs;

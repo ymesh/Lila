@@ -9,6 +9,8 @@
 
 #include <QButtonGroup>
 #include <QEvent>
+#include <QEnterEvent>
+#include <QPointer>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -31,6 +33,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <cmath>
 
 namespace lila::ui::controls
@@ -702,6 +705,70 @@ void cycle(QAbstractButton* button, std::function<void(int)> step)
     button->setContextMenuPolicy(Qt::PreventContextMenu);
     button->installEventFilter(new CycleBack(button, step));
     QObject::connect(button, &QAbstractButton::clicked, button, [step] { step(1); });
+}
+
+namespace
+{
+class HeightGrip final : public QWidget
+{
+public:
+    HeightGrip(QWidget* target, std::string key, int minHeight, QWidget* parent)
+        : QWidget(parent), mTarget(target), mKey(std::move(key)), mMin(minHeight)
+    {
+        setFixedHeight(6);
+        setCursor(Qt::SizeVerCursor);
+        setToolTip("Drag to resize");
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QColor c = themeColor(underMouse() || mPress ? "dimText" : "border");
+        // A short centred handle: enough to find, no full-width rule.
+        p.setPen(QPen(c, 2.0, Qt::SolidLine, Qt::RoundCap));
+        const int y = height() / 2;
+        p.drawLine(width() / 2 - 12, y, width() / 2 + 12, y);
+    }
+    void enterEvent(QEnterEvent*) override { update(); }
+    void leaveEvent(QEvent*) override { update(); }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton || !mTarget)
+            return;
+        mPress = e->globalPosition().y();
+        mFrom = mTarget->height();
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!mPress || !mTarget)
+            return;
+        mTarget->setFixedHeight(std::max(mMin, mFrom + int(e->globalPosition().y() - *mPress)));
+    }
+    void mouseReleaseEvent(QMouseEvent*) override
+    {
+        if (!mPress || !mTarget)
+            return;
+        mPress.reset();
+        PrefStore::get().set("general", mKey, mTarget->height());
+        update();
+    }
+
+private:
+    QPointer<QWidget> mTarget;
+    std::string mKey;
+    int mMin;
+    std::optional<double> mPress;
+    int mFrom = 0;
+};
+} // namespace
+
+QWidget* heightGrip(QWidget* target, const char* prefKey, int defaultHeight, int minHeight, QWidget* parent)
+{
+    target->setFixedHeight(std::max(minHeight, PrefStore::get().value<int>("general", prefKey, defaultHeight)));
+    return new HeightGrip(target, prefKey, minHeight, parent);
 }
 
 QIcon tintedIcon(const QString& name, const char* colorToken, int size)

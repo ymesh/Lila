@@ -30,6 +30,8 @@ public:
 
     /** A target row's right-click menu: reset its weight, set its slider range. */
     void fillTargetMenu(QMenu* menu, QTreeWidgetItem* item);
+    /** All Pieces, each piece and Lock Seam for a target on a mesh with pieces. */
+    void fillScopeMenu(QMenu* menu, const std::string& target);
 
 protected:
     void showEvent(QShowEvent* e) override;
@@ -41,6 +43,7 @@ private:
         kSlider,
         kValue,
         kEdit,
+        kScope,
         kInfo,
     };
 

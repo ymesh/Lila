@@ -37,6 +37,14 @@ glm::dvec4 nearCrossing(const glm::dvec4& a, const glm::dvec4& b)
     return glm::mix(a, b, da / (da - db));
 }
 
+/** How far along a-b, 0 to 1, its point nearest to p is. */
+double segParameter(glm::dvec2 p, glm::dvec2 a, glm::dvec2 b)
+{
+    const glm::dvec2 d = b - a;
+    const double len2 = glm::dot(d, d);
+    return len2 > 0 ? std::clamp(glm::dot(p - a, d) / len2, 0.0, 1.0) : 0.0;
+}
+
 glm::dvec2 toPixels(const glm::dvec4& clip, double width, double height)
 {
     return glm::dvec2((clip.x / clip.w * 0.5 + 0.5) * width, (clip.y / clip.w * 0.5 + 0.5) * height);
@@ -56,6 +64,21 @@ std::optional<std::pair<glm::dvec2, glm::dvec2>> Screen::projectSegment(const gl
     if (ca.w <= 1e-12 || cb.w <= 1e-12)
         return std::nullopt;
     return std::pair{toPixels(ca, width, height), toPixels(cb, width, height)};
+}
+
+std::optional<glm::dvec3> Screen::nearestOnSegment(const glm::dvec3& a, const glm::dvec3& b, glm::dvec2 pixel) const
+{
+    const auto seg = projectSegment(a, b);
+    if (!seg)
+        return std::nullopt;
+    const glm::dvec4 ca = viewProj * glm::dvec4(a, 1.0), cb = viewProj * glm::dvec4(b, 1.0);
+    const double da = inFront(ca), db = inFront(cb);
+    const double from = da < 0.0 ? da / (da - db) : 0.0, to = db < 0.0 ? da / (da - db) : 1.0;
+    const double wa = glm::mix(ca.w, cb.w, from), wb = glm::mix(ca.w, cb.w, to);
+    // Even steps on screen are uneven in the world under perspective.
+    const double s = segParameter(pixel, seg->first, seg->second);
+    const double t = s * wa / ((1.0 - s) * wb + s * wa);
+    return glm::mix(a, b, glm::mix(from, to, t));
 }
 
 std::vector<glm::dvec2> Screen::projectPolygon(const std::vector<glm::dvec3>& corners) const
@@ -88,10 +111,7 @@ namespace
 {
 double segDistance(glm::dvec2 p, glm::dvec2 a, glm::dvec2 b)
 {
-    glm::dvec2 d = b - a;
-    double len2 = glm::dot(d, d);
-    double t = len2 > 0 ? std::clamp(glm::dot(p - a, d) / len2, 0.0, 1.0) : 0.0;
-    return glm::length(a + d * t - p);
+    return glm::length(glm::mix(a, b, segParameter(p, a, b)) - p);
 }
 } // namespace
 

@@ -1,5 +1,9 @@
 #include "ui/PreferencesDialog.h"
+#include "core/Workspace.h"
+#include "ui/UiCommands.h"
+#include "ui/Controls.h"
 #include "ui/BasicRenderer.h"
+#include "ui/AdjustLastOp.h"
 
 #include "ops/Command.h"
 #include "core/ExtensionContext.h"
@@ -55,7 +59,10 @@
 #include "ui/editor/Format.h"
 #include "ui/DocsUi.h"
 #include "ui/FileDialog.h"
+#include "ui/PaintSelect.h"
 
+#include <deque>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -644,13 +651,233 @@ void disableRowWhen(Page& p, int row, std::function<bool()> disabled, const QStr
     QObject::connect(field, &QObject::destroyed, [listener] { PrefStore::get().removeOnChanged(listener); });
 }
 
-/** Whether a naming rule's case is one where underscores need allowing, and they are allowed. */
-bool namingUnderscores(const std::string& type, const std::string& fallbackCase, bool needAllowed)
+/** Gives the page's last row a tooltip, which the search also matches. */
+void pageTip(Page& p, const char* text)
 {
-    PrefStore& prefs = PrefStore::get();
-    return prefs.value<std::string>("naming", "/rules/" + type, fallbackCase) != "snake_case" &&
-           (!needAllowed || prefs.value<bool>("naming", "/allowUnderscores/" + type, true));
+    const int row = p.form->rowCount() - 1;
+    for (auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole})
+        if (QLayoutItem* item = p.form->itemAt(row, role); item && item->widget())
+            item->widget()->setToolTip(text);
+    p.rows->back().searchText.emplace_back(text);
 }
+
+/**
+ * The Naming page. Every setting is shown as it stands for the scope picked at the top, and a change is made in that scope
+ * alone; the labels of the settings it overrides are bold.
+ */
+class NamingPage
+{
+    using Scope = scene::naming::Scope;
+
+public:
+    static void build(Page& p)
+    {
+        auto self = std::make_shared<NamingPage>();
+        self->make(p, self);
+    }
+
+private:
+    struct Field
+    {
+        std::string key;
+        QWidget* label;
+        std::function<void(const json&)> show;
+        std::function<bool(const json&)> shown;
+        int row;
+        std::shared_ptr<Section> section;
+    };
+
+    static json at(const json& settings, const std::string& key)
+    {
+        const json::json_pointer ptr(key);
+        return settings.contains(ptr) ? settings[ptr] : json();
+    }
+
+    static bool keepsUnderscores(const json& s, const char* type, bool needAllowed)
+    {
+        const std::string group = std::string("/rules/") + type;
+        return at(s, group) != json("snake_case") && (!needAllowed || at(s, std::string("/allowUnderscores/") + type) != json(false));
+    }
+
+    static const char* flagFor(Scope s) { return s == Scope::Scene ? "scene" : "user"; }
+
+    void run(json flags)
+    {
+        if (mScope != Scope::Workspace)
+            flags[flagFor(mScope)] = true;
+        runUi("namingConvention", flags);
+        update();
+    }
+
+    void change(const std::string& key, const json& value)
+    {
+        if (mUpdating || at(scene::naming::settings(mScope), key) == value)
+            return;
+        json changes = json::object();
+        changes[json::json_pointer(key)] = value;
+        run({{"settings", changes}});
+    }
+
+    /** Records the row just added. */
+    Field& field(Page& p, const char* key, std::function<void(const json&)> show)
+    {
+        const int row = p.form->rowCount() - 1;
+        mFields.push_back({key, p.form->itemAt(row, QFormLayout::LabelRole)->widget(), std::move(show), {}, row, p.section});
+        return mFields.back();
+    }
+
+    Field& toggle(Page& p, const char* label, const char* key, bool fallback)
+    {
+        auto* box = new QCheckBox;
+        QObject::connect(box, &QCheckBox::toggled, box, [this, key](bool on) { change(key, on); });
+        addRow(p, label, box, key, fallback);
+        return field(p, key, [box, fallback](const json& v) { box->setChecked(v.is_boolean() ? v.get<bool>() : fallback); });
+    }
+
+    Field& choice(Page& p, const char* label, const char* key, const std::vector<std::pair<QString, std::string>>& options, const std::string& fallback)
+    {
+        auto* box = new QComboBox;
+        for (const auto& [text, value] : options)
+            box->addItem(text, QString::fromStdString(value));
+        QObject::connect(box, &QComboBox::currentIndexChanged, box, [this, box, key](int) { change(key, box->currentData().toString().toStdString()); });
+        addRow(p, label, box, key, fallback);
+        return field(p, key, [box, fallback](const json& v) {
+            box->setCurrentIndex(box->findData(QString::fromStdString(v.is_string() ? v.get<std::string>() : fallback)));
+        });
+    }
+
+    Field& list(Page& p, const char* label, const char* key)
+    {
+        auto* edit = new QLineEdit;
+        QObject::connect(edit, &QLineEdit::editingFinished, edit, [this, edit, key] { change(key, edit->text().toStdString()); });
+        addRow(p, label, edit, key, scene::NamingPolicy::defaults()[json::json_pointer(key)]);
+        return field(p, key, [edit](const json& v) {
+            QStringList parts;
+            if (v.is_array())
+                for (const json& part : v)
+                    parts << (part.is_string() ? QString::fromStdString(part.get<std::string>()) : QString());
+            const QString text = v.is_string() ? QString::fromStdString(v.get<std::string>()) : parts.join(", ");
+            if (edit->text() != text)
+                edit->setText(text);
+        });
+    }
+
+    void make(Page& p, const std::shared_ptr<NamingPage>& self)
+    {
+        mForm = p.form;
+        mScopes = new controls::Segmented;
+        mScopes->add("All Workspaces", {}, "Your preferences: what every workspace and scene uses unless it has its own", int(Scope::User));
+        mWorkspace = mScopes->add("This Workspace", {}, {}, int(Scope::Workspace));
+        mScopes->add("This Scene", {}, "For the open scene only, saved with it. Overrides the workspace's", int(Scope::Scene));
+        addRow(p, "Settings for", mScopes, "", nullptr);
+
+        auto* line = new QWidget;
+        auto* h = new QHBoxLayout(line);
+        h->setContentsMargins(0, 0, 0, 0);
+        mStatus = new QLabel;
+        mStatus->setObjectName("namingStatus");
+        controls::setRole(mStatus, "dim");
+        mStatus->setWordWrap(true);
+        mReset = new QPushButton("Reset");
+        mReset->setObjectName("namingReset");
+        mReset->setToolTip("Drop these overrides");
+        h->addWidget(mStatus, 1);
+        h->addWidget(mReset);
+        addRow(p, "Overrides", line, "", nullptr);
+        mStatusRow = p.form->rowCount() - 1;
+
+        sectionHeader(p, "Conventions");
+        toggle(p, "Enforce conventions", "/enabled", false);
+        choice(p, "When a name breaks them", "/mode", {{"Fix it", "fix"}, {"Warn", "warn"}, {"Refuse", "block"}}, "fix");
+        toggle(p, "Unique node names", "/uniqueNames", false);
+        pageTip(p, "Off, names only need to be unique among siblings, and paths (Parent|Child) tell the rest apart.");
+        sectionHeader(p, "Case");
+        choice(p, "Joints", "/rules/joint", {{"snake_case", "snake_case"}, {"PascalCase", "PascalCase"}, {"camelCase", "camelCase"}}, "snake_case");
+        choice(p, "Everything else", "/rules/*", {{"PascalCase", "PascalCase"}, {"snake_case", "snake_case"}, {"camelCase", "camelCase"}}, "PascalCase");
+        toggle(p, "Allow underscores in joints", "/allowUnderscores/joint", true).shown = [](const json& s) { return keepsUnderscores(s, "joint", false); };
+        pageTip(p, "PascalCase and camelCase keep the underscores typed in a name: Arm_L, not ArmL.");
+        toggle(p, "Allow underscores in everything else", "/allowUnderscores/*", true).shown = [](const json& s) { return keepsUnderscores(s, "*", false); };
+        pageTip(p, "PascalCase and camelCase keep the underscores typed in a name: Arm_L, not ArmL.");
+        const auto anyUnderscores = [](const json& s) { return keepsUnderscores(s, "joint", true) || keepsUnderscores(s, "*", true); };
+        toggle(p, "Underscores only before suffixes", "/underscoreSuffixesOnly", true).shown = anyUnderscores;
+        pageTip(p, "An underscore must be followed by a listed suffix or a number: Arm_L and Wheel_LF stay, Dog_Leg_B becomes DogLeg_B.");
+        sectionHeader(p, "Prefixes and Suffixes");
+        list(p, "Prefixes", "/prefixes");
+        pageTip(p, "Comma-separated. Lead the name before an underscore, matched ignoring case and written as listed: sm_rock becomes SM_Rock.");
+        list(p, "Suffixes", "/underscoreSuffixes").shown = [anyUnderscores](const json& s) {
+            return anyUnderscores(s) && at(s, "/underscoreSuffixesOnly") != json(false);
+        };
+        pageTip(p, "Comma-separated. Matched ignoring case and written as listed, so arm_l becomes Arm_L.");
+
+        // Opens where the rules in force come from, so a change there shows.
+        for (Scope s : {Scope::Workspace, Scope::Scene})
+            if (!scene::naming::overrides(s).empty() && (s != Scope::Workspace || Workspace::get().isOpen()))
+                mScope = s;
+
+        QObject::connect(mScopes, &controls::Segmented::picked, mScopes, [this](int id) {
+            mScope = Scope(id);
+            update();
+        });
+        QObject::connect(mReset, &QPushButton::clicked, mReset, [this] { run({{"reset", true}}); });
+        for (const Field& f : mFields)
+            if (f.section)
+                QObject::connect(f.section->header, &QToolButton::toggled, mScopes, [this] { update(); });
+        // The fields' signals use this object, so it lasts until the page widget has deleted them all.
+        QObject::connect(p.widget, &QObject::destroyed, [self] {});
+        // Undo, scripts and other scenes change these too.
+        auto* poll = new QTimer(mScopes);
+        poll->setInterval(500);
+        QObject::connect(poll, &QTimer::timeout, mScopes, [this] {
+            if (mScopes->isVisible())
+                update();
+        });
+        poll->start();
+        update();
+    }
+
+    void update()
+    {
+        const bool workspace = Workspace::get().isOpen();
+        if (mScope == Scope::Workspace && !workspace)
+            mScope = Scope::User;
+        mWorkspace->setEnabled(workspace);
+        mWorkspace->setToolTip(workspace ? "For everyone working in the open workspace (.lila/naming.json). Overrides your preferences"
+                                         : "No workspace is open");
+        mScopes->setCurrent(int(mScope));
+
+        mUpdating = true;
+        const json now = scene::naming::settings(mScope), own = scene::naming::overrides(mScope);
+        QStringList overridden;
+        for (const Field& f : mFields)
+        {
+            if (QWidget* focus = QApplication::focusWidget(); !focus || focus != mForm->itemAt(f.row, QFormLayout::FieldRole)->widget())
+                f.show(at(now, f.key));
+            mForm->setRowVisible(f.row, (!f.section || f.section->header->isChecked()) && (!f.shown || f.shown(now)));
+            const bool here = mScope != Scope::User && own.contains(json::json_pointer(f.key));
+            QFont font = f.label->font();
+            font.setBold(here);
+            f.label->setFont(font);
+            if (here)
+                overridden << f.label->property("text").toString();
+        }
+        mUpdating = false;
+
+        mForm->setRowVisible(mStatusRow, mScope != Scope::User);
+        mReset->setVisible(!overridden.empty());
+        mStatus->setText(overridden.empty() ? (mScope == Scope::Scene && workspace ? "None, same as This Workspace" : "None, same as All Workspaces")
+                                            : overridden.join(", "));
+    }
+
+    Scope mScope = Scope::User;
+    QFormLayout* mForm = nullptr;
+    controls::Segmented* mScopes = nullptr;
+    QToolButton* mWorkspace = nullptr;
+    QLabel* mStatus = nullptr;
+    QPushButton* mReset = nullptr;
+    int mStatusRow = 0;
+    std::deque<Field> mFields;
+    bool mUpdating = false;
+};
 
 Page& rowsOf(void* page)
 {
@@ -660,16 +887,6 @@ Page& rowsOf(void* page)
 void builtIn(Registry<prefPages::Page>& r, const char* id, const char* title, const char* file, std::function<void(Page&)> build)
 {
     r.put(id, {id, title, file, [build](prefPages::PageBuilder& b) { build(*static_cast<Page*>(b.mPage)); }}, kLilaOwner);
-}
-
-/** Gives the page's last row a tooltip, which the search also matches. */
-void pageTip(Page& p, const char* text)
-{
-    const int row = p.form->rowCount() - 1;
-    for (auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole})
-        if (QLayoutItem* item = p.form->itemAt(row, role); item && item->widget())
-            item->widget()->setToolTip(text);
-    p.rows->back().searchText.emplace_back(text);
 }
 
 /** Greys out the page's rows from `first` to its last row while the toggle at `key` (in the page's current file) is off. */
@@ -1022,6 +1239,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(viewport, "Camera");
         numberField(viewport, "Frame Selected zoom", "/viewport/frameSelected/zoomFactor", 3.0, 0.1, 100.0, 0.25, 2);
         pageTip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
+        numberField(viewport, "Frame joint reach", "/viewport/frameSelected/jointScale", 3.0, 0.1, 20.0, 0.25, 2);
+        pageTip(viewport, "A framed joint takes in this many lengths of its longest bone, before the zoom.");
         numberField(viewport, "Frame All zoom", "/viewport/frameAll/zoomFactor", 1.0, 0.1, 100.0, 0.25, 2);
         pageTip(viewport, "2 ends twice as close as a plain fit, below 1 further out.");
         toggleField(viewport, "Frame Under Cursor zooms in", "/viewport/frameUnderCursor/zoom", true);
@@ -1049,6 +1268,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(viewport, "Smooth preview keeps hard edges", vd::kSmoothHardEdges, false);
         toggleField(viewport, "Modifier edges while editing", vd::kModifierEdges, false);
         pageTip(viewport, "Draws a modifier's edges faintly while you edit the mesh under it.");
+        toggleField(viewport, "Collision as wireframe", vd::kCollisionWireframe, true);
+        pageTip(viewport, "Draws UCX_, UBX_, USP_ and UCP_ meshes as orange wireframes you can click through.");
         toggleField(viewport, "Hiding a parent hides its children", scene::kInheritVisibilityPref, true);
         sectionHeader(viewport, "Components");
         const vd::ComponentThickness thickness;
@@ -1126,6 +1347,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         sectionHeader(tools, "Selection");
         toggleField(tools, "Marquee selects what it touches", "/select/marqueeTouch", true);
         pageTip(tools, "Off, a marquee selects only the edges and faces whose centre it covers.");
+        toggleField(tools, "Component mode per object", paintSelect::kModePerObjectPref, false);
         toggleField(tools, "Camera-based selection", "/select/cameraBased", false);
         pageTip(tools, "Component marquees skip what is hidden behind surfaces.");
         toggleField(tools, "Backface culling selection", "/select/backfaceCulling", false);
@@ -1154,6 +1376,10 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(tools, "Rotate snap (degrees)", "/manipulator/rotateStep", 15.0, 0.1, 180.0, 1.0, 1);
         toggleField(tools, "Shift-drag clones and extrudes", "/manipulator/shiftClones", true);
         pageTip(tools, "Off, Shift-drag gives fine control. Y does while this is on.");
+        sectionHeader(tools, "Picking a Tool Finishes the Last Operation");
+        toggleField(tools, "Select", adjustLastOp::kSettleOnSelectPref, true);
+        toggleField(tools, "Move, Rotate, Scale", adjustLastOp::kSettleOnTransformPref, true);
+        pageTip(tools, "Like Esc, it ends a live extrude and closes the in-view popup.");
         sectionHeader(tools, "Whole Gizmo While Dragging");
         toggleField(tools, "Move", "/manipulator/wholeWhileDragging/move", false);
         toggleField(tools, "Rotate", "/manipulator/wholeWhileDragging/rotate", false);
@@ -1258,33 +1484,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         pageTip(animPage, "Colors ancestors' bones that lead to joints off the selected chain.");
     });
 
-    builtIn(r, "naming", "Naming", "naming", [](Page& naming) {
-        sectionHeader(naming, "Conventions");
-        toggleField(naming, "Enforce conventions", "/enabled", false);
-        choiceField(naming, "When a name breaks them", "/mode", {{"Fix it", "fix"}, {"Warn", "warn"}, {"Refuse", "block"}}, "fix");
-        toggleField(naming, "Unique node names", "/uniqueNames", false);
-        pageTip(naming, "Off, names only need to be unique among siblings, and paths (Parent|Child) tell the rest apart.");
-        sectionHeader(naming, "Case");
-        choiceField(naming, "Joints", "/rules/joint", {{"snake_case", "snake_case"}, {"PascalCase", "PascalCase"}, {"camelCase", "camelCase"}}, "snake_case");
-        choiceField(naming, "Everything else", "/rules/*", {{"PascalCase", "PascalCase"}, {"snake_case", "snake_case"}, {"camelCase", "camelCase"}}, "PascalCase");
-        for (auto [label, type, fallback] : {std::tuple{"Allow underscores in joints", "joint", "snake_case"},
-                                             {"Allow underscores in everything else", "*", "PascalCase"}})
-        {
-            toggleField(naming, label, ("/allowUnderscores/" + std::string(type)).c_str(), true);
-            pageTip(naming, "PascalCase and camelCase keep the underscores typed in a name: Arm_L, not ArmL.");
-            showLastRowWhen(naming, [type, fallback] { return namingUnderscores(type, fallback, false); });
-        }
-        auto anyUnderscores = [] { return namingUnderscores("joint", "snake_case", true) || namingUnderscores("*", "PascalCase", true); };
-        toggleField(naming, "Underscores only before suffixes", "/underscoreSuffixesOnly", true);
-        pageTip(naming, "An underscore must be followed by a listed suffix or a number: Arm_L and Wheel_LF stay, Dog_Leg_B becomes DogLeg_B.");
-        showLastRowWhen(naming, anyUnderscores);
-        sectionHeader(naming, "Prefixes and Suffixes");
-        text(naming, "Prefixes", "/prefixes", scene::NamingPolicy::defaults()["prefixes"].get<std::string>());
-        pageTip(naming, "Comma-separated. Lead the name before an underscore, matched ignoring case and written as listed: sm_rock becomes SM_Rock.");
-        text(naming, "Suffixes", "/underscoreSuffixes", scene::NamingPolicy::defaults()["underscoreSuffixes"].get<std::string>());
-        pageTip(naming, "Comma-separated. Matched ignoring case and written as listed, so arm_l becomes Arm_L.");
-        showLastRowWhen(naming, [anyUnderscores] { return anyUnderscores() && PrefStore::get().value<bool>("naming", "/underscoreSuffixesOnly", true); });
-    });
+    builtIn(r, "naming", "Naming", "naming", NamingPage::build);
 
     builtIn(r, "sourceControl", "Source Control", "sourceControl", [](Page& sc) {
         sectionHeader(sc, "Provider");

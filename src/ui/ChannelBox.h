@@ -62,16 +62,22 @@ private:
         int attrIndex = -1;
         int component = -1;
         scene::PlugType type = scene::PlugType::Float;
-        /** An INPUTS row edits this node only; kNoNode rows edit every selected node. */
+        /** An INPUTS row edits this node (and its peers); kNoNode rows edit every selected node. */
         scene::NodeId node = scene::kNoNode;
         bool header = false;
-        /** Shown instead of the attr's nice name (a morph target's name for its weight). */
+        /** Shown instead of the attr's nice name (a morph target's name for its weight). On a heading, what it deforms. */
         std::string label;
         /** An array's element, whose plug name attr holds ("targets[0].weight"). */
         int element = -1;
         /** A world axis of the selected components' centre (0 to 2), edited by moving them; -1 for a channel. */
         int point = -1;
+        /** A skinCluster the lead is bound to: a heading with no rows under it, label its mesh or "No weights". */
+        bool binding = false;
+        /** Deformers of the same kind the lead controls on its other meshes: the row edits them with node. */
+        std::vector<scene::NodeId> peers;
     };
+    /** The paths of a row's own node and its peers. Only for rows with a node. */
+    static std::vector<std::string> ownPaths(const Row& r);
     /** A row that is a node's plug: not a header and not the components' centre. */
     static bool isChannel(const Row& r) { return !r.header && r.point < 0; }
     /** The component centre rows, under a header naming the kind and count; none when nothing is selected in a component mode. */
@@ -79,12 +85,16 @@ private:
     /** Moves the selected components so their centre lands on value along axis. */
     void applyPoint(int axis, const QString& text);
 
-    /** The rows the lead node needs: its channels, then INPUTS (modifiers top first, then the generator). */
+    /** The rows the lead node needs: its channels, the deformers it controls, then INPUTS (modifiers top first, then the generator). */
     std::vector<Row> buildRows(scene::NodeId lead) const;
 
     void scheduleRefresh();
     void refresh();
     void commitCell(QTableWidgetItem* item);
+    /** A heading that names a node, which renames in place. */
+    bool isNodeHeader(int row) const;
+    void editHeaderName(int row);
+    void renameFromHeader(int row, const std::string& name);
     /** Applies a value (or expression) to every selected node that has the channel. */
     void apply(const Row& row, const QString& text);
     /** The objects value edits go to: the lead, or every selected one while Alt is held. */

@@ -1,8 +1,48 @@
 #include "ui/ViewportWidgetDetail.h"
 
+#include <QLineF>
+
 namespace lila::ui
 {
 using namespace viewportDetail;
+
+namespace
+{
+/** Points a marking menu's Vertex, Edge and Face entries, at any depth, at one mesh, the selected objects staying whole. */
+void aimModesAt(json& item, const std::string& mesh)
+{
+    if (item.is_object())
+        if (const json action = item.value("action", json()); action.is_string())
+            for (const char* mode : {"vertex", "edge", "face"})
+                if (action == std::string("select.") + mode + "Mode")
+                {
+                    if (!item.contains("label"))
+                        item["label"] = actions::displayLabel(action.get<std::string>());
+                    item["action"] = {{"command", "selectModeOn"}, {"args", {{"args", {mesh, mode}}}}};
+                }
+    if (item.is_structured())
+        for (json& child : item)
+            aimModesAt(child, mesh);
+}
+
+/**
+ * The mesh under the cursor when component modes are per object and the mode would not go to just that mesh by itself.
+ * Empty otherwise.
+ */
+std::string modeTarget(const std::vector<std::string>& hits)
+{
+    scene::Graph& g = scene::Graph::current();
+    if (hits.empty() || !PrefStore::get().value<bool>("general", paintSelect::kModePerObjectPref, false))
+        return {};
+    const scene::Node* n = findNode(hits.front());
+    if (!n || !n->type().isA("mesh"))
+        return {};
+    if (scene::components::mode() == scene::ComponentMode::Object)
+        return g.selection() == std::vector<scene::NodeId>{n->id()} ? std::string() : n->path();
+    const std::vector<scene::NodeId> live = scene::components::hilitedMeshes();
+    return std::ranges::find(live, n->id()) == live.end() ? n->path() : std::string();
+}
+} // namespace
 
 void ViewportWidget::mousePressEvent(QMouseEvent* e)
 {
@@ -103,7 +143,9 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
     if (e->button() == Qt::RightButton && !(e->modifiers() & Qt::AltModifier))
     {
         // Maya-style: the menu depends on the modifier and on whether the cursor is over an object.
-        bool overObject = !hitTest(e->position(), e->position()).empty();
+        const std::vector<std::string> under = hitTest(e->position(), e->position());
+        const bool overObject = !under.empty();
+        const std::string target = modeTarget(under);
         std::string base = (e->modifiers() & Qt::ShiftModifier) ? "viewportShift" : (e->modifiers() & Qt::ControlModifier) ? "viewportCtrl" : "viewport";
         QPoint at = e->globalPosition().toPoint();
         if (ViewportTool* tool = viewportTools::active())
@@ -119,6 +161,8 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
                     json fallback = markingMenus::resolve(base + "Object");
                     if (!fallback.is_object() || fallback.empty())
                         fallback = markingMenus::resolve(base);
+                    if (!target.empty())
+                        aimModesAt(fallback, target);
                     if (MarkingMenu::popupDefinition(selectionHandlers::candidateMenu(cands, fallback), MarkingMenu::Trigger::MouseButton,
                                                      Qt::RightButton, at))
                         return;
@@ -130,6 +174,8 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
                 {
                     def["NW"] = {{"label", "Paint Skin Weights"},
                                  {"action", {{"python", "lila.nodes.select(" + json(mesh).dump() + ")\nlila.ui.run_action(\"rig.paintWeights\")"}}}};
+                    if (!target.empty())
+                        aimModesAt(def, target);
                     if (MarkingMenu::popupDefinition(def, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at))
                         return;
                 }
@@ -159,6 +205,8 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         for (const char* key : kModeKeys)
             def.erase(key);
         def.erase("curveSelected");
+        if (base == "viewport" && !target.empty())
+            aimModesAt(def, target);
         if (!MarkingMenu::popupDefinition(def, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at))
             MarkingMenu::popup(base, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at);
         return;
@@ -211,6 +259,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
     }
     if (e->modifiers() & Qt::AltModifier)
     {
+        mAltPress = e->button() == Qt::LeftButton ? std::optional<QPointF>(e->position()) : std::nullopt;
         startNav(e->button() == Qt::LeftButton     ? Nav::Tumble
                  : e->button() == Qt::MiddleButton ? Nav::Track
                  : e->button() == Qt::RightButton  ? Nav::Dolly
@@ -454,6 +503,17 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* e)
         submit();
         return;
     }
+    // Alt+click that never became a tumble goes to the tool (pick the painted joint), the camera left where it was.
+    if (const auto press = std::exchange(mAltPress, std::nullopt); press && mNav == Nav::Tumble && e->button() == Qt::LeftButton &&
+                                                                   QLineF(*press, e->position()).length() < 4.0)
+        if (ViewportTool* tool = viewportTools::active(); tool && tool->altClick(e->position(), viewInfo()))
+        {
+            applyCameraView(mNavStart);
+            commitCameraEdit();
+            mNav = Nav::None;
+            requestFrame();
+            return;
+        }
     if (mNav != Nav::None)
     {
         recordCamera(mNavStart);

@@ -1812,7 +1812,7 @@ void registerBuiltins()
     for (const char* t : {
              // Transforms and shapes: values relative to the parent, geometry in object space.
              "transform", "locator", "joint", "mesh", "lattice", "camera", "light", "imagePlane", "lodGroup", "array", "curve", "field",
-             "proxySet", "turntable", "skyAtmosphere",
+             "proxySet", "turntable", "skyAtmosphere", "splitPlane",
              // Rig elements: control-space or connected values; their outputs follow what they read.
              "ikChain", "reverseFoot", "rigAlign", "twistDriver", "poseDriver", "drivenChannel",
              "splineChain", "splineJoint", "hoseLimb", "hoseHand",
@@ -1863,8 +1863,10 @@ void registerBuiltins()
     registerWorldAttrs("jiggle", {.directions = {"gravity"}});
     for (const char* t : {"arrayModifier", "booleanModifier", "surfaceFlowModifier", "transferAttributesModifier", "proxyNormalsModifier"})
         registerWorldAttrs(t, {.matrices = {"targetMatrix"}});
+    registerWorldAttrs("piecesModifier", {.matrices = {"meshMatrix"}});
     // Curve history: world-space curves in, world-space geometry out; curves of their own (unconnected) move with the scene.
     registerNeutral("curveText");
+    registerNeutral("curveSvg");
     for (const char* t : {"curveLoft", "curveNetwork", "curvePatch", "meshBorderBlend"})
         registerWorldAttrs(t, {.worldOutput = true});
     registerWorldAttrs("bevelPlus", {.matrices = {"meshMatrix"}});

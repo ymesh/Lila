@@ -19,6 +19,7 @@
 #include "ui/editor/CodeEditor.h"
 #include "ui/editor/ScriptEditor.h"
 #include "ui/FileDialog.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -459,6 +460,7 @@ QWidget* BatchRunPanel::buildFilesTab()
     mRecursive = new QCheckBox("All subfolders", page);
     mDepth = new QSpinBox(page);
     mDepth->setRange(0, 64);
+    setSpinDefault(mDepth, 0);
     mDepth->setToolTip("How many folder levels below each added folder to search. 0 for the folder itself");
     depthRow->addWidget(mRecursive);
     depthRow->addWidget(new QLabel("Depth", page));
@@ -558,6 +560,7 @@ QWidget* BatchRunPanel::buildOptionsTab()
     form->setContentsMargins(4, 4, 4, 4);
     mWorkers = new QSpinBox(page);
     mWorkers->setRange(0, 64);
+    setSpinDefault(mWorkers, 0);
     mWorkers->setSpecialValueText("Auto");
     mWorkers->setToolTip("Files processed at once, each in its own lilabatch. Auto: half the cores, at most 8.");
     form->addRow("Workers", mWorkers);
@@ -566,6 +569,7 @@ QWidget* BatchRunPanel::buildOptionsTab()
     form->addRow("", mStopOnError);
     mTimeout = new QDoubleSpinBox(page);
     mTimeout->setRange(0, 86400);
+    setSpinDefault(mTimeout, 0.0);
     mTimeout->setDecimals(0);
     mTimeout->setSuffix(" s");
     mTimeout->setSpecialValueText("None");

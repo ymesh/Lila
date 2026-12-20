@@ -395,11 +395,26 @@ TEST_CASE("welcome changelog card reads the newest release sections")
     CHECK(r.version == "0.2.0");
     CHECK(r.date == "2026-12-01");
     REQUIRE(r.changes.size() == 2);
-    CHECK(r.changes[0] == "Texture painting in the Texture Set dock");
-    CHECK(r.changes[1] == "polyBridge keeps snake_case names");
+    CHECK(r.changes[0].text == "Texture painting in the Texture Set dock");
+    CHECK(r.changes[1].text == "polyBridge keeps snake_case names");
     CHECK(releases[1].version == "0.1.0");
-    CHECK(releases[1].changes == std::vector<std::string>{"First"});
+    REQUIRE(releases[1].changes.size() == 1);
+    CHECK(releases[1].changes[0].text == "First");
     CHECK(ui::news::latestReleases("# Changelog\n", 3).empty());
+}
+
+TEST_CASE("release notes take fixes from the Fixes heading")
+{
+    const auto releases = ui::news::latestReleases("## 0.2.0 - 2026-12-01\n\n### Updates\n\n- New tool\n\n### Fixes\n\n- Fixed a crash\n\n"
+                                                   "## 0.1.0 - 2026-11-20\n\n- Untagged\n",
+                                                   2);
+    REQUIRE(releases.size() == 2);
+    REQUIRE(releases[0].changes.size() == 2);
+    CHECK_FALSE(releases[0].changes[0].fix);
+    CHECK(releases[0].changes[1].fix);
+    CHECK(releases[0].changes[1].text == "Fixed a crash");
+    REQUIRE(releases[1].changes.size() == 1);
+    CHECK_FALSE(releases[1].changes[0].fix);
 }
 
 TEST_CASE("welcome news opens on the newest unseen item and rotates the showcase")

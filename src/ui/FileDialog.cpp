@@ -40,6 +40,8 @@
 #include <QSet>
 #include <QSettings>
 #include <QSortFilterProxyModel>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -50,6 +52,11 @@
 #include <QToolTip>
 #include <QTreeView>
 #include <QTreeWidget>
+
+#ifdef _WIN32
+#include <windows.h>
+#pragma comment(lib, "user32.lib")
+#endif
 #include <QTreeWidgetItemIterator>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -73,6 +80,8 @@ constexpr int kFdRecentFilesMax = 15;
 
 /** The innermost fileDialog::ContextScope. */
 QString gFdScopeKey, gFdScopeNoun;
+/** The innermost fileDialog::OptionsScope's factory. */
+fileDialog::OptionsPanel gFdOptions;
 
 enum FdRole
 {
@@ -322,6 +331,28 @@ public:
 };
 
 /** A drive's usage bar under its name. */
+/** Marks the folder row a drag would drop into. */
+class FdDropDelegate : public QStyledItemDelegate
+{
+public:
+    FdDropDelegate(QObject* parent, const QPersistentModelIndex* target) : QStyledItemDelegate(parent), target(target) {}
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::paint(p, option, index);
+        if (!target->isValid() || index.row() != target->row() || index.parent() != target->parent())
+            return;
+        QColor fill = themeColor("accent");
+        fill.setAlpha(70);
+        p->fillRect(option.rect, fill);
+        p->setPen(themeColor("accent"));
+        p->drawLine(option.rect.topLeft(), option.rect.topRight());
+        p->drawLine(option.rect.bottomLeft(), option.rect.bottomRight());
+    }
+
+private:
+    const QPersistentModelIndex* target;
+};
+
 class FdSidebarDelegate : public QStyledItemDelegate
 {
 public:
@@ -377,6 +408,10 @@ struct FileDialog::Impl
     /** The context sections on the right. */
     QTreeWidget* sidePanel = nullptr;
     FilePreview* preview = nullptr;
+    /** The chosen type's options (fileDialog::OptionsScope), the splitter's fourth pane. */
+    fileDialog::OptionsPanel makeOptions;
+    QScrollArea* optionsHost = nullptr;
+    QString optionsFilter;
     /** sidePanel over preview, the splitter's third pane. */
     QSplitter* rightPane = nullptr;
     QSplitter* splitter = nullptr;
@@ -412,6 +447,14 @@ struct FileDialog::Impl
     int files = 0;
     bool countsQueued = false;
     bool switchToNative = false;
+    /** A drag starts only from a left press on a selected item, in the folder the press was made in. */
+    bool dragArmed = false;
+    /** The folder row under a drag in progress, drawn by FdDropDelegate. */
+    QPersistentModelIndex dropRow;
+    QPoint dragFrom;
+    QString dragDir;
+    /** The last move made here: each item's new path and the folder it came from, for Undo. */
+    QList<QPair<QString, QString>> lastMove;
 
     void build(const QString& caption);
     void buildSidebar();
@@ -426,6 +469,8 @@ struct FileDialog::Impl
     void show(const QString& d, bool record);
     void revealCameFrom();
     void applyTypeFilter();
+    void rebuildOptions();
+    void fitOptions();
     void queueCounts();
     void updateCounts();
     void syncNameFromSelection();
@@ -446,6 +491,10 @@ struct FileDialog::Impl
     void paste(const QString& into);
     void deleteSelection();
     bool handleDrag(QEvent* event);
+    void setDropRow(const QModelIndex& row);
+    bool trackDrag(QEvent* event);
+    void moveWithUndo(const QStringList& paths, const QString& into);
+    void undoMove();
     void offerNative();
     void saveState();
     void restoreState();
@@ -596,8 +645,10 @@ void FileDialog::Impl::build(const QString& caption)
     view->sortByColumn(0, Qt::AscendingOrder);
     view->setEditTriggers(QAbstractItemView::EditKeyPressed);
     view->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Drags start from trackDrag, never from the view itself.
     if (fileOps::allowed(fileOps::kAllowMovePref))
-        view->setDragDropMode(QAbstractItemView::DragDrop);
+        view->setDragDropMode(QAbstractItemView::DropOnly);
+    view->setItemDelegate(new FdDropDelegate(view, &dropRow));
     view->viewport()->installEventFilter(q);
     view->viewport()->setMouseTracking(true);
     tipTimer = new QTimer(q);
@@ -633,8 +684,18 @@ void FileDialog::Impl::build(const QString& caption)
     rightPane->addWidget(sidePanel);
     rightPane->addWidget(preview);
     splitter->addWidget(rightPane);
+    if (makeOptions)
+    {
+        optionsHost = new QScrollArea;
+        optionsHost->setWidgetResizable(true);
+        optionsHost->setFrameShape(QFrame::NoFrame);
+        optionsHost->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        optionsHost->setMinimumWidth(240);
+        optionsHost->hide();
+        splitter->addWidget(optionsHost);
+    }
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({200, 540, 260});
+    splitter->setSizes({200, 540, 260, 300});
     root->addWidget(splitter, 1);
 
     // Filter and counts.
@@ -657,7 +718,15 @@ void FileDialog::Impl::build(const QString& caption)
     name = new QLineEdit;
     nameRow->addWidget(name, 3);
     types = new QComboBox;
-    types->addItems(filters);
+    // A long pattern list ("All supported") would set the popup's width; it shows as a tooltip instead.
+    for (const QString& f : filters)
+    {
+        const qsizetype open = f.lastIndexOf(" (");
+        const bool shorten = f.size() > 60 && open > 0;
+        types->addItem(shorten ? f.left(open) : f, f);
+        if (shorten)
+            types->setItemData(types->count() - 1, f, Qt::ToolTipRole);
+    }
     types->setVisible(mode != Mode::Directory);
     // Filter strings like "All supported (...)" run to hundreds of characters; size by a fixed length instead.
     types->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -668,6 +737,8 @@ void FileDialog::Impl::build(const QString& caption)
 
     status = new QLabel;
     status->setStyleSheet(QString("color: %1;").arg(themeColor("statusError").name()));
+    status->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    QObject::connect(status, &QLabel::linkActivated, q, [this] { undoMove(); });
     status->hide();
     root->addWidget(status);
 
@@ -890,6 +961,8 @@ void FileDialog::Impl::updateRightPane()
     sidePanel->setVisible(sections);
     preview->setVisible(previewing);
     rightPane->setVisible(sideButton->isChecked() && (sections || previewing));
+    if (optionsHost)
+        optionsHost->setVisible(optionsHost->widget() != nullptr);
 }
 
 void FileDialog::Impl::showTruncatedTip()
@@ -1128,6 +1201,7 @@ void FileDialog::Impl::show(const QString& raw, bool record)
     proxy->setRoot(d);
     view->setRootIndex(proxy->mapFromSource(fs->index(d)));
     view->clearSelection();
+    dragArmed = false;
     view->scrollToTop();
     revealChild = fdChildToward(d, from);
     revealCameFrom();
@@ -1166,11 +1240,26 @@ void FileDialog::Impl::applyTypeFilter()
 {
     if (mode == Mode::Directory || types->currentIndex() < 0)
         return;
-    QStringList patterns = fdPatterns(types->currentText());
+    QStringList patterns = fdPatterns(types->currentData().toString());
     if (patterns.contains("*") || patterns.contains("*.*"))
         patterns.clear();
     fs->setNameFilters(patterns);
     queueCounts();
+    rebuildOptions();
+}
+
+void FileDialog::Impl::rebuildOptions()
+{
+    if (!optionsHost)
+        return;
+    const QString entry = types->currentData().toString();
+    if (entry == optionsFilter && optionsHost->widget())
+        return;
+    optionsFilter = entry;
+    delete optionsHost->takeWidget();
+    if (QWidget* made = makeOptions(entry, nullptr))
+        optionsHost->setWidget(made);
+    updateRightPane();
 }
 
 void FileDialog::Impl::queueCounts()
@@ -1260,8 +1349,7 @@ void FileDialog::Impl::commitPathEdit()
     }
     else
     {
-        status->setText("No folder at " + text);
-        status->show();
+        fail("No folder at " + text);
         return;
     }
     view->setFocus();
@@ -1357,7 +1445,8 @@ void FileDialog::Impl::setShowHidden(bool on)
 
 void FileDialog::Impl::fail(const QString& message)
 {
-    status->setText(message);
+    status->setStyleSheet(QString("color: %1;").arg(themeColor("statusError").name()));
+    status->setText(message.toHtmlEscaped());
     status->setVisible(!message.isEmpty());
 }
 
@@ -1412,11 +1501,12 @@ void FileDialog::Impl::paste(const QString& into)
     QString error;
     if (cut)
     {
-        fileOps::moveInto(paths, into, &error);
+        QApplication::restoreOverrideCursor();
         QApplication::clipboard()->clear();
+        moveWithUndo(paths, into);
+        return;
     }
-    else
-        fileOps::copyInto(paths, into, &error);
+    fileOps::copyInto(paths, into, &error);
     QApplication::restoreOverrideCursor();
     fail(error);
 }
@@ -1460,8 +1550,21 @@ void FileDialog::Impl::deleteSelection()
     fail(error);
 }
 
+void FileDialog::Impl::setDropRow(const QModelIndex& row)
+{
+    if (QModelIndex(dropRow) == row)
+        return;
+    dropRow = row;
+    view->viewport()->update();
+}
+
 bool FileDialog::Impl::handleDrag(QEvent* event)
 {
+    if (event->type() == QEvent::DragLeave)
+    {
+        setDropRow({});
+        return true;
+    }
     auto* drop = static_cast<QDropEvent*>(event);
     const QMimeData* mime = drop->mimeData();
     if (!mime || !mime->hasUrls() || !fileOps::allowed(fileOps::kAllowMovePref))
@@ -1478,10 +1581,17 @@ bool FileDialog::Impl::handleDrag(QEvent* event)
     const bool pointless = into.isEmpty() || std::all_of(paths.begin(), paths.end(), [&](const QString& p) {
         return QFileInfo(p).absolutePath() == into || into == p || into.startsWith(p + '/');
     });
+    if (paths.isEmpty() || pointless || event->type() == QEvent::Drop)
+        setDropRow({});
     if (paths.isEmpty() || pointless)
     {
         drop->ignore();
         return true;
+    }
+    if (event->type() != QEvent::Drop)
+    {
+        const QModelIndex under = view->indexAt(drop->position().toPoint());
+        setDropRow(into == dir ? QModelIndex() : under.siblingAtColumn(0));
     }
     // Explorer's rule: a move on the same drive, a copy across drives; Ctrl copies, Shift moves.
     const Qt::KeyboardModifiers mods = QApplication::keyboardModifiers();
@@ -1492,15 +1602,104 @@ bool FileDialog::Impl::handleDrag(QEvent* event)
     if (event->type() != QEvent::Drop)
         return true;
 
+    if (move)
+    {
+        moveWithUndo(paths, into);
+        return true;
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
-    if (move)
-        fileOps::moveInto(paths, into, &error);
-    else
-        fileOps::copyInto(paths, into, &error);
+    fileOps::copyInto(paths, into, &error);
     QApplication::restoreOverrideCursor();
     fail(error);
     return true;
+}
+
+/** True when the OS, not only Qt, holds the primary button down: a drag started without it never ends. */
+static bool fdPrimaryButtonDown()
+{
+#ifdef _WIN32
+    return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000;
+#else
+    return QGuiApplication::mouseButtons() & Qt::LeftButton;
+#endif
+}
+
+bool FileDialog::Impl::trackDrag(QEvent* event)
+{
+    auto* mouse = static_cast<QMouseEvent*>(event);
+    switch (event->type())
+    {
+    case QEvent::MouseButtonPress:
+    {
+        const QModelIndex at = view->indexAt(mouse->position().toPoint());
+        dragArmed = mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier && at.isValid() &&
+                    view->selectionModel()->isSelected(at);
+        dragFrom = mouse->position().toPoint();
+        dragDir = dir;
+        return false;
+    }
+    case QEvent::MouseMove:
+    {
+        if (!dragArmed)
+            return false;
+        if (mouse->buttons() != Qt::LeftButton || dragDir != dir || !fdPrimaryButtonDown())
+        {
+            dragArmed = false;
+            return false;
+        }
+        if ((mouse->position().toPoint() - dragFrom).manhattanLength() < QApplication::startDragDistance())
+            return true;
+        dragArmed = false;
+        const QStringList paths = selectedPaths();
+        if (paths.isEmpty())
+            return true;
+        auto* mime = new QMimeData;
+        QList<QUrl> urls;
+        for (const QString& p : paths)
+            urls << QUrl::fromLocalFile(p);
+        mime->setUrls(urls);
+        auto* drag = new QDrag(view);
+        drag->setMimeData(mime);
+        drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
+        return true;
+    }
+    default:
+        dragArmed = false;
+        return false;
+    }
+}
+
+void FileDialog::Impl::moveWithUndo(const QStringList& paths, const QString& into)
+{
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const QStringList moved = fileOps::moveInto(paths, into, &error);
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty() || moved.isEmpty())
+    {
+        fail(error);
+        return;
+    }
+    lastMove.clear();
+    for (const QString& to : moved)
+        for (const QString& from : paths)
+            if (QFileInfo(from).fileName() == QFileInfo(to).fileName())
+                lastMove.append({to, fdClean(QFileInfo(from).absolutePath())});
+    const QString what = moved.size() == 1 ? QFileInfo(moved[0]).fileName() : QString("%1 items").arg(moved.size());
+    status->setStyleSheet(QString("color: %1;").arg(themeColor("text").name()));
+    status->setText(QString("Moved %1 into %2. <a href=\"undo\">Undo</a>")
+                        .arg(what.toHtmlEscaped(), QFileInfo(into).fileName().toHtmlEscaped()));
+    status->show();
+}
+
+void FileDialog::Impl::undoMove()
+{
+    QString error;
+    for (const auto& [to, fromDir] : std::as_const(lastMove))
+        fileOps::moveInto({to}, fromDir, &error);
+    lastMove.clear();
+    fail(error);
 }
 
 void FileDialog::Impl::newFolder()
@@ -1513,8 +1712,7 @@ void FileDialog::Impl::newFolder()
     const QModelIndex created = fs->mkdir(fs->index(dir), folderName);
     if (!created.isValid())
     {
-        status->setText("Couldn't create a folder in " + QDir::toNativeSeparators(dir));
-        status->show();
+        fail("Couldn't create a folder in " + QDir::toNativeSeparators(dir));
         return;
     }
     filter->clear();
@@ -1550,6 +1748,14 @@ void FileDialog::Impl::saveState()
     state["side"] = sideButton->isChecked();
     if (rightPane->isVisible())
         state["sideWidth"] = splitter->sizes().value(2);
+    // The geometry is kept without the options column, which fitOptions adds back to the dialogs that have one.
+    const json old = PrefStore::get().value(kFdPrefs, kFdStatePref);
+    state["optionsWidth"] = old.is_object() ? old.value("optionsWidth", 300) : 300;
+    if (optionsHost && optionsHost->isVisible())
+    {
+        state["optionsWidth"] = splitter->sizes().value(3);
+        state["optionsShown"] = true;
+    }
     PrefStore::get().set(kFdPrefs, kFdStatePref, state);
 }
 
@@ -1569,10 +1775,30 @@ void FileDialog::Impl::restoreState()
     // A splitter state saved without a visible side panel leaves it at its minimum width.
     QList<int> sizes = splitter->sizes();
     const int sideWidth = state.value("sideWidth", 260);
-    if (sizes.size() == 3 && sizes[2] < sideWidth && sizes[1] > sideWidth)
+    if (sizes.size() >= 3 && sizes[2] < sideWidth && sizes[1] > sideWidth)
     {
         sizes[1] -= sideWidth - sizes[2];
         sizes[2] = sideWidth;
+        splitter->setSizes(sizes);
+    }
+    if (state.value("optionsShown", false))
+        q->resize(std::max(q->minimumWidth(), q->width() - state.value("optionsWidth", 300)), q->height());
+}
+
+void FileDialog::Impl::fitOptions()
+{
+    if (!optionsHost || !optionsHost->widget())
+        return;
+    // The options column widens the dialog rather than narrowing the file list.
+    const json state = PrefStore::get().value(kFdPrefs, kFdStatePref);
+    const int width = std::max(240, state.is_object() ? state.value("optionsWidth", 300) : 300);
+    const QRect avail = q->screen() ? q->screen()->availableGeometry() : QRect();
+    const int wanted = q->width() + width;
+    q->resize(avail.isValid() ? std::min(wanted, avail.width()) : wanted, q->height());
+    QList<int> sizes = splitter->sizes();
+    if (sizes.size() == 4)
+    {
+        sizes[3] = width;
         splitter->setSizes(sizes);
     }
 }
@@ -1595,9 +1821,11 @@ FileDialog::FileDialog(QWidget* parent, Mode mode, const QString& caption, const
     m->ctx.caption = caption;
     m->ctx.mode = mode;
     m->ctx.filter = filter;
+    m->makeOptions = mode == Mode::SaveFile ? gFdOptions : fileDialog::OptionsPanel();
     m->build(caption);
     m->restoreState();
     m->applyTypeFilter();
+    m->fitOptions();
 
     // `start` may be a folder, a file in one, or a bare file name for the last folder used.
     QString lastDir = QString::fromStdString(PrefStore::get().value<std::string>(kFdPrefs, kFdLastDirPref, ""));
@@ -1654,11 +1882,11 @@ QString FileDialog::currentDir() const { return m->dir; }
 void FileDialog::setFileName(const QString& name) { m->name->setText(name); }
 QString FileDialog::fileName() const { return m->name->text(); }
 void FileDialog::setNameFilter(const QString& text) { m->filter->setText(text); }
-QString FileDialog::selectedFilter() const { return m->types->currentText(); }
+QString FileDialog::selectedFilter() const { return m->types->currentData().toString(); }
 
 void FileDialog::selectFilter(const QString& filter)
 {
-    const int i = m->types->findText(filter);
+    const int i = m->types->findData(filter);
     if (i >= 0)
         m->types->setCurrentIndex(i);
 }
@@ -1702,8 +1930,7 @@ void FileDialog::pickItem(const QString& path, bool accept) { m->pickItem(fdClea
 bool FileDialog::tryAccept()
 {
     auto fail = [this](const QString& message) {
-        m->status->setText(message);
-        m->status->show();
+        m->fail(message);
         return false;
     };
     auto absolute = [this](QString n) {
@@ -1761,7 +1988,7 @@ bool FileDialog::tryAccept()
     if (m->mode == Mode::SaveFile)
     {
         QString path = absolute(names[0]);
-        const QStringList patterns = fdPatterns(m->types->currentText());
+        const QStringList patterns = fdPatterns(m->types->currentData().toString());
         const bool matches = std::any_of(patterns.begin(), patterns.end(), [&](const QString& p) {
             return QDir::match(p, QFileInfo(path).fileName());
         });
@@ -1793,13 +2020,18 @@ bool FileDialog::tryAccept()
 
 bool FileDialog::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::MouseButtonPress)
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick ||
+        event->type() == QEvent::MouseButtonRelease)
     {
         const Qt::MouseButton button = static_cast<QMouseEvent*>(event)->button();
         auto* w = qobject_cast<QWidget*>(watched);
         if ((button == Qt::BackButton || button == Qt::ForwardButton) && w && w->window() == this)
         {
-            (button == Qt::BackButton ? m->back : m->forward)->click();
+            // A quick second press arrives as a double-click. Reaching the list, it would start a file drag
+            // whose Windows drag loop never ends, since it only waits on left, right or middle release.
+            // Queued: navigating rebuilds the breadcrumbs, which may include the widget being pressed.
+            if (event->type() != QEvent::MouseButtonRelease)
+                QMetaObject::invokeMethod(button == Qt::BackButton ? m->back : m->forward, &QToolButton::click, Qt::QueuedConnection);
             return true;
         }
     }
@@ -1838,7 +2070,13 @@ bool FileDialog::eventFilter(QObject* watched, QEvent* event)
         }
     }
     if (m->view && watched == m->view->viewport() &&
-        (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop))
+        (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseMove ||
+         event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick) &&
+        m->trackDrag(event))
+        return true;
+    if (m->view && watched == m->view->viewport() &&
+        (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop ||
+         event->type() == QEvent::DragLeave))
         return m->handleDrag(event);
     if (event->type() != QEvent::KeyPress)
         return QDialog::eventFilter(watched, event);
@@ -2216,6 +2454,10 @@ ContextScope::~ContextScope()
     gFdScopeKey = mKey;
     gFdScopeNoun = mNoun;
 }
+
+OptionsScope::OptionsScope(OptionsPanel make) : mPrevious(std::move(gFdOptions)) { gFdOptions = std::move(make); }
+
+OptionsScope::~OptionsScope() { gFdOptions = std::move(mPrevious); }
 
 Registry<Section>& sections()
 {

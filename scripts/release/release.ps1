@@ -1,7 +1,7 @@
 # Builds Release, tests it, builds the installer and publishes a GitHub release with latest.json for the updater.
 # HEAD must be committed and pushed; this never pushes. -DryRun stops before publishing.
-# Notes (-NotesFile or -Notes, one "- " bullet per change) are required: they also become this version's section in the
-# site's docs/changelog.md, which the welcome screen's What's New reads.
+# Notes (-NotesFile or -Notes, one "- " bullet per change under a "### Updates" or "### Fixes" heading) are required: they
+# also become this version's section in the site's docs/changelog.md, which What's New and Help > Release Notes read.
 param(
     [string]$Notes = "",
     # Markdown notes for the GitHub release page; -Notes still goes into latest.json for the updater.
@@ -32,11 +32,23 @@ function Find-Gh {
 function Add-ChangelogSection([string]$Path, [string]$Version, [string]$Notes) {
     $text = [IO.File]::ReadAllText($Path)
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $lines = ($Notes -split "\r?\n") | ForEach-Object { if ($_ -match '^\s*$|^\s*[-*] |^\s{2,}') { $_ } else { "- $_" } }
+    $lines = ($Notes -split "\r?\n") | ForEach-Object { if ($_ -match '^\s*$|^\s*[-*] |^\s{2,}|^### ') { $_ } else { "- $_" } }
     $section = "## $Version - $(Get-Date -Format yyyy-MM-dd)$nl$nl" + ($lines -join $nl) + "$nl$nl"
     $m = [regex]::Match($text, '(?m)^## ')
     $text = if ($m.Success) { $text.Insert($m.Index, $section) } else { $text.TrimEnd() + "$nl$nl$section" }
     [IO.File]::WriteAllText($Path, $text)
+}
+
+# Release Notes tags each change by the heading it sits under, so every bullet needs one.
+function Assert-TaggedNotes([string]$Notes) {
+    $heading = $null
+    foreach ($line in $Notes -split "\r?\n") {
+        if ($line -match '^###\s+(.*?)\s*$') {
+            $heading = $Matches[1]
+            if ($heading -notin @("Updates", "Fixes")) { throw "Notes heading '### $heading' must be '### Updates' or '### Fixes'." }
+        }
+        elseif ($line -match '^\s*[-*] ' -and -not $heading) { throw "Put each change under '### Updates' or '### Fixes': '$line' has no heading." }
+    }
 }
 
 $version = (Select-String -Path "$repo\CMakeLists.txt" -Pattern 'project\(Lila VERSION ([0-9.]+)').Matches[0].Groups[1].Value
@@ -53,6 +65,7 @@ if (-not $DryRun) {
     if (-not (git branch -r --contains $head)) { throw "HEAD $head isn't on origin yet. Push it, then run this again." }
     if (git ls-remote --tags origin $tag) { throw "$tag already exists. Bump the version in CMakeLists.txt first." }
     if (-not $releaseNotes) { throw "Pass -NotesFile (or -Notes) with this release's changes: they go on the release page and in the changelog." }
+    Assert-TaggedNotes $releaseNotes
     if (-not (Test-Path $changelog)) { throw "No changelog at ${changelog}: pass -SiteDir with the Lila-3D checkout." }
     & "$repo\scripts\release\symbols.ps1" -Check
 }

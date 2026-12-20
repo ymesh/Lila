@@ -3,6 +3,7 @@
 #include "ops/Command.h"
 #include "scene/Graph.h"
 #include "scene/Node.h"
+#include "scene/ObjectNotes.h"
 #include "core/Paths.h"
 
 #include <map>
@@ -242,6 +243,64 @@ void registerCommands()
                 AttrDef def = edited(graph().attr(p), a);
                 guarded([&] { graph().editAttr(p, def); return 0; });
                 out.push_back(graph().plugName(p));
+            }
+            return out;
+        },
+    });
+
+    ops::registerCommand({
+        .name = "note",
+        .doc = "Set or read the note on objects, shown beside their names in the outliner and saved with the scene. Without text, "
+               "returns each object's note. An empty text removes it. Referenced objects can't take one.",
+        .positionalDoc = "objects",
+        .flags = {{"text", "t", T::String, nullptr, "The note. Example: `note(\"root\", text=\"weapon\")`"}},
+        .run = [](const Args& a) -> json {
+            const std::vector<std::string> objs = a.objects();
+            if (objs.empty())
+                throw CommandError("note: no object");
+            json out = json::array();
+            if (!a.has("text"))
+            {
+                for (const std::string& o : objs)
+                    out.push_back(objectNotes::of(nodeArg(o)));
+                return out;
+            }
+            const std::string text = a.get<std::string>("text");
+            for (const std::string& o : objs)
+            {
+                Node& n = nodeArg(o);
+                // A reference's saved edits hold no added attributes, so the note would be lost on reload.
+                if (n.referenceId())
+                    throw CommandError("note: " + n.name() + " is referenced. Add the note in its source file");
+                const int i = n.type().attrIndex(objectNotes::kAttr);
+                if (i >= 0)
+                {
+                    const AttrDef& d = n.type().attrs[size_t(i)];
+                    if (!(d.flags & AttrUser) || (d.flags & AttrArray) || d.type != PlugType::String)
+                        throw CommandError("note: " + n.name() + " already has a 'notes' attribute that isn't text");
+                    guarded([&] {
+                        if (text.empty())
+                            graph().deleteAttr({n.id(), i});
+                        else
+                            graph().setValue({n.id(), i}, text);
+                        return 0;
+                    });
+                }
+                else if (!text.empty())
+                {
+                    AttrDef d;
+                    d.name = objectNotes::kAttr;
+                    d.niceName = "Note";
+                    d.type = PlugType::String;
+                    d.defaultValue = std::string();
+                    // Hidden attributes stay out of USD and Unreal exports.
+                    d.flags = AttrHidden;
+                    guarded([&] {
+                        graph().setValue({n.id(), graph().addAttr(n.id(), d)}, text);
+                        return 0;
+                    });
+                }
+                out.push_back(text);
             }
             return out;
         },

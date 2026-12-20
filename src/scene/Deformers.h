@@ -144,6 +144,12 @@ LILA_SCENE_API std::vector<NodeId> addDeformer(Graph& g, const std::string& type
 /** The deformers in a mesh's stack, applied first first. */
 LILA_SCENE_API std::vector<NodeId> list(Graph& g, NodeId mesh);
 
+/**
+ * The deformers an object controls (a bend handle, a lattice, a wire's curve, a bbw handle), gathered into those with the
+ * same settings: one of a type per mesh the object deforms. Empty for joints, fields, and meshes other than lattices.
+ */
+LILA_SCENE_API std::vector<std::vector<NodeId>> controlledBy(Graph& g, NodeId object);
+
 /** A tension deformer output named for Unreal: exports sample it as a curve, and the link flags it as a material curve. */
 struct TensionCurve
 {

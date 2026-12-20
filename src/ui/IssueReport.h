@@ -10,7 +10,7 @@ class QMainWindow;
 class QWidget;
 
 /**
- * Help > Report a Bug and Request a Feature file an issue on github.com/lila-3d/issues through the telemetry Worker, with the support bundle
+ * Help > Report Issue and Request Feature file an issue on github.com/lila-3d/issues through the telemetry Worker, with the support bundle
  * and a screenshot as private attachments. Help > My Reports lists the reports sent from this machine with their status
  * and maintainer replies, and sends the reporter's answers, so reporters need no GitHub account.
  */

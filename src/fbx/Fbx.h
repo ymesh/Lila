@@ -70,6 +70,18 @@ enum class AxisProfile
 LILA_SCENE_API bool parseProfile(std::string_view name, AxisProfile* out);
 LILA_SCENE_API const char* profileName(AxisProfile p);
 
+/** Which meshes go out as triangles. Auto: the meshes whose materials have a normal map, so Unreal shades the triangles the bake used. */
+enum class Triangulate
+{
+    Off,
+    On,
+    Auto,
+};
+
+/** "off", "on", "auto" (case-insensitive). False for anything else. */
+LILA_SCENE_API bool parseTriangulate(std::string_view name, Triangulate* out);
+LILA_SCENE_API const char* triangulateName(Triangulate t);
+
 /** Lila space to file space for a profile and scene up axis: a rotation (signed axis permutation). */
 LILA_SCENE_API glm::dmat3 profileBasis(AxisProfile p, math::UpAxis up);
 /**
@@ -107,6 +119,11 @@ struct ExportOptions
     /** Write the take (skeletal and animation kinds only). */
     bool animation = true;
     /**
+     * A pose held away from the bind pose with nothing moving still makes a take, so the pose goes out (USD's
+     * SkelAnimation). Off, no take is written and the joints go out in the bind pose, as Maya's FBX has no take for them.
+     */
+    bool heldPoseTake = false;
+    /**
      * Sample every frame of the range. False writes the curves' own keys for nodes whose channels map one to one onto
      * FBX cubic keys (plain translate/rotate/scale curves, constant infinity); the rest are still sampled.
      */
@@ -122,7 +139,7 @@ struct ExportOptions
      */
     std::vector<std::string> takes;
     /** Triangles exactly as geo::triangulate makes them (the viewport's), so Unreal shades what Lila shows. */
-    bool triangulate = true;
+    Triangulate triangulate = Triangulate::Off;
     /** MikkTSpace tangents and binormals from uv0. */
     bool tangents = true;
     /** Bake world matrices into the meshes and write every node at the top level. */
@@ -204,6 +221,10 @@ struct ExportMorphs
         std::vector<int32_t> vertices; // FBX control point indices
         std::vector<glm::dvec3> deltas;
         double weight = 0.0; // current weight, 0 to 1
+        /** Its index in morphs::weights() of the morph it came from, which take sampling reads. */
+        size_t source = 0;
+        /** The one piece it is scoped to (morphTarget.piece), -1 for every piece. */
+        int piece = -1;
     };
     std::vector<Target> targets;
 };
@@ -228,6 +249,8 @@ struct ExportNode
     glm::dmat4 local{1.0}; // Lila space, relative to the parent
     scene::MeshPtr mesh;   // evaluated outMesh (a skinned mesh's bind shape in skeletal exports); null for an empty
     glm::dmat4 bake{1.0};  // applied to the mesh points (worldSpace)
+    bool normalMapped = false; // a material on the mesh has a normal map (Triangulate::Auto)
+    std::vector<std::string> uvSetNames; // by UV set; an empty or missing entry goes out as uv0, uv1...
 
     scene::NodeId source = scene::kNoNode;
     bool joint = false;
@@ -303,6 +326,8 @@ struct ExportScene
     int curveHolder = -1;
     /** ExportOptions::textures: the material of every slot the meshes use that has a material node, by slot. */
     std::map<std::string, ExportMaterial> materials;
+    /** The name written for a slot's material, where it isn't the slot name (the material's exportName). */
+    std::map<std::string, std::string> materialNames;
     std::vector<std::string> warnings;
 };
 

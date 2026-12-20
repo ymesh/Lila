@@ -63,6 +63,8 @@ struct AttrFilter
 };
 /** Holds "lila.light" and "lila.meshSymmetry" from first use. */
 LILA_UI_API Registry<AttrFilter>& filters();
+/** Every filter for the node shows the attr. */
+LILA_UI_API bool showsAttr(const scene::Node& node, const std::string& attr);
 
 /** Scrolls open editors to the issue's attribute or component once they show its object (select it after). */
 LILA_UI_API void revealIssue(uint64_t id);

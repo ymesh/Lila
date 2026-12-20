@@ -328,7 +328,8 @@ CurveCall curveCall(Graph& g, const Args& a, const char* cmd)
     for (const json& p : a.positional)
         c.meshes.push_back(&nodeNamed(g, p.get<std::string>(), "mesh", cmd));
     if (c.meshes.empty())
-        c.meshes = selMeshes;
+        for (NodeId id : selectedMeshes(g))
+            c.meshes.push_back(g.node(id));
     c.curve = a.has("curve") ? &nodeNamed(g, a.get<std::string>("curve"), "curve", cmd) : (selCurves.empty() ? nullptr : selCurves[0]);
     if (a.has("aimCurve"))
         c.aim = &nodeNamed(g, a.get<std::string>("aimCurve"), "curve", cmd);

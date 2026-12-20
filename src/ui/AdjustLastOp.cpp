@@ -518,6 +518,15 @@ void hidePopup()
 
 namespace adjustLastOp
 {
+void settle(bool transformTool)
+{
+    if (!PrefStore::get().value<bool>("general", transformTool ? kSettleOnTransformPref : kSettleOnSelectPref, true))
+        return;
+    hidePopup();
+    if (const lo::Op* op = lo::current(); op && op->command == "polyExtrude")
+        lo::clear();
+}
+
 void install()
 {
     lo::install();

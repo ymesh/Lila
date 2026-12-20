@@ -893,7 +893,7 @@ TEST_CASE("terrain inputs: bare earth takes trees off a hill and keeps the hill;
     for (int z = 0; z < 65; ++z)
         for (int x = 0; x < 65; ++x)
             coarse.heights[coarse.index(x, z)] = float(30000.0 * std::sin(x / 9.0) * std::cos(z / 11.0) + 400.0 * x);
-    AmplifyParams p;
+    DemAmplifyParams p;
     p.factor = 4;
     const geo::Heightfield fine = amplify(coarse, p);
     CHECK(fine.nx == 257);

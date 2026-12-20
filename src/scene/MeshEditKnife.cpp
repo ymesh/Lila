@@ -62,8 +62,9 @@ json insertEdgePoint(Graph& g, Node& n, PlugRef base, geo::Mesh mesh, const geo:
     Ids mappedPoints = remapIds(points, remap.points);
     Ids mappedEdges = remapIds(edges, remap.edges);
     auto edited = std::make_shared<geo::Mesh>(std::move(mesh));
+    const MeshPtr old = std::get<MeshPtr>(g.storedValue(base));
     g.setValue(base, MeshPtr(edited));
-    modifiers::baseRemapped(g, n.id(), remap, *edited);
+    modifiers::baseRemapped(g, n.id(), remap, old, *edited);
     objectSets::meshRemapped(g, n.id(), remap);
     if (select)
     {
@@ -142,8 +143,9 @@ void registerMeshEditKnifeCommands()
                         else
                             it->second = std::move(kept);
                 auto edited = std::make_shared<geo::Mesh>(std::move(mesh));
+                const MeshPtr old = std::get<MeshPtr>(g.storedValue(base));
                 g.setValue(base, MeshPtr(edited));
-                modifiers::baseRemapped(g, n.id(), remap, *edited);
+                modifiers::baseRemapped(g, n.id(), remap, old, *edited);
                 objectSets::meshRemapped(g, n.id(), remap);
                 components::setAll(sel[0], sel[1], sel[2]);
                 return json::array();
@@ -215,8 +217,9 @@ void registerMeshEditKnifeCommands()
             mesh.compact(&remap);
             Ids mapped = remapIds(cut, remap.edges);
             auto edited = std::make_shared<geo::Mesh>(std::move(mesh));
+            const MeshPtr old = std::get<MeshPtr>(g.storedValue(base));
             g.setValue(base, MeshPtr(edited));
-            modifiers::baseRemapped(g, n.id(), remap, *edited);
+            modifiers::baseRemapped(g, n.id(), remap, old, *edited);
             if (a.get<bool>("select"))
             {
                 components::setAll({}, {{n.id(), mapped}}, {});

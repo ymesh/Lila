@@ -9,6 +9,7 @@
 
 #include <lila/Actions.h>
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Extension.h>
 #include <lila/ExtensionScope.h>
 #include <lila/Graph.h>
@@ -646,9 +647,13 @@ public:
             return s;
         };
         mRadius = spin(10.0, 1e7, 0, "cm", "Radius", "brush radius  ([ ])", [](double x) { settings().radius = x; });
+        setSpinDefault(mRadius, Settings{}.radius);
         mValue = spin(0.0, 1.0, 2, {}, "Weight", "density painted toward", [](double x) { settings().value = x; });
+        setSpinDefault(mValue, Settings{}.value);
         mStrength = spin(0.0, 1.0, 2, {}, "Strength", "how far one dab goes toward the weight", [](double x) { settings().strength = x; });
+        setSpinDefault(mStrength, Settings{}.strength);
         mSoftness = spin(0.0, 1.0, 2, {}, "Softness", "0 a hard edge, 1 fading from the centre", [](double x) { settings().softness = x; });
+        setSpinDefault(mSoftness, Settings{}.softness);
         mBrushSection = panelkit::section("Brush", mBrushBox, this, kSections);
         v->addWidget(mBrushSection);
 
@@ -1302,6 +1307,7 @@ public:
         zf->addRow("Name", mName);
         mPriority = new QSpinBox(mZoneBox);
         mPriority->setRange(-1000, 1000);
+        setSpinDefault(mPriority, 0);
         mPriority->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         mPriority->setButtonSymbols(QAbstractSpinBox::NoButtons);
         mPriority->setKeyboardTracking(false);

@@ -8,6 +8,9 @@
 #include "scene/Node.h"
 #include "scene/Transform.h"
 
+#include <tbb/parallel_for.h>
+
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -50,9 +53,20 @@ std::string besideCheckpoint(const std::string& checkpoint)
 
 void write(const fs::path& file, size_t maxEdges)
 {
+    prepare(file, maxEdges)();
+}
+
+std::function<void()> prepare(const fs::path& file, size_t maxEdges)
+{
+    struct Source
+    {
+        std::string name;
+        MeshPtr mesh;
+        glm::dmat4 world;
+    };
+    std::vector<Source> sources;
     Graph& g = Graph::current();
     g.evaluate();
-    json meshes = json::array();
     for (NodeId id : g.nodes())
     {
         Node* n = g.node(id);
@@ -73,40 +87,79 @@ void write(const fs::path& file, size_t maxEdges)
             log::info("Apprentice: {} has too many edges for a ghost, left out", n->name());
             continue;
         }
-        const glm::dmat4 world = n->as<glm::dmat4>(Transform::kWorldMatrix);
-        std::map<geo::Index, uint32_t> remap;
-        json points = json::array(), edges = json::array();
-        uint64_t h = 1469598103934665603ull;
-        auto point = [&](geo::Index p) {
-            auto [it, fresh] = remap.emplace(p, uint32_t(remap.size()));
-            if (fresh)
-            {
-                const glm::dvec3 w = glm::dvec3(world * glm::dvec4(m->position(p), 1.0));
-                for (double c : {w.x, w.y, w.z})
-                {
-                    const float f = rounded(c);
-                    points.push_back(f);
-                    h = fnv(h, &f, sizeof f);
-                }
-            }
-            return it->second;
-        };
-        for (geo::Index e = 0; e < m->edgeCapacity(); ++e)
-        {
-            if (!m->edgeValid(e))
-                continue;
-            const uint32_t a = point(m->edgePoint(e, 0)), b = point(m->edgePoint(e, 1));
-            edges.push_back(a);
-            edges.push_back(b);
-            h = fnv(h, &a, sizeof a);
-            h = fnv(h, &b, sizeof b);
-        }
-        meshes.push_back({{"name", n->name()}, {"hash", std::format("{:016x}", h)}, {"points", points}, {"edges", edges}});
+        sources.push_back({n->name(), std::move(m), n->as<glm::dmat4>(Transform::kWorldMatrix)});
     }
-    std::error_code ec;
-    fs::create_directories(file.parent_path(), ec);
-    std::ofstream out(file, std::ios::binary);
-    out << json({{"format", 1}, {"meshes", meshes}}).dump() << '\n';
+    // Written as text directly: dense meshes make millions of numbers, too many to build as json values first.
+    return [file, sources = std::move(sources)] {
+        std::vector<std::string> parts(sources.size());
+        tbb::parallel_for(size_t(0), sources.size(), [&](size_t k) {
+            std::string& text = parts[k];
+            char buf[32];
+            auto number = [&](auto v) {
+                text.append(buf, std::to_chars(buf, buf + sizeof buf, v).ptr);
+                text += ',';
+            };
+            const Source& src = sources[k];
+            const geo::Mesh& m = *src.mesh;
+            constexpr uint32_t kUnseen = ~0u;
+            std::vector<uint32_t> remap(size_t(m.pointCapacity()), kUnseen);
+            std::vector<float> points;
+            std::vector<uint32_t> edges;
+            uint32_t next = 0;
+            uint64_t h = 1469598103934665603ull;
+            auto point = [&](geo::Index p) {
+                uint32_t& slot = remap[size_t(p)];
+                if (slot == kUnseen)
+                {
+                    slot = next++;
+                    const glm::dvec3 w = glm::dvec3(src.world * glm::dvec4(m.position(p), 1.0));
+                    for (double c : {w.x, w.y, w.z})
+                    {
+                        float f = rounded(c);
+                        if (!std::isfinite(f))
+                            f = 0.0f; // JSON has no inf or nan
+                        points.push_back(f);
+                        h = fnv(h, &f, sizeof f);
+                    }
+                }
+                return slot;
+            };
+            for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+            {
+                if (!m.edgeValid(e))
+                    continue;
+                const uint32_t a = point(m.edgePoint(e, 0)), b = point(m.edgePoint(e, 1));
+                edges.push_back(a);
+                edges.push_back(b);
+                h = fnv(h, &a, sizeof a);
+                h = fnv(h, &b, sizeof b);
+            }
+            text += std::format(R"({{"name":{},"hash":"{:016x}","points":[)", json(src.name).dump(), h);
+            text.reserve(text.size() + points.size() * 10 + edges.size() * 8);
+            for (float f : points)
+                number(f);
+            if (!points.empty())
+                text.pop_back();
+            text += R"(],"edges":[)";
+            for (uint32_t e : edges)
+                number(e);
+            if (!edges.empty())
+                text.pop_back();
+            text += "]}";
+        });
+        std::string text = R"({"format":1,"meshes":[)";
+        for (size_t k = 0; k < parts.size(); ++k)
+        {
+            if (k)
+                text += ',';
+            text += parts[k];
+        }
+        text += "]}\n";
+        std::error_code ec;
+        fs::create_directories(file.parent_path(), ec);
+        std::ofstream out(file, std::ios::binary);
+        out << text;
+    };
 }
 
 std::vector<Mesh> read(const fs::path& file)

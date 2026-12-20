@@ -10,6 +10,7 @@
 #include "scene/Drivers.h"
 #include "scene/Graph.h"
 #include "scene/Ik.h"
+#include "scene/Lattice.h"
 #include "scene/MathNodes.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
@@ -2061,6 +2062,7 @@ struct RigBuilder::Impl
                     mesh.setPosition(geo::Index(deform::latticeIndex(nl, li[0], li[1], li[2])), c.c3 * pts[deform::latticeIndex(nm, i, j, k)]);
                 }
         g.setValue({lat, scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(mesh))));
+        scene::lattice::setDivisions(g, lat, nl - 1);
         setParam(id, "divisions", glm::dvec3(nl));
         setParam(id, "interpolation", int64_t(num(dn, {"lo", "local"}, 0.0) != 0.0 ? 2 : 1));
         const int outside = int(num(dn, {"ot", "outsideLattice"}, 0.0));

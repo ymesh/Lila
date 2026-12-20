@@ -1,6 +1,9 @@
 #include "ui/Actions.h"
 #include "ui/IconBars.h"
+#include "ui/ModifierStack.h"
 #include "ui/Panels.h"
+
+#include "scene/Node.h"
 
 #include <string_view>
 #include <unordered_map>
@@ -72,6 +75,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"edit.array", "grid-3x3"},
     {"edit.bakeArray", "grid-pattern"},
     {"edit.makeUnique", "unlink"},
+    {"edit.separateInEngine", "layout-grid"},
     {"edit.convertToInstance", "link-plus"},
     {"select.instances", "link"},
     {"select.instanceSource", "target-arrow"},
@@ -132,6 +136,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"create.cameraFromView", "camera-plus"},
     {"create.emptyGroup", "folder"},
     {"create.imagePlane", "photo"},
+    {"create.sceneIcon", "icons"},
     {"imagePlane.cut", "slice"},
     {"imagePlane.guides", "angle"},
     {"imagePlane.thisViewOnly", "eye-pin"},
@@ -170,6 +175,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"select.marqueeTool", "marquee-2"},
     {"select.lassoTool", "lasso"},
     {"viewport.togglePreselectObjects", "click"},
+    {"select.toggleModePerObject", "vector"},
     {"viewport.toggleHighlightSelection", "scan-cube"},
     {"select.mask.curve", "vector-bezier"},
     {"select.mask.mesh", "cube"},
@@ -208,6 +214,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.transferAttributes", "transfer"},
     {"mesh.repair", "first-aid-kit"},
     {"mesh.selectIssues", "alert-triangle"},
+    {"mesh.checkScene", "checklist"},
     {"window.nodeEditor", "node-editor"},
     {"nodeEditor.showHistory", "node-editor"},
     {"nodeEditor.exportImage", "photo-down"},
@@ -317,6 +324,9 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"curve.strapPresetTape", "bandage"},
     {"curve.strapPresetMetalBand", "circle-dashed"},
     {"curve.strapPresetZipTie", "link"},
+    {"curve.strapPresetBeads", "circles"},
+    {"curve.strapPresetPrayerBeads", "diamonds"},
+    {"curve.strapBead", "circle-dot"},
     {"curve.fillet", "border-corner-rounded"},
     {"curve.offset", "arrows-split"},
     {"curve.rebuild", "refresh"},
@@ -338,6 +348,8 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"curve.fair", "wave-sine"},
     {"curve.text", "typography"},
     {"curve.textMesh", "text-size"},
+    {"curve.importSvg", "file-type-svg"},
+    {"curve.svgMesh", "svg"},
     {"curve.bevelPlus", "border-corner-rounded"},
     {"curve.booleanUnion", "layers-union"},
     {"curve.booleanSubtract", "layers-subtract"},
@@ -416,25 +428,10 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.relaxKeepForm", "wave-sine"},
     {"mesh.reproject", "arrow-down-to-arc"},
     {"mesh.transferShape", "transfer"},
-    {"modifier.array", "grid-3x3"},
-    {"modifier.autoBevel", "border-corner-rounded"},
     {"mesh.debevel", "border-corner-square"},
-    {"modifier.bevel", "border-corner-rounded"},
-    {"modifier.boolean", "layers-subtract"},
-    {"modifier.curveArray", "route"},
-    {"modifier.curveDeform", "route"},
-    {"modifier.decimate", "chart-arrows-vertical"},
-    {"modifier.extrude", "arrow-bar-up"},
-    {"modifier.mirror", "flip-vertical"},
-    {"modifier.solidify", "box"},
-    {"modifier.splitRings", "separator-horizontal"},
-    {"modifier.subdivision", "grid-4x4"},
-    {"modifier.surfaceFlow", "ripple"},
-    {"modifier.transferAttributes", "transfer"},
-    {"modifier.triangulate", "triangle"},
-    {"modifier.weightedNormals", "arrow-up-from-arc"},
     {"window.modifierStack", "stack-front"},
     {"modifier.applyAll", "checks"},
+    {"modifier.deleteAll", "trash"},
     {"modifier.showExportMesh", "package-export"},
     {"mesh.bakeModifierStack", "stack-pop"},
     {"select.foldEdges", "line"},
@@ -490,6 +487,10 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"rig.paintWeights", "brush"},
     {"rig.mirrorSkinWeights", "flip-vertical"},
     {"rig.copySkinWeights", "copy"},
+    {"rig.copySkinWeightsClipboard", "clipboard-copy"},
+    {"rig.pasteSkinWeights", "clipboard"},
+    {"rig.exportSkinWeights", "file-export"},
+    {"rig.importSkinWeights", "file-import"},
     {"rig.normalizeWeights", "scale"},
     {"rig.pruneWeights", "cut"},
     {"rig.floodWeights", "bucket-droplet"},
@@ -1091,6 +1092,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"display.smoothOn", "circle"},
     {"viewport.smoothSubdivisions", "grid-4x4"},
     {"viewport.modifierEdges", "border-corner-rounded"},
+    {"viewport.collisionWireframe", "box-model"},
     {"viewport.show.curve", "vector-bezier"},
     {"viewport.show.mesh", "cube"},
     {"viewport.show.joint", "bone"},
@@ -1122,6 +1124,8 @@ std::string iconFor(const std::string& id)
         return a->icon;
     if (auto it = defaultIcons().find(id); it != defaultIcons().end())
         return std::string(it->second);
+    if (id.starts_with("modifier.") && scene::types::find(id.substr(9) + "Modifier"))
+        return modifierIconName(id.substr(9)).toStdString();
     for (const panels::Panel* p : panels::registry().allInOrder())
         if (!p->icon.empty() && (p->toggleAction.empty() ? "window." + p->id : p->toggleAction) == id)
             return p->icon;

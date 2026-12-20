@@ -627,6 +627,7 @@ public:
         setDecimals(2);
         setSingleStep(0.05);
         setAlignment(Qt::AlignRight);
+        setSpinDefault(this, 0.0);
     }
     void display(double v)
     {
@@ -729,6 +730,7 @@ public:
         mAmount->setDecimals(0);
         mAmount->setSuffix(" %");
         mAmount->setValue(100);
+        setSpinDefault(mAmount, 100);
         mAmount->setAlignment(Qt::AlignRight);
         mAmount->setToolTip("How far a pose tile goes toward its pose");
         amountRow->addWidget(mAmount, 1);
@@ -796,6 +798,7 @@ public:
         mMix->setDecimals(0);
         mMix->setSuffix(" %");
         mMix->setValue(50);
+        setSpinDefault(mMix, 50);
         mMix->setAlignment(Qt::AlignRight);
         mMix->setToolTip("0 the first pose, 100 the second");
         bg->addWidget(fieldLabel("From", blend), 0, 0);

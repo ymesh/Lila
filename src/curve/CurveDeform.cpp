@@ -353,7 +353,7 @@ Spline smoothCurve(const Spline& s, const SmoothCurveOptions& o, std::span<const
     return out;
 }
 
-Spline evenSpacing(const Spline& s, bool keepCorners, size_t count)
+Spline evenSpacing(const Spline& s, bool keepCorners, size_t count, double cornerAngle)
 {
     LILA_ZONE();
 
@@ -393,12 +393,12 @@ Spline evenSpacing(const Spline& s, bool keepCorners, size_t count)
         fixed.push_back({0.0, -1});
     if (keepCorners)
         for (size_t i = 0; i < pl.size(); ++i)
-            if (pl.kink[i] && (s.closed || (i > 0 && i + 1 < pl.size())))
+            if (cornerAt(pl, i, cornerAngle) && (s.closed || (i > 0 && i + 1 < pl.size())))
                 fixed.push_back({pl.arcLength[i], int(i)});
     if (!s.closed)
         fixed.push_back({L, -1});
     if (fixed.size() > n)
-        return count ? evenSpacing(s, keepCorners, fixed.size()) : s;
+        return count ? evenSpacing(s, keepCorners, fixed.size(), cornerAngle) : s;
     std::vector<Station> stations;
     if (fixed.empty())
         for (size_t i = 0; i < n; ++i)

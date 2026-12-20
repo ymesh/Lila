@@ -219,6 +219,17 @@ LILA_SCENE_API NodeId resolve(Graph& g, const std::string& name, const char* cmd
 LILA_SCENE_API NodeId meshOf(Graph& g, NodeId skin);
 
 LILA_SCENE_API std::vector<Influence> influences(Graph& g, NodeId skin);
+
+/** A skinCluster an object is an influence of. */
+struct Binding
+{
+    NodeId skin = kNoNode;
+    NodeId mesh = kNoNode;
+    /** Some point has weight on the object. */
+    bool weighted = false;
+};
+/** Every skinCluster the joint (or other transform) is bound to, by name. */
+LILA_SCENE_API std::vector<Binding> bindingsOf(Graph& g, NodeId joint);
 /** Influence id for a joint name, or -1. */
 LILA_SCENE_API int64_t indexOf(const std::vector<Influence>& infs, const std::string& joint);
 /** Lock flags indexed by influence id. */
@@ -283,7 +294,7 @@ enum class PaintOutcome : uint8_t
     NowhereToGo,
     /** The painted influence or the receiver would need a slot past maxInfluences. */
     InfluenceLimit,
-    /** The painted influence is locked. */
+    /** The receiver is locked. */
     Locked,
 };
 inline bool refused(PaintOutcome o) { return o > PaintOutcome::Unchanged; }

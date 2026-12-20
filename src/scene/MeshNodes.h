@@ -43,6 +43,8 @@ public:
         kRetopoGuides,
         kRetopoConstructs,
         kDrawOffset,
+        kUvSetNames,
+        kSeparateInEngine,
         kCount
     };
 
@@ -121,6 +123,15 @@ LILA_SCENE_API void placePrimitive(Graph& g, NodeId mesh, const glm::dvec3& posi
  * skipped; a named one throws, as does an empty result.
  */
 LILA_SCENE_API std::vector<std::string> meshObjects(const Args& a, const char* cmd);
+
+/**
+ * The selected meshes, with each selected group standing for the meshes under it, in selection order without repeats.
+ * Joints and curves are not groups. Of instances under groups only the first counts: an edit to one shows on all.
+ */
+LILA_SCENE_API std::vector<NodeId> selectedMeshes(const Graph& g);
+
+/** names with each group replaced by the meshes under it, as selectedMeshes does. Any other name stays as it is. */
+LILA_SCENE_API std::vector<std::string> withGroupMeshes(const std::vector<std::string>& names);
 
 /** Hands a point buffer (Python's numpy array) to the setMeshPoints call that passes the returned token. */
 LILA_SCENE_API uint64_t stashPoints(std::vector<glm::dvec3> points);

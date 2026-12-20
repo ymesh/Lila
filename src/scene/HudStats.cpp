@@ -1,7 +1,9 @@
 #include "scene/HudStats.h"
 
 #include "core/Profile.h"
+#include "geo/Manifold.h"
 #include "geo/Mesh.h"
+#include "retopo/Retopo.h"
 #include "scene/Anim.h"
 #include "scene/ArrayGroup.h"
 #include "scene/Components.h"
@@ -336,6 +338,58 @@ PolyStats polyStats(Graph& g, std::string_view uvSet, const std::function<bool(N
     }
     if (cacheable && !out.pending)
         results[key.shownKey] = {std::move(key), out};
+    return out;
+}
+
+MeshFaults& MeshFaults::operator+=(const MeshFaults& o)
+{
+    nonManifoldEdges += o.nonManifoldEdges;
+    nonManifoldPoints += o.nonManifoldPoints;
+    lamina += o.lamina;
+    flipped += o.flipped;
+    ngons += o.ngons;
+    zeroAreaFaces += o.zeroAreaFaces;
+    zeroLengthEdges += o.zeroLengthEdges;
+    return *this;
+}
+
+MeshFaults MeshFaults::shapeOnly() const
+{
+    return {.zeroAreaFaces = zeroAreaFaces, .zeroLengthEdges = zeroLengthEdges};
+}
+
+MeshFaults MeshFaults::topologyOnly() const
+{
+    MeshFaults out = *this;
+    out.zeroAreaFaces = out.zeroLengthEdges = 0;
+    return out;
+}
+
+MeshFaults countFaults(const geo::Mesh& mesh, const MeshFaults& checks)
+{
+    LILA_ZONE();
+
+    using retopo::MeshIssue;
+    MeshFaults out;
+    if (checks.nonManifoldEdges)
+    {
+        const geo::NonManifold bad = geo::findNonManifold(mesh);
+        out.nonManifoldEdges = bad.edges.size();
+        out.nonManifoldPoints = bad.touching;
+    }
+    retopo::RepairOptions options;
+    options.checks.fill(false);
+    options.set(MeshIssue::Lamina, checks.lamina);
+    options.set(MeshIssue::Flipped, checks.flipped);
+    options.set(MeshIssue::Ngon, checks.ngons);
+    options.set(MeshIssue::ZeroAreaFace, checks.zeroAreaFaces);
+    options.set(MeshIssue::ZeroLengthEdge, checks.zeroLengthEdges);
+    const retopo::MeshIssues found = retopo::findIssues(mesh, options);
+    out.lamina = found.count(MeshIssue::Lamina);
+    out.flipped = found.count(MeshIssue::Flipped);
+    out.ngons = found.count(MeshIssue::Ngon);
+    out.zeroAreaFaces = found.count(MeshIssue::ZeroAreaFace);
+    out.zeroLengthEdges = found.count(MeshIssue::ZeroLengthEdge);
     return out;
 }
 } // namespace lila::scene::hud

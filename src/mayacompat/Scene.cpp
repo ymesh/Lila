@@ -2,6 +2,7 @@
 
 #include "core/Log.h"
 #include "scene/Components.h"
+#include "scene/Lattice.h"
 #include "scene/Light.h"
 #include "scene/ObjectSets.h"
 #include "scene/Transform.h"
@@ -1108,13 +1109,8 @@ std::optional<std::array<int, 3>> latticeDivisions(const Obj& o)
     const Node* n = g.node(o.id);
     if (!n || !n->type().isA("lattice"))
         return std::nullopt;
-    for (const auto& [dst, src] : g.outgoing(o.id))
-        if (const Node* d = g.node(dst.node); d && d->type().registered().name == "ffd" && d->type().attrs[size_t(dst.attr)].name == "lattice")
-        {
-            const glm::dvec3 v = d->as<glm::dvec3>(d->type().attrIndex("divisions"));
-            return std::array<int, 3>{int(v.x), int(v.y), int(v.z)};
-        }
-    return std::nullopt;
+    const glm::ivec3 v = scene::lattice::pointsPerAxis(*n);
+    return std::array<int, 3>{v.x, v.y, v.z};
 }
 
 std::optional<std::vector<int64_t>> latticePoints(const Obj& o, std::string_view part)

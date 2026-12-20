@@ -7,10 +7,11 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 /**
- * Straps, bands and rope around meshes: a slash across the view picks a plane and what it crosses, the cut around them
- * becomes the strap's path, and a band or twisted rope is swept along it, sitting on the surface.
+ * Straps, bands, rope and beads around meshes: a slash across the view picks a plane and what it crosses, the cut around
+ * them becomes the strap's path, and a band, twisted rope or string of beads follows it, sitting on the surface.
  */
 namespace lila::curve
 {
@@ -41,6 +42,11 @@ struct StrapPathOptions
     double tolerance = 0.01;
     /** The strap's width: it clears the surface across all of it, not only along its centre. 0 checks the centre only. */
     double width = 0.0;
+    /**
+     * Bends gentler than this (radians) are the facets of a round surface, so the path curves through them, never cutting in.
+     * Sharper ones stay corners. 0 follows every facet.
+     */
+    double cornerAngle = 0.0;
 };
 
 struct StrapPathResult
@@ -64,6 +70,30 @@ enum class StrapStyle : uint8_t
 {
     Band, // a flat strap: width across, thickness off the surface
     Rope, // twisted strands, width across
+    Beads, // beads in a row, width across, on a cord
+};
+
+enum class BeadShape : uint8_t
+{
+    Round,
+    Bicone,   // widest at a ridge round the middle
+    Cylinder,
+    Custom,   // StrapOptions::beads
+};
+
+/** The mesh axis of a custom bead that runs along the strap. */
+enum class BeadAxis : uint8_t
+{
+    X,
+    Y,
+    Z,
+};
+
+/** A mesh used as a bead, with the rotation and scale it has in the scene. */
+struct StrapBead
+{
+    const geo::Mesh* mesh = nullptr;
+    glm::dmat3 linear{1.0};
 };
 
 struct StrapOptions
@@ -77,12 +107,34 @@ struct StrapOptions
     int strandSides = 8;
     /** cm along the rope per turn of the strands; closed loops round it to whole turns. */
     double lay = 8.0;
-    /** A buckle (a block round a band, a whipping round rope) at this fraction of the length. */
+    /** A buckle (a block round a band, a whipping round rope, one large bead among beads) at this fraction of the length. */
     bool buckle = false;
     double buckleAt = 0.0;
     double buckleLength = 4.0;
     /** Buckle width over the strap's. */
     double buckleScale = 1.3;
+
+    BeadShape beadShape = BeadShape::Round;
+    /** Length along the strap over the width. Custom beads keep their own proportions. */
+    double beadLength = 1.0;
+    /** Softens the ridge of a bicone and the rims of a cylinder, 0 to 1. */
+    double beadRounding = 0.3;
+    /** Least space between beads (cm). What is left over along the strap is shared between them. */
+    double beadGap = 0.0;
+    int beadSides = 12;
+    int beadRings = 6;
+    /** Size varies by up to this fraction either way. */
+    double beadVariation = 0.0;
+    int beadSeed = 1;
+    /** Every this many beads, one is accentScale times the size. 0 is none. */
+    int accentEvery = 0;
+    double accentScale = 1.4;
+    /** Cord diameter over the width; 0 is no cord. */
+    double cordWidth = 0.15;
+    BeadAxis beadAxis = BeadAxis::Y;
+    /** Custom beads, repeating in this order, each scaled to the width. */
+    std::vector<StrapBead> beads;
+
     /** Open paths: tangent x up is outside. Zero takes the path's plane. Closed loops use their own winding. */
     glm::dvec3 up{0.0};
     /** The other side of the path is outside. */
@@ -96,6 +148,8 @@ enum class StrapPart : int32_t
 {
     Body = 0,
     Buckle = 1,
+    Accent = 2,
+    Cord = 3,
 };
 
 struct StrapResult

@@ -10,6 +10,7 @@
 #include "ui/ToolkitLayout.h"
 #include "ui/Tools.h"
 #include "ui/UiCommon.h"
+#include "ui/SpinScrub.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -71,8 +72,12 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
     if (actions::find("mesh.booleanUnion"))
         boolean = track(controls::splitRow("mesh.booleanUnion", {"mesh.booleanUnion", "mesh.booleanDifference", "mesh.booleanIntersection"}, "layers-subtract", body, "Boolean"),
                         "mesh.booleanUnion");
+    QToolButton* pieces = nullptr;
+    if (actions::find("mesh.splitPiecesTool"))
+        pieces = track(controls::splitRow("mesh.splitPiecesTool", {"mesh.splitPiecesTool", "mesh.splitPieces", "mesh.splitPlane", "mesh.assignSplitPlane", "mesh.combineAsPieces"}, "layers-subtract", body, "Pieces"),
+                       "mesh.splitPiecesTool");
     add("Mesh", modelingGroup({push("mesh.combine", "Combine", body), push("mesh.separate", "Separate", body), push("mesh.extract", "Extract", body),
-                               push("mesh.mirror", "Mirror", body), push("edit.array", "Array", body), push("mesh.subdivide", "Subdivide", body), boolean},
+                               push("mesh.mirror", "Mirror", body), push("edit.array", "Array", body), push("mesh.subdivide", "Subdivide", body), boolean, pieces},
                               {"edit.bakeArray", "mesh.triangulate", "mesh.quadrangulate", "mesh.transferAttributes", "mesh.repair", "mesh.relax", "mesh.bakeModifierStack"},
                               kModelingGroupColumns, body));
 
@@ -193,10 +198,13 @@ QWidget* ModelingToolkit::moveSettings(QWidget* parent)
     mCustomAxis = controls::vectorField(mCustomAngles, -360.0, 360.0, 3, QStringLiteral("°"), box);
     mCustomAxis->setToolTip("Custom axis angles, in degrees. Used by the move and rotate manipulators when their axis is Custom.");
     for (QDoubleSpinBox* s : mCustomAngles)
+    {
+        setSpinDefault(s, 0.0);
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] {
             PrefStore::get().set("general", "/manipulator/customAxis",
                                  json::array({mCustomAngles[0]->value(), mCustomAngles[1]->value(), mCustomAngles[2]->value()}));
         });
+    }
     grid->addWidget(new QLabel("Angles", box), 1, 0);
     grid->addWidget(mCustomAxis, 1, 1);
 
@@ -228,7 +236,8 @@ void ModelingToolkit::refreshState()
             continue;
         // Hotkeys are live-editable, so tooltips pick up the current keys.
         QString tip = QString::fromStdString(actions::tooltip(id));
-        if (optionBox::available(id))
+        // An option box registered after the panel was built gets its corner here.
+        if (optionBox::available(id) && optionBox::withOptionBox(b, id, nullptr) && b->property("lilaOptionBox").toBool())
             tip += "\nClick corner, right-click or Shift+click for options";
         if (b->popupMode() != QToolButton::InstantPopup)
             b->setToolTip(tip);

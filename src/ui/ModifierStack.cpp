@@ -19,6 +19,7 @@
 #include "ui/NodeLookup.h"
 #include "ui/DockSidebar.h"
 #include "ui/Icons.h"
+#include "ui/MenuColumns.h"
 #include "ui/NumberExpr.h"
 #include "ui/ScrubGesture.h"
 #include "ui/SpinScrub.h"
@@ -107,10 +108,21 @@ json selectedStackMeshes()
 {
     json meshes = json::array();
     Graph& g = Graph::current();
-    for (NodeId id : g.selection())
-        if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-            meshes.push_back(n->path());
+    for (NodeId id : scene::selectedMeshes(g))
+        meshes.push_back(g.path(id));
     return meshes;
+}
+
+/** The selected meshes that own a modifier stack: an instance gives its root, whose stack it shares. */
+json selectedStackOwners()
+{
+    json owners = json::array();
+    Graph& g = Graph::current();
+    std::set<NodeId> seen;
+    for (NodeId id : scene::selectedMeshes(g))
+        if (const NodeId root = scene::instancing::root(g, id); seen.insert(root).second)
+            owners.push_back(g.path(root));
+    return owners;
 }
 
 std::map<std::string, QString>& iconTable()
@@ -124,6 +136,25 @@ std::map<std::string, QString>& iconTable()
         {"cage", "box"},               {"softMod", "focus-2"},            {"bendDeformer", "rainbow"},
         {"twistDeformer", "rotate-clockwise"}, {"taperDeformer", "triangle-inverted"}, {"squashDeformer", "arrows-vertical"},
         {"sineDeformer", "wave-sine"}, {"waveDeformer", "ripple"}, {"transferAttributes", "transfer"},
+        {"boolean", "layers-subtract"}, {"curveArray", "route-2"},     {"curveDeform", "route"},          {"extrude", "arrow-bar-up"},
+        {"surfaceFlow", "ripple"},     {"outline", "circle-dashed"},  {"blockBevel", "box-model-2"},     {"channel", "chisel"},
+        {"panelLayout", "layout-grid"}, {"plates", "layout-board-split"}, {"fasteners", "bolt"},        {"pattern", "texture"},
+        {"seamField", "needle-thread"}, {"edgeChip", "hammer"},       {"grunge", "spray"},               {"groundTint", "plant"},
+        {"hairUvs", "brush"},          {"proxyNormals", "sphere"},    {"textureLock", "lock"},           {"trimHotspot", "layout-board"},
+    };
+    return t;
+}
+
+/** Add Modifier menu sections, in menu order, each with its kinds. A kind in none of them goes under Other. */
+std::vector<std::pair<QString, std::vector<std::string>>>& categoryTable()
+{
+    static std::vector<std::pair<QString, std::vector<std::string>>> t = {
+        {"Edges", {"bevel", "autoBevel", "blockBevel", "debevel"}},
+        {"Shape", {"mirror", "array", "curveArray", "curveDeform", "surfaceFlow", "extrude", "solidify", "boolean", "outline"}},
+        {"Topology", {"subdivision", "decimate", "triangulate", "splitRings"}},
+        {"Detail", {"panelLayout", "plates", "fasteners", "pattern", "channel", "seamField"}},
+        {"Weathering", {"edgeChip", "grunge", "groundTint"}},
+        {"Normals and UVs", {"weightedNormals", "proxyNormals", "transferAttributes", "hairUvs", "textureLock", "trimHotspot"}},
     };
     return t;
 }
@@ -749,12 +780,35 @@ void setModifierIcon(const std::string& kindOrType, const QString& tablerName)
     iconTable()[kindOf(kindOrType)] = tablerName;
 }
 
+void setModifierCategory(const std::string& kindOrType, const QString& category)
+{
+    const std::string kind = kindOf(kindOrType);
+    auto& t = categoryTable();
+    for (auto& [title, kinds] : t)
+        std::erase(kinds, kind);
+    auto it = std::find_if(t.begin(), t.end(), [&](const auto& c) { return c.first == category; });
+    if (it == t.end())
+        it = t.insert(t.end(), {category, {}});
+    it->second.push_back(kind);
+}
+
+QString modifierCategory(const std::string& kindOrType)
+{
+    const std::string kind = kindOf(kindOrType);
+    for (const auto& [title, kinds] : categoryTable())
+        if (std::find(kinds.begin(), kinds.end(), kind) != kinds.end())
+            return title;
+    return "Other";
+}
+
 QString modifierIconName(const std::string& kindOrType)
 {
     auto& t = iconTable();
     auto it = t.find(kindOf(kindOrType));
     if (it != t.end())
         return it->second;
+    if (const scene::NodeType* type = scene::types::find(kindOf(kindOrType) + std::string(kSuffix)); type && !type->icon.empty())
+        return QString::fromStdString(type->icon);
     if (kindOrType.rfind("gn_", 0) == 0)
         return "topology-star-3";
     if (kindOrType.rfind("poly", 0) == 0)
@@ -794,17 +848,14 @@ ModifierStackWidget::ModifierStackWidget(QWidget* parent) : QWidget(parent)
     mMore->setPopupMode(QToolButton::InstantPopup);
     auto* more = new QMenu(mMore);
     more->addAction(icon("check"), "Apply All", this, [this] {
-        if (mMesh)
-            runUi("applyAllModifiers", {{"args", {nameOf(mMesh)}}});
-    })->setToolTip("Bake every modifier into the base mesh");
+        runOnStacks("applyAllModifiers");
+    })->setToolTip("Bake every modifier of the selected meshes into their base meshes");
     more->addAction(icon("stack-pop"), "Bake Modifier Stack", this, [this] {
-        if (mMesh)
-            runUi("bakeModifierStack", {{"args", {nameOf(mMesh)}}});
-    })->setToolTip("Bake the generator and every modifier into the mesh itself");
+        runOnStacks("bakeModifierStack");
+    })->setToolTip("Bake the generator and every modifier into each selected mesh");
     more->addAction(icon("trash"), "Delete All", this, [this] {
-        if (mMesh)
-            runUi("removeAllModifiers", {{"args", {nameOf(mMesh)}}});
-    })->setToolTip("Delete every modifier, keeping the mesh as its source makes it");
+        runOnStacks("removeAllModifiers");
+    })->setToolTip("Delete every modifier of the selected meshes, keeping each mesh as its source makes it");
     more->addSeparator();
     more->addAction(icon("clipboard-copy"), "Copy Stack", this, [this] {
         if (mMesh)
@@ -1053,6 +1104,15 @@ bool ModifierStackWidget::allInViewport() const
         if (auto* m = dynamic_cast<scene::ModifierNode*>(g.node(id)); m && !m->as<bool>(m->enabledAttr))
             return false;
     return true;
+}
+
+void ModifierStackWidget::runOnStacks(const char* command)
+{
+    json meshes = mPinned ? json::array() : selectedStackOwners();
+    if (meshes.empty() && mMesh)
+        meshes.push_back(nameOf(mMesh));
+    if (!meshes.empty())
+        runUi(command, {{"args", meshes}});
 }
 
 void ModifierStackWidget::setAllInViewport(bool on)
@@ -1587,6 +1647,7 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
 {
     constexpr const char* kRow = "lilaModifierRow";
     menu->setToolTipsVisible(true);
+    menu->setProperty(menuColumns::kMaxRowsProperty, 16);
     QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, stackRow] {
         for (QAction* a : menu->actions())
             if (a->property(kRow).toBool())
@@ -1597,11 +1658,23 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
             menu->insertAction(anchor, a);
             return a;
         };
-        if (!stackRow)
-            add(new QAction("Add", menu))->setSeparator(true);
-        bool any = false;
-        for (const std::string& kind : scene::modifiers::kinds())
+        const std::vector<std::string> all = scene::modifiers::kinds();
+        std::vector<std::pair<QString, std::vector<std::string>>> sections;
+        for (const auto& [title, kinds] : categoryTable())
+            sections.push_back({title, {}});
+        sections.push_back({"Other", {}});
+        for (const std::string& kind : all)
         {
+            const QString title = modifierCategory(kind);
+            auto it = std::find_if(sections.begin(), sections.end(), [&](const auto& c) { return c.first == title; });
+            it->second.push_back(kind);
+        }
+        bool any = false;
+        for (const auto& [title, kinds] : sections)
+        for (const std::string& kind : kinds)
+        {
+            if (&kind == &kinds.front())
+                add(new QAction(title, menu))->setSeparator(true);
             QAction* a = add(new QAction(icon(modifierIconName(kind)), spacedName(kind), menu));
             any = true;
             std::string id = "modifier." + kind;
@@ -1613,11 +1686,7 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
             a->setToolTip(QString::fromStdString(tip));
             a->setStatusTip(QString::fromStdString(doc));
             QObject::connect(a, &QAction::triggered, menu, [kind] {
-                Graph& g = Graph::current();
-                json meshes = json::array();
-                for (NodeId id : g.selection())
-                    if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                        meshes.push_back(n->path());
+                const json meshes = selectedStackMeshes();
                 if (meshes.empty())
                 {
                     log::error("Add Modifier: select a mesh");
@@ -1631,6 +1700,8 @@ void fillAddModifierMenu(QMenu* menu, bool stackRow)
         }
         if (!any)
             add(new QAction("No modifier kinds registered", menu))->setEnabled(false);
+        else if (!stackRow && anchor && !anchor->isSeparator())
+            add(new QAction(menu))->setSeparator(true);
         if (stackRow)
         {
             QAction* sep = add(new QAction(menu));
@@ -1667,7 +1738,7 @@ void registerModifierStackActions()
                   .python = "lila.ui.run_action(\"window.modifierStack\")"});
     auto onMeshes = [](const char* command) {
         return [command] {
-            json meshes = selectedStackMeshes();
+            json meshes = selectedStackOwners();
             if (meshes.empty())
                 log::error("select a mesh");
             else

@@ -184,9 +184,9 @@ private:
 
         label("Axes");
         mExportAxes = new QComboBox(body);
-        mExportAxes->addItem("Unreal 5 (Z up)", "ue5");
-        mExportAxes->addItem("Unity, Godot, Unreal 6 (Y up)", "unity");
-        mExportAxes->addItem("Scene axes", "generic");
+        mExportAxes->addItem("Z up (Unreal 5)", "ue5");
+        mExportAxes->addItem("Y up (Unreal 6, Unity, Godot)", "unity");
+        mExportAxes->addItem("Same as scene", "generic");
         mExportAxes->setToolTip("FBX axis profile. glTF is always Y up.");
         grid->addWidget(mExportAxes, row++, 1);
 

@@ -149,7 +149,7 @@ TEST_CASE("Lighting popover: four modes, rotation follows the mode, and lighting
     Q_EMIT lighting->menu()->aboutToShow();
     auto* modes = lighting->menu()->findChild<controls::Segmented*>();
     REQUIRE(modes);
-    CHECK(modes->current() == 2);
+    CHECK(modes->current() == 1);
     QDoubleSpinBox* rotation = nullptr;
     for (QDoubleSpinBox* s : lighting->menu()->findChildren<QDoubleSpinBox*>())
         if (s->toolTip().startsWith("Turns the light"))

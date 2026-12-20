@@ -112,6 +112,9 @@ LILA_SCENE_API bool unregisterUiSection(const std::string& key);
 LILA_SCENE_API void save(const std::filesystem::path& path);
 /** Writes the scene to path without making it the current file, marking it clean or taking a backup. */
 LILA_SCENE_API void saveCopy(const std::filesystem::path& path);
+/** saveCopy, with the scene read here and the mesh conversion, encoding and write left to the returned function, which
+ *  runs on any thread. Throws like saveCopy, from either part. */
+LILA_SCENE_API std::function<void()> prepareCopy(const std::filesystem::path& path);
 /** Can be cancelled (progress::Cancelled) at any point, which leaves the current scene as it was (see SceneSnapshot). */
 LILA_SCENE_API void load(const std::filesystem::path& path);
 

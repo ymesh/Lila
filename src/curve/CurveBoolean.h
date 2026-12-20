@@ -66,6 +66,27 @@ struct RegionOffsetOptions
  */
 LILA_SCENE_API CurveBooleanResult regionOffset(const Splines& curves, const RegionOffsetOptions& o);
 
+enum class CapType : uint8_t
+{
+    Butt,
+    Round,
+    Square,
+};
+
+struct StrokeOptions
+{
+    /** Full width of the stroke, cm. */
+    double width = 1.0;
+    JoinType join = JoinType::Round;
+    CapType cap = CapType::Butt;
+    double miterLimit = 4.0;
+    glm::dvec3 normal{0.0, 0.0, 1.0};
+    double tolerance = 0.01;
+};
+
+/** The region a pen of this width covers drawn along the curves, open or closed, as closed Bezier outlines (holes by containment). */
+LILA_SCENE_API CurveBooleanResult strokeOutline(const Splines& curves, const StrokeOptions& o);
+
 /** The part of s from span parameter u0 running delta spans on (negative runs backwards), as Bezier pieces of s. */
 LILA_SCENE_API std::vector<Piece> subPieces(const Spline& s, double u0, double delta);
 } // namespace lila::curve

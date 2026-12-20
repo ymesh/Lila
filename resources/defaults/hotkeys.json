@@ -14,7 +14,6 @@
       "Ctrl+G": "edit.group",
       "Ctrl+D": "edit.duplicate",
       "Ctrl+Alt+F": "modify.freezeTransforms",
-      "Ctrl+Alt+R": "help.apprentice.record",
       "Ctrl+Alt+M": "help.apprentice.marker",
       "Shift+D": "edit.duplicateWithTransform",
       "Alt+Shift+D": "mesh.bakeModifierStack",

@@ -1,5 +1,6 @@
 #include "TestUtil.h"
 
+#include "scene/Components.h"
 #include "scene/Skin.h"
 
 #include <filesystem>
@@ -190,6 +191,12 @@ TEST_CASE("heatmap bind, unbind and bind pose")
     std::vector<glm::dvec3> bound = points(mesh);
     for (size_t i = 0; i < rest.size(); ++i)
         CHECK(glm::length(bound[i] - rest[i]) < 1e-6);
+    // A joint anywhere in the skeleton resets the skins bound to it.
+    run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 60)}}});
+    run("goToBindPose", {{"args", {"bone_c"}}});
+    bound = points(mesh);
+    for (size_t i = 0; i < rest.size(); ++i)
+        CHECK(glm::length(bound[i] - rest[i]) < 1e-6);
 
     run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 60)}}});
     run("unbindSkin", {{"args", {mesh}}});
@@ -199,4 +206,164 @@ TEST_CASE("heatmap bind, unbind and bind pose")
         CHECK(glm::length(plain[i] - rest[i]) < 1e-9);
     for (NodeId id : graph().nodes())
         CHECK(graph().node(id)->type().name != "skinInfluence");
+}
+
+namespace
+{
+double weightOf(const std::string& mesh, int p, const std::string& joint)
+{
+    return run("skinPercent", {{"args", {mesh}}, {"vertices", {p}}})[0]["weights"].value(joint, 0.0);
+}
+} // namespace
+
+TEST_CASE("skin weights export to text and import back by point id, by closest point and by UV")
+{
+    std::string mesh = skinnedCylinder();
+    run("skinPercent", {{"args", {mesh}}, {"vertices", {5}}, {"transformValue", {{"bone_c", 1.0}}}});
+    const json data = run("exportSkinWeights", {{"args", {mesh}}});
+    CHECK(data["kind"] == "lilaSkinWeights");
+    const json before = run("skinPercent", {{"args", {mesh}}});
+    run("floodSkinWeights", {{"args", {mesh}}, {"influence", "bone_a"}, {"value", 1.0}, {"strict", false}});
+    CHECK(weightOf(mesh, 5, "bone_c") < 0.5);
+    run("importSkinWeights", {{"args", {mesh}}, {"data", data.dump()}});
+    CHECK(weightOf(mesh, 5, "bone_c") == doctest::Approx(1.0).epsilon(1e-3));
+
+    // A copy moved aside takes the weights by UV, where closest point would find nothing near.
+    std::string other = run("polyCylinder", {{"name", "Moved"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 10}, {"caps", false}})[0];
+    run("move", {{"args", {other}}, {"by", v3(500, 0, 0)}});
+    run("skinCluster", {{"args", {"bone_a", other}}, {"bindTo", "selected"}});
+    run("importSkinWeights", {{"args", {other}}, {"data", data.dump()}, {"match", "uv"}});
+    for (int p : {5, 20, 40})
+        for (auto& [j, v] : before[p]["weights"].items())
+            CHECK(weightOf(other, p, j) == doctest::Approx(v.get<double>()).epsilon(1e-2));
+}
+
+TEST_CASE("copying skin weights to another skeleton matches joints by name, then by position")
+{
+    std::string mesh = skinnedCylinder();
+    // A second skeleton: a namespace on two names, the third renamed, and the whole thing a little off.
+    std::string other = run("polyCylinder", {{"name", "Other"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 10}, {"caps", false}})[0];
+    run("select", {{"args", json::array()}});
+    run("joint", {{"position", v3(1, -49, 0)}, {"name", "rig_a"}});
+    run("joint", {{"position", v3(1, 1, 0)}, {"name", "rig_b"}});
+    run("joint", {{"position", v3(1, 51, 0)}, {"name", "top"}});
+    run("rename", {{"args", {"rig_a", "other:bone_a"}}});
+    run("rename", {{"args", {"rig_b", "other:bone_b"}}});
+    run("skinCluster", {{"args", {"other:bone_a", other}}, {"bindTo", "selected"}});
+    run("copySkinWeights", {{"args", {mesh, other}}});
+    json infs = run("skinInfo", {{"args", {other}}})["influences"];
+    CHECK(infs.size() == 3);
+    for (const json& i : infs)
+        CHECK(i.dump().find("bone_c") == std::string::npos);
+    for (int p : {5, 20, 40})
+    {
+        CHECK(weightOf(other, p, "other:bone_a") == doctest::Approx(weightOf(mesh, p, "bone_a")).epsilon(1e-2));
+        CHECK(weightOf(other, p, "top") == doctest::Approx(weightOf(mesh, p, "bone_c")).epsilon(1e-2));
+    }
+}
+
+TEST_CASE("copying skin weights onto a rotated copy: auto uses point id, and closest point can work in object space")
+{
+    std::string mesh = skinnedCylinder();
+    run("skinPercent", {{"args", {mesh}}, {"vertices", {5}}, {"transformValue", {{"bone_c", 1.0}}}});
+    std::string other = run("polyCylinder", {{"name", "Turned"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 10}, {"caps", false}})[0];
+    run("setAttr", {{"args", {other + ".rotate", v3(90, 0, 0)}}});
+    run("skinCluster", {{"args", {"bone_a", other}}, {"bindTo", "selected"}});
+    json r = run("copySkinWeights", {{"args", {mesh, other}}});
+    CHECK(r[other]["match"] == "point id");
+    CHECK(weightOf(other, 5, "bone_c") == doctest::Approx(1.0).epsilon(1e-3));
+    run("undo");
+    r = run("copySkinWeights", {{"args", {mesh, other}}, {"surfaceAssociation", "closestPoint"}, {"space", "object"}});
+    CHECK(r[other]["match"] == "closest point");
+    CHECK(weightOf(other, 5, "bone_c") == doctest::Approx(1.0).epsilon(1e-2));
+}
+
+TEST_CASE("a copy onto a skin that also holds the source's joints keeps the weights on its own skeleton")
+{
+    std::string mesh = skinnedCylinder();
+    std::string other = run("polyCylinder", {{"name", "Other"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 10}, {"caps", false}})[0];
+    run("select", {{"args", json::array()}});
+    run("joint", {{"position", v3(0, -50, 0)}, {"name", "own_a"}});
+    run("joint", {{"position", v3(0, 0, 0)}, {"name", "own_b"}});
+    run("joint", {{"position", v3(0, 50, 0)}, {"name", "own_c"}});
+    run("skinCluster", {{"args", {"own_a", other}}, {"bindTo", "selected"}});
+    // As an earlier copy left it: the source's joints on the destination skin too.
+    const NodeId sk = skin::find(graph(), node(other).id());
+    for (const char* j : {"bone_a", "bone_b", "bone_c"})
+        skin::addInfluence(graph(), sk, node(j).id());
+    run("copySkinWeights", {{"args", {mesh, other}}, {"joints", "closestJoint"}});
+    for (int p : {5, 20, 40})
+        for (const char* j : {"bone_a", "bone_b", "bone_c"})
+            CHECK(weightOf(other, p, j) == 0.0);
+    CHECK(weightOf(other, 5, "own_a") + weightOf(other, 5, "own_b") + weightOf(other, 5, "own_c") == doctest::Approx(1.0));
+}
+
+TEST_CASE("copying skin weights onto picked vertices leaves the other vertices alone")
+{
+    std::string mesh = skinnedCylinder();
+    std::string other = run("polyCylinder", {{"name", "Picked"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 10}, {"caps", false}})[0];
+    run("skinCluster", {{"args", {"bone_a", other}}, {"bindTo", "selected"}});
+    for (int p : {5, 20, 40})
+        run("skinPercent", {{"args", {mesh}}, {"vertices", {p}}, {"transformValue", {{"bone_c", 1.0}}}});
+
+    // Another object kept selected while vertices are picked on the destination alone.
+    run("selectMode", {{"args", {"object"}}});
+    run("select", {{"args", {mesh}}});
+    run("selectModeOn", {{"args", {other, "vertex"}}});
+    CHECK(run("selectMode") == "vertex");
+    CHECK(graph().isSelected(node(mesh).id()));
+    CHECK(graph().isSelected(node(other).id()));
+    CHECK(components::wholeObjects() == std::vector<NodeId>{node(mesh).id()});
+    CHECK(components::liveSelection() == std::vector<NodeId>{node(other).id()});
+    CHECK_THROWS(run("copySkinWeights"));
+
+    run("selectComponents", {{"args", {other}}, {"vertices", {5, 20}}});
+    json r = run("copySkinWeights");
+    CHECK(r.size() == 1);
+    CHECK(r[other]["points"] == 2);
+    CHECK(weightOf(other, 5, "bone_c") == doctest::Approx(1.0));
+    CHECK(weightOf(other, 20, "bone_c") == doctest::Approx(1.0));
+    CHECK(weightOf(other, 40, "bone_a") == doctest::Approx(1.0));
+    run("undo");
+    CHECK(weightOf(other, 5, "bone_a") == doctest::Approx(1.0));
+
+    // The same from a plain multi-selection in either order.
+    run("selectMode", {{"args", {"object"}}});
+    CHECK(components::wholeObjects().empty());
+    run("select", {{"args", {other, mesh}}});
+    run("selectComponents", {{"args", {other}}, {"vertices", {40}}});
+    r = run("copySkinWeights");
+    CHECK(r[other]["points"] == 1);
+    CHECK(weightOf(other, 40, "bone_c") == doctest::Approx(1.0));
+    CHECK(weightOf(other, 5, "bone_a") == doctest::Approx(1.0));
+
+    run("copySkinWeights", {{"args", {mesh, other}}, {"vertices", {5}}});
+    CHECK(weightOf(other, 5, "bone_c") == doctest::Approx(1.0));
+    CHECK(weightOf(other, 20, "bone_a") == doctest::Approx(1.0));
+    run("selectMode", {{"args", {"object"}}});
+}
+
+TEST_CASE("undoing a component mode on one mesh restores the mode, the selection and what was whole")
+{
+    std::string a = skinnedCylinder();
+    std::string b = run("polyCube", {{"name", "Other"}})[0];
+    run("selectMode", {{"args", {"object"}}});
+    run("select", {{"args", {a}}});
+    run("selectModeOn", {{"args", {b, "edge"}}});
+    run("undo");
+    CHECK(run("selectMode") == "object");
+    CHECK(!graph().isSelected(node(b).id()));
+    run("redo");
+    CHECK(run("selectMode") == "edge");
+    CHECK(components::wholeObjects() == std::vector<NodeId>{node(a).id()});
+
+    // A third mesh joins the one being edited, and an object kept whole can join too.
+    std::string c = run("polyCube", {{"name", "Third"}})[0];
+    run("select", {{"args", {a}}});
+    run("selectModeOn", {{"args", {b, "edge"}}});
+    run("selectModeOn", {{"args", {c, "vertex"}}});
+    CHECK(components::liveSelection() == std::vector<NodeId>{node(b).id(), node(c).id()});
+    run("selectModeOn", {{"args", {a, "vertex"}}});
+    CHECK(components::wholeObjects().empty());
+    run("selectMode", {{"args", {"object"}}});
 }

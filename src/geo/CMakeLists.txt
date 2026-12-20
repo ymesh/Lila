@@ -18,6 +18,7 @@ lila_module(lila_geo Scene
     InkStrokes.cpp
     Intersect.cpp
     LoopTools.cpp
+    Manifold.cpp
     Mesh.cpp
     Normals.cpp
     ProxyNormals.cpp
@@ -28,6 +29,10 @@ lila_module(lila_geo Scene
     OpsGridFill.cpp
     OpsKnife.cpp
     OpsLoop.cpp
+    CapJoint.cpp
+    CapUvs.cpp
+    PickFollower.cpp
+    Pieces.cpp
     PlyIO.cpp
     PointWeld.cpp
     PrimitiveOrder.cpp

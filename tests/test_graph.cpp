@@ -172,6 +172,8 @@ TEST_CASE("naming conventions")
     CHECK(applyCase("my_cube", CaseStyle::Pascal) == "MyCube");
     CHECK(applyCase("MyCube", CaseStyle::Snake) == "my_cube");
     CHECK(applyCase("LeftArmIK", CaseStyle::Snake) == "left_arm_ik");
+    CHECK(applyCase("thumb_02_l", CaseStyle::Snake) == "thumb_02_l");
+    CHECK(applyCase("Spine2", CaseStyle::Snake) == "spine2");
     CHECK(applyCase("HTTPServer", CaseStyle::Pascal) == "HttpServer");
     const Underscores anywhere{.allow = true, .suffixesOnly = false};
     CHECK(applyCase("upper arm_l", CaseStyle::Pascal, anywhere) == "UpperArm_L");
@@ -189,6 +191,12 @@ TEST_CASE("naming conventions")
     NamingPolicy kept = NamingPolicy::fromJson({{"enabled", true}});
     CHECK(kept.conform(loc, "ns:my_cube_12") == "ns:MyCube_12");
     CHECK(kept.conform(loc, "dog_leg_b") == "DogLeg_B");
+    // Unreal's joint names are already snake_case, numbers and all.
+    const NodeType& joint = *types::find("joint");
+    for (const char* name : {"spine_01", "thumb_02_l", "lowerarm_twist_01_l", "index_metacarpal_r", "ik_foot_root", "spine1", "weapon_katana_01_r", "neck_01_2"})
+        CHECK(kept.conform(joint, name) == name);
+    CHECK(kept.conform(joint, "UpperArm_01") == "upper_arm_01");
+    CHECK(kept.conform(joint, "rig:Spine_01") == "rig:spine_01");
     CHECK(kept.conform(loc, "UCX_arm_l") == "UCX_Arm_L");
     CHECK(kept.conform(loc, "skm_hero_body") == "SKM_HeroBody");
     NamingPolicy sided = NamingPolicy::fromJson({{"enabled", true}, {"prefixes", "SM, L"}, {"rules", {{"*", "camelCase"}}}});

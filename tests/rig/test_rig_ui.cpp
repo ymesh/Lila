@@ -113,7 +113,7 @@ TEST_CASE("a weight paint stroke paints the current influence as one undo step")
     mouse(tool, QEvent::MouseButtonRelease, mid + QPointF(15, 0), view);
     CHECK(run("skinPercent", {{"args", {mesh}}}) == weights);
 
-    // Strict off: it paints and Lila's split is marked automatic.
+    // Strict off: it paints.
     run("acceptSkinWeights", {{"args", {mesh}}});
     lila::PrefStore::get().set("general", skinpaint::kStrictPref, false);
     mouse(tool, QEvent::MouseButtonPress, mid, view);
@@ -122,8 +122,8 @@ TEST_CASE("a weight paint stroke paints the current influence as one undo step")
     lila::PrefStore::get().set("general", skinpaint::kStrictPref, true);
     double after = total(mesh, "bone_c");
     CHECK(after > before + 1.0);
+    // At strength 1 the brush is hard: the whole radius goes to bone_c, so no split is left to mark automatic.
     CHECK(run("skinInfo", {{"args", {mesh}}})["unnormalized"] == 0);
-    CHECK(run("skinInfo", {{"args", {mesh}}})["automatic"].get<int>() > 0);
 
     lila::render::FrameState s;
     lila::ui::OverlayPainter painter(s.overlayTris, 1.0);
@@ -370,4 +370,29 @@ TEST_CASE("undoing a made anim proxy brings the tool back with its planes")
     run("redo");
     QCoreApplication::processEvents();
     CHECK_FALSE(lila::ui::viewportTools::active());
+}
+
+TEST_CASE("a Ctrl stroke with Replace at value 1 takes the painted joint toward 0")
+{
+    std::string mesh = skinnedCylinder(20);
+    run("select", {{"args", {mesh, "bone_b"}}});
+    // As painted in practice: Strict on and every joint but the painted one and one other locked.
+    for (const auto& i : skin::influences(graph(), skin::find(graph(), node(mesh).id())))
+        if (i.name == "bone_a")
+            run("setAttr", {{"args", {graph().node(i.link)->path() + ".lockWeights", true}}});
+    lila::ui::startWeightPaint();
+    lila::ui::ViewportTool* tool = lila::ui::viewportTools::active();
+    REQUIRE(tool);
+    lila::ui::ViewInfo view = frontView();
+    const double before = total(mesh, "bone_b");
+    QPointF at(200, 200);
+    QMouseEvent press(QEvent::MouseButtonPress, at, at, Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+    tool->mousePress(&press, view);
+    QMouseEvent move(QEvent::MouseMove, at + QPointF(10, 0), at + QPointF(10, 0), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+    tool->mouseMove(&move, view);
+    QMouseEvent release(QEvent::MouseButtonRelease, at + QPointF(10, 0), at + QPointF(10, 0), Qt::LeftButton, Qt::NoButton, Qt::ControlModifier);
+    tool->mouseRelease(&release, view);
+    lila::PrefStore::get().set("general", skinpaint::kStrictPref, true);
+    CHECK(total(mesh, "bone_b") < before - 1.0);
+    lila::ui::viewportTools::set(nullptr);
 }

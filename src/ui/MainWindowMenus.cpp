@@ -93,7 +93,7 @@ void MainWindow::buildMenus()
                     ->setToolTip(QString::fromStdString(actions::tooltip(id)));
         });
     });
-    menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
+    menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "mesh.checkScene", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
                         "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send", "animated.sendOptions", "unreal.sync", "unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "unreal.sendSplat", "groom.sendToUnreal",
                         "deform.exportMLDeformer", "unreal.expressionRig", "unreal.connect", "unreal.installPlugin", "unreal.installBuildTools", "unreal.addProject", "#Workspace", "file.openFolder"});
     addSubmenu("File", "Recent Folders", [this](QMenu* recent) {
@@ -108,7 +108,7 @@ void MainWindow::buildMenus()
                         "edit.selectAll", "edit.deselect", "edit.invertSelection", "edit.delete"});
     addSubmenu("Edit", "Quick Select Sets", [](QMenu* m) { sets::attachQuickSelectMenu(m); });
     menus::addActions("Edit", {"#Hierarchy", "edit.duplicate", "edit.duplicateWithTransform", "edit.instance", "edit.instanceReference", "edit.array", "edit.bakeArray",
-                        "edit.makeUnique", "edit.convertToInstance", "select.instances", "select.instanceSource", "edit.group", "edit.lodGroup", "edit.generateLods", "edit.parent", "edit.parentChain", "edit.unparent", "#Naming", "edit.rename", "edit.batchRename", "edit.removeNumberSuffix", "edit.conformNames", "#Settings",
+                        "edit.makeUnique", "edit.convertToInstance", "edit.separateInEngine", "select.instances", "select.instanceSource", "edit.group", "edit.lodGroup", "edit.generateLods", "edit.parent", "edit.parentChain", "edit.unparent", "#Naming", "edit.rename", "edit.batchRename", "edit.removeNumberSuffix", "edit.conformNames", "#Settings",
                         "window.preferences", "window.hotkeyEditor", "window.extensionManager"});
 
     menu("Modify", "Modify");
@@ -126,7 +126,7 @@ void MainWindow::buildMenus()
     addSubmenu("Create", "Polygon Primitives");
     menus::addActions("Create/Polygon Primitives", {"create.cube", "create.sphere", "create.cylinder", "create.capsule", "create.cone", "create.plane", "create.torus",
                                              "create.disc", "create.pipe", "create.quadSphere", "create.icoSphere"});
-    menus::addActions("Create", {"create.locator", "measure.annotate", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
+    menus::addActions("Create", {"create.locator", "measure.annotate", "create.sceneIcon", "create.camera", "create.cameraFromView", "create.skyAtmosphere", "create.fogVolume", "create.emptyGroup", "create.turntableBase", "create.audio", "anim.importFootage"});
     addSubmenu("Create", "Reference Images");
     menus::addActions("Create/Reference Images", {"create.imagePlane", "imagePlane.cut", "imagePlane.guides"});
     addSubmenu("Create/Reference Images", "Image Plane Views");
@@ -151,7 +151,7 @@ void MainWindow::buildMenus()
         });
     };
     menu("Select", "Select", Area::MenuBar, syncChecks);
-    menus::addActions("Select", {"#Mode", "select.objectMode", "select.vertexMode", "select.edgeMode", "select.faceMode", "#Components", "select.allComponents",
+    menus::addActions("Select", {"#Mode", "select.objectMode", "select.vertexMode", "select.edgeMode", "select.faceMode", "select.toggleModePerObject", "#Components", "select.allComponents",
                           "select.grow", "select.loop", "select.ring", "select.symmetrize", "select.toggleSymmetric", "#Hierarchy", "select.hierarchy", "select.pickWalkUp", "select.pickWalkDown",
                           "select.pickWalkLeft", "select.pickWalkRight", "#Convert", "select.toVertices", "select.toEdges", "select.toFaces",
                           "select.containedFaces", "#Tools", "softSelect.toggle", "select.paintTool", "select.toggleLasso", "select.toggleCameraBased", "select.toggleBackfaceCulling",
@@ -172,7 +172,7 @@ void MainWindow::buildMenus()
     menus::addActions("Mesh", {"#Tessellation", "mesh.triangulate", "mesh.quadrangulate", "mesh.subdivide", "#Edge Weights",
                                "mesh.crease", "mesh.uncrease", "mesh.bevelWeight", "mesh.inkMarkEdges", "mesh.inkUnmarkEdges", "#Attributes",
                                "mesh.transferAttributes"});
-    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "mesh.debevel", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
+    menus::addActions("Mesh", {"#Cleanup", "mesh.repair", "mesh.selectIssues", "mesh.checkScene", "mesh.debevel", "#Nodes", "window.nodeEditor", "nodeEditor.showHistory"});
 
     menu("Topology", "Topology", Area::MenuBar, syncChecks, "topology", {"Model", "Sculpt"});
     menus::addActions("Topology", {"#Session", "retopo.newMesh", "retopo.editExisting", "retopo.pickReference", "retopo.pickMesh",
@@ -194,11 +194,11 @@ void MainWindow::buildMenus()
                                  "curve.pipePresetPipe", "curve.pipePresetHose", "curve.pipePresetCable", "curve.pipePresetConduit", "curve.pipeRouteTool",
                                  "curve.pipeSupports", "curve.carveChannel", "curve.cableTool",
                                  "curve.cable", "curve.stitch", "curve.strapTool", "curve.strapPresetStrap", "curve.strapPresetRope", "curve.strapPresetTape",
-                                 "curve.strapPresetMetalBand", "curve.strapPresetZipTie", "#Edit", "curve.fillet", "curve.offset", "curve.rebuild", "curve.evenSpacing", "curve.fit", "curve.project",
+                                 "curve.strapPresetMetalBand", "curve.strapPresetZipTie", "curve.strapPresetBeads", "curve.strapPresetPrayerBeads", "curve.strapBead", "#Edit", "curve.fillet", "curve.offset", "curve.rebuild", "curve.evenSpacing", "curve.fit", "curve.project",
                                  "curve.attach", "curve.detach", "curve.reverse", "curve.close", "curve.open", "curve.deletePoints", "#Blend and Trim",
                                  "curve.blendTool", "curve.blend", "curve.match", "curve.trimTool", "curve.extend", "curve.split", "curve.fair"});
     addSubmenu("Curves", "Planar");
-    menus::addActions("Curves/Planar", {"curve.text", "curve.textMesh", "curve.bevelPlus", "", "curve.booleanUnion", "curve.booleanSubtract", "curve.booleanIntersect",
+    menus::addActions("Curves/Planar", {"curve.text", "curve.textMesh", "curve.importSvg", "curve.svgMesh", "curve.bevelPlus", "", "curve.booleanUnion", "curve.booleanSubtract", "curve.booleanIntersect",
                                         "curve.booleanXor", "", "curve.offsetRegion", "curve.insetSkeleton", "curve.centerLine", "", "curve.roof"});
     addSubmenu("Curves", "Deform Curves");
     menus::addActions("Curves/Deform Curves", {"curve.bend", "curve.curl", "curve.scaleCurvature", "curve.smooth"});
@@ -237,7 +237,7 @@ void MainWindow::buildMenus()
 
     // The modifier kinds fill in above these rows each time it opens.
     menu("Modifiers", "Modifiers", Area::MenuBar, [](QMenu* m) { fillAddModifierMenu(m, false); }, "", {"Model", "Level"});
-    menus::addActions("Modifiers", {"#Stack", "window.modifierStack", "modifier.applyAll", "mesh.bakeModifierStack", "modifier.showExportMesh", "#Auto Bevel",
+    menus::addActions("Modifiers", {"#Stack", "window.modifierStack", "modifier.applyAll", "mesh.bakeModifierStack", "modifier.deleteAll", "modifier.showExportMesh", "#Auto Bevel",
                                     "select.foldEdges", "bevel.editEdges", "bevel.applyEdges", "bevel.cancelEdges", "bevel.measureThin",
                                     "bevel.clearOverrides", "bevel.showEdges", "#Debevel", "mesh.debevel", "debevel.editStrips",
                                     "debevel.applyStrips", "debevel.cancelStrips", "debevel.selectSkipped", "debevel.clearOverrides"});
@@ -260,7 +260,7 @@ void MainWindow::buildMenus()
     menus::addActions("Rig", {"#Skeleton", "rig.jointTool", "rig.orientJoint", "rig.mirrorJoints", "rig.insertJoint", "rig.rerootSkeleton", "rig.centerJoint",
                        "rig.snapToComponentCenter", "#Skin", "window.skinToolkit", "rig.bindSkin",
                        "rig.bindSkinHeatmap", "rig.unbindSkin", "rig.goToBindPose", "rig.editSkeleton", "#Weights", "rig.paintWeights", "rig.mirrorSkinWeights",
-                       "rig.copySkinWeights", "rig.normalizeWeights", "rig.pruneWeights", "rig.relaxWeights", "rig.settleWeights", "rig.settleWeightsSimulate", "rig.selectAutomaticWeights", "rig.acceptWeights", "#Constraints", "rig.parentConstraint", "rig.pointConstraint",
+                       "rig.copySkinWeights", "rig.copySkinWeightsClipboard", "rig.pasteSkinWeights", "rig.exportSkinWeights", "rig.importSkinWeights", "rig.normalizeWeights", "rig.pruneWeights", "rig.relaxWeights", "rig.settleWeights", "rig.settleWeightsSimulate", "rig.selectAutomaticWeights", "rig.acceptWeights", "#Constraints", "rig.parentConstraint", "rig.pointConstraint",
                        "rig.orientConstraint", "rig.aimConstraint", "rig.removeConstraint", "rig.pin", "rig.bakePin", "#Curve Controls", "curve.controls",
                        "curve.removeControls", "#IK", "rig.ikHandle", "#Bend Bones", "rig.bendBones", "rig.splineChain", "rig.hoseLimb", "rig.hoseFingers", "rig.bendBoneCV", "rig.mirrorBoneCVs", "rig.bakeBendBones", "#Soft Net", "rig.softNet", "rig.softNetLimbStations", "rig.softNetRebind", "rig.mirrorSoftNetKnots", "rig.softNetShowAllKnots", "rig.softNetUnreal", "#Display", "rig.xrayJoints", "rig.showIkLimits",
                        "rig.dominantInfluenceSelect"});
@@ -407,7 +407,7 @@ void MainWindow::buildMenus()
     menus::addActions("Help", {"help.hotkeyCheatSheet", "viewport.toggleKeys", "help.updateDocs", "#Search", "window.searchMenus", "window.searchScene", "window.searchTearOffs",
                                "#Feedback", "help.reportIssue", "help.requestFeature", "help.myReports", "help.roadmap", "#Problems", "help.perfTrace", "help.supportBundle", "help.copyLastCrash",
                                "help.crashReports", "help.gpuDriver", "#Setup", "help.agentSetup", "help.telemetry", "help.checkUpdates", "help.reinstall", "help.prefsFolder", "",
-                               "help.licenses", "help.credits", "help.about"});
+                               "help.releaseNotes", "help.licenses", "help.credits", "help.about"});
 
     buildPanelMenus();
 
@@ -547,7 +547,7 @@ void MainWindow::buildPanelMenus()
                                  "", "display.smoothOff", "display.smoothCage", "display.smoothOn", "viewport.smoothSubdivisions",
                                  "viewport.modifierEdges"});
     menus::addActions("panel.Show", {"display.hide", "display.show", "display.showLastHidden", "display.showAll", "", "viewport.isolate", "viewport.isolateAdd",
-                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.show.joint",
+                              "viewport.isolateRemove", "viewport.show.curve", "viewport.show.mesh", "viewport.show.collision", "viewport.collisionWireframe", "viewport.show.joint",
                               "viewport.show.light", "viewport.show.locator", "rig.xrayJoints", "measure.toggleShow",
                               "viewport.toggleImagePlanes", "referenceOverlay.toggle", "", "viewport.toggleDebugDraw", "viewport.clearDebugDraw"});
     menus::addActions("panel.Renderer", {"window.renderSettings"});

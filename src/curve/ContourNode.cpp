@@ -93,9 +93,8 @@ std::vector<Node*> meshesOf(Graph& g, const Args& a, const char* cmd)
         out.push_back(n);
     }
     if (a.positional.empty())
-        for (NodeId id : g.selection())
-            if (Node* n = g.node(id); n && n->type().isA("mesh"))
-                out.push_back(n);
+        for (NodeId id : selectedMeshes(g))
+            out.push_back(g.node(id));
     if (out.empty())
         throw CommandError(std::string(cmd) + ": select one or more meshes");
     return out;

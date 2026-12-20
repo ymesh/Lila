@@ -900,12 +900,8 @@ void unload(Reference& r)
     r.edits = currentEdits(r);
     r.children = detachChildren(r);
     r.links = externalLinks(r);
-    Graph& g = Graph::current();
-    for (NodeId id : nodesOf(r.id))
-        if (g.node(id) && g.parent(id) == scene::kNoNode)
-            g.deleteNode(id);
-    for (NodeId id : nodesOf(r.id))
-        g.deleteNode(id);
+    Graph::Batch batch;
+    Graph::current().deleteNodes(nodesOf(r.id));
     r.loaded = false;
 }
 
@@ -921,12 +917,8 @@ void remove(const std::string& ns)
     if (!r)
         return;
     detachChildren(*r);
-    Graph& g = Graph::current();
-    for (NodeId id : nodesOf(r->id))
-        if (g.node(id) && g.parent(id) == scene::kNoNode)
-            g.deleteNode(id);
-    for (NodeId id : nodesOf(r->id))
-        g.deleteNode(id);
+    Graph::Batch batch;
+    Graph::current().deleteNodes(nodesOf(r->id));
     gRefs.erase(gRefs.begin() + (r - gRefs.data()));
 }
 

@@ -7,6 +7,7 @@
 #include <lila/Anim.h>
 #include <lila/AnimCurve.h>
 #include <lila/Events.h>
+#include <lila/OptionBox.h>
 #include <lila/Prefs.h>
 #include <lila/Relocate.h>
 #include <lila/Spaces.h>
@@ -676,6 +677,9 @@ bool registerRigElements(ext::Context& ctx)
         .run = [](const Args& a) -> json { return ops::execute("snapReverseFoot", forwarded(a)); },
     });
 
+    const std::vector<std::pair<std::string, std::string>> signedAxes = {{"x", "X"}, {"y", "Y"}, {"z", "Z"},
+                                                                         {"-x", "-X"}, {"-y", "-Y"}, {"-z", "-Z"}};
+    ops::options::setOverride("puppeteerLooker", {.choices = {{"aimAxis", signedAxes}, {"upAxis", signedAxes}}});
     ctx.registerCommand({
         .name = "puppeteerLooker",
         .doc = "Make a looker (looker) under the joint's character: the joint aims at it, blended by its keyable weight.",

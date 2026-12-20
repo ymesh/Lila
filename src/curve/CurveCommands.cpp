@@ -95,6 +95,8 @@ void registerRebuildFill()
     namespace opt = ops::options;
     opt::Override o = opt::findOverride("rebuildCurve") ? *opt::findOverride("rebuildCurve") : opt::Override{};
     o.labels["pointPercent"] = "Point Count %";
+    o.ranges["cornerAngle"] = {0.0, 180.0, 5.0, " deg"};
+    o.enabledWhen["cornerAngle"] = {"keepCorners", {"true"}};
     o.fills.push_back({"Match Curve", "Fill in the selected curve's own kind, spans and degree.", [] {
                            Graph& g = graph();
                            for (auto it = g.selection().rbegin(); it != g.selection().rend(); ++it)

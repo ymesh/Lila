@@ -113,6 +113,8 @@ struct MeshEntry
     glm::dmat4 world{1.0};
     /** Object-space bounds of an entry without a mesh (a curve): only the bounding box aid draws for it. */
     geo::Bounds bounds;
+    /** A lattice: its inner walls share edges by design, so the non-manifold aid skips it. */
+    bool lattice = false;
 };
 
 /** Whether any aid that draw() handles is on in panel, so callers can skip collecting meshes. */

@@ -28,6 +28,7 @@
 #include "ui/FileDialog.h"
 #include "ui/Icons.h"
 #include "ui/IssueReport.h"
+#include "ui/ReleaseNotes.h"
 #include "ui/Telemetry.h"
 #include "ui/Theme.h"
 #include "ui/WelcomeNews.h"
@@ -61,7 +62,6 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QTextBrowser>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
@@ -1051,7 +1051,7 @@ private:
 
 /**
  * The newest changelog sections under one heading: each release's version and date over its first changes, kShown
- * changes in all so a hotfix with one line still fills the card. A click opens the full changelog.
+ * changes in all so a hotfix with one line still fills the card. A click opens the release notes.
  */
 class ChangelogCard : public QFrame
 {
@@ -1063,7 +1063,7 @@ public:
     {
         setObjectName("newsCard");
         setCursor(Qt::PointingHandCursor);
-        setToolTip("Open the full changelog");
+        setToolTip("Open the release notes");
         auto* column = new QVBoxLayout(this);
         column->setContentsMargins(16, 12, 16, 12);
         column->setSpacing(4);
@@ -1091,13 +1091,13 @@ public:
             column->addWidget(metaLabel);
             for (int i = 0; i < shown; ++i)
             {
-                const QString text = QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)]);
+                const QString text = QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)].text);
                 auto* line = new QLabel(this);
                 line->setObjectName("newsBody");
                 const QString elided = line->fontMetrics().elidedText(text, Qt::ElideRight, lineWidth);
                 line->setText(elided);
                 if (elided != text)
-                    line->setToolTip(QString::fromStdString(release.changes[size_t(i)]));
+                    line->setToolTip(QString::fromStdString(release.changes[size_t(i)].text));
                 column->addWidget(line);
             }
             left -= shown;
@@ -1130,42 +1130,6 @@ std::vector<news::Release> latestChangelogReleases()
     if (!f.open(QIODevice::ReadOnly))
         return {};
     return news::latestReleases(f.readAll().toStdString(), 3);
-}
-
-/** The docs' changelog page in a window over the welcome page, which stays open under it. */
-void showChangelog(QWidget* over)
-{
-    const std::optional<docs::Root> root = docs::currentRoot();
-    if (!root)
-        return docs::open("changelog");
-    QFile f(QString::fromStdWString((root->dir / "docs" / "changelog.md").wstring()));
-    if (!f.open(QIODevice::ReadOnly))
-        return docs::open("changelog");
-
-    auto* dialog = new QDialog(over);
-    dialog->setWindowTitle("Changelog");
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    // Modal, so Esc closes this window rather than the welcome page under it.
-    dialog->setWindowModality(Qt::WindowModal);
-    auto* layout = new QVBoxLayout(dialog);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto* text = new QTextBrowser(dialog);
-    text->setFrameShape(QFrame::NoFrame);
-    text->setOpenLinks(false);
-    text->document()->setDocumentMargin(24);
-    text->setMarkdown(QString::fromUtf8(f.readAll()));
-    // Pages of the docs open in the browser, so the welcome page and this window stay as they are.
-    QObject::connect(text, &QTextBrowser::anchorClicked, dialog, [](const QUrl& url) {
-        if (url.scheme().startsWith("http"))
-            QDesktopServices::openUrl(url);
-        else
-            docs::openInBrowser(QString(url.path()).remove(QRegularExpression(R"(\.md$)")).toStdString() +
-                                (url.hasFragment() ? "?id=" + url.fragment().toStdString() : std::string()));
-    });
-    layout->addWidget(text);
-    dialog->resize(640, std::min(760, over->height() - 80));
-    dialog->move(over->geometry().center() - QPoint(dialog->width() / 2, dialog->height() / 2));
-    dialog->show();
 }
 
 /** A tabler icon drawn in a theme colour other than the icon tint, at size logical pixels. */
@@ -1454,7 +1418,7 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         mNewsBand->setSpacing(12);
         middle->addWidget(mNews);
         if (const std::vector<news::Release> releases = latestChangelogReleases(); !releases.empty())
-            middle->addWidget(new ChangelogCard(releases, [this] { showChangelog(this); }, this));
+            middle->addWidget(new ChangelogCard(releases, [this] { showReleaseNotes(this); }, this));
         middle->addStretch(1);
 
         auto* right = new QVBoxLayout;

@@ -2,6 +2,7 @@
 
 #include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "geo/Manifold.h"
 #include "geo/Mesh.h"
 #include "geo/Normals.h"
 #include "ui/Actions.h"
@@ -297,7 +298,6 @@ EdgeClasses classifyEdges(const geo::Mesh& mesh)
     EdgeClasses out;
     const geo::Attribute* hardAttr = mesh.edgeAttrs().find(geo::attr::kHard);
     std::span<const bool> hard = hardAttr ? hardAttr->values<bool>() : std::span<const bool>();
-    std::vector<uint8_t> onNonManifold(mesh.pointCapacity(), 0);
     for (Index e = 0; e < mesh.edgeCapacity(); ++e)
     {
         if (!mesh.edgeValid(e))
@@ -305,52 +305,12 @@ EdgeClasses classifyEdges(const geo::Mesh& mesh)
         const Index faces = mesh.edgeFaceCount(e);
         if (faces == 1)
             out.border.push_back(e);
-        else if (faces > 2)
-        {
-            out.nonManifold.push_back(e);
-            onNonManifold[mesh.edgePoint(e, 0)] = onNonManifold[mesh.edgePoint(e, 1)] = 1;
-        }
         else if (faces == 2)
             (e < hard.size() && hard[e] ? out.hard : out.soft).push_back(e);
     }
-    // A point is non-manifold where its faces fall into more than one fan joined across its two-face edges.
-    std::vector<Index> fanFaces, parent;
-    for (Index p = 0; p < mesh.pointCapacity(); ++p)
-    {
-        if (!mesh.pointValid(p) || mesh.pointEdge(p) == kInvalid)
-            continue;
-        if (onNonManifold[p])
-        {
-            out.nonManifoldPoints.push_back(p);
-            continue;
-        }
-        fanFaces.clear();
-        mesh.forEachPointCorner(p, [&](Index c) { fanFaces.push_back(mesh.cornerFace(c)); });
-        if (fanFaces.size() < 2)
-            continue;
-        parent.resize(fanFaces.size());
-        for (size_t i = 0; i < parent.size(); ++i)
-            parent[i] = Index(i);
-        auto root = [&](Index i) {
-            while (parent[i] != i)
-                i = parent[i] = parent[parent[i]];
-            return i;
-        };
-        auto slot = [&](Index f) { return Index(std::find(fanFaces.begin(), fanFaces.end(), f) - fanFaces.begin()); };
-        mesh.forEachPointEdge(p, [&](Index e) {
-            if (mesh.edgeFaceCount(e) != 2)
-                return;
-            Index c = mesh.edgeCorner(e);
-            Index a = slot(mesh.cornerFace(c)), b = slot(mesh.cornerFace(mesh.cornerRadial(c)));
-            if (a < parent.size() && b < parent.size())
-                parent[root(a)] = root(b);
-        });
-        size_t fans = 0;
-        for (size_t i = 0; i < parent.size(); ++i)
-            fans += root(Index(i)) == Index(i) ? 1 : 0;
-        if (fans > 1)
-            out.nonManifoldPoints.push_back(p);
-    }
+    geo::NonManifold bad = geo::findNonManifold(mesh);
+    out.nonManifold = std::move(bad.edges);
+    out.nonManifoldPoints = std::move(bad.points);
     return out;
 }
 
@@ -563,7 +523,7 @@ void draw(render::FrameState& s, OverlayPainter& p, const ViewInfo& view, int pa
                 edges(c.edges->hard, pal.hard);
             if (is(Aid::BorderEdges))
                 edges(c.edges->border, pal.border);
-            if (is(Aid::NonManifold))
+            if (is(Aid::NonManifold) && !m.lattice)
             {
                 edges(c.edges->nonManifold, pal.nonManifold);
                 for (Index pt : c.edges->nonManifoldPoints)

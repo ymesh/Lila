@@ -789,7 +789,7 @@ bool settleLastInstall()
               QFileInfo(attempted).fileName().toStdString(), std::string(version::number()));
     logInstallerTail();
     prefs.set("general", kInstallProblemPref,
-              QString("Lila %1 didn't install last time. If it fails again, send a report from Help > Report a Bug, which "
+              QString("Lila %1 didn't install last time. If it fails again, send a report from Help > Report Issue, which "
                       "includes the installer's log.")
                   .arg(target)
                   .toStdString());

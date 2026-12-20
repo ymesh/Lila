@@ -5,6 +5,7 @@
 #include "scene/MeshPaging.h"
 #include "scene/NodeBounds.h"
 #include "scene/ObjectDisplay.h"
+#include "scene/Pieces.h"
 #include "scene/SceneIndex.h"
 #include "ui/HeightfieldDisplay.h"
 #include "ui/VolumeDisplay.h"
@@ -31,6 +32,8 @@ struct MeshSettings
     bool render = false; // a render view: shaded, no wire, highlight, isolation or preselection
     heightfieldDisplay::Settings terrain; // terrains drawn from their heights, and how
     bool wireframe = false, wireOnShaded = false, showMaterials = false, smoothSubdivisions = false, inherit = false, maskShown = true, collisionShown = true;
+    bool collisionWire = false; // collision meshes draw as wire in their own colour
+    glm::vec4 collisionColor{0.0f};
     bool modifierEdges = false; // component editing draws the modifiers' added edges, faintly
     bool randomColors = false;
     viewportDisplay::RandomPalette randomPalette = viewportDisplay::RandomPalette::Contrast;
@@ -52,6 +55,7 @@ struct MeshEntry
     uint64_t pass = 0; // node->evaluatedPass() when built; 0 rebuilds on the next frame
     uint64_t settings = 0;
     bool hilite = false;
+    bool collision = false; // named as collision, as of the last frame
     std::vector<render::MeshDraw> draws; // empty when the node draws nothing
     /** Per draw: the edges a modifier added, drawn darker and without selection highlights. */
     std::vector<uint8_t> modifierWire;
@@ -67,8 +71,11 @@ struct MeshEntry
     bool proxy = false;
 };
 
-/** Modifier-added edges are drawn at this fraction of the wire colour the mesh would otherwise get. */
-constexpr float kModifierWireShade = 0.5f;
+/**
+ * Modifier-added edges are drawn at this fraction of the linear wire colour the mesh would otherwise get. Other selected
+ * objects keep their full colour: theirs is already a step down from the lead, and any darker matches a lit surface.
+ */
+constexpr float kModifierWireShade = 0.7f;
 
 /** The edges of a cube from 0 to 1. */
 std::shared_ptr<const render::RenderMesh> unitBoxWire()
@@ -253,12 +260,13 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     if (proxy)
         iso = nullptr;
     e.hilite = hilite;
+    e.collision = scene::selectionMask::isCollisionName(n.name());
     e.draws.clear();
     e.modifierWire.clear();
     e.wireDeferred = false;
     e.shown.reset();
     e.heightfield.reset();
-    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !(scene::selectionMask::isCollisionName(n.name()) ? set.collisionShown : set.maskShown))
+    if (!hierarchy.visible(id) || (iso && !iso->shows(id)) || !(e.collision ? set.collisionShown : set.maskShown))
         return;
     using scene::objectDisplay::State;
     const auto applies = [&](State s) { return scene::objectDisplay::source(g, id, s) != scene::kNoNode; };
@@ -297,7 +305,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
         instanced = gn::instanceViewFor(g, id);
     // The flattened output of an instanced result holds only the geometry beside its instances, so its instances
     // draw even where its modifiers added edges (a generator on an empty mesh always does).
-    const scene::MeshPtr cage = instanced || proxy || set.render || n.type().isA("lattice") ? nullptr : scene::modifiers::cage(g, id);
+    const scene::MeshPtr cage = instanced || proxy || set.render || n.type().isA("lattice") ? nullptr : scene::pieces::wireCage(g, id);
     const bool modified = modifiersAddEdges(cage, outMesh);
     auto rm = instanced ? nullptr : renderMeshFor(shown, tangents, proxy ? scene::kNoNode : id);
     if (!rm && !instanced)
@@ -352,17 +360,20 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     const bool templated = layer.type == scene::displayLayers::DisplayType::Template;
     // A volume's mesh only bounds the medium the volume pass draws.
     const bool volume = shown && volumeDisplay::isVolumeMesh(*shown);
-    if (!set.wireframe && !wireOnly && !templated && !volume)
+    const bool collisionWire = e.collision && set.collisionWire;
+    if (!set.wireframe && !wireOnly && !templated && !collisionWire && !volume)
         d.flags |= render::DrawShaded;
-    const bool showsWire = set.wireframe || set.wireOnShaded || wireOnly || templated;
+    const bool showsWire = set.wireframe || set.wireOnShaded || wireOnly || templated || collisionWire;
     if (showsWire || hilite)
         d.flags |= render::DrawWire;
-    if (templated && !set.wireframe)
+    if ((templated || collisionWire) && !set.wireframe)
         d.flags |= render::DrawWireDepth;
     if (layer.color)
         d.wireColor = glm::vec4(viewportDisplay::layerTint(glm::vec3(*layer.color)), 1.0f);
     else if (templated)
         d.wireColor = kTemplateWireColor;
+    else if (collisionWire)
+        d.wireColor = set.collisionColor;
     if (hilite)
     {
         if (set.componentWire.a > 0.0f)
@@ -434,6 +445,8 @@ MeshSettings meshSettings(scene::Graph& g, const ViewportWidget::RenderView* rv,
     set.inherit = scene::inheritVisibility();
     set.maskShown = scene::selectionMask::shown(scene::selectionMask::Kind::Mesh);
     set.collisionShown = scene::selectionMask::shown(scene::selectionMask::Kind::Collision);
+    set.collisionWire = !rv && viewportDisplay::collisionWireframe();
+    set.collisionColor = glm::vec4(viewportDisplay::layerTint(glm::vec3(themeLinear("wireCollision", glm::vec4(1.0f, 0.262f, 0.010f, 1.0f)))), 1.0f);
     set.vertexColors = viewportDisplay::vertexColorMode();
     set.colorChannel = viewportDisplay::colorChannel();
     set.componentWire = componentPalette().wire;
@@ -529,7 +542,7 @@ void prewarmRebuilds(scene::Graph& g, Cache& cache, const std::vector<scene::Nod
                 want(p.mesh);
             continue;
         }
-        const scene::MeshPtr cage = set.render || n.type().isA("lattice") ? nullptr : scene::modifiers::cage(g, id);
+        const scene::MeshPtr cage = set.render || n.type().isA("lattice") ? nullptr : scene::pieces::wireCage(g, id);
         if (modifiersAddEdges(cage, outMesh))
         {
             // Drawn whole, its surface without the modifier's wire.
@@ -625,8 +638,11 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         for (scene::NodeId id : hilited(mIsolation))
             hilite.insert(id);
     std::unordered_set<scene::NodeId> selected;
-    if (highlight && !componentMode)
-        selected.insert(g.selection().begin(), g.selection().end());
+    if (highlight)
+    {
+        const std::vector<scene::NodeId> lit = componentMode ? scene::components::wholeObjects() : g.selection();
+        selected.insert(lit.begin(), lit.end());
+    }
     const viewportDisplay::SelectionOrderColors order = viewportDisplay::selectionOrderColors(g);
     const glm::vec4 snapColor = themeLinear("wireSnapSurface", kSnapSurfaceWireColor);
     const std::vector<scene::NodeId> snaps = live ? surfaceSnap::surfaces() : std::vector<scene::NodeId>();
@@ -660,9 +676,15 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         auto [over, added] = cache.overridden.try_emplace(&n.type());
         if (added)
             over->second = overridden(n);
-        // Checked every frame as well as on rebuild: a rename does not rebuild the entry.
-        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id) ||
-            (!set.collisionShown && scene::selectionMask::isCollisionName(n.name())))
+        if (over->second || lodHidden.contains(id) || viewportHooks::hiddenInView(id))
+            continue;
+        // A rename evaluates nothing, so one that makes or unmakes collision forces the rebuild here.
+        if (const bool collision = scene::selectionMask::isCollisionName(n.name()); collision != e.collision)
+        {
+            e.collision = collision;
+            e.pass = e.settings = 0;
+        }
+        if (e.collision && !set.collisionShown)
             continue;
         const bool hot = hilite.contains(id);
         // Live views read meshes still on disk in the background; captures and renders read them now.
@@ -719,12 +741,12 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
         if (e.draws.empty() && !e.heightfield)
             continue;
         if (aids && !e.heightfield)
-            aids->push_back({e.shown, e.world, {}});
+            aids->push_back({e.shown, e.world, {}, e.node && e.node->type().isA("lattice")});
         uint32_t flags = 0;
         if (id == pickHover)
             flags = render::DrawPreselect;
         else if (selected.contains(id) && (!tool || tool->showsSelection(id)))
-            flags = order.other(id) ? render::DrawSelected | render::DrawSelectedOther : render::DrawSelected;
+            flags = !componentMode && order.other(id) ? render::DrawSelected | render::DrawSelectedOther : render::DrawSelected;
         else if (selected.contains(id) && tool && tool->dimsSelection(id))
             flags = render::DrawUnderSelected;
         else if (preselecting && (mPreselect.node == id || (e.arrayed != scene::kNoNode && preselectedArray(g, id, mPreselect.node))))
@@ -776,7 +798,8 @@ void ViewportWidget::drawMeshNodes(render::FrameState& s, const RenderView* rv, 
                                    : (f.flags & render::DrawUnderSelected) ? s.wireUnderSelected
                                    : d.wireColor.a > 0.0f                  ? d.wireColor
                                                                            : s.wireDefault;
-            d.wireColor = glm::vec4(glm::vec3(base) * kModifierWireShade, 1.0f);
+            const float shade = !e.hilite && (f.flags & render::DrawSelectedOther) ? 1.0f : kModifierWireShade;
+            d.wireColor = glm::vec4(glm::vec3(base) * shade, 1.0f);
             continue;
         }
         d.flags |= f.flags;

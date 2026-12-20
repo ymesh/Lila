@@ -119,6 +119,7 @@ public:
         fh->setSpacing(4);
         mFloor = new QSpinBox(floorRow);
         mFloor->setRange(0, 120);
+        setSpinDefault(mFloor, 0);
         mFloor->setAlignment(Qt::AlignRight);
         mFloor->setToolTip("The floor the tool edits: 0 is the ground floor (Page Up and Page Down in the view)");
         connect(mFloor, &QSpinBox::valueChanged, this, [](int v) {

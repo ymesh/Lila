@@ -1,7 +1,17 @@
 {
   "aliases": [
     {"kind": "command", "old": "sculptCancel", "new": "sculptExit", "since": "0.29.0"},
-    {"kind": "action", "old": "sculpt.cancel", "new": "sculpt.exit", "since": "0.29.0"}
+    {"kind": "action", "old": "sculpt.cancel", "new": "sculpt.exit", "since": "0.29.0"},
+    {"kind": "action", "old": "viewport.hud.nonManifold", "new": "viewport.hud.meshIssues", "since": "0.32.0"},
+    {"kind": "action", "old": "viewport.hud.nonManifold.red", "new": "viewport.hud.meshIssues.red", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel0/nonManifold", "new": "general:/viewport/hud/panel0/meshIssues", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel0/parts/nonManifold/red", "new": "general:/viewport/hud/panel0/parts/meshIssues/red", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel1/nonManifold", "new": "general:/viewport/hud/panel1/meshIssues", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel1/parts/nonManifold/red", "new": "general:/viewport/hud/panel1/parts/meshIssues/red", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel2/nonManifold", "new": "general:/viewport/hud/panel2/meshIssues", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel2/parts/nonManifold/red", "new": "general:/viewport/hud/panel2/parts/meshIssues/red", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel3/nonManifold", "new": "general:/viewport/hud/panel3/meshIssues", "since": "0.32.0"},
+    {"kind": "pref", "old": "general:/viewport/hud/panel3/parts/nonManifold/red", "new": "general:/viewport/hud/panel3/parts/meshIssues/red", "since": "0.32.0"}
   ],
   "deprecated": []
 }

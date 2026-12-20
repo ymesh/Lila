@@ -1326,7 +1326,8 @@ json gripCmd(const Args& a)
 }
 
 const FlagDef kFingersFlag{"fingers", "fi", ArgType::Any, nullptr, "Fingers to pose (thumb, index, middle, ring, pinky). Defaults to all."};
-const FlagDef kSideFlag{"side", "sd", ArgType::String, nullptr, "selected (default), left, right, both or opposite: which of the character's hands."};
+const FlagDef kSideFlag{"side", "sd", ArgType::String, nullptr, "selected (default), left, right, both or opposite: which of the character's hands.",
+                          {"selected", "left", "right", "both", "opposite"}};
 const FlagDef kKeyFlag{"key", "k", ArgType::Bool, nullptr, "Key what changes at the current time. By default it follows auto key."};
 
 void registerHandType(ext::Context& ctx)

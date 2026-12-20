@@ -1,4 +1,5 @@
 #include "nedo/Deformable.h"
+#include "nedo/FleshSettle.h"
 
 #include <doctest/doctest.h>
 
@@ -279,4 +280,63 @@ TEST_CASE("nedo fracture: a brittle bar pulled from both ends breaks")
     bar.pieces(&pieces);
     REQUIRE(finite(bar.positions()));
     CHECK(pieces >= 2);
+}
+
+namespace
+{
+double volumeOf(const nedo::TetLattice& l, const std::vector<vec3>& x)
+{
+    double v = 0.0;
+    for (const auto& t : l.tets)
+        v += std::abs(glm::determinant(glm::mat3(x[size_t(t[1])] - x[size_t(t[0])], x[size_t(t[2])] - x[size_t(t[0])], x[size_t(t[3])] - x[size_t(t[0])]))) / 6.0;
+    return v;
+}
+} // namespace
+
+TEST_CASE("flesh settle: a rigidly turned pose stays exactly as posed")
+{
+    std::vector<vec3> pts;
+    std::vector<std::array<int, 3>> tris;
+    box(vec3(-0.05f), vec3(0.05f, 0.2f, 0.05f), pts, tris);
+    const auto lattice = nedo::TetLattice::fill(pts, tris, 0.02f);
+    std::vector<char> held(lattice.points.size(), 0);
+    held[0] = 1;
+    std::vector<vec3> posed;
+    const glm::mat4 m = glm::rotate(glm::translate(glm::mat4(1.f), vec3(0.3f, -0.2f, 1.f)), 2.5f, glm::normalize(vec3(1.f, 2.f, -1.f)));
+    for (const vec3& p : lattice.points)
+        posed.push_back(vec3(m * glm::vec4(p, 1.f)));
+    const auto x = nedo::FleshSettle(lattice, held).solve(posed, 60);
+    for (size_t i = 0; i < x.size(); ++i)
+        CHECK(glm::length(x[i] - posed[i]) < 1e-4f);
+}
+
+TEST_CASE("flesh settle: a pinched twist gets its volume back and settles")
+{
+    std::vector<vec3> pts;
+    std::vector<std::array<int, 3>> tris;
+    box(vec3(-0.05f, 0.f, -0.05f), vec3(0.05f, 0.3f, 0.05f), pts, tris);
+    const auto lattice = nedo::TetLattice::fill(pts, tris, 0.02f);
+    // Linear skinning of a 150 degree twist collapses the middle.
+    const glm::mat4 turn = glm::rotate(glm::mat4(1.f), glm::radians(150.f), vec3(0.f, 1.f, 0.f));
+    std::vector<vec3> posed;
+    std::vector<char> held;
+    for (const vec3& p : lattice.points)
+    {
+        const float w = glm::clamp((p.y - 0.1f) / 0.1f, 0.f, 1.f);
+        posed.push_back(glm::mix(p, vec3(turn * glm::vec4(p, 1.f)), w));
+        held.push_back(w <= 0.f || w >= 1.f);
+    }
+    const nedo::FleshSettle flesh(lattice, held);
+    const double rest = volumeOf(lattice, lattice.points), pinched = volumeOf(lattice, posed);
+    const auto x = flesh.solve(posed, 60), longer = flesh.solve(posed, 600);
+    CHECK(pinched < 0.95 * rest);
+    CHECK(std::abs(volumeOf(lattice, x) - rest) < 0.5 * (rest - pinched));
+    float drift = 0.f;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        if (held[i])
+            CHECK(x[i] == posed[i]);
+        drift = std::max(drift, glm::length(x[i] - longer[i]));
+    }
+    CHECK(drift < 0.01f);
 }

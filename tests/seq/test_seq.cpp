@@ -290,6 +290,30 @@ TEST_CASE("importAlembic keeps a mesh whose topology changes at its first sample
     fs::remove_all(dir);
 }
 
+TEST_CASE("Alembic triangles stay put while a quad deforms, so it reads back as one moving mesh")
+{
+    setup();
+    ops::execute("newScene", json::object());
+    const fs::path file = tempDir("abcquad") / "quad.abc";
+    geo::Mesh quad;
+    for (const glm::dvec3& p : {glm::dvec3(0, 0, 0), glm::dvec3(10, 0, 0), glm::dvec3(10, 0, 10), glm::dvec3(0, 0, 10)})
+        quad.addPoint(p);
+    quad.addFace({0, 1, 2, 3});
+    seq::abc::Writer w;
+    w.open(file, {});
+    w.addFrame({"Quad"}, {&quad});
+    // Each pose makes a different diagonal the shorter one.
+    quad.setPosition(0, {-8, 0, -8});
+    w.addFrame({"Quad"}, {&quad});
+    quad.setPosition(0, {0, 0, 0});
+    quad.setPosition(1, {18, 0, -8});
+    w.addFrame({"Quad"}, {&quad});
+    w.close();
+    json r = ops::execute("importAlembic", {{"args", {file.generic_string()}}, {"report", true}});
+    CHECK(r["warnings"].empty());
+    CHECK(r["meshCaches"].size() == 1);
+}
+
 TEST_CASE("the Alembic writer allows topology to change between frames")
 {
     fs::path dir = tempDir("topo");

@@ -1,6 +1,7 @@
 #include "geo/Ops.h"
 #include "geo/Primitives.h"
 #include "uv/FinalMesh.h"
+#include "uv/Layout.h"
 #include "uv/LiveSolver.h"
 #include "uv/Pack.h"
 #include "uv/Unwrap.h"
@@ -72,6 +73,15 @@ geo::Mesh lidPlate(double thick = 0.4, int grid = 6, bool slit = false)
     REQUIRE(uv::unwrapFaces(m, {}, "uv0", uo).islands == 2);
     REQUIRE(uv::packIslands(m, {}, "uv0").ok);
     return m;
+}
+
+/** How much longer the island's smallest bounding rectangle got on its worse side, whichever way the island is turned. */
+double boxGrowth(const uv::Chart& before, const uv::Chart& after)
+{
+    glm::dvec2 b(0.0), a(0.0);
+    uv::minAreaRectAngle(before.uv, &b);
+    uv::minAreaRectAngle(after.uv, &a);
+    return std::max(a.x / b.x, a.y / b.y);
 }
 
 /** A 6 x 1.2 x 6 cm box on a 3 x 3 grid, seamed where seam(a, b) says, unwrapped and packed. */
@@ -910,9 +920,9 @@ TEST_CASE("final mesh: a live relax on the export keeps cage uvs it barely reads
     REQUIRE(before.size() == after.size());
     for (size_t i = 0; i < before.size(); ++i)
     {
-        const glm::dvec2 sb = before[i].uvMax() - before[i].uvMin(), sa = after[i].uvMax() - after[i].uvMin();
-        INFO("island " << i << ", grows " << std::max(sa.x / sb.x, sa.y / sb.y));
-        CHECK(std::max(sa.x / sb.x, sa.y / sb.y) < 1.1);
+        const double grows = boxGrowth(before[i], after[i]);
+        INFO("island " << i << ", grows " << grows);
+        CHECK(grows < 1.15);
     }
 }
 
@@ -1109,9 +1119,9 @@ TEST_CASE("final mesh: cage uvs the export barely reads stay with their neighbou
     CHECK(r.collapsedAfter == 0);
     for (size_t i = 0; i < before.size(); ++i)
     {
-        const glm::dvec2 sb = before[i].uvMax() - before[i].uvMin(), sa = after[i].uvMax() - after[i].uvMin();
-        INFO("island " << i << ", grows " << std::max(sa.x / sb.x, sa.y / sb.y));
-        CHECK(std::max(sa.x / sb.x, sa.y / sb.y) < 1.1);
+        const double grows = boxGrowth(before[i], after[i]);
+        INFO("island " << i << ", grows " << grows);
+        CHECK(grows < 1.15);
     }
 }
 

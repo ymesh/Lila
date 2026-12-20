@@ -33,6 +33,24 @@ void bounds(const curve::Splines& s, D3& lo, D3& hi)
 }
 } // namespace
 
+TEST_CASE("text: characters the font lacks come from another installed font")
+{
+    curve::TextOptions o;
+    o.text = "a\xE3\x83\xBB" "b"; // katakana middle dot, not in Inter
+    curve::TextResult r = curve::textCurves(o);
+    REQUIRE(r.warnings.size() == 1);
+    // A machine with no font for it says so instead.
+    if (r.warnings[0].find("draws it") != std::string::npos)
+        CHECK(std::find(r.character.begin(), r.character.end(), 1) != r.character.end());
+    else
+        CHECK(r.warnings[0].find("no installed font") != std::string::npos);
+
+    o.text = "a\xEF\xB8\x8F"; // variation selector: nothing to draw
+    r = curve::textCurves(o);
+    CHECK(r.warnings.empty());
+    CHECK(std::all_of(r.character.begin(), r.character.end(), [](int c) { return c == 0; }));
+}
+
 TEST_CASE("text: glyph outlines from the bundled font")
 {
     CHECK(!curve::findFont("Inter").empty());

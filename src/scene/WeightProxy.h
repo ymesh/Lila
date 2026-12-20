@@ -9,17 +9,19 @@
 
 /**
  * Weight proxies: a light, single-sided stand-in mesh for painting the weights of heavy or thick render meshes (a coat
- * with lining, buttons and cuffs). Its edge loops sit at the joints with an even number between them, so smoothing
+ * with lining, buttons and cuffs). It has a ring of quads at every joint and rings between for falloff, so smoothing
  * carries cleanly. Weights move between it and its render meshes only when asked (push and pull).
  */
 namespace lila::scene::weightproxy
 {
 struct Options
 {
-    /** Edge loops between one joint's loop and the next, at least. */
-    int loopsPerBone = 3;
-    /** Edges around a limb, at least; more makes the loops closer too. */
+    /** Rings between one joint's ring and the next. */
+    int loopsPerBone = 1;
+    /** Edges round the median limb; thicker limbs get more at the same edge length. */
     int edgesAround = 8;
+    /** Longest a face may run along a limb, in multiples of its width; longer spans get more rings. */
+    double maxAspect = 3.0;
     /** Voxels along the longest side when the render meshes are fused; lower fills more detail. */
     int resolution = 128;
     /** Joints to bind to when the render meshes aren't skinned. */
@@ -27,7 +29,7 @@ struct Options
     std::string name;
 };
 
-/** Builds and binds a proxy for the meshes, beside the first of them, pulling their weights when they are skinned. */
+/** Builds and binds a proxy for the meshes at the top of the outliner, pulling their weights when they are skinned. */
 LILA_SCENE_API NodeId create(Graph& g, const std::vector<NodeId>& meshes, const Options& o);
 
 /** The render meshes a proxy stands in for; empty when the node isn't a proxy. */

@@ -628,23 +628,40 @@ void Graph::deleteNode(NodeId id)
         explicit Depth(int& v) : d(v) { ++d; }
         ~Depth() { --d; }
     };
-    if (mDeleteHook && mDeleteDepth == 0)
+    struct Doomed
+    {
+        std::unordered_set<NodeId>& set;
+        bool owner;
+        ~Doomed()
+        {
+            if (owner)
+                set.clear();
+        }
+    };
+    const bool outer = mDeleteDepth == 0;
+    Doomed doomedScope{mDoomed, outer && mDoomed.empty()};
+    if (outer)
     {
         std::vector<NodeId> doomed = descendants(id);
         doomed.insert(doomed.begin(), id);
-        Depth hook(mDeleteDepth);
-        mDeleteHook(*this, doomed);
+        mDoomed.insert(doomed.begin(), doomed.end());
+        if (mDeleteHook)
+        {
+            Depth hook(mDeleteDepth);
+            mDeleteHook(*this, doomed);
+        }
     }
     Depth inner(mDeleteDepth);
     for (NodeId child : std::vector<NodeId>(children(id)))
         deleteNode(child);
 
-    std::vector<PlugRef> inbound;
-    for (auto& [dst, src] : mInputs)
-        if (dst.node == id || src.node == id)
-            inbound.push_back(dst);
-    for (const PlugRef& dst : inbound)
-        disconnect(dst);
+    std::vector<PlugRef> plugs;
+    for (auto it = mInputs.lower_bound({id, 0, -1}); it != mInputs.end() && it->first.node == id; ++it)
+        plugs.push_back(it->first);
+    if (auto it = mOutgoingDst.find(id); it != mOutgoingDst.end())
+        plugs.insert(plugs.end(), it->second.begin(), it->second.end());
+    for (const PlugRef& dst : plugs)
+        disconnect(dst, !mDoomed.contains(dst.node));
 
     if (isSelected(id))
     {
@@ -657,6 +674,33 @@ void Graph::deleteNode(NodeId id)
     size_t index = 0;
     std::unique_ptr<Node> held = detach(id, &index);
     UndoStack::get().record(std::make_unique<DeleteAction>(*this, id, p, index, std::move(held)));
+}
+
+void Graph::deleteNodes(const std::vector<NodeId>& ids)
+{
+    LILA_ZONE();
+
+    const bool owner = mDoomed.empty();
+    for (NodeId id : ids)
+        if (node(id))
+        {
+            mDoomed.insert(id);
+            for (NodeId d : descendants(id))
+                mDoomed.insert(d);
+        }
+    try
+    {
+        for (NodeId id : ids)
+            deleteNode(id);
+    }
+    catch (...)
+    {
+        if (owner)
+            mDoomed.clear();
+        throw;
+    }
+    if (owner)
+        mDoomed.clear();
 }
 
 Node* Graph::node(NodeId id) const
@@ -1614,14 +1658,17 @@ PlugRef Graph::connect(const PlugRef& src, const PlugRef& to, bool force)
     return dst;
 }
 
-void Graph::disconnect(const PlugRef& dst)
+void Graph::disconnect(const PlugRef& dst) { disconnect(dst, true); }
+
+void Graph::disconnect(const PlugRef& dst, bool keepValue)
 {
     auto src = source(dst);
     if (!src)
         return;
     PlugRef s = *src;
     // The destination keeps the value it was driven to, whether or not anything had read it yet.
-    evaluateUpstream({dst.node});
+    if (keepValue)
+        evaluateUpstream({dst.node});
     if (attr(dst).flags & AttrInherits)
         recordInputs(dst.node);
     disconnectRaw(dst);

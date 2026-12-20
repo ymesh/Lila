@@ -7,6 +7,7 @@
 #include "PanelKit.h"
 
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Log.h>
 #include <lila/Prefs.h>
 #include <lila/UI.h>
@@ -241,6 +242,18 @@ void deleteDeformer()
         status("Deleted " + std::to_string(r.get<int>()) + " " + s.kind + " deformer(s).");
 }
 
+/** A middle click restores the shipped value at a JSON pointer. */
+void setPointerDefault(QDoubleSpinBox* box, const std::string& pointer)
+{
+    json d = defaults();
+    for (const DeformerSpec& s : deformerSpecs())
+        d["amounts"][s.kind] = {{"low", s.low}, {"high", s.high}};
+    for (int f = 0; f < kFieldCount; ++f)
+        d["extrude"][fieldName(f)] = {{"low", fieldDefaultRange(f).x}, {"high", fieldDefaultRange(f).y}};
+    if (const json::json_pointer at(pointer); d.contains(at) && d[at].is_number())
+        setSpinDefault(box, d[at].get<double>());
+}
+
 /** Value field for a value at a JSON pointer in the stored values. */
 QDoubleSpinBox* numberField(QWidget* parent, const std::string& pointer, double value, double low, double high, int decimals,
                             const char* tip, const QString& unit = {})
@@ -248,6 +261,7 @@ QDoubleSpinBox* numberField(QWidget* parent, const std::string& pointer, double 
     QDoubleSpinBox* box = panelkit::valueField(low, high, decimals, unit, parent);
     box->setSingleStep(decimals > 1 ? 0.1 : 1.0);
     box->setValue(value);
+    setPointerDefault(box, pointer);
     box->setToolTip(tip);
     QObject::connect(box, &QDoubleSpinBox::valueChanged, box, [pointer](double x) {
         json v = load();
@@ -278,6 +292,7 @@ QDoubleSpinBox* biasField(QWidget* parent, const std::string& pointer, double va
     box->setDecimals(2);
     box->setSingleStep(0.05);
     box->setValue(value);
+    setPointerDefault(box, pointer);
     box->setToolTip("Bias To Top: 1 pushes the high end of the range to the blades near the top, -1 to the ones near the bottom, 0 is pure random.");
     QObject::connect(box, &QDoubleSpinBox::valueChanged, box, [pointer](double x) {
         json v = load();
@@ -326,6 +341,7 @@ void fill(QWidget* body)
     sr->setSpacing(2);
     QDoubleSpinBox* seed = panelkit::valueField(0, 999999, 0, {}, seedRow);
     seed->setValue(double(seedOf(v)));
+    setPointerDefault(seed, "/seed");
     seed->setToolTip("Seed: 0 gives a different result every run. Any other number repeats.");
     QObject::connect(seed, &QDoubleSpinBox::valueChanged, seed, [](double s) {
         json x = load();
@@ -360,6 +376,7 @@ void fill(QWidget* body)
     divisions->setRange(1, 64);
     divisions->setDecimals(0);
     divisions->setValue(num(n, "divisions", 1));
+    setPointerDefault(divisions, "/newExtrude/divisions");
     divisions->setToolTip("Divisions: segments up each new blade.");
     QObject::connect(divisions, &QDoubleSpinBox::valueChanged, divisions, [](double x) {
         json s = load();

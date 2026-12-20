@@ -144,10 +144,24 @@ void flagLabelStyle(QWidget* w)
         pal.setColor(group, QPalette::WindowText, themeColor("dimText"));
     w->setPalette(pal);
 }
+
+/** A bool whose two states have names: a dropdown of them that reads and writes the bool. */
+FlagFieldWidgets makeBoolChoice(const opt::Field& f, const json& value, std::function<void(const json&)> changed, QWidget* parent)
+{
+    auto name = [](const json& v) { return json(jsonNumber(v) != 0.0 ? "true" : "false"); };
+    opt::Field choice = f;
+    choice.kind = opt::FieldKind::Choice;
+    choice.defaultValue = name(f.defaultValue);
+    FlagFieldWidgets out = makeFlagField(choice, name(value), [changed](const json& v) { changed(v == "true"); }, parent);
+    out.set = [set = out.set, name](const json& v) { set(name(v)); };
+    return out;
+}
 } // namespace
 
 FlagFieldWidgets makeFlagField(const opt::Field& f, const json& value, std::function<void(const json&)> changed, QWidget* parent)
 {
+    if (f.kind == opt::FieldKind::Check && !f.choices.empty())
+        return makeBoolChoice(f, value, std::move(changed), parent);
     FlagFieldWidgets out;
     QString label = QString::fromStdString(f.label);
     switch (f.kind)
@@ -361,8 +375,10 @@ FlagFieldWidgets makeFlagField(const opt::Field& f, const json& value, std::func
     case opt::FieldKind::Vec3:
     {
         std::vector<QDoubleSpinBox*> made;
-        QWidget* box = controls::vectorField(made, std::isnan(f.min) ? -1e6 : f.min, std::isnan(f.max) ? 1e6 : f.max, 3, {}, parent);
+        QWidget* box = controls::vectorField(made, std::isnan(f.min) ? -1e6 : f.min, std::isnan(f.max) ? 1e6 : f.max, f.editor == "whole" ? 0 : 3, {}, parent);
         auto spins = std::make_shared<std::array<QDoubleSpinBox*, 3>>();
+        const json& d = f.defaultValue;
+        auto axisDefault = [&d](int i) { return d.is_array() && d.size() == 3 ? jsonNumber(d[size_t(i)]) : 0.0; };
         auto emitAll = [spins, changed] { changed(json::array({(*spins)[0]->value(), (*spins)[1]->value(), (*spins)[2]->value()})); };
         for (int i = 0; i < 3; ++i)
         {
@@ -370,10 +386,18 @@ FlagFieldWidgets makeFlagField(const opt::Field& f, const json& value, std::func
             spin->setSingleStep(std::isnan(f.step) ? 0.1 : f.step);
             spin->setSuffix(flagSuffix(f.suffix));
             spin->setValue(value.is_array() && value.size() == 3 ? jsonNumber(value[i]) : 0.0);
+            setSpinDefault(spin, axisDefault(i));
             QObject::connect(spin, &QDoubleSpinBox::valueChanged, spin, [emitAll](double) { emitAll(); });
             (*spins)[i] = spin;
         }
         out.label = new QLabel(label, parent);
+        onMiddleClickReset(
+            out.label,
+            [spins] {
+                for (QDoubleSpinBox* s : *spins)
+                    s->setValue(s->property(kDefaultProperty).toDouble());
+            },
+            QString::fromStdString(valueReset::describe(json::array({axisDefault(0), axisDefault(1), axisDefault(2)}))), box);
         out.field = box;
         out.set = [spins](const json& v) {
             for (int i = 0; i < 3; ++i)

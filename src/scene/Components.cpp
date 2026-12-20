@@ -23,6 +23,7 @@ namespace
 struct State
 {
     ComponentMode mode = ComponentMode::Object;
+    std::vector<NodeId> whole; // objects selectModeOn kept out of the component mode
     std::map<NodeId, Ids> sets[3]; // vertex, edge, face
     std::map<NodeId, Ids> uvCorners;
     /** Picks per kind, newest last; entries may since be deselected or repeated, ordered() sorts that out. */
@@ -116,6 +117,23 @@ struct ModeAction final : UndoAction
     bool selectionOnly() const override { return true; }
 };
 
+/** A mode switch that kept some selected objects whole. */
+struct ModeOnAction final : UndoAction
+{
+    ComponentMode modeBefore, modeAfter;
+    std::vector<NodeId> wholeBefore, wholeAfter;
+    void undo() override { apply(modeBefore, wholeBefore); }
+    void redo() override { apply(modeAfter, wholeAfter); }
+    bool selectionOnly() const override { return true; }
+
+    static void apply(ComponentMode m, const std::vector<NodeId>& whole)
+    {
+        st().mode = m;
+        st().whole = whole;
+        notify();
+    }
+};
+
 void record(Snapshot before)
 {
     auto a = std::make_unique<SelectionAction>();
@@ -135,6 +153,7 @@ void ensureGraphListener()
             for (auto& s : st().sets)
                 s.clear();
             st().uvCorners.clear();
+            st().whole.clear();
             for (auto& p : st().picks)
                 p.clear();
             notify();
@@ -213,7 +232,50 @@ void setMode(ComponentMode m)
     if (st().mode == m)
         return;
     st().mode = m;
+    if (m == ComponentMode::Object)
+        st().whole.clear();
     notify();
+}
+
+std::vector<NodeId> wholeObjects()
+{
+    const std::vector<NodeId>& selection = Graph::current().selection();
+    std::vector<NodeId> out;
+    if (mode() != ComponentMode::Object)
+        for (NodeId id : selection)
+            if (std::ranges::find(st().whole, id) != st().whole.end())
+                out.push_back(id);
+    // With nothing left to edit (the live mesh was deselected), the mode goes back to the whole selection.
+    if (out.size() == selection.size())
+        out.clear();
+    return out;
+}
+
+std::vector<NodeId> liveSelection()
+{
+    std::vector<NodeId> out = Graph::current().selection();
+    const std::vector<NodeId> whole = wholeObjects();
+    std::erase_if(out, [&](NodeId id) { return std::ranges::find(whole, id) != whole.end(); });
+    return out;
+}
+
+std::vector<NodeId> hilitedMeshes()
+{
+    std::vector<NodeId> out;
+    const Graph& g = Graph::current();
+    std::set<NodeId> seen;
+    auto add = [&](NodeId id) {
+        if (const Node* n = g.node(id); n && n->type().isA("mesh") && seen.insert(id).second)
+            out.push_back(id);
+    };
+    for (NodeId id : liveSelection())
+    {
+        add(id);
+        if (const Node* n = g.node(id); n && !n->type().isA("mesh"))
+            for (NodeId d : g.descendants(id))
+                add(d);
+    }
+    return out;
 }
 
 void keepModeAfterCreate() { st().keepMode = true; }
@@ -622,25 +684,6 @@ Ids convert(const geo::Mesh& m, ComponentMode from, const Ids& ids, ComponentMod
 
 namespace
 {
-/** Every mesh in the hilite set: the selected meshes and the meshes under selected groups. */
-std::vector<NodeId> hilitedMeshes()
-{
-    std::vector<NodeId> out;
-    Graph& g = Graph::current();
-    std::set<NodeId> seen;
-    auto add = [&](NodeId id) {
-        if (Node* n = g.node(id); n && n->type().isA("mesh") && seen.insert(id).second)
-            out.push_back(id);
-    };
-    for (NodeId id : g.selection())
-    {
-        add(id);
-        for (NodeId d : g.descendants(id))
-            add(d);
-    }
-    return out;
-}
-
 Ids allIds(const geo::Mesh& m, ComponentMode k)
 {
     Ids all;
@@ -704,6 +747,55 @@ void registerCommands()
                 }
             }
             return modeName(mode());
+        },
+    });
+
+    ops::registerCommand({
+        .name = "selectModeOn",
+        .doc = "Add a mesh to the selection and switch to vertex, edge or face selection on it alone. The objects already selected "
+               "stay as they are: whole when coming from object mode, or still editable in a component mode. A command can then "
+               "work from the whole ones to the picked components (copySkinWeights). Returning to object mode ends it.",
+        .positionalDoc = "mesh, mode",
+        .run = [](const Args& a) -> json {
+            if (a.positional.size() != 2 || !a.positional[0].is_string() || !a.positional[1].is_string())
+                throw CommandError("selectModeOn: give a mesh and vertex, edge or face");
+            Graph& g = Graph::current();
+            const NodeId mesh = meshNode(a.positional[0].get<std::string>(), "selectModeOn").id();
+            ComponentMode to = ComponentMode::Object;
+            try
+            {
+                to = modeFromName(a.positional[1].get<std::string>());
+            }
+            catch (const std::invalid_argument&)
+            {
+            }
+            if (to == ComponentMode::Object)
+                throw CommandError("selectModeOn: mode is vertex, edge or face");
+
+            UndoChunk chunk("Component Mode");
+            auto action = std::make_unique<ModeOnAction>();
+            action->modeBefore = mode();
+            action->wholeBefore = st().whole;
+            action->modeAfter = to;
+            for (NodeId id : g.selection())
+                if (id != mesh && (mode() == ComponentMode::Object || std::ranges::find(st().whole, id) != st().whole.end()))
+                    action->wholeAfter.push_back(id);
+            // Component edits act on every mesh with picks, so objects kept whole must hold none.
+            for (NodeId id : action->wholeAfter)
+            {
+                std::vector<NodeId> under = g.descendants(id);
+                under.push_back(id);
+                for (NodeId n : under)
+                    for (ComponentMode kind : {ComponentMode::Vertex, ComponentMode::Edge, ComponentMode::Face})
+                        if (const Ids ids = selected(n, kind); n != mesh && !ids.empty())
+                            select(n, kind, ids, Op::Remove);
+            }
+            if (!g.isSelected(mesh))
+                g.select({mesh}, SelectMode::Add);
+            ensureGraphListener();
+            action->redo();
+            UndoStack::get().record(std::move(action));
+            return nullptr;
         },
     });
 

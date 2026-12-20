@@ -210,10 +210,7 @@ void registerProxyNormalsCommands()
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             g.evaluate();
-            std::vector<std::string> names = a.objects();
-            if (names.empty())
-                for (NodeId id : g.selection())
-                    names.push_back(g.node(id)->path());
+            const std::vector<std::string> names = withGroupMeshes(a.objects());
             if (names.empty())
                 throw CommandError("proxyNormals: select meshes");
             Node* from = a.get<std::string>("from").empty() ? nullptr : &proxyMeshArg(g, a.get<std::string>("from"), "proxyNormals");
@@ -311,10 +308,7 @@ void registerProxyNormalsCommands()
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             g.evaluate();
-            std::vector<std::string> names = a.objects();
-            if (names.empty())
-                for (NodeId id : g.selection())
-                    names.push_back(g.node(id)->path());
+            const std::vector<std::string> names = withGroupMeshes(a.objects());
             if (names.empty())
                 throw CommandError("outlineMesh: select meshes");
             UndoChunk chunk("Inverted Hull Outline");
@@ -361,10 +355,7 @@ void registerProxyNormalsCommands()
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
             g.evaluate();
-            std::vector<std::string> names = a.objects();
-            if (names.empty())
-                for (NodeId id : g.selection())
-                    names.push_back(g.node(id)->path());
+            const std::vector<std::string> names = withGroupMeshes(a.objects());
             if (names.empty())
                 throw CommandError("outlineNormals: select meshes");
             UndoChunk chunk("Outline Normals");

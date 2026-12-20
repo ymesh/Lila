@@ -31,4 +31,13 @@ private:
 
 /** ASCII lowercase copy. */
 LILA_FOUNDATION_API std::string lower(std::string_view s);
+
+/** True when s holds a wildcard glob() reads: `*`, `?` or `[`. */
+LILA_FOUNDATION_API bool isGlob(std::string_view s);
+
+/**
+ * ASCII case-insensitive glob over the whole text: `*` any run, `?` one character, `[abc]` `[a-z]` a class and
+ * `[!a-z]` or `[^a-z]` its complement. An unclosed `[` is a literal.
+ */
+LILA_FOUNDATION_API bool glob(std::string_view pattern, std::string_view text);
 } // namespace lila::textMatch

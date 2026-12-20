@@ -106,6 +106,20 @@ struct MeshBuild
     std::vector<Index> pointOf;
 };
 
+/** The mesh's UV set names as MeshNode::kUvSetNames stores them; empty when every set has the name Lila would give it. */
+std::string uvSetNames(const ufbx_mesh& mesh)
+{
+    nlohmann::json names = nlohmann::json::array();
+    bool own = false;
+    for (size_t s = 0; s < mesh.uv_sets.count; ++s)
+    {
+        const std::string name = toString(mesh.uv_sets.data[s].name);
+        own = own || (!name.empty() && name != geo::attr::uvName(int(s)));
+        names.push_back(name);
+    }
+    return own ? names.dump() : std::string();
+}
+
 /** Slot name per FBX material element id: the name of the material node the slot binds to. */
 using SlotNames = std::unordered_map<uint32_t, std::string>;
 
@@ -493,6 +507,8 @@ SlotNames importMaterials(scene::Graph& graph, const ufbx_scene& fbx)
         Node* n = materials::create(graph, name);
         out[fm.element_id] = n->name();
         auto set = [&](int attr, PlugValue v) { graph.setValue({n->id(), attr, -1}, std::move(v)); };
+        if (const std::string original = toString(fm.name); !original.empty() && original != n->name())
+            set(material::kExportName, original);
         const ufbx_material_pbr_maps& pbr = fm.pbr;
         if (pbr.base_color.has_value)
         {
@@ -1008,6 +1024,8 @@ ImportResult importFbx(scene::Graph& graph, const fs::path& path, const ImportOp
                 if (!fn->has_geometry_transform)
                     meshOwner.emplace(mesh.element_id, n->id());
             }
+            if (std::string names = uvSetNames(mesh); !names.empty())
+                graph.setValue({n->id(), MeshNode::kUvSetNames, -1}, std::move(names));
             if (mesh.skin_deformers.count)
             {
                 if (opts.skins && types::find("skinCluster"))

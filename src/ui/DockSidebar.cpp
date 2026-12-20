@@ -656,6 +656,16 @@ void setDockDocs(QDockWidget* dock, const std::string& page)
         bar->setDocsPage(page);
 }
 
+namespace
+{
+/** Floats or docks a panel while the others keep their sizes: the viewport alone gives or takes the room. */
+void toggleFloatingHoldingShape(QDockWidget* dock)
+{
+    holdShape(qobject_cast<QMainWindow*>(dock->parentWidget()));
+    dock->setFloating(!dock->isFloating());
+}
+} // namespace
+
 DockTitleBar::DockTitleBar(QDockWidget* dock) : QWidget(dock), mDock(dock)
 {
     auto* h = mButtons = new QHBoxLayout(this);
@@ -672,8 +682,11 @@ DockTitleBar::DockTitleBar(QDockWidget* dock) : QWidget(dock), mDock(dock)
     h->addWidget(floatBtn);
     h->addWidget(close);
     connect(collapse, &QToolButton::clicked, this, &DockTitleBar::collapseRequested);
-    connect(floatBtn, &QToolButton::clicked, dock, [dock] { dock->setFloating(!dock->isFloating()); });
-    connect(close, &QToolButton::clicked, dock, &QDockWidget::close);
+    connect(floatBtn, &QToolButton::clicked, dock, [dock] { toggleFloatingHoldingShape(dock); });
+    connect(close, &QToolButton::clicked, dock, [dock] {
+        holdShape(qobject_cast<QMainWindow*>(dock->parentWidget()));
+        dock->close();
+    });
     connect(dock, &QDockWidget::topLevelChanged, collapse, [collapse](bool floating) { collapse->setVisible(!floating); });
     const auto edgeIcon = [collapse, dock] {
         if (auto* window = qobject_cast<QMainWindow*>(dock->parentWidget()); window && !dock->isFloating())
@@ -776,7 +789,7 @@ void DockTitleBar::paintEvent(QPaintEvent*)
 void DockTitleBar::mouseDoubleClickEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::LeftButton)
-        mDock->setFloating(!mDock->isFloating());
+        toggleFloatingHoldingShape(mDock);
 }
 
 DockSidebars::DockSidebars(QMainWindow* window) : QObject(window), mWindow(window)
@@ -965,8 +978,11 @@ bool DockSidebars::eventFilter(QObject* obj, QEvent* e)
                     QMenu menu;
                     const std::string page = d->property(kDocsPage).toString().toStdString();
                     menu.addAction(ui::icon("search"), "Find in Panel", d, [d] { panelFilter::open(d); });
-                    if (!page.empty())
-                        menu.addAction(ui::icon("help"), "Docs", [page] { docs::open(page); });
+                    for (const QString& one : QString::fromStdString(page).split(',', Qt::SkipEmptyParts))
+                    {
+                        const std::string p = one.trimmed().toStdString();
+                        menu.addAction(ui::icon("help"), QString::fromStdString(docs::pageTitle(p) + " Docs"), [p] { docs::open(p); });
+                    }
                     menu.addAction(ui::icon("minus"), "Collapse to the Side", this, [this, d] {
                         if (d)
                             collapseGroup(d);
@@ -977,7 +993,7 @@ bool DockSidebars::eventFilter(QObject* obj, QEvent* e)
                             if (d)
                                 collapse(d);
                         });
-                    menu.addAction(ui::icon("picture-in-picture"), "Float", d, [d] { d->setFloating(true); });
+                    menu.addAction(ui::icon("picture-in-picture"), "Float", d, [d] { toggleFloatingHoldingShape(d); });
                     menu.addAction(ui::icon("x"), "Close", d, [this, d] {
                         if (d)
                             close(d);

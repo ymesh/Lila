@@ -236,6 +236,9 @@ std::vector<AttrDef> materialAttrs()
     a[kInkColor].flags |= AttrColor;
     a[kInkColorMix] = floatAttr("inkColorMix", 0.0, "Ink: how much inkColor replaces the Line Set's colour, 0 to 1.", 0.0, 1.0);
     materials::instanceAttrs(a);
+    a[kExportName] = {.name = "exportName", .type = PlugType::String, .defaultValue = std::string(), .flags = AttrInput | AttrStorable,
+                      .doc = "The name exported files give this material. Empty uses the node's name. Imports set it when the file's "
+                             "name has characters a node name can't."};
     stylisedAttrs(a);
     heightAttrs(a);
     samplingAttrs(a);
@@ -391,6 +394,7 @@ json describe(Graph& g, const Node& n)
             out[d.name] = toJson(n.value(i));
     }
     out["flipGreen"] = NormalFormat(n.as<int64_t>(kNormalFormat)) == NormalFormat::OpenGL;
+    out["exportName"] = n.as<std::string>(kExportName);
     const Node* parent = materials::parentOf(g, n);
     out["parent"] = parent ? json(parent->path()) : json();
     out["overrides"] = materials::overrides(g, n);
@@ -1083,7 +1087,7 @@ void registerCommands()
                 return out;
             }
             g.evaluate();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 Node* n = g.find(name);
                 if (!n || !n->type().isA("mesh"))

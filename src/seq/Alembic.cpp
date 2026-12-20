@@ -69,6 +69,9 @@ struct Object
     AbcG::OC4fGeomParam color;
     bool hasColor = false;
     int written = 0;
+    /** Every face's corners and their points as last triangulated, and the triangles' corners. */
+    std::vector<std::pair<Index, Index>> faces;
+    std::vector<Index> triangles;
 };
 } // namespace
 
@@ -142,11 +145,22 @@ void Writer::Impl::write(Object& o, const geo::Mesh* m)
     std::vector<int32_t> counts;
     if (opts.triangulate)
     {
-        geo::Triangulation tris = geo::triangulate(*m);
-        corners.reserve(tris.corners.size());
-        for (Index t = 0; t < tris.triangleCount(); ++t)
+        // The best diagonal depends on the pose. Keeping the first frame's triangles while the faces stay the same keeps
+        // the topology constant, which readers need to play the points back as one deforming mesh.
+        std::vector<std::pair<Index, Index>> faces;
+        for (Index f = 0; f < m->faceCapacity(); ++f)
+            if (m->faceValid(f))
+                for (Index c : m->faceCorners(f))
+                    faces.push_back({c, m->cornerPoint(c)});
+        if (faces != o.faces)
         {
-            corners.insert(corners.end(), {tris.corners[t * 3 + 2], tris.corners[t * 3 + 1], tris.corners[t * 3]});
+            o.faces = std::move(faces);
+            o.triangles = geo::triangulate(*m).corners;
+        }
+        corners.reserve(o.triangles.size());
+        for (size_t t = 0; t + 2 < o.triangles.size(); t += 3)
+        {
+            corners.insert(corners.end(), {o.triangles[t + 2], o.triangles[t + 1], o.triangles[t]});
             counts.push_back(3);
         }
     }

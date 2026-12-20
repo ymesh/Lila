@@ -68,10 +68,13 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 #endif
 
 [InstallDelete]
+; Renamed to Panels in 0.25: a leftover copy fails to load because Panels registers the same commands.
+Type: filesandordirs; Name: "{app}\extensions\Plating"
 #ifdef PatchFrom
 #include PatchDeletes
 #else
-; A new version replaces the bundled Python and resources wholesale, so files removed upstream don't linger.
+; A new version replaces the bundled Python, resources and extensions wholesale, so files removed upstream don't linger.
+Type: filesandordirs; Name: "{app}\extensions"
 Type: filesandordirs; Name: "{app}\python-runtime"
 Type: filesandordirs; Name: "{app}\python-site"
 Type: filesandordirs; Name: "{app}\python"

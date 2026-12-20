@@ -261,7 +261,7 @@ public:
         switch (s.mode)
         {
         case Mode::Block:
-        case Mode::Carve: pressDraw(e->modifiers()); break;
+        case Mode::Carve: pressDraw(); break;
         case Mode::Prefab:
             if (!settings().prefab.empty())
                 run("blockworkPrefabPlace", {{"args", {settings().prefab}}, {"position", {mCursor.x, mCursor.y, mCursor.z}},
@@ -272,7 +272,7 @@ public:
             if (isPointEntity())
                 placeEntity();
             else
-                pressDraw(e->modifiers());
+                pressDraw();
             break;
         case Mode::Clip: pressClip(); break;
         case Mode::Extend: pressExtend(); break;
@@ -333,7 +333,16 @@ public:
 
     bool hotkey(const QKeyEvent& e, std::string_view) override { return anyKey(e.key(), e.modifiers()); }
 
-    bool keyPress(QKeyEvent* e, const ViewInfo&) override { return anyKey(e->key(), e->modifiers()); }
+    bool keyPress(QKeyEvent* e, const ViewInfo&) override
+    {
+        if (e->key() == Qt::Key_Control && mStep == Step::Idle)
+        {
+            mFlip = true;
+            viewportTools::requestRedraw();
+            return false;
+        }
+        return anyKey(e->key(), e->modifiers());
+    }
 
     void draw(render::FrameState& s, OverlayPainter& p, const ViewInfo& view) override
     {
@@ -344,7 +353,7 @@ public:
         if (auto at = view.project(mCursor))
             p.rect(QRectF(at->x() - 3, at->y() - 3, 6, 6), ink);
 
-        if (set.mode == Mode::Block || set.mode == Mode::Carve || (set.mode == Mode::Entity && !isPointEntity()))
+        if (isDrawMode(set.mode) || (set.mode == Mode::Entity && !isPointEntity()))
             drawShape(s, p, view, ink);
         else if (set.mode == Mode::Clip)
             drawClip(s, ink);
@@ -361,7 +370,6 @@ private:
     enum class Step
     {
         Idle,
-        Edge,
         Footprint,
         Height,
         Profile,
@@ -376,7 +384,7 @@ private:
         mDragging = false;
         mFixedU = false;
         mClipKeep = 0;
-        mAutoDepth = 0.0;
+        mThrough = 0.0;
     }
 
     bool anyKey(int k, Qt::KeyboardModifiers mods) { return alignKey(k, mods) || modeKey(k, mods) || key(k, mods); }
@@ -443,6 +451,8 @@ private:
             syncToolkit();
             viewportTools::requestRedraw();
             return true;
+        case Qt::Key_R:
+            return !(mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier)) && fixEdge();
         case Qt::Key_Escape:
             if (mStep != Step::Idle || mDragging)
                 reset();
@@ -455,7 +465,7 @@ private:
                 mClipKeep = (mClipKeep + 1) % 3;
             else if (s.mode == Mode::Prefab || (s.mode == Mode::Entity && isPointEntity()))
                 mEntityTurn = std::fmod(mEntityTurn + ((mods & Qt::ShiftModifier) ? 315.0 : 45.0), 360.0);
-            else if (s.mode == Mode::Block || s.mode == Mode::Carve)
+            else if (isDrawMode(s.mode))
             {
                 s.options.direction = (s.options.direction + ((mods & Qt::ShiftModifier) ? 3 : 1)) % 4;
                 saveSettings();
@@ -490,10 +500,24 @@ private:
         }
     }
 
+    static bool isDrawMode(Mode m) { return m == Mode::Block || m == Mode::Carve; }
+
+    /** The mode a drawing builds in: Block and Carve swap while Ctrl is held. */
+    Mode drawMode() const
+    {
+        const Mode m = settings().mode;
+        if (!isDrawMode(m) || !mFlip)
+            return m;
+        return m == Mode::Block ? Mode::Carve : Mode::Block;
+    }
+
     void hover(QPointF px, const ViewInfo& view, Qt::KeyboardModifiers mods)
     {
         mView = view;
         mPx = px;
+        // Ctrl is read until the first click, so it can be let go while the depth or height is set.
+        if (mStep == Step::Idle)
+            mFlip = mods & Qt::ControlModifier;
         const double step = gridStep();
         const Settings& s = settings();
         if (mDragging)
@@ -505,12 +529,15 @@ private:
         {
             const double t = alongLine(view, px, mBase, mPlane.normal);
             mHeight = snap(t, step);
+            if (mThrough > 0.0 && mHeight <= -mThrough + step * 0.5)
+                mHeight = -mThrough;
             return;
         }
         if (mStep == Step::Idle)
         {
-            // Ctrl keeps drawing on the plane in use, wherever the cursor is.
-            if (!(mods & Qt::ControlModifier) || !mHavePlane)
+            // Shift keeps drawing on the plane in use, wherever the cursor is. Face-picking modes always follow the cursor.
+            const bool picksFaces = s.mode == Mode::Extend || s.mode == Mode::Paint || s.mode == Mode::Align;
+            if (!(mods & Qt::ShiftModifier) || !mHavePlane || picksFaces)
             {
                 mHoverFace = {};
                 mSurface = kNoNode;
@@ -518,7 +545,7 @@ private:
                 {
                     mPlane = makePlane(hit->position, hit->normal);
                     mSurface = hit->node;
-                    if (s.mode == Mode::Extend || s.mode == Mode::Paint || s.mode == Mode::Align)
+                    if (picksFaces)
                         pickFace(*hit);
                 }
                 else
@@ -530,13 +557,13 @@ private:
             mCursor = snapOnPlane(mPlane, *on, step);
         if (mStep == Step::Footprint && !mFixedU)
             mU = mPlane.u, mV = mPlane.v;
-        mAutoDepth = (mods & Qt::ShiftModifier) ? 0.0 : carveDepth();
+        mThrough = carveDepth();
     }
 
     /** How deep a carve goes to come out the far side of the block it was drawn on, or 0 when it is drawn off a block. */
     double carveDepth() const
     {
-        if (settings().mode != Mode::Carve || (mStep != Step::Footprint && mStep != Step::Profile))
+        if (drawMode() != Mode::Carve || (mStep != Step::Footprint && mStep != Step::Profile))
             return 0.0;
         Node* n = graph().node(mSurface);
         if (!n || !isBlock(*n))
@@ -557,16 +584,11 @@ private:
         return d > 0.0 ? d + 0.5 : 0.0;
     }
 
-    /** The outline is done: carve straight through when the depth is known, else ask for the height. */
+    /** The outline is done: ask for the height, or a carve's depth. */
     void finishOutline(const glm::dvec3& base)
     {
         mBase = base;
         mStep = Step::Height;
-        if (mAutoDepth > 0.0)
-        {
-            mHeight = -mAutoDepth;
-            build();
-        }
     }
 
     void pickFace(const surfaceSnap::Hit& hit)
@@ -593,7 +615,21 @@ private:
         return std::abs(glm::dot(d, mU)) + std::abs(glm::dot(d, mV));
     }
 
-    void pressDraw(Qt::KeyboardModifiers mods)
+    /** Fixes the line from the first corner to the cursor as the footprint's first edge, so the shape can lie at any angle. */
+    bool fixEdge()
+    {
+        const glm::dvec3 d = mCursor - mA;
+        if (mStep != Step::Footprint || mFixedU || glm::length(d) < 1e-6)
+            return false;
+        mU = glm::normalize(d);
+        mV = acrossAxis(mPlane.normal, mU);
+        mEdgeLength = glm::length(d);
+        mFixedU = true;
+        viewportTools::requestRedraw();
+        return true;
+    }
+
+    void pressDraw()
     {
         const Settings& s = settings();
         switch (mStep)
@@ -605,20 +641,8 @@ private:
             if (s.shape == Shape::Prism)
                 mStep = Step::Profile, mProfile = {mA};
             else
-                mStep = (mods & Qt::ShiftModifier) ? Step::Edge : Step::Footprint;
+                mStep = Step::Footprint;
             break;
-        case Step::Edge:
-        {
-            const glm::dvec3 d = mCursor - mA;
-            if (glm::length(d) < 1e-6)
-                break;
-            mU = glm::normalize(d);
-            mV = acrossAxis(mPlane.normal, mU);
-            mEdgeLength = glm::length(d);
-            mFixedU = true;
-            mStep = Step::Footprint;
-            break;
-        }
         case Step::Footprint:
             if (footprintSize() < 1e-6 && !mFixedU)
                 break;
@@ -649,7 +673,7 @@ private:
         f.v = mV;
         f.normal = mPlane.normal;
         const glm::dvec3 d = (mStep == Step::Height ? mBase : mCursor) - mA;
-        f.size = {mFixedU ? mEdgeLength : glm::dot(d, mU), glm::dot(d, mV), mStep == Step::Height ? mHeight : -mAutoDepth};
+        f.size = {mFixedU ? mEdgeLength : glm::dot(d, mU), glm::dot(d, mV), mStep == Step::Height ? mHeight : 0.0};
         return f;
     }
 
@@ -657,7 +681,7 @@ private:
     {
         ShapeOptions o = settings().options;
         // Carving with an arch cuts a doorway.
-        o.opening = settings().mode == Mode::Carve;
+        o.opening = drawMode() == Mode::Carve;
         for (const glm::dvec3& p : mProfile)
             o.profile.push_back({glm::dot(p - mA, mU), glm::dot(p - mA, mV)});
         return o;
@@ -732,7 +756,7 @@ private:
                     ops::execute("blockworkEntity", {{"class", s.entityClass}, {"origin", {b.min.x, b.min.y, b.min.z}},
                                                      {"size", {b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z}}}, CallSource::UI);
             }
-            else if (s.mode == Mode::Carve)
+            else if (drawMode() == Mode::Carve)
             {
                 UndoChunk chunk("Carve");
                 const std::string cutter = ops::execute("blockworkBlock", blockCall(f, true), CallSource::UI).get<std::string>();
@@ -994,16 +1018,10 @@ private:
                 addLine(s, mProfile.back(), mCursor, ink, ink);
             return;
         }
-        if (mStep == Step::Edge)
-        {
-            addLine(s, mA, mCursor, ink, ink);
-            label(p, view, mCursor, cm(glm::length(mCursor - mA)));
-            return;
-        }
         if (mStep != Step::Footprint && mStep != Step::Height)
             return;
         const Frame f = frame();
-        if (mStep == Step::Footprint && mAutoDepth <= 0.0)
+        if (mStep == Step::Footprint)
         {
             const glm::dvec3 a = f.origin, b = a + f.u * f.size.x, c = b + f.v * f.size.y, d = a + f.v * f.size.y;
             addLine(s, a, b, ink, ink), addLine(s, b, c, ink, ink), addLine(s, c, d, ink, ink), addLine(s, d, a, ink, ink);
@@ -1019,8 +1037,10 @@ private:
             if (t < o.thickness)
                 size += "  frame " + cm(t);
         }
+        if (mThrough > 0.0 && mStep == Step::Height && mHeight == -mThrough)
+            size += "  through";
         label(p, view, (mStep == Step::Height ? mBase : mCursor) + f.normal * f.size.z, size);
-        if (set.mode == Mode::Carve && !m.empty())
+        if (drawMode() == Mode::Carve && !m.empty())
         {
             const glm::vec4 warn = themeLinear("warning", {1.0f, 0.4f, 0.2f, 1.0f});
             for (NodeId id : blocksIn(m.bounds()))
@@ -1080,13 +1100,13 @@ private:
         const Settings& s = settings();
         ToolStatus st;
         st.tool = "Blockwork";
-        st.mode = (s.mode == Mode::Block || s.mode == Mode::Carve) ? QString("%1 %2").arg(modeLabel(s.mode), shapeLabel(s.shape)) : modeLabel(s.mode);
+        st.mode = isDrawMode(s.mode) ? QString("%1 %2").arg(modeLabel(drawMode()), shapeLabel(s.shape)) : modeLabel(s.mode);
         st.fields.push_back({"grid", cm(gridStep())});
         if (s.shape == Shape::Cylinder || s.shape == Shape::Arch)
             st.fields.push_back({"sides", QString::number(s.options.sides)});
         if (s.shape == Shape::Stairs)
             st.fields.push_back({"steps", QString::number(s.options.steps)});
-        st.keys = {{"[ ]", "grid"}, {"Ctrl", "keep plane"}, {"Esc", mStep == Step::Idle ? "leave" : "cancel"}};
+        st.keys = {{"[ ]", "grid"}, {"Esc", mStep == Step::Idle ? "leave" : "cancel"}};
         switch (mStep)
         {
         case Step::Idle:
@@ -1121,22 +1141,23 @@ private:
                     st.keys.insert(st.keys.begin(), {"Tab", "turn 45\xc2\xb0"});
                 }
             }
-            if (s.mode == Mode::Block || s.mode == Mode::Carve)
-                st.keys.insert(st.keys.begin(), {{"Shift+click", "start an angled edge"}, {"1-3 Ctrl+1-3", "shape"}});
+            if (isDrawMode(s.mode))
+                st.keys.insert(st.keys.begin(), {{"Ctrl", s.mode == Mode::Block ? "carve" : "block"}, {"1-3 Ctrl+1-3", "shape"}});
+            if (s.mode != Mode::Extend && s.mode != Mode::Paint && s.mode != Mode::Align)
+                st.keys.insert(st.keys.begin(), {"Shift", "keep plane"});
             st.keys.push_back({"B C X G A E F", "modes"});
             if (s.mode == Mode::Extend)
                 st.keys.insert(st.keys.begin(), {{"Shift", "extrude"}, {"Ctrl", "copy as a block"}});
             if (!mLastBuilt.empty())
                 st.keys.insert(st.keys.begin(), {"J", "join the last block into what it touches"});
             break;
-        case Step::Edge: st.prompt = "click the edge's end"; break;
         case Step::Footprint:
-            st.prompt = mAutoDepth > 0.0 ? "click the opposite corner to cut through" : "click the opposite corner";
-            if (s.mode == Mode::Carve)
-                st.keys.insert(st.keys.begin(), {"Shift", "set the depth"});
+            st.prompt = "click the opposite corner";
+            if (!mFixedU)
+                st.keys.insert(st.keys.begin(), {"R", "angle the edge to here"});
             break;
         case Step::Height:
-            st.prompt = "click the height";
+            st.prompt = drawMode() != Mode::Carve ? "click the height" : mThrough > 0.0 ? "click the depth, or past the far side to cut through" : "click the depth";
             st.keys.insert(st.keys.begin(), {"Tab", "turn"});
             if (s.shape == Shape::Cylinder || s.shape == Shape::Arch || s.shape == Shape::Stairs)
                 st.keys.insert(st.keys.begin(), {"Shift+wheel", s.shape == Shape::Stairs ? "steps" : "sides"});
@@ -1175,9 +1196,11 @@ private:
     bool mHavePlane = false;
     glm::dvec3 mCursor{0.0}, mA{0.0}, mBase{0.0}, mU{1.0, 0.0, 0.0}, mV{0.0, 0.0, 1.0};
     bool mFixedU = false;
+    /** Ctrl was held at the first click: Block draws a carve and Carve draws a block. */
+    bool mFlip = false;
     double mEdgeLength = 0.0, mHeight = 0.0;
-    /** Carve's depth through the block it is drawn on; 0 asks for the depth by hand. */
-    double mAutoDepth = 0.0;
+    /** Carve's depth through the block it is drawn on, which the depth snaps to past the far side; 0 off a block. */
+    double mThrough = 0.0;
     NodeId mSurface = kNoNode;
     std::vector<glm::dvec3> mProfile;
     int mClipKeep = 0;

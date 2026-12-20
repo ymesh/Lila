@@ -2,6 +2,7 @@
 
 #include "core/TextMatch.h"
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "core/Profile.h"
 #include "core/Paths.h"
 #include "scene/AttrBuilders.h"
@@ -11,6 +12,9 @@
 #include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <sstream>
 
 namespace lila::scene
@@ -78,6 +82,9 @@ std::vector<AttrDef> imagePlaneAttrs()
     at(ImagePlane::kViews) = {.name = "views", .type = PlugType::String, .defaultValue = std::string(), .flags = kPlaneStored,
                               .doc = "Views the plane shows in, space separated (persp front ...), or none. Empty: free planes show in every view, attached "
                                      "ones as displayMode says."};
+    at(ImagePlane::kFaceCamera) = boolAttr("faceCamera", false, "Free planes: turn to face whichever view draws it, keeping position and scale.");
+    at(ImagePlane::kRecolor) = boolAttr("recolor", false, "Draw every visible pixel in color, keeping the image's alpha. For one-color icons.");
+    at(ImagePlane::kColor) = vec3Attr("color", glm::dvec3(1.0), kPlaneStored | AttrKeyable | AttrColor, "The color recolor draws in.");
     at(ImagePlane::kKeyTolerance) =
         floatAttr("keyTolerance", 0.15, "How far from the background color a pixel still clears, 0 to 1. The outer half fades.", 0.0, 1.0);
     return a;
@@ -165,6 +172,16 @@ std::string joinViews(const std::vector<std::string>& views)
 std::string viewsString(const json& v)
 {
     return joinViews(parseViews(v));
+}
+
+/** An SVG left for the page to color, as icon sets are: it has no color of its own. */
+bool usesCurrentColor(const std::filesystem::path& file)
+{
+    if (textMatch::lower(paths::toUtf8(file.extension())) != ".svg")
+        return false;
+    std::ifstream in(file, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return text.find("currentColor") != std::string::npos;
 }
 
 void apply(Graph& g, Node& n, const Args& a)
@@ -341,6 +358,16 @@ Quad layoutFree(const Settings& s, const glm::dmat4& world, double imageAspect)
     return place(f, center, glm::dvec3(world[0]), glm::dvec3(world[1]), s.rotation);
 }
 
+glm::dmat4 facing(const glm::dmat4& world, const CameraFrame& cam)
+{
+    const glm::dvec3 right = glm::normalize(cam.right), up = glm::normalize(cam.up);
+    glm::dmat4 m = world;
+    m[0] = glm::dvec4(right * glm::length(glm::dvec3(world[0])), 0.0);
+    m[1] = glm::dvec4(up * glm::length(glm::dvec3(world[1])), 0.0);
+    m[2] = glm::dvec4(glm::cross(right, up) * glm::length(glm::dvec3(world[2])), 0.0);
+    return m;
+}
+
 Quad layoutAttached(const Settings& s, const CameraFrame& cam, double imageAspect)
 {
     double aspect = imageAspect > 0.0 ? imageAspect : 1.0;
@@ -470,6 +497,9 @@ void registerImagePlaneCommands()
         {"views", "vw", T::String, nullptr, "Views it shows in, space separated (persp front ...). Empty for the default."},
         {"locked", "lk", T::Bool, nullptr, "Not pickable in the viewport (reference mode)."},
         {"drawOrder", "do", T::Int, nullptr, "Higher draws in front of lower among planes with the same placement."},
+        {"faceCamera", "fc", T::Bool, nullptr, "Turn a free plane to face whichever view draws it."},
+        {"recolor", "rc", T::Bool, nullptr, "Draw every visible pixel in color, keeping the image's alpha."},
+        {"color", "col", T::List, nullptr, "The color recolor draws in, linear [r, g, b]."},
         {"keyBackground", "kb", T::Bool, nullptr, "Clear the picture's background (its top left corner's color)."},
         {"keyTolerance", "kt", T::Float, nullptr, "How far from the background color still clears, 0 to 1.", {}, {}, 0.0, 1.0},
     };
@@ -519,10 +549,92 @@ void registerImagePlaneCommands()
     });
 
     ops::registerCommand({
+        .name = "sceneIcon",
+        .doc = "Place a flat icon in the scene: an SVG or image file, or one of Lila's own icons by name (\"map-pin\", \"alert-triangle\"). It is "
+               "an image plane that faces the camera and is hidden by geometry in front of it. It moves, parents, hides and saves like "
+               "any object, and makes no mesh. Returns its name.",
+        .positionalDoc = "file or icon name",
+        .flags = {{"position", "p", T::List, nullptr, "World position, [x, y, z]. Default: the origin."},
+                  {"size", "s", T::Float, 20.0, "Width, cm.", {}, {}, 1e-3},
+                  {"color", "col", T::List, nullptr,
+                   "Linear [r, g, b] to draw it in. By default a file keeps its own colors, and a one-color icon (Lila's, or an SVG using currentColor) is white."},
+                  {"faceCamera", "fc", T::Bool, true, "Turn to face whichever view draws it."},
+                  {"onTop", "ot", T::Bool, false, "Draw over all geometry."},
+                  {"parent", "", T::String, nullptr, "Object to parent it under."},
+                  {"name", "n", T::String, nullptr, "Name; made unique. Default: the icon's."},
+                  {"skipSelect", "ss", T::Bool, false, "Don't select the new icon."}},
+        .run = [](const Args& a) -> json {
+            if (a.positional.empty() || !a.positional[0].is_string())
+                throw CommandError("sceneIcon: give an image file or an icon name");
+            const std::string icon = a.positional[0].get<std::string>();
+            const std::string ref = paths::iconPath(icon);
+            const std::string stored = paths::isBuiltinIcon(ref) ? ref : paths::storedPath(paths::fromUtf8(ref));
+            const std::filesystem::path file = paths::resolvePath(stored);
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(file, ec))
+                throw CommandError("sceneIcon: " + icon + (paths::isBuiltinIcon(ref) ? " is not one of Lila's icons" : " was not found"));
+            auto vec = [&](const char* flag) {
+                const json& v = a.flags[flag];
+                if (!v.is_array() || v.size() != 3 || !std::ranges::all_of(v, [](const json& e) { return e.is_number(); }))
+                    throw CommandError(std::string("sceneIcon: ") + flag + " is three numbers");
+                return glm::dvec3(v[0].get<double>(), v[1].get<double>(), v[2].get<double>());
+            };
+            const std::optional<glm::dvec3> color = a.has("color") ? std::optional(vec("color")) : std::nullopt;
+            const glm::dvec3 at = a.has("position") ? vec("position") : glm::dvec3(0.0);
+            Graph& g = Graph::current();
+            NodeId parent = kNoNode;
+            if (a.has("parent"))
+            {
+                Node* p = g.find(a.get<std::string>("parent"));
+                if (!p || !p->type().isA("transform"))
+                    throw CommandError("sceneIcon: no object named " + a.get<std::string>("parent"));
+                parent = p->id();
+            }
+            std::string stem = paths::toUtf8(file.stem());
+            std::ranges::replace_if(stem, [](char c) { return c == '-' || c == ' ' || c == '.'; }, '_');
+            Node* n = nullptr;
+            try
+            {
+                n = g.createNode(*types::find("imagePlane"), a.get<std::string>("name", Graph::validName(stem) ? stem : std::string("Icon")), parent);
+            }
+            catch (const std::invalid_argument& e)
+            {
+                throw CommandError(std::string("sceneIcon: ") + e.what());
+            }
+            const NodeId id = n->id();
+            g.setValue({id, ImagePlane::kImageName, -1}, stored);
+            g.setValue({id, ImagePlane::kWidth, -1}, a.get<double>("size", 20.0));
+            g.setValue({id, ImagePlane::kFaceCamera, -1}, a.get<bool>("faceCamera", true));
+            g.setValue({id, ImagePlane::kPlacement, -1}, int64_t(a.get<bool>("onTop", false) ? ip::Placement::InFront : ip::Placement::InScene));
+            if (color || paths::isBuiltinIcon(ref) || usesCurrentColor(file))
+            {
+                g.setValue({id, ImagePlane::kRecolor, -1}, true);
+                g.setValue({id, ImagePlane::kColor, -1}, color.value_or(glm::dvec3(1.0)));
+            }
+            g.evaluate();
+            const glm::dmat4 toParent = glm::inverse(n->as<glm::dmat4>(Transform::kParentMatrix));
+            g.setValue({id, Transform::kTranslate, -1}, glm::dvec3(toParent * glm::dvec4(at, 1.0)));
+            if (!a.get<bool>("skipSelect", false))
+                g.select({id});
+            return n->path();
+        },
+    });
+
+    {
+        ops::options::Override icon;
+        icon.order = {"size", "color", "faceCamera", "onTop"};
+        icon.hidden = {"position", "parent", "name", "skipSelect"};
+        icon.ranges["size"] = {1e-3, 1e5, 1.0, " cm"};
+        icon.docs = "reference-images?id=scene-icons";
+        ops::options::setOverride("sceneIcon", std::move(icon));
+    }
+
+    ops::registerCommand({
         .name = "imagePlaneView",
         .doc = "Sets which views image planes show in: only the view, also the view, not the view, or back to the default. Returns the planes.",
         .positionalDoc = "image planes (omit for the selected ones)",
-        .flags = {{"view", "v", T::String, nullptr, "View: persp, top, bottom, front, back, left, right or side."},
+        .flags = {{"view", "v", T::String, nullptr, "View: persp, top, bottom, front, back, left, right or side.",
+                   {"persp", "top", "bottom", "front", "back", "left", "right", "side"}},
                   {"mode", "m", T::String, std::string("only"), "only, add, remove, or all (the default views again).", {"only", "add", "remove", "all"}}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();

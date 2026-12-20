@@ -46,6 +46,18 @@ LILA_SCENE_API void setModeUndoable(ComponentMode m);
 /** The running command's new nodes keep the component mode instead of landing in object mode. */
 LILA_SCENE_API void keepModeAfterCreate();
 LILA_SCENE_API const char* modeName(ComponentMode m);
+/**
+ * Selected objects that stay whole while the component mode works on the others, as when one object is kept selected and
+ * another's vertices are picked (selectModeOn). Empty in object mode.
+ */
+LILA_SCENE_API std::vector<NodeId> wholeObjects();
+/** The object selection without wholeObjects: what the component mode works on. */
+LILA_SCENE_API std::vector<NodeId> liveSelection();
+/**
+ * The meshes whose components can be picked: those in liveSelection and those under its groups. A mesh parented under a
+ * selected mesh is an object of its own and is left out.
+ */
+LILA_SCENE_API std::vector<NodeId> hilitedMeshes();
 LILA_SCENE_API ComponentMode modeFromName(const std::string& name); // throws std::invalid_argument
 
 LILA_SCENE_API const std::map<NodeId, Ids>& selected(ComponentMode kind);

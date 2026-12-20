@@ -38,6 +38,7 @@ lila_module(lila_ui UI
     CodeEdit.cpp CodeEdit.h ExpressionEdit.cpp ExpressionEdit.h FontPicker.cpp FontPicker.h NodePicker.cpp NodePicker.h MultilineEdit.cpp MultilineEdit.h
     AutoBevelUi.cpp AutoBevelUi.h
     SplitRingsUi.cpp SplitRingsUi.h
+    LostPicks.cpp LostPicks.h
     SmartJoinUi.cpp SmartJoinUi.h
     Camera.cpp
     ChannelBox.cpp ChannelBox.h
@@ -54,6 +55,7 @@ lila_module(lila_ui UI
     SplatDisplay.cpp SplatDisplay.h
     OffsetsPanel.cpp OffsetsPanel.h
     SlotsUi.cpp SlotsUi.h
+    PiecesUi.cpp PiecesUi.h
     RenamePanel.cpp RenamePanel.h
     RetargetUi.cpp RetargetUi.h
     BatchRunPanel.cpp BatchRunPanel.h
@@ -123,6 +125,7 @@ lila_module(lila_ui UI
     ImagePicker.cpp ImagePicker.h
     MaterialDraw.cpp MaterialDraw.h
     VolumeDisplay.cpp VolumeDisplay.h
+    GripSplitter.h
     MaterialEditor.cpp MaterialEditor.h
     MeasureTool.cpp MeasureTool.h
     DebugDrawUi.cpp DebugDrawUi.h
@@ -195,6 +198,7 @@ lila_module(lila_ui UI
     CreditsDialog.cpp CreditsDialog.h
     ProgressOverlay.cpp ProgressOverlay.h
     ReferenceEditor.cpp ReferenceEditor.h
+    ReleaseNotes.cpp ReleaseNotes.h
     RenderSettingsDialog.cpp RenderSettingsDialog.h
     ScriptPanel.cpp ScriptPanel.h
     Shelf.cpp Shelf.h

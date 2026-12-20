@@ -4,6 +4,8 @@
 #include "ops/Command.h"
 #include "ops/Undo.h"
 
+#include <utility>
+
 namespace lila::scene::data
 {
 namespace
@@ -12,6 +14,34 @@ json& store()
 {
     static json s = json::object();
     return s;
+}
+
+struct KeyCallback
+{
+    std::string key;
+    std::function<void()> fn;
+};
+
+std::vector<KeyCallback>& keyCallbacks()
+{
+    static auto& c = *new std::vector<KeyCallback>();
+    return c;
+}
+
+void notify(const std::string& key)
+{
+    for (const KeyCallback& c : keyCallbacks())
+        if (c.key == key)
+            c.fn();
+}
+
+/** Replaces the whole store and tells the keys whose value differs. */
+void replace(json next)
+{
+    const json was = std::exchange(store(), std::move(next));
+    for (const KeyCallback& c : keyCallbacks())
+        if (was.value(c.key, json()) != get(c.key))
+            c.fn();
 }
 
 /** Swaps one key's value, so undo and redo are the same operation. */
@@ -28,6 +58,7 @@ struct SwapAction final : UndoAction
         else
             store()[key] = other;
         other = std::move(current);
+        notify(key);
     }
     void redo() override { undo(); }
     size_t bytes() const override { return sizeof(*this) + key.capacity() + other.dump().size(); }
@@ -73,11 +104,12 @@ void set(const std::string& key, const json& value)
         store().erase(key);
     else
         store()[key] = value;
+    notify(key);
 }
 
 void clear()
 {
-    store() = json::object();
+    replace(json::object());
 }
 
 json toJson()
@@ -87,7 +119,7 @@ json toJson()
 
 void fromJson(const json& j)
 {
-    store() = j.is_object() ? j : json::object();
+    replace(j.is_object() ? j : json::object());
     for (const LoadedCallback& c : loadedCallbacks())
         c.fn();
 }
@@ -96,6 +128,11 @@ void onLoaded(std::function<void()> fn)
 {
     const std::string* owner = owners::attributedOwner();
     loadedCallbacks().push_back({owner ? *owner : std::string(), std::move(fn)});
+}
+
+void onChanged(std::string key, std::function<void()> fn)
+{
+    keyCallbacks().push_back({std::move(key), std::move(fn)});
 }
 
 void registerCommands()

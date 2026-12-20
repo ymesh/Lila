@@ -158,7 +158,7 @@ def test_unknown_app_modules():
     # Modules Lila lacks import, and say so by name when something in them is used.
     load()
     module = sys.modules["maya.app.renderSetup.model.renderSetup"]
-    raises(maya.LilaUnsupportedError, lambda: module.instance, "maya.app.renderSetup", "Report Issue")
+    raises(maya.LilaUnsupportedError, lambda: module.instance, "maya.app.renderSetup", "Request Feature")
     importlib.import_module("maya.app.general")
     raises(AttributeError, lambda: maya.app.general.fileTexturePathResolver)
 

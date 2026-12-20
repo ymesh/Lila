@@ -483,9 +483,9 @@ TEST_CASE("maya import: metres and a Z-up file")
         maya::ImportResult r = load(file, {.upAxis = "z"});
         CHECK(r.upAxis == "z");
         glm::dvec3 p = world(g, "mcube", 0);
-        // Maya's Z (up) lands on Lila's up.
-        CHECK(p[int(math::upAxis() == math::UpAxis::Z ? 2 : 1)] == doctest::Approx(50.0));
-        CHECK(glm::length(p) == doctest::Approx(glm::length(glm::dvec3(200.0, -70.71068, 50.0))).epsilon(1e-5));
+        // Maya's front view (looking down +Y, X to the right) becomes Lila's front view.
+        const math::AxisBasis& b = math::axisBasis(math::upAxis());
+        checkVec(p, -b.right * 200.0 + b.forward * 70.71068 + b.up * 50.0, 1e-3);
     }
 }
 

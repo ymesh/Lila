@@ -2,6 +2,7 @@
 
 #include "ops/Command.h"
 #include "core/Events.h"
+#include "core/Workspace.h"
 #include "extensions/ExtensionManager.h"
 #include "extensions/Library.h"
 #include "gn/Gn.h"
@@ -389,4 +390,37 @@ TEST_CASE("python extension: reloading one that rebuilds a geometry-nodes group 
     _putenv_s("PYGROUP_INPUTS", "");
     CHECK(scene::Graph::current().find("Ground"));
     pm.unload("pygroup");
+}
+
+TEST_CASE("changing workspace swaps the extensions kept in it" * doctest::skip())
+{
+    isolate();
+    REQUIRE(python::init({"lila_extensions_tests"}));
+    namespace fs = std::filesystem;
+    const fs::path base = fs::temp_directory_path() / ("lila_workspace_extensions_" + std::to_string(std::random_device{}()));
+    auto workspace = [&](const std::string& id) {
+        const fs::path package = base / id / ".lila" / "extensions" / (id + ".lilaext");
+        fs::create_directories(package / id);
+        std::ofstream(package / "extension.json") << json{{"id", id}, {"name", id}, {"version", "1.0.0"}, {"sdk", "1.0"}, {"python", id}, {"enabledByDefault", true}}.dump();
+        std::ofstream(package / id / "__init__.py") << "def initialize_extension():\n    pass\n";
+        return base / id;
+    };
+    const fs::path one = workspace("wsOne"), two = workspace("wsTwo");
+    ExtensionManager& pm = ExtensionManager::get();
+    pm.setStartupList({});
+    extensions::autoload();
+    pm.setStartupList({"wsOne", "wsTwo"});
+
+    Workspace::get().open(one);
+    CHECK(pm.isLoaded("wsOne"));
+    Workspace::get().open(two);
+    CHECK_FALSE(pm.isLoaded("wsOne"));
+    CHECK(pm.isLoaded("wsTwo"));
+    pm.setStartupList({"wsTwo"});
+    Workspace::get().open(one);
+    CHECK_FALSE(pm.isLoaded("wsOne"));
+    CHECK_FALSE(pm.isLoaded("wsTwo"));
+    Workspace::get().close();
+    std::error_code ec;
+    fs::remove_all(base, ec);
 }

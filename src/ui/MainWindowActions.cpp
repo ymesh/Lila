@@ -3,11 +3,13 @@
 #include "ui/FileDialog.h"
 #include "ui/MainWindowDetail.h"
 #include "core/Paths.h"
+#include "ops/CommandOptions.h"
 #include "ui/ViewportHeaderConfig.h"
 #include "ui/CameraBookmarks.h"
 #include "ui/DroneCamera.h"
 #include "ui/FeatureStatus.h"
 #include "ui/CreditsDialog.h"
+#include "ui/ReleaseNotes.h"
 #include "ui/LicensesDialog.h"
 #include "ui/AudioUi.h"
 #include "ui/MediaLane.h"
@@ -125,6 +127,7 @@ void MainWindow::registerActions()
     actions::add({"file.exportSelection", "Export Selection...", "File", [this] { exportSelection(); }, nullptr,
                   "Writes the selected objects to an FBX or OBJ file, with their modifiers applied.",
                   "exportFbx(path, profile=\"ue5\")  # or exportObj(path)"});
+    optionBox::addCustom("file.exportSelection", [this] { exportSelectionOptions(); });
     actions::add({"file.exportWebViewer", "Export Web Viewer...", "File", [this] { exportWebViewer(); }, nullptr,
                   "Writes the selection (or the whole scene) to a folder with model.glb and an index.html that shows it "
                   "interactively, lit by the viewport's HDRI, for uploading to a portfolio site.",
@@ -472,6 +475,7 @@ void MainWindow::registerActions()
                       scheduleLayoutSave();
                   }, nullptr, "Hides every docked panel so the viewports fill the window. Again to bring them back."});
     actions::add({"help.about", "About Lila", "Help", [this] { showAbout(); }, nullptr, "Version and copyright."});
+    actions::add({"help.releaseNotes", "Release Notes", "Help", [this] { showReleaseNotes(this); }, nullptr, "What changed in each release."});
     actions::add({"help.licenses", "Licenses", "Help", [this] { showLicenses(this); }, nullptr,
                   "The third-party components in Lila and their licenses."});
     actions::add({"help.credits", "Credits", "Help", [this] { showCredits(this); }, nullptr,
@@ -495,10 +499,10 @@ void MainWindow::registerActions()
                   "Looks for a newer Lila and offers to install it when Lila closes."});
     actions::add({"help.reinstall", "Reinstall Lila...", "Help", [this] { updater::reinstall(this); }, nullptr,
                   "Downloads the full installer and replaces every Lila program file, keeping preferences and scenes. Fixes a damaged install."});
-    actions::add({.id = "help.reportIssue", .label = "Report a Bug...", .category = "Help", .run = [this] { issueReport::showBug(this); },
+    actions::add({.id = "help.reportIssue", .label = "Report Issue...", .category = "Help", .run = [this] { issueReport::showBug(this); },
                   .doc = "Sends a bug, crash or performance report to the Lila issue tracker, with your support bundle attached privately. No GitHub account needed.",
-                  .keywords = {"issue", "feedback", "crash", "problem", "support"}});
-    actions::add({.id = "help.requestFeature", .label = "Request a Feature...", .category = "Help", .run = [this] { issueReport::showRequest(this); },
+                  .keywords = {"bug", "feedback", "crash", "problem", "support"}});
+    actions::add({.id = "help.requestFeature", .label = "Request Feature...", .category = "Help", .run = [this] { issueReport::showRequest(this); },
                   .doc = "Asks for a new tool or a change on the Lila issue tracker. No GitHub account needed.",
                   .keywords = {"feedback", "suggest", "idea", "wish", "roadmap"}});
     actions::add({"help.myReports", "My Reports...", "Help", [this] { issueReport::showMyReports(this); }, nullptr,

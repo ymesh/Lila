@@ -37,6 +37,8 @@ enum Part : int32_t
 struct Levels
 {
     std::vector<double> T, Z, V;
+    /** Bands that belong to a curved side wall, before the bevel's own. */
+    size_t side = 0;
 
     size_t size() const { return T.size(); }
     double top() const { return T.empty() ? 0.0 : T.back(); }
@@ -107,6 +109,8 @@ public:
         mBackKeys.clear();
         nodeUs(loops);
         double zb = 0.0, zf = std::max(0.0, o.extrudeDepth);
+        if (front.side + back.side > 0)
+            zb = zf = zf * 0.5; // curved walls leave the outline at the middle, so there is no straight run
 
         bool frontBevel = front.size() > 1 && front.top() > 0.0;
         bool backBevel = back.size() > 1 && back.top() > 0.0;
@@ -561,7 +565,7 @@ private:
                         pts.push_back(pointFor(keys, q, lv, zBase, sign));
                         uvs.push_back(bevelUv(q, lv));
                     }
-                    addFace(pts, uvs, flip, part, L);
+                    addFace(pts, uvs, flip, k < lv.side ? int(Side) : part, L);
                 }
             }
         }
@@ -581,7 +585,7 @@ private:
                     std::vector<Index> pts = {pointFor(keys, a, lv, zBase, sign), pointFor(keys, b, lv, zBase, sign), pointFor(keys, b1, lv, zBase, sign),
                                               pointFor(keys, a1, lv, zBase, sign)};
                     std::vector<glm::vec2> uvs = {bevelUv(a, lv), bevelUv(b, lv), bevelUv(b1, lv), bevelUv(a1, lv)};
-                    addFace(pts, uvs, flip, part, loopLenOf(std::get<0>(a.key)));
+                    addFace(pts, uvs, flip, k < lv.side ? int(Side) : part, loopLenOf(std::get<0>(a.key)));
                 }
         }
     }
@@ -704,6 +708,26 @@ Levels levelsOf(const BevelSide& side)
     {
         lv.T.push_back(p.x * side.width);
         lv.Z.push_back(p.y * std::max(0.0, side.depth));
+    }
+    return lv;
+}
+
+/** A half of the side wall of this height, then the bevel carrying on from where it ends. */
+Levels withSide(BevelSide wall, double height, const Levels& bevel)
+{
+    wall.depth = height;
+    Levels lv = levelsOf(wall);
+    if (wall.width <= 0.0) // flat on this half only
+    {
+        lv.T.push_back(0.0);
+        lv.Z.push_back(height);
+    }
+    lv.side = lv.size() - 1;
+    const double t = lv.T.back(), z = lv.Z.back();
+    for (size_t k = 1; k < bevel.size(); ++k)
+    {
+        lv.T.push_back(t + bevel.T[k]);
+        lv.Z.push_back(z + bevel.Z[k]);
     }
     return lv;
 }
@@ -867,12 +891,18 @@ BevelPlusResult bevelPlus(const Splines& curves, const BevelPlusOptions& options
     front.width = std::max(0.0, front.width);
     back.width = std::max(0.0, back.width);
     Levels lf = levelsOf(front), lb = levelsOf(back);
+    const bool curved = o.extrudeDepth > 0.0 && (o.sideFront.width > 0.0 || o.sideBack.width > 0.0);
+    if (curved)
+    {
+        lf = withSide(o.sideFront, o.extrudeDepth * 0.5, lf);
+        lb = withSide(o.sideBack, o.extrudeDepth * 0.5, lb);
+    }
     double backLen = 0.0;
     for (size_t k = 1; k < lb.size(); ++k)
         backLen += std::hypot(lb.T[k] - lb.T[k - 1], lb.Z[k] - lb.Z[k - 1]);
     profileV(lb, backLen, -1.0);
     double sideV0 = backLen;
-    profileV(lf, backLen + std::max(0.0, o.extrudeDepth), 1.0);
+    profileV(lf, backLen + (curved ? 0.0 : std::max(0.0, o.extrudeDepth)), 1.0);
     double maxT = std::max(lf.top(), lb.top());
 
     double uvScale = o.uvScale > 0.0 ? o.uvScale : std::max(extent, 1e-6);

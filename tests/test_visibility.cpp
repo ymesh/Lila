@@ -47,6 +47,25 @@ TEST_CASE("hiding a group hides what is under it unless inheritance is off")
     CHECK(effectivelyVisible(g, idOf(inner)));
 }
 
+TEST_CASE("showing an object under a hidden parent shows the parents too")
+{
+    run("newScene");
+    std::string cube = made(run("polyCube"));
+    std::string inner = made(run("group", {{"args", {cube}}}));
+    std::string outer = made(run("group", {{"args", {inner}}}));
+    Graph& g = Graph::current();
+
+    run("hide", {{"args", {inner, outer}}});
+    run("show", {{"args", {cube}}});
+    CHECK(own(inner));
+    CHECK(own(outer));
+    CHECK(effectivelyVisible(g, idOf(cube)));
+
+    run("hide", {{"args", {inner}}});
+    CHECK(run("toggleVisibility", {{"args", {cube}}}) == true);
+    CHECK(effectivelyVisible(g, idOf(cube)));
+}
+
 TEST_CASE("toggleVisibility sets every object the same way by majority")
 {
     run("newScene");

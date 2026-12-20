@@ -14,8 +14,10 @@
 #include "scene/Graph.h"
 #include "scene/BendBonesDeformer.h"
 #include "scene/Jiggle.h"
+#include "scene/Lattice.h"
 #include "scene/MeshCache.h"
 #include "scene/MeshNodes.h"
+#include "scene/Pieces.h"
 #include "scene/Morphs.h"
 #include "scene/RigUtil.h"
 #include "scene/ShapeDeformers.h"
@@ -261,11 +263,11 @@ private:
         const MeshPtr& lattice = as<MeshPtr>(attr("lattice"));
         if (!lattice)
             throw std::runtime_error("no lattice connected");
-        glm::dvec3 dv = as<glm::dvec3>(attr("divisions"));
-        n = glm::ivec3(std::max(2, int(dv.x)), std::max(2, int(dv.y)), std::max(2, int(dv.z)));
-        size_t count = size_t(n.x) * size_t(n.y) * size_t(n.z);
-        if (lattice->pointCapacity() != count)
-            throw std::runtime_error("the lattice's points no longer match its divisions");
+        const std::optional<glm::ivec3> points = deform::latticePoints(*lattice);
+        if (!points)
+            throw std::runtime_error("the lattice is no longer a grid of points");
+        n = *points;
+        const size_t count = size_t(n.x) * size_t(n.y) * size_t(n.z);
         std::vector<glm::dvec3> disp(count);
         for (int k = 0; k < n.z; ++k)
             for (int j = 0; j < n.y; ++j)
@@ -552,6 +554,8 @@ void insertDeformer(Graph& graph, NodeId mesh, DeformerNode& d, bool belowSkin)
 {
     PlugRef top{mesh, MeshNode::kInMesh, -1};
     PlugRef at = top;
+    if (auto src = graph.source(top); src && pieces::isPieces(*graph.node(src->node)))
+        at = {src->node, modifiers::asModifier(graph.node(src->node))->inAttr, -1};
     if (belowSkin)
         if (NodeId s = skin::find(graph, mesh); s != kNoNode)
             at = {s, SkinClusterNode::kInMesh, -1};
@@ -564,6 +568,7 @@ void insertDeformer(Graph& graph, NodeId mesh, DeformerNode& d, bool belowSkin)
     else
     {
         Node* source = graph.createNode(*types::find("meshSource"), {}, kNoNode, true);
+        lattice::settle(graph, mesh);
         graph.setValue({source->id(), MeshSourceNode::kMesh, -1}, graph.storedValue(top));
         graph.setValue(top, MeshPtr());
         graph.connect({source->id(), MeshSourceNode::kOutMesh, -1}, in);
@@ -845,6 +850,50 @@ std::vector<NodeId> list(Graph& graph, NodeId mesh)
     return out;
 }
 
+std::vector<std::vector<NodeId>> controlledBy(Graph& g, NodeId object)
+{
+    LILA_ZONE();
+
+    const Node* n = g.node(object);
+    if (!n || n->type().isA("joint") || n->type().isA("field") || (n->type().isA("mesh") && !n->type().isA("lattice")))
+        return {};
+    std::vector<NodeId> found;
+    for (const auto& [dst, src] : g.outgoing(object))
+    {
+        const Node* to = g.node(dst.node);
+        // A handle of several reaches its deformer down the chain of links.
+        for (int guard = 0; to && guard < 4096 && dynamic_cast<const SkinInfluenceNode*>(to); ++guard)
+        {
+            const auto next = g.destinations({to->id(), SkinInfluenceNode::kLink, -1});
+            to = next.empty() ? nullptr : g.node(next.front().node);
+        }
+        if (to && isDeformer(*to) && std::ranges::find(found, to->id()) == found.end())
+            found.push_back(to->id());
+    }
+    std::ranges::sort(found, {}, [&](NodeId id) { return std::pair(g.node(id)->name(), id); });
+
+    struct Group
+    {
+        const NodeType* type;
+        std::vector<NodeId> meshes, deformers;
+    };
+    std::vector<Group> groups;
+    for (NodeId id : found)
+    {
+        const NodeType* type = &g.node(id)->type().registered();
+        const NodeId mesh = modifiers::meshOf(g, id);
+        auto it = std::ranges::find_if(groups, [&](const Group& k) { return k.type == type && std::ranges::find(k.meshes, mesh) == k.meshes.end(); });
+        if (it == groups.end())
+            it = groups.insert(groups.end(), Group{type, {}, {}});
+        it->meshes.push_back(mesh);
+        it->deformers.push_back(id);
+    }
+    std::vector<std::vector<NodeId>> out;
+    for (Group& k : groups)
+        out.push_back(std::move(k.deformers));
+    return out;
+}
+
 std::vector<float> pointWeights(Graph& graph, NodeId deformer, size_t n)
 {
     std::vector<float> out(n, 1.0f);
@@ -908,16 +957,18 @@ void registerTypes()
                                        keyable("maxRadius", PlugType::Float, 1.0, "Rings stop this far from the axis, handle units.", 0.0)}),
                       &makeNonlinear<NonlinearKind::Wave>});
 
-    AttrDef divisions = stored("divisions", PlugType::Vec3, glm::dvec3(4.0), "Lattice points per axis, set when the lattice is made.", 2.0, 32.0);
+    AttrDef divisions = hiddenStored("divisions", PlugType::Vec3, glm::dvec3(4.0),
+                                     "Points per axis the lattice was made with. The lattice's own divisionsX, Y and Z set them.");
+    AttrDef interpolation = enumAttr("interpolation", 1, {"trilinear", "bernstein", "bspline"},
+                                     "Trilinear is exact per cell, Bernstein smooth and global, bspline smooth and local (best for dense lattices).");
+    interpolation.flags |= AttrChannelBox;
     registerDeformer({"ffd", "grid-dots",
                       "Free-form deformation: the mesh follows a lattice whose points are moved with the usual component tools. Use it "
                       "for broad shape changes and squash and stretch.",
                       {connected("lattice", PlugType::Mesh, MeshPtr(), "The lattice's outMesh."),
                        connected("latticeMatrix", PlugType::Matrix, glm::dmat4(1.0), "The lattice's worldMatrix."),
                        hiddenStored("baseMatrix", PlugType::Matrix, glm::dmat4(1.0), "The lattice's rest box: its world matrix when bound."),
-                       geomMatrixAttr(), divisions,
-                       enumAttr("interpolation", 1, {"trilinear", "bernstein", "bspline"},
-                                "Trilinear is exact per cell, Bernstein smooth and global, bspline smooth and local (best for dense lattices)."),
+                       geomMatrixAttr(), divisions, interpolation,
                        keyable("outsideFalloff", PlugType::Float, 0.0,
                                "Points outside the lattice box are affected up to this far (lattice units), fading out. 0: only points inside.", 0.0)},
                       [] { return std::make_unique<FfdNode>(); }});
@@ -953,15 +1004,7 @@ void registerTypes()
                               "Falloff shape as soft select curve JSON ([[pos, value, interp], ...]). Empty for the default smooth curve.")},
                       [] { return std::make_unique<SoftModNode>(); }});
 
-    // The lattice is a mesh, so its points are edited with every component tool; the viewport draws it as wire.
-    NodeType lattice;
-    lattice.name = "lattice";
-    lattice.icon = "grid-dots";
-    lattice.base = types::find("mesh");
-    lattice.dag = true;
-    lattice.doc = "The control lattice of an ffd deformer. Move its points (vertex mode) to reshape the meshes it deforms.";
-    lattice.create = [] { return std::make_unique<MeshNode>(); };
-    types::registerType(std::move(lattice));
+    types::registerType(LatticeNode::makeType(*types::find("mesh")));
 
     registerSurfaceTypes();
     morphs::registerTypes();
@@ -1054,14 +1097,15 @@ void registerCommands()
         .doc = "Add an ffd deformer to the meshes with a new lattice around them. Edit the lattice's points in vertex mode (soft select "
                "and symmetry work) or transform the whole lattice. Returns [lattice, deformers...].",
         .positionalDoc = "meshes",
-        .flags = {{"divisions", "", T::Vec3, json::array({4, 4, 4}), "Lattice points along x, y and z, each 2 to 32."},
+        .flags = {{"divisions", "", T::Vec3, json::array({1, 1, 1}), "Lattice cells along x, y and z, each 1 to 31. The lattice's divisionsX, Y and Z change them later."},
                   {"interpolation", "", T::String, "bernstein", "trilinear | bernstein | bspline", {"trilinear", "bernstein", "bspline"}},
                   {"name", "", T::String, nullptr, "Name for the lattice."}},
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             std::vector<NodeId> meshes = meshesOf(a.objects(), "lattice");
             glm::dvec3 div = vec3Of(a.flags["divisions"]);
-            glm::ivec3 n(std::clamp(int(div.x), 2, 32), std::clamp(int(div.y), 2, 32), std::clamp(int(div.z), 2, 32));
+            const glm::ivec3 cells = glm::clamp(glm::ivec3(div), glm::ivec3(1), glm::ivec3(LatticeNode::kMaxDivisions));
+            const glm::ivec3 n = cells + 1;
             std::string interp = a.get<std::string>("interpolation");
             int64_t basis = interp == "trilinear" ? 0 : interp == "bspline" ? 2 : interp == "bernstein" ? 1 : -1;
             if (basis < 0)
@@ -1075,6 +1119,7 @@ void registerCommands()
             graph.setValue({lat->id(), Transform::kTranslate, -1}, b.center());
             graph.setValue({lat->id(), Transform::kScale, -1}, size);
             graph.setValue({lat->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(deform::latticeMesh(n))));
+            lattice::setDivisions(graph, lat->id(), cells);
             graph.evaluate();
             glm::dmat4 latW = worldOf(*lat);
             json out = json::array({lat->name()});
@@ -1091,6 +1136,16 @@ void registerCommands()
             graph.select({lat->id()});
             return out;
         },
+        .version = 2,
+        .upgraders = {[](json call) {
+            // Version 1 counted points per axis, 4 when left out.
+            json& d = call["divisions"];
+            if (!d.is_array() || d.size() != 3)
+                d = json::array({4, 4, 4});
+            for (json& x : d)
+                x = std::max(1, int(x.get<double>()) - 1);
+            return call;
+        }},
     });
 
     ops::registerCommand({

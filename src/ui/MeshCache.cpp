@@ -4,6 +4,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "geo/Pieces.h"
 #include "geo/Bvh.h"
 #include "geo/Normals.h"
 #include "geo/Ops.h"
@@ -1011,7 +1012,19 @@ std::shared_ptr<const SmoothCage> smoothCageFor(const scene::MeshPtr& mesh, int 
     // The preview rebuilds on every edit, and fitting island interiors costs a solve each time.
     o.uvs = geo::SubdivideUvs::Blend;
     auto out = std::make_shared<SmoothCage>();
-    auto smoothed = std::make_shared<const geo::Mesh>(geo::subdivide(*mesh, o, &out->map));
+    geo::Mesh capped;
+    const geo::Mesh* from = mesh.get();
+    if (!keepHardEdges && mesh->faceAttrs().has(geo::pieces::kCapLayer))
+    {
+        // Smooth everywhere but across a cap's rim, which would otherwise show as a line where two pieces meet.
+        capped = *mesh;
+        capped.cornerAttrs().remove(geo::attr::kNormal);
+        capped.edgeAttrs().remove(geo::attr::kHard);
+        geo::pieces::keepRimsSharp(capped);
+        from = &capped;
+        o.keepHardEdges = true;
+    }
+    auto smoothed = std::make_shared<const geo::Mesh>(geo::subdivide(*from, o, &out->map));
     out->cagePoints.assign(smoothed->pointCapacity(), geo::kInvalid);
     for (geo::Index p = 0; p < out->map.points.size(); ++p)
         if (out->map.points[p] < out->cagePoints.size())

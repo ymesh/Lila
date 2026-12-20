@@ -2,17 +2,24 @@
 
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "geo/Mesh.h"
+#include "scene/MeshNodes.h"
+#include "scene/Morphs.h"
+#include "scene/Skin.h"
 #include "ui/AttrView.h"
 #include "ui/ChannelBox.h"
 
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QWindow>
+#include <qpa/qwindowsysteminterface.h>
 
 using namespace lila;
 using namespace lila::scene;
@@ -222,4 +229,134 @@ TEST_CASE("Channel Box states: mute, breakdown, driven key; highlighted channels
     cbSettle();
     REQUIRE(av::highlightedChannels().size() == 1);
     CHECK(av::highlightedChannels()[0] == Graph::current().plug("M.tx"));
+}
+
+TEST_CASE("Channel Box: a morph heading renames in place; weights scrub within the slider range and type past it")
+{
+    cbCmd("newScene");
+    cbCmd("polyCube", {{"name", "base"}});
+    cbCmd("polyCube", {{"name", "smile"}});
+    const std::string morph = cbCmd("morph", {{"args", {"smile", "base"}}}).get<std::string>();
+    const NodeId id = Graph::current().find(morph)->id();
+    cbCmd("select", {{"args", {"base"}}});
+    av::setLead(kNoNode);
+    av::setScrubSpeed(1.0);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    cbSettle();
+    auto* table = box.findChild<QTableWidget*>();
+    QWidget* view = table->viewport();
+
+    // Through the window system, so the scrub sees the button held.
+    QWindow* window = box.windowHandle();
+    REQUIRE(window);
+    auto mouse = [&](QEvent::Type type, QPoint inView, Qt::MouseButtons state, Qt::MouseButton button) {
+        const QPoint p = view->mapTo(&box, inView);
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(window, QPointF(p), QPointF(window->mapToGlobal(p)),
+                                                                                               state, button, type);
+    };
+    const int head = rowOf(table, QString::fromStdString(Graph::current().node(id)->name()));
+    REQUIRE(head >= 0);
+    const QPoint at = table->visualItemRect(table->item(head, 0)).center();
+    QMouseEvent twice(QEvent::MouseButtonDblClick, QPointF(at), QPointF(view->mapToGlobal(at)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view, &twice);
+    auto* edit = view->findChild<QLineEdit*>();
+    REQUIRE(edit);
+    edit->setText("faceShapes");
+    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+    QApplication::sendEvent(edit, &enter);
+    cbSettle();
+    CHECK(Graph::current().node(id)->name() == "faceShapes");
+    CHECK(rowOf(table, "faceShapes") == head);
+    CHECK_FALSE((table->item(head, 0)->flags() & Qt::ItemIsEditable));
+
+    const NodeId target = morphs::targetNodes(Graph::current(), id).at(0);
+    auto weight = [&] { return Graph::current().node(target)->as<double>(morphs::kWeight); };
+    auto drag = [&](int dx) {
+        const QPoint from = table->visualItemRect(table->item(rowOf(table, "smile"), 1)).center();
+        mouse(QEvent::MouseButtonPress, from, Qt::MiddleButton, Qt::MiddleButton);
+        for (int i = 1; i <= 10; ++i)
+            mouse(QEvent::MouseMove, from + QPoint(dx * i / 10, 0), Qt::MiddleButton, Qt::NoButton);
+        mouse(QEvent::MouseButtonRelease, from + QPoint(dx, 0), Qt::NoButton, Qt::MiddleButton);
+        cbSettle();
+    };
+    drag(80);
+    CHECK(weight() == doctest::Approx(1.0));
+    drag(-80);
+    CHECK(weight() == doctest::Approx(0.0));
+    typeValue(table, "smile", "1.5");
+    CHECK(weight() == doctest::Approx(1.5));
+    drag(80);
+    CHECK(weight() == doctest::Approx(1.5));
+    Graph::current().setValue({target, morphs::kSliderMin, -1}, -1.0);
+    drag(-80);
+    CHECK(weight() == doctest::Approx(-1.0));
+}
+
+TEST_CASE("Channel Box: a joint lists the skinClusters it is bound to, and which it has no weight in")
+{
+    cbCmd("newScene");
+    cbCmd("polyCube", {{"name", "body"}});
+    cbCmd("select", {{"clear", true}});
+    const std::string used = cbCmd("joint", {{"name", "used"}}).get<std::string>();
+    cbCmd("select", {{"clear", true}});
+    const std::string spare = cbCmd("joint", {{"name", "spare"}}).get<std::string>();
+    cbCmd("select", {{"clear", true}});
+    const std::string loose = cbCmd("joint", {{"name", "loose"}}).get<std::string>();
+    cbCmd("skinCluster", {{"args", {used, "body"}}});
+    Graph& g = Graph::current();
+    const NodeId skin = skin::find(g, g.find("body")->id());
+    REQUIRE(skin != kNoNode);
+    skin::addInfluence(g, skin, g.find(spare)->id());
+    const QString name = QString::fromStdString(g.node(skin)->name());
+
+    av::setLead(kNoNode);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    auto* table = box.findChild<QTableWidget*>();
+    auto detail = [&](const std::string& joint) {
+        cbCmd("select", {{"args", {joint}}});
+        cbSettle();
+        const int r = rowOf(table, name);
+        return r < 0 ? QString("none") : table->item(r, 1)->text();
+    };
+    CHECK(detail(used) == "body");
+    CHECK(detail(spare) == "No weights");
+    CHECK(detail(loose) == "none");
+}
+
+TEST_CASE("Channel Box: a deformer's handle and a lattice list the deformers they control")
+{
+    cbCmd("newScene");
+    cbCmd("polyCube", {{"name", "hat"}});
+    cbCmd("polyCube", {{"name", "head"}});
+    const json bend = cbCmd("nonlinear", {{"args", {"hat", "head"}}, {"type", "bend"}});
+    av::setLead(kNoNode);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    auto* table = box.findChild<QTableWidget*>();
+    cbSettle();
+    Graph& g = Graph::current();
+    const int head = rowOf(table, QString::fromStdString(bend[1].get<std::string>()));
+    REQUIRE(head >= 0);
+    CHECK(table->item(head, 1)->text() == "2 meshes");
+    typeValue(table, "Angle", "25");
+    for (int i : {1, 2})
+    {
+        const Node* d = g.find(bend[size_t(i)].get<std::string>());
+        CHECK(d->as<double>(d->type().attrIndex("angle")) == doctest::Approx(25.0));
+    }
+
+    const json lat = cbCmd("lattice", {{"args", {"hat"}}});
+    cbSettle();
+    CHECK(table->item(rowOf(table, "Divisions X"), 1)->text() == "1");
+    typeValue(table, "Divisions X", "3");
+    CHECK(g.find(lat[0].get<std::string>())->as<MeshPtr>(MeshNode::kOutMesh)->numPoints() == 16);
+    const int ffd = rowOf(table, QString::fromStdString(lat[1].get<std::string>()));
+    REQUIRE(ffd >= 0);
+    CHECK(table->item(ffd, 1)->text() == "hat");
+    CHECK(rowOf(table, "Interpolation") > ffd);
 }

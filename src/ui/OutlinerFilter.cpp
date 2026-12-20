@@ -1,7 +1,9 @@
 #include "ui/OutlinerFilter.h"
 
 #include "core/Profile.h"
+#include "core/TextMatch.h"
 #include "scene/Node.h"
+#include "scene/ObjectNotes.h"
 #include "ui/TokenCompleter.h"
 
 #include <algorithm>
@@ -21,40 +23,6 @@ std::string lowered(std::string_view s)
     std::string out(s);
     std::transform(out.begin(), out.end(), out.begin(), lower);
     return out;
-}
-
-bool isGlob(std::string_view s)
-{
-    return s.find_first_of("*?[") != std::string_view::npos;
-}
-
-/** Matches the class starting at pattern[i] == '['; sets end to the index after ']'. False for an unclosed class. */
-bool classMatch(std::string_view pattern, size_t i, char c, bool& hit, size_t& end)
-{
-    size_t j = i + 1;
-    bool negate = j < pattern.size() && (pattern[j] == '!' || pattern[j] == '^');
-    if (negate)
-        ++j;
-    size_t first = j;
-    bool in = false;
-    // A ']' straight after the opening is a member, not the close.
-    for (; j < pattern.size() && (pattern[j] != ']' || j == first); ++j)
-    {
-        char lo = lower(pattern[j]);
-        char hi = lo;
-        if (j + 2 < pattern.size() && pattern[j + 1] == '-' && pattern[j + 2] != ']')
-        {
-            hi = lower(pattern[j + 2]);
-            j += 2;
-        }
-        if (lower(c) >= lo && lower(c) <= hi)
-            in = true;
-    }
-    if (j >= pattern.size())
-        return false;
-    end = j + 1;
-    hit = in != negate;
-    return true;
 }
 
 std::vector<std::string> split(std::string_view text, bool commas)
@@ -78,40 +46,7 @@ std::vector<std::string> split(std::string_view text, bool commas)
 }
 } // namespace
 
-bool globMatch(std::string_view pattern, std::string_view text)
-{
-    size_t p = 0, t = 0;
-    size_t starP = std::string_view::npos, starT = 0;
-    while (t < text.size())
-    {
-        if (p < pattern.size() && pattern[p] == '*')
-        {
-            starP = p++;
-            starT = t;
-            continue;
-        }
-        if (p < pattern.size())
-        {
-            bool hit = false;
-            size_t next = p + 1;
-            if (pattern[p] != '[' || !classMatch(pattern, p, text[t], hit, next))
-                hit = pattern[p] == '?' || lower(pattern[p]) == lower(text[t]);
-            if (hit)
-            {
-                p = next;
-                ++t;
-                continue;
-            }
-        }
-        if (starP == std::string_view::npos)
-            return false;
-        p = starP + 1;
-        t = ++starT;
-    }
-    while (p < pattern.size() && pattern[p] == '*')
-        ++p;
-    return p == pattern.size();
-}
+bool globMatch(std::string_view pattern, std::string_view text) { return textMatch::glob(pattern, text); }
 
 int fuzzyScore(std::string_view pattern, std::string_view text)
 {
@@ -154,7 +89,7 @@ std::vector<std::string> filterCompletions(std::string_view token, const std::ve
     if (low.starts_with(kKey))
     {
         std::string_view value = rest.substr(kKey.size());
-        if (isGlob(value))
+        if (textMatch::isGlob(value))
             return out;
         for (const std::string& name : completion::rank(typeNames, value))
             out.push_back(negate + std::string(kKey) + name);
@@ -213,7 +148,7 @@ Filter::Filter(std::string_view text, bool regex)
         {
             term.text = lowered(tok);
             term.onPath = tok.find('|') != std::string::npos;
-            term.glob = isGlob(tok);
+            term.glob = textMatch::isGlob(tok);
         }
         (negate ? mExclude : mInclude).push_back(std::move(term));
     }
@@ -241,8 +176,9 @@ int Filter::termScore(const Term& t, std::string_view name, std::string_view pat
     return 0;
 }
 
-int Filter::score(std::string_view name, std::string_view fullPath, const scene::NodeType* type) const
+int Filter::score(std::string_view name, std::string_view fullPath, const scene::NodeType* type, std::string_view note) const
 {
+    auto noteScore = [&](const Term& t) { return note.empty() || t.onPath ? 0 : termScore(t, note, fullPath); };
     if (!valid())
         return 1;
     if (!mType.empty() && !typeMatches(type, mType))
@@ -253,14 +189,14 @@ int Filter::score(std::string_view name, std::string_view fullPath, const scene:
         if (typeMatches(type, p))
             return 0;
     for (const Term& t : mExclude)
-        if (termScore(t, name, fullPath))
+        if (termScore(t, name, fullPath) || noteScore(t))
             return 0;
     if (mInclude.empty())
         return 1;
     int best = 0;
     for (const Term& t : mInclude)
     {
-        int s = termScore(t, name, fullPath);
+        int s = std::max(termScore(t, name, fullPath), noteScore(t));
         if (!s && mFuzzy && !t.glob && !t.re)
             s = fuzzyScore(t.text, t.onPath ? fullPath : name);
         best = std::max(best, s);
@@ -293,7 +229,7 @@ FilterRows filterRows(const scene::Graph& g, const Filter& f)
     for (scene::NodeId id : hierarchyNodes(g))
     {
         const scene::Node* n = g.node(id);
-        if (f.matches(n->name(), g.fullPath(id), &n->type()))
+        if (f.matches(n->name(), g.fullPath(id), &n->type(), scene::objectNotes::of(*n)))
             rows.matched.insert(id);
     }
     for (scene::NodeId id : rows.matched)

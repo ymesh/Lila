@@ -7,6 +7,7 @@
 #include "PanelKit.h"
 
 #include <lila/Command.h>
+#include <lila/Controls.h>
 #include <lila/Events.h>
 #include <lila/Graph.h>
 #include <lila/Icons.h>
@@ -474,6 +475,7 @@ private:
 
             QDoubleSpinBox* weight = panelkit::valueField(0.0, 1e6, 4, {}, w);
             weight->setSingleStep(0.01);
+            setSpinDefault(weight, 1.0);
             weight->setValue(src.value("weight", 1.0));
             weight->setToolTip("Weight: relative chance this source is picked, against the other weights.");
             weight->setFixedWidth(70);
@@ -482,6 +484,7 @@ private:
 
             QDoubleSpinBox* id = panelkit::valueField(0, 9999, 0, {}, w);
             id->setValue(double(src.value("objectId", 0)));
+            setSpinDefault(id, 0.0);
             id->setToolTip("ID: the Object ID. Sources sharing an ID are one material and one colour in the baked ID map, so related meshes can be masked together.");
             id->setFixedWidth(44);
             connect(id, &QDoubleSpinBox::editingFinished, this, [this, i, id] {
@@ -492,6 +495,7 @@ private:
 
             QDoubleSpinBox* offset = panelkit::valueField(-1e5, 1e5, 2, {}, w);
             offset->setSingleStep(0.1);
+            setSpinDefault(offset, 0.0);
             offset->setValue(src.value("heightOffset", 0.0));
             offset->setToolTip("Offset: offset along the up axis for this source only, on top of its height layer. Lift a source clear of the others so nothing scatters over it.");
             offset->setFixedWidth(60);
@@ -606,6 +610,8 @@ private:
             const bool real = p.type == "float";
             field->setDecimals(real ? 3 : 0);
             field->setRange(p.min, p.max);
+            if (p.def.is_number())
+                setSpinDefault(field, p.def.get<double>());
             field->setSingleStep(real ? std::max((p.max - p.min) / 200.0, 0.001) : 1.0);
             field->setToolTip(tip);
             grid->addWidget(field, row, 1);

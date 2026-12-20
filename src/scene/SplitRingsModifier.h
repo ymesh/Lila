@@ -8,7 +8,7 @@
 namespace lila::geo
 {
 class Mesh;
-struct MeshRemap;
+class PickMap;
 }
 
 namespace lila::scene
@@ -17,8 +17,11 @@ class Graph;
 
 namespace splitRingsModifier
 {
-/** A direct edit compacted the base mesh: the components of a splitRingsModifier first in the stack follow to the new ids. */
-LILA_SCENE_API void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base);
+/** A direct edit of the mesh under a splitRingsModifier: its components follow. Records undo with the edit. */
+LILA_SCENE_API void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base);
+
+/** The mesh's points were transformed: a splitRingsModifier's components move with them. Records undo. */
+LILA_SCENE_API void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m);
 
 LILA_SCENE_API bool isSplitRings(const Node& n);
 /** Edit Selection is in progress: the modifier shows its input with its components selected. */

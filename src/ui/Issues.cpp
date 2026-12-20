@@ -26,6 +26,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace lila::ui::issues
 {
@@ -35,6 +37,9 @@ using dx::Severity;
 namespace
 {
 constexpr int kIssueRole = Qt::UserRole + 1;
+
+/** Graph::editVersion() at the last mesh check: while the scene is still there, an empty list means the meshes are clean. */
+std::optional<uint64_t> gMeshesCheckedAt;
 
 void run(const char* name, const json& call)
 {
@@ -66,6 +71,13 @@ public:
         validate->setToolTip("<b>Validate</b><br>Run every validator again.");
         controls::setRole(validate, "push");
         connect(validate, &QToolButton::clicked, this, [] { run("validate", json::object()); });
+        auto* meshes = new QToolButton(this);
+        meshes->setText("Check Meshes");
+        meshes->setIcon(ui::icon("alert-triangle"));
+        meshes->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        meshes->setToolTip("<b>Check Meshes</b><br>Look for broken geometry on every mesh in the scene.");
+        controls::setRole(meshes, "push");
+        connect(meshes, &QToolButton::clicked, this, [] { actions::run("mesh.checkScene"); });
         mShow = new controls::Segmented(this);
         mShow->setObjectName("validationShow");
         mShow->add("All", {}, "<b>All</b><br>List errors, warnings and info.", 0);
@@ -103,6 +115,7 @@ public:
         dim.setColor(QPalette::WindowText, themeColor("dimText"));
         mCount->setPalette(dim);
         bar->addWidget(validate);
+        bar->addWidget(meshes);
         bar->addSpacing(10);
         bar->addWidget(mFix);
         bar->addWidget(clear);
@@ -121,16 +134,23 @@ public:
         mList->header()->setStretchLastSection(false);
         mList->header()->setSectionResizeMode(2, QHeaderView::Stretch);
         mList->setUniformRowHeights(true);
-        setEmptyHint(mList, "No issues. Click Validate to check the scene.");
         v->addWidget(mList, 1);
         connect(mList, &QTreeWidget::itemSelectionChanged, this, [this] { updateFix(); });
         connect(mList, &QTreeWidget::itemActivated, this, [](QTreeWidgetItem* it, int) { reveal(it->data(0, kIssueRole).toULongLong()); });
         connect(mList, &QTreeWidget::itemClicked, this, [](QTreeWidgetItem* it, int) { reveal(it->data(0, kIssueRole).toULongLong()); });
 
         mListener = dx::addListener([this] { schedule(); });
+        mExecuteListener = ops::addExecuteListener([this](const ExecuteEvent& e) {
+            if (e.done)
+                updateHint();
+        });
         refill();
     }
-    ~ValidationPanel() override { dx::removeListener(mListener); }
+    ~ValidationPanel() override
+    {
+        dx::removeListener(mListener);
+        ops::removeExecuteListener(mExecuteListener);
+    }
 
 private:
     /** Selects the issue's object (and its components, when it says which) and shows its component or attribute in the Attribute Editor. */
@@ -153,6 +173,16 @@ private:
             mQueued = false;
             refill();
         });
+    }
+
+    void updateHint()
+    {
+        const bool checked = gMeshesCheckedAt == scene::Graph::current().editVersion();
+        const QString text = !dx::issues().empty() ? "No issues at this level."
+                             : checked             ? "Meshes checked: no issues."
+                                                   : "No issues. Click Validate or Check Meshes to check the scene.";
+        if (std::exchange(mHint, text) != text)
+            setEmptyHint(mList, text);
     }
 
     void updateFix()
@@ -211,6 +241,7 @@ private:
         }
         for (int c : {0, 1, 3})
             mList->resizeColumnToContents(c);
+        updateHint();
         mCount->setText(QString("%1 errors, %2 warnings, %3 info").arg(counts[2]).arg(counts[1]).arg(counts[0]));
         updateFix();
     }
@@ -220,6 +251,8 @@ private:
     QToolButton* mFix = nullptr;
     QLabel* mCount = nullptr;
     int mListener = 0;
+    int mExecuteListener = 0;
+    QString mHint;
     bool mQueued = false;
 };
 } // namespace
@@ -343,5 +376,12 @@ void registerUi()
                   .run = [] { run("validate", json::object()); },
                   .doc = "Runs every validator, listing what they find in the Validation panel and badging the outliner.",
                   .python = "lila.ops.validate()"});
+    ops::addExecuteListener([](const ExecuteEvent& e) {
+        if (!e.done || !e.ok || e.name != "checkMeshes")
+            return;
+        gMeshesCheckedAt = scene::Graph::current().editVersion();
+        if (e.source == CallSource::UI)
+            panels::show(kValidationDock);
+    });
 }
 } // namespace lila::ui::issues

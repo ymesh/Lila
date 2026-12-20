@@ -33,6 +33,9 @@ LILA_SCENE_API void fromJson(const json& j);
  */
 LILA_SCENE_API void onLoaded(std::function<void()> fn);
 
+/** Called when the value under a key changes, whatever changed it: a command, undo, or another scene being opened. */
+LILA_SCENE_API void onChanged(std::string key, std::function<void()> fn);
+
 /** Commands: sceneData. */
 LILA_SCENE_API void registerCommands();
 } // namespace lila::scene::data

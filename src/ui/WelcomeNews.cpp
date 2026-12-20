@@ -191,6 +191,7 @@ std::string plainInline(std::string_view s)
 std::vector<Release> latestReleases(std::string_view markdown, size_t count)
 {
     std::vector<Release> out;
+    bool fixes = false;
     while (!markdown.empty())
     {
         const size_t nl = markdown.find('\n');
@@ -200,6 +201,7 @@ std::vector<Release> latestReleases(std::string_view markdown, size_t count)
         {
             if (out.size() == count)
                 break;
+            fixes = false;
             const std::string_view heading = trimmed(line.substr(3));
             const size_t dash = heading.find(" - ");
             Release& r = out.emplace_back();
@@ -207,8 +209,10 @@ std::vector<Release> latestReleases(std::string_view markdown, size_t count)
             if (dash != std::string_view::npos)
                 r.date = std::string(trimmed(heading.substr(dash + 3)));
         }
+        else if (line.starts_with("### "))
+            fixes = trimmed(line.substr(4)) == "Fixes";
         else if (!out.empty() && (line.starts_with("- ") || line.starts_with("* ")))
-            out.back().changes.push_back(plainInline(trimmed(line.substr(2))));
+            out.back().changes.push_back({plainInline(trimmed(line.substr(2))), fixes});
     }
     return out;
 }

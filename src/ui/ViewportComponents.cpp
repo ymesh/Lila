@@ -47,16 +47,7 @@ scene::componentPick::Hover ViewportWidget::componentAt(QPointF a)
     view.ray(a, rayO, rayD);
     std::vector<scene::NodeId> live = hilited(mIsolation);
 
-    // Visible means nothing on any hilited mesh is closer along the view ray.
-    auto visible = [&](const glm::dvec3& world) {
-        glm::dvec3 dir = world - view.eye;
-        double dist = glm::length(dir);
-        dir /= dist;
-        for (scene::NodeId id : live)
-            if (occludes(&mIsolation, id, view.eye, dir, dist))
-                return false;
-        return true;
-    };
+    auto visible = [&](const glm::dvec3& world) { return uncovered(&mIsolation, live, view, devicePixelRatioF(), world); };
 
     cp::Screen screen{mCamera.proj(aspect()) * mCamera.view(), double(width()), double(height())};
     const glm::dvec3 fwd = -glm::dvec3(view.view[0][2], view.view[1][2], view.view[2][2]);
@@ -117,11 +108,19 @@ scene::componentPick::Hover ViewportWidget::componentAt(QPointF a)
             continue;
         }
         auto vis = isolate::visibility(&mIsolation, id, mesh);
+        // An edge counts where the cursor is on it, whatever covers the rest of it.
+        auto pickedAt = [&](uint32_t c) {
+            const geo::Mesh& m = shape.picked();
+            if (mode == ComponentMode::Vertex)
+                return shape.at(m, c);
+            const glm::dvec3 p = shape.at(m, m.edgePoint(c, 0)), q = shape.at(m, m.edgePoint(c, 1));
+            return screen.nearestOnSegment(p, q, {a.x(), a.y()}).value_or(p);
+        };
         for (const cp::Candidate& c : cp::nearby(shape.picked(), world, mode, screen, {a.x(), a.y()}, bestPx))
         {
             const uint32_t cid = shape.cageOf(mode, c.id);
             if (cid != geo::kInvalid && vis->shows(mode, cid) && (!cull || paintSelect::frontFacing(*mesh, world, mode, cid, view)) &&
-                visible(mode == ComponentMode::Vertex ? shape.point(cid) : edgeAnchor(shape, cid)))
+                visible(pickedAt(c.id)))
             {
                 bestPx = c.px;
                 best.node = id;
@@ -168,22 +167,15 @@ void ViewportWidget::pickComponents(QPointF a, QPointF b, Qt::KeyboardModifiers 
     {
         // A marquee picks through the mesh unless camera-based selection limits it to what the camera sees.
         bool cameraBased = PrefStore::get().value<bool>("general", "/select/cameraBased", false);
-        glm::dvec3 eye = viewInfo().eye;
+        const ViewInfo view = viewInfo();
+        const std::vector<scene::NodeId> live = hilited(mIsolation);
         auto visible = [&](const glm::dvec3& world) {
-            if (!cameraBased)
-                return true;
-            glm::dvec3 dir = world - eye;
-            double dist = glm::length(dir);
-            dir /= dist;
-            for (scene::NodeId id : hilited(mIsolation))
-                if (occludes(&mIsolation, id, eye, dir, dist))
-                    return false;
-            return true;
+            return !cameraBased || uncovered(&mIsolation, live, view, devicePixelRatioF(), world);
         };
         // Edges and faces count when the region touches them anywhere, or with the pref off only when it holds their centre.
         const bool touch = PrefStore::get().value<bool>("general", "/select/marqueeTouch", true);
         const scene::componentPick::Screen screen{mCamera.proj(aspect()) * mCamera.view(), double(width()), double(height())};
-        for (scene::NodeId id : hilited(mIsolation))
+        for (scene::NodeId id : live)
         {
             scene::Node* n = g.node(id);
             scene::MeshPtr mesh = scene::modifiers::cage(g, id);
@@ -321,6 +313,13 @@ bool ViewportWidget::pickOtherObject(QPointF at)
     const std::vector<scene::NodeId> live = hilited(mIsolation);
     if (std::ranges::find(live, n->id()) != live.end())
         return false;
+    // A near miss over an object kept whole must not end picking on the mesh in front of or behind it.
+    for (scene::NodeId whole : scene::components::wholeObjects())
+    {
+        const std::vector<scene::NodeId> under = scene::Graph::current().descendants(whole);
+        if (whole == n->id() || std::ranges::find(under, n->id()) != under.end())
+            return false;
+    }
     try
     {
         ops::execute("select", {{"args", {n->path()}}}, CallSource::UI);

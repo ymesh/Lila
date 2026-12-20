@@ -3,6 +3,7 @@
 #include "core/Events.h"
 #include "core/Log.h"
 #include "core/Profile.h"
+#include "math/MathCore.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -39,6 +40,7 @@ namespace proxy = scene::proxy;
 
 constexpr const char* kSplitTool = "mesh.splitMeshTool";
 constexpr const char* kProxyTool = "rig.animProxyTool";
+constexpr const char* kPiecesTool = "mesh.splitPiecesTool";
 constexpr const char* kHideHook = "lila.splitMeshPreview";
 
 std::optional<std::vector<std::string>> redirectProxy(const selectionHandlers::Hit& h)
@@ -58,6 +60,32 @@ glm::vec3 pieceColor(size_t i)
     static const glm::vec3 kPalette[] = {{0.85f, 0.32f, 0.22f}, {0.22f, 0.55f, 0.85f}, {0.35f, 0.75f, 0.30f}, {0.90f, 0.70f, 0.15f},
                                          {0.62f, 0.38f, 0.85f}, {0.20f, 0.75f, 0.72f}, {0.88f, 0.45f, 0.65f}, {0.55f, 0.55f, 0.55f}};
     return kPalette[i % std::size(kPalette)];
+}
+
+/** Degrees a plane's angle snaps to while Shift is held. */
+constexpr double kSnapDegrees = 15.0;
+
+/** A dragged line's end turned so the line's angle on screen is a whole snap step, while snap is on. */
+QPointF snappedLineEnd(QPointF from, QPointF to, bool snap)
+{
+    const QPointF d = to - from;
+    const double len = std::hypot(d.x(), d.y());
+    if (!snap || len < 1e-6)
+        return to;
+    const double step = glm::radians(kSnapDegrees);
+    const double a = std::round(std::atan2(d.y(), d.x()) / step) * step;
+    return from + QPointF(std::cos(a), std::sin(a)) * len;
+}
+
+/** The direction with its tilt from the scene's up axis and its heading about it rounded to step degrees. */
+glm::dvec3 snapNormal(const glm::dvec3& n, double step)
+{
+    const math::AxisBasis& b = math::axisBasis();
+    const double tilt = glm::degrees(std::acos(std::clamp(glm::dot(n, b.up), -1.0, 1.0)));
+    const double heading = glm::degrees(std::atan2(glm::dot(n, b.right), glm::dot(n, b.forward)));
+    const double t = glm::radians(std::round(tilt / step) * step), h = glm::radians(std::round(heading / step) * step);
+    const glm::dvec3 flat = b.forward * std::cos(h) + b.right * std::sin(h);
+    return glm::normalize(b.up * std::cos(t) + flat * std::sin(t));
 }
 
 void leaveTool()
@@ -202,14 +230,14 @@ SplitMeshTool* gActiveSplitTool = nullptr;
 class SplitMeshTool final : public ViewportTool
 {
 public:
-    explicit SplitMeshTool(bool animProxy) : mAnimProxy(animProxy) {}
+    explicit SplitMeshTool(bool animProxy, bool pieces = false) : mAnimProxy(animProxy), mPiecesMode(pieces) {}
     ~SplitMeshTool() override
     {
         if (gActiveSplitTool == this)
             gActiveSplitTool = nullptr;
     }
 
-    const char* name() const override { return mAnimProxy ? "Anim Proxy" : "Split Mesh"; }
+    const char* name() const override { return mPiecesMode ? "Split Pieces" : mAnimProxy ? "Anim Proxy" : "Split Mesh"; }
     std::optional<QCursor> cursor() const override { return QCursor(Qt::CrossCursor); }
 
     void activate() override
@@ -230,6 +258,9 @@ public:
             return;
         }
         gActiveSplitTool = this;
+        mSkinned = scene::skin::find(g, mTarget) != kNoNode;
+        if (mPiecesMode)
+            mSymmetryOn = false;
         mSymmetry = split::symmetryPlane(g, mTarget);
         const geo::Bounds b = scene::worldBounds(g, mTarget);
         mTolerance = b.valid() ? glm::length(b.size()) * 0.02 : 1.0;
@@ -295,11 +326,20 @@ public:
             return false;
         mFrom = mTo = e->position();
         mView = view.camera;
-        mSelected = planeAt(e->position(), view);
+        mSnap = e->modifiers() & Qt::ShiftModifier;
         mBefore = mGuides;
+        if (const int end = mPiecesMode ? endAt(e->position(), view) : -1; end >= 0)
+        {
+            mSelected = end;
+            mDrag = Drag::Swing;
+            mStart = mGuides[size_t(end)].plane;
+            viewportTools::requestRedraw();
+            return true;
+        }
+        mSelected = planeAt(e->position(), view);
         if (mSelected >= 0)
         {
-            mDrag = e->modifiers() & Qt::ControlModifier ? Drag::Rotate : Drag::Move;
+            mDrag = !mPiecesMode && (e->modifiers() & Qt::ControlModifier) ? Drag::Rotate : Drag::Move;
             mStart = mGuides[size_t(mSelected)].plane;
         }
         else
@@ -313,7 +353,7 @@ public:
         if (mDrag == Drag::None)
         {
             // Hover lights the plane a press would take.
-            if (const int h = planeAt(e->position(), view); h != mHover)
+            if (const int h = mPiecesMode && endAt(e->position(), view) >= 0 ? endAt(e->position(), view) : planeAt(e->position(), view); h != mHover)
             {
                 mHover = h;
                 viewportTools::requestRedraw();
@@ -321,7 +361,10 @@ public:
             return false;
         }
         mTo = e->position();
-        if (mDrag == Drag::Move || mDrag == Drag::Rotate)
+        mSnap = e->modifiers() & Qt::ShiftModifier;
+        if (mDrag == Drag::Line)
+            mTo = snappedLineEnd(mFrom, mTo, mSnap);
+        if (mDrag == Drag::Move || mDrag == Drag::Rotate || mDrag == Drag::Swing)
             dragPlane(view);
         viewportTools::requestRedraw();
         return true;
@@ -331,7 +374,8 @@ public:
     {
         if (e->button() != Qt::LeftButton || mDrag == Drag::None)
             return false;
-        mTo = e->position();
+        mSnap = e->modifiers() & Qt::ShiftModifier;
+        mTo = mDrag == Drag::Line ? snappedLineEnd(mFrom, e->position(), mSnap) : e->position();
         if (mDrag == Drag::Line && std::hypot(mTo.x() - mFrom.x(), mTo.y() - mFrom.y()) >= 4.0)
             addPlane(view);
         mDrag = Drag::None;
@@ -422,9 +466,8 @@ public:
                        {.tool = name(),
                         .fields = {{"pieces", QString::number(mPieces.size())}},
                         .prompt = "drag across the mesh to add a plane",
-                        .keys = {{"Rim-drag", "move"}, {"Ctrl-drag", "turn"}, {"Ctrl-wheel", "size"}, {"Delete", "remove"}, {"S", "suggest at joints"},
-                                 {"X", "symmetry"}, {"Enter", mAnimProxy ? "make proxy" : "split"}, {"Esc", "cancel"}},
-                        .symmetry = ToolSymmetry{mSymmetryOn}});
+                        .keys = keyHints(),
+                        .symmetry = mPiecesMode ? std::nullopt : std::optional<ToolSymmetry>(ToolSymmetry{mSymmetryOn})});
     }
 
 private:
@@ -434,6 +477,7 @@ private:
         Line,
         Move,
         Rotate,
+        Swing,
     };
 
     std::vector<Guide> savedGuides() const
@@ -464,22 +508,73 @@ private:
         mRedo.clear();
     }
 
+    /** The keys that do something on this mesh in this mode, and only once there is a plane for the plane keys. */
+    std::vector<KeyHint> keyHints() const
+    {
+        std::vector<KeyHint> out;
+        if (mGuides.empty())
+            out.push_back({"Shift", "snap angle"});
+        else
+        {
+            out.push_back({"Drag line", "move"});
+            if (mPiecesMode)
+                out.push_back({"Drag end", "turn"});
+            else
+                out.push_back({"Ctrl-drag", "turn"});
+            out.push_back({"Shift", "snap angle"});
+            const bool unbound = mSelected >= 0 && size_t(mSelected) < mGuides.size() && mGuides[size_t(mSelected)].plane.radius < 0.0;
+            if (!unbound)
+                out.push_back({"Ctrl-wheel", "size"});
+            if (mPiecesMode)
+                out.push_back({"U", unbound ? "bound" : "unbound"});
+            out.push_back({"Delete", "remove plane"});
+        }
+        if (mSkinned)
+            out.push_back({"S", "suggest at joints"});
+        if (!mPiecesMode)
+            out.push_back({"X", "symmetry"});
+        if (!mGuides.empty())
+            out.push_back({"Enter", mPiecesMode ? "make pieces" : mAnimProxy ? "make proxy" : "split"});
+        out.push_back({"Esc", "cancel"});
+        return out;
+    }
+
     bool key(int k)
     {
         switch (k)
         {
-        case Qt::Key_Escape: leaveTool(); return true;
-        case Qt::Key_Delete:
-        case Qt::Key_Backspace:
-            if (mSelected >= 0 && size_t(mSelected) < mGuides.size())
+        case Qt::Key_U:
+            if (!mPiecesMode || mGuides.empty())
+                return false;
             {
                 pushUndo(mGuides);
-                removeGuide(size_t(mSelected));
-                mSelected = -1;
+                const bool any = mSelected >= 0 && size_t(mSelected) < mGuides.size();
+                const bool to = !(any ? mGuides[size_t(mSelected)].plane.radius < 0.0 : mGuides.front().plane.radius < 0.0);
+                for (size_t i = 0; i < mGuides.size(); ++i)
+                    if (!any || int(i) == mSelected)
+                        mGuides[i].plane.radius = to ? -1.0 : 0.0;
                 refresh();
             }
             return true;
+        case Qt::Key_Escape: leaveTool(); return true;
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace:
+        {
+            // The selected plane, else the one under the cursor, else the newest.
+            const int i = mSelected >= 0 ? mSelected : mHover >= 0 ? mHover : int(mGuides.size()) - 1;
+            if (i >= 0 && size_t(i) < mGuides.size())
+            {
+                pushUndo(mGuides);
+                removeGuide(size_t(i));
+                mSelected = mGuides.empty() ? -1 : int(mGuides.size()) - 1;
+                mHover = -1;
+                refresh();
+            }
+            return true;
+        }
         case Qt::Key_S:
+            if (!mSkinned)
+                return false;
             pushUndo(mGuides);
             for (const split::Plane& p : split::suggestPlanes(scene::Graph::current(), mTarget))
                 mGuides.push_back({p});
@@ -487,6 +582,8 @@ private:
             refresh();
             return true;
         case Qt::Key_X:
+            if (mPiecesMode)
+                return false;
             mSymmetryOn = !mSymmetryOn;
             if (mSymmetryOn)
                 linkSymmetry();
@@ -570,6 +667,15 @@ private:
         if (!n || mGuides.empty())
             return;
         gGuides[mTarget] = mGuides;
+        if (mPiecesMode)
+        {
+            actions::runWithOptions("splitPieces", {{"args", {n->path()}}, {"by", "plane"}, {"planes", guidesToJson(mGuides)}});
+            // The planes are spent once the pieces exist, so the next use starts clean.
+            gGuides.erase(mTarget);
+            mGuides.clear();
+            leaveTool();
+            return;
+        }
         gLastMade = Made{mTarget, mAnimProxy, mGuides};
         actions::runWithOptions(mAnimProxy ? "animProxyFromMesh" : "splitMesh", {{"args", {n->path()}}, {"planes", guidesToJson(mGuides)}});
         leaveTool();
@@ -598,7 +704,11 @@ private:
         for (geo::Index p = 0; p < world.pointCapacity(); ++p)
             if (world.pointValid(p))
                 world.setPosition(p, glm::dvec3(w * glm::dvec4(world.position(p), 1.0)));
-        split::Result r = split::splitByPlanes(world, planes(), {.cap = false});
+        std::vector<split::Plane> cuts = planes();
+        for (split::Plane& c : cuts)
+            if (c.radius < 0.0)
+                c.radius = 1e9;
+        split::Result r = split::splitByPlanes(world, cuts, {.cap = false});
         mRadii = r.radii;
         for (geo::Mesh& piece : r.pieces)
             mPieces.push_back(std::make_shared<const geo::Mesh>(std::move(piece)));
@@ -607,7 +717,11 @@ private:
 
     double fitted(size_t i) const { return i < mRadii.size() && mRadii[i] > 0.0 ? mRadii[i] : 10.0; }
 
-    double shownRadius(size_t i) const { return mGuides[i].plane.radius > 0.0 ? mGuides[i].plane.radius : fitted(i); }
+    double shownRadius(size_t i) const
+    {
+        const double r = mGuides[i].plane.radius;
+        return r > 0.0 ? r : r < 0.0 ? std::min(fitted(i), 1e6) : fitted(i);
+    }
 
     void addPlane(const ViewInfo& view)
     {
@@ -664,6 +778,30 @@ private:
             };
             p.origin = mStart.origin + onPlane(o1, d1) - onPlane(o0, d0);
         }
+        else if (mDrag == Drag::Swing)
+        {
+            // The line turns on screen about its centre to follow the cursor; the plane stays edge on to the view.
+            const auto centre = view.project(mStart.origin);
+            if (!centre)
+                return;
+            QPointF d = mTo - *centre;
+            double a = std::atan2(d.y(), d.x());
+            if (mSnap)
+                a = std::round(a / glm::radians(kSnapDegrees)) * glm::radians(kSnapDegrees);
+            const QPointF along = *centre + QPointF(std::cos(a), std::sin(a)) * 50.0;
+            const glm::dvec3 facing = view.viewDir(mStart.origin);
+            glm::dvec3 o, dir;
+            view.ray(along, o, dir);
+            const double denom = glm::dot(dir, facing);
+            if (std::abs(denom) < 1e-12)
+                return;
+            const glm::dvec3 at = o + dir * (glm::dot(mStart.origin - o, facing) / denom);
+            glm::dvec3 n = glm::cross(at - mStart.origin, facing);
+            if (glm::length(n) < 1e-12)
+                return;
+            n = glm::normalize(n);
+            p.normal = glm::dot(n, mStart.normal) < 0.0 ? -n : n;
+        }
         else
         {
             // The normal tips toward the drag, about the view's own axes.
@@ -671,6 +809,8 @@ private:
             const double dx = glm::radians(mTo.x() - mFrom.x()) * 0.5, dy = glm::radians(mTo.y() - mFrom.y()) * 0.5;
             const glm::dmat4 r = glm::rotate(glm::dmat4(1.0), dx, up) * glm::rotate(glm::dmat4(1.0), dy, right);
             p.normal = glm::normalize(glm::dvec3(r * glm::dvec4(mStart.normal, 0.0)));
+            if (mSnap)
+                p.normal = snapNormal(p.normal, kSnapDegrees);
         }
         propagate(i);
     }
@@ -685,15 +825,65 @@ private:
         const std::vector<QPointF> ring = ringPixels(pl, r, view);
         if (ring.size() > 2)
             p.polyline(ring, sel || hot ? 2.5f : 1.5f, col, true);
+        // An unbound plane cuts everything: lines run out from its ring across the view.
+        if (pl.radius < 0.0)
+        {
+            glm::dvec3 u = glm::cross(pl.normal, std::abs(pl.normal.y) < 0.9 ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0));
+            u = glm::normalize(u);
+            const glm::dvec3 v = glm::cross(pl.normal, u);
+            for (const glm::dvec3& d : {u, -u, v, -v})
+                if (auto a = view.project(pl.origin + d * r), b = view.project(pl.origin + d * r * 40.0); a && b)
+                    p.line(*a, *b, 1.0f, glm::vec4(col.r, col.g, col.b, col.a * 0.6f));
+        }
         auto c = view.project(pl.origin);
-        auto tip = view.project(pl.origin + pl.normal * r * 0.5);
-        if (c && tip)
-            p.line(*c, *tip, 1.5f, col);
+        // A short stub toward the side that becomes the new piece, the same length on screen at any zoom.
+        if (auto tip = view.project(pl.origin + pl.normal * r * 0.01); c && tip)
+            if (const QPointF d = *tip - *c; std::hypot(d.x(), d.y()) > 1e-6)
+                p.line(*c, *c + d * (24.0 / std::hypot(d.x(), d.y())), 1.5f, col);
         if (c)
             p.disc(*c, sel || hot ? 6.0f : 5.0f, col);
+        if (mPiecesMode)
+            for (const QPointF& e : endPixels(i, view))
+                p.disc(e, sel || hot ? 5.0f : 4.0f, col);
+    }
+
+    /**
+     * The handles that swing a plane: on its line as the view sees it, a fixed distance either side of its centre, so they
+     * stay on screen however far the plane reaches.
+     */
+    std::vector<QPointF> endPixels(size_t i, const ViewInfo& view) const
+    {
+        constexpr double kHandlePixels = 110.0;
+        const split::Plane& pl = mGuides[i].plane;
+        const glm::dvec3 along = glm::cross(pl.normal, view.viewDir(pl.origin));
+        if (glm::length(along) < 1e-9)
+            return {};
+        const auto c = view.project(pl.origin);
+        const auto a = view.project(pl.origin + glm::normalize(along) * shownRadius(i) * 0.01);
+        if (!c || !a)
+            return {};
+        const QPointF d = *a - *c;
+        const double len = std::hypot(d.x(), d.y());
+        if (len < 1e-9)
+            return {};
+        const QPointF u = d * (kHandlePixels / len);
+        return {*c + u, *c - u};
+    }
+
+    /** The plane whose end handle is under px, -1 for none. */
+    int endAt(QPointF px, const ViewInfo& view) const
+    {
+        for (size_t i = 0; i < mGuides.size(); ++i)
+            for (const QPointF& e : endPixels(i, view))
+                if (std::hypot(e.x() - px.x(), e.y() - px.y()) <= kCentrePickPixels)
+                    return int(i);
+        return -1;
     }
 
     bool mAnimProxy = false;
+    bool mPiecesMode = false;
+    bool mSnap = false;
+    bool mSkinned = false;
     NodeId mTarget = kNoNode;
     std::vector<Guide> mGuides, mBefore;
     std::vector<std::vector<Guide>> mUndo, mRedo;
@@ -795,6 +985,16 @@ void registerAnimProxyUi()
     selectionHandlers::add({.id = "lila.proxySelect", .label = "Anim proxy piece selects its joint", .redirect = redirectProxy, .always = true});
     viewportTools::add({.id = kSplitTool, .label = "Split Mesh", .icon = "slice", .create = [] { return std::make_unique<SplitMeshTool>(false); }});
     viewportTools::add({.id = kProxyTool, .label = "Anim Proxy", .icon = "puzzle", .create = [] { return std::make_unique<SplitMeshTool>(true); }});
+    viewportTools::add({.id = kPiecesTool, .label = "Split Pieces", .icon = "layers-subtract", .create = [] { return std::make_unique<SplitMeshTool>(false, true); }});
+    actions::add({.id = kPiecesTool,
+                  .label = "Split Pieces Tool",
+                  .category = "Mesh",
+                  .run = [] { viewportTools::activate(kPiecesTool); },
+                  .doc = "Drag across the selected mesh to place a plane, drag its rim to move it and Ctrl-drag to turn it, then press Enter. "
+                         "The part on the plane's far side becomes a piece a game can hide, such as the top half of a door.",
+                  .python = "lila.ui.run_action(\"mesh.splitPiecesTool\")",
+                  .icon = "layers-subtract",
+                  .keywords = {"pieces", "cutaway", "split plane", "top-down", "hide", "door", "wall", "head"}});
 
     actions::add({.id = kSplitTool,
                   .label = "Split Mesh Tool",

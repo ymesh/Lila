@@ -1632,7 +1632,7 @@ void registerCommands(ext::Context& ctx)
     {
         std::vector<FlagDef> flags = settingsFlags();
         flags.push_back({"name", "", T::String, nullptr, "Base name of the sets (<name>_Bark, <name>_Leaves). Defaults to the tree's."});
-        flags.push_back({"season", "", T::String, "summer", "Leaf palette: spring, summer, autumn or lateAutumn."});
+        flags.push_back({"season", "", T::String, "summer", "Leaf palette: spring, summer, autumn or lateAutumn.", {"spring", "summer", "autumn", "lateAutumn"}});
         flags.push_back({"target", "", T::String, "unreal", "Bake target and export preset."});
         flags.push_back({"bake", "", T::Bool, true, "Make the bake project when the tree is exported."});
         flags.push_back({"replace", "", T::Bool, false, "Replace texture sets of those names."});

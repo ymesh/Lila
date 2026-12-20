@@ -1,4 +1,5 @@
 #include "ui/VertexPaintTool.h"
+#include "ui/SpinScrub.h"
 
 // Before Qt: Qt's emit macro breaks TBB's headers.
 #include <tbb/parallel_for.h>
@@ -277,6 +278,7 @@ public:
         {
             mValue[k] = controls::valueField(0.0, 16.0, 3, {}, this);
             mValue[k]->setSingleStep(0.05);
+            setSpinDefault(mValue[k], VertexPaintSettings{}.color[k]);
             mValue[k]->setPrefix(QString("RGBA"[k]) + " ");
             mValue[k]->setToolTip("Primary color, linear (what the mesh stores and Unreal reads)");
             rgba->addWidget(mValue[k]);
@@ -320,6 +322,7 @@ public:
         mStrength->setSingleStep(0.05);
         mStrength->setToolTip("Most one stroke changes a point. Going over a spot again in the same stroke doesn't build up (M + drag)");
         form->addRow("Strength", mStrength);
+        setSpinDefault(mStrength, defaultVertexPaintStroke().strength);
         mRadius = new QSpinBox(this);
         mRadius->setRange(2, 2000);
         mRadius->setSuffix(" px");
@@ -327,10 +330,12 @@ public:
         mRadius->setButtonSymbols(QAbstractSpinBox::NoButtons);
         mRadius->setToolTip("Brush radius on screen (B + drag, [ and ])");
         form->addRow("Radius", mRadius);
+        setSpinDefault(mRadius, defaultVertexPaintStroke().radius);
         mSpacing = controls::valueField(0.02, 2.0, 2, {}, this);
         mSpacing->setSingleStep(0.05);
         mSpacing->setToolTip("Distance between dabs along a stroke, as a fraction of the radius");
         form->addRow("Spacing", mSpacing);
+        setSpinDefault(mSpacing, defaultVertexPaintStroke().spacing);
         mFalloff = new QComboBox(this);
         mFalloff->setToolTip("Falloff curve, shared with soft selection's presets");
         form->addRow("Falloff", mFalloff);

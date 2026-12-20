@@ -70,6 +70,7 @@
 #include "ui/Animation.h"
 #include "ui/AutoBevelUi.h"
 #include "ui/SplitRingsUi.h"
+#include "ui/LostPicks.h"
 #include "ui/InstancingUi.h"
 #include "ui/TurntableUi.h"
 #include "ui/UnrealMappingUi.h"
@@ -324,6 +325,7 @@ int runApp(int argc, char** argv, const host::Options& opts, const fs::path& sta
     registerDeformActions();
     registerAutoBevelUi();
     registerSplitRingsUi();
+    registerLostPicksUi();
     registerInstancingUi();
     registerTurntableUi();
     registerUnrealMappingUi();

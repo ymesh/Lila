@@ -5,6 +5,8 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "geo/Mesh.h"
+#include "geo/PickFollower.h"
+#include "geo/Pieces.h"
 #include "geo/Ops.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
@@ -121,7 +123,12 @@ std::vector<Index> ruleEdges(const geo::Mesh& m, const Node& n)
     switch (n.as<int64_t>(kMode))
     {
     case kAuto:
-    case kAutoOverrides: return geo::foldEdges(m, foldOptions(n));
+    case kAutoOverrides:
+    {
+        geo::FoldEdgeOptions o = foldOptions(n);
+        o.skip = m.edgeAttrs().get<bool>(geo::pieces::kKeepSharpLayer);
+        return geo::foldEdges(m, o);
+    }
     case kAngle: return geo::angleEdges(m, n.as<double>(kMinAngle));
     case kWeight: return geo::weightedEdges(m, n.as<double>(kWeightThreshold));
     default: return {};
@@ -133,12 +140,14 @@ bool sameTopology(const geo::Mesh& m, const BevelOverrides& o)
     return m.pointCapacity() == o.points && m.edgeCapacity() == o.edges && m.faceCapacity() == o.faces;
 }
 
-/** Rule plus overrides; plain auto ignores the overrides. */
+/** Rule plus overrides; plain auto ignores the overrides. Edges a cap's rim keeps sharp are never chosen. */
 std::vector<Index> chooseEdges(const geo::Mesh& m, const Node& n, int* lost)
 {
     LILA_ZONE();
 
     std::vector<Index> rule = ruleEdges(m, n);
+    if (std::span<const bool> keep = m.edgeAttrs().get<bool>(geo::pieces::kKeepSharpLayer); !keep.empty())
+        std::erase_if(rule, [&](Index e) { return e < keep.size() && keep[e]; });
     auto* o = dynamic_cast<const BevelOverrides*>(n.as<DataPtr>(kOverrides).get());
     if (lost)
         *lost = 0;
@@ -370,30 +379,69 @@ NodeId meshOf(Graph& g, NodeId modifier)
     return kNoNode;
 }
 
-void baseRemapped(Graph& g, NodeId mesh, const geo::MeshRemap& remap, const geo::Mesh& base)
+void baseRemapped(Graph& g, Node& modifier, const geo::PickMap& follow, const geo::Mesh& before, const geo::Mesh& base)
 {
-    std::vector<NodeId> s = modifiers::stack(g, mesh);
-    if (s.empty() || !isAutoBevel(*g.node(s.front())))
+    if (!isAutoBevel(modifier))
         return;
-    Node& mod = *g.node(s.front());
-    auto* o = dynamic_cast<const BevelOverrides*>(mod.as<DataPtr>(kOverrides).get());
+    auto* o = dynamic_cast<const BevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    if (!o || (o->add.empty() && o->remove.empty()))
+        return;
+    const geo::EdgeMatcher matcher(before);
+    const bool same = sameTopology(before, *o);
+    std::vector<geo::EdgeRef> unknown[2];
+    auto followed = [&](const std::vector<geo::EdgeRef>& refs, std::vector<geo::EdgeRef>& kept) {
+        std::vector<Index> edges;
+        for (geo::EdgeRef r : refs)
+            if (const auto now = follow.edge(matcher.find(r, same)))
+                std::ranges::copy(*now, std::back_inserter(edges));
+            else
+            {
+                // Only its position can find it again.
+                r.edge = r.p0 = r.p1 = geo::kInvalid;
+                kept.push_back(r);
+            }
+        std::ranges::sort(edges);
+        edges.erase(std::ranges::unique(edges).begin(), edges.end());
+        return edges;
+    };
+    const std::vector<Index> add = followed(o->add, unknown[0]), remove = followed(o->remove, unknown[1]);
+    auto next = overridesFor(base, add, remove);
+    std::ranges::copy(unknown[0], std::back_inserter(next->add));
+    std::ranges::copy(unknown[1], std::back_inserter(next->remove));
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
+}
+
+int dropLost(Graph& g, Node& modifier)
+{
+    if (!isAutoBevel(modifier))
+        return 0;
+    auto* o = dynamic_cast<const BevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
+    const MeshPtr in = modifier.as<MeshPtr>(kInMesh);
+    if (!o || !in)
+        return 0;
+    const geo::EdgeMatcher matcher(*in);
+    const bool same = sameTopology(*in, *o);
+    auto next = std::make_shared<BevelOverrides>(*o);
+    size_t dropped = 0;
+    for (auto* refs : {&next->add, &next->remove})
+        dropped += std::erase_if(*refs, [&](const geo::EdgeRef& r) { return matcher.find(r, same) == geo::kInvalid; });
+    if (dropped > 0)
+        g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
+    return int(dropped);
+}
+
+void baseTransformed(Graph& g, Node& modifier, const glm::dmat4& m)
+{
+    if (!isAutoBevel(modifier))
+        return;
+    auto* o = dynamic_cast<const BevelOverrides*>(modifier.as<DataPtr>(kOverrides).get());
     if (!o || (o->add.empty() && o->remove.empty()))
         return;
     auto next = std::make_shared<BevelOverrides>(*o);
-    next->points = base.pointCapacity();
-    next->edges = base.edgeCapacity();
-    next->faces = base.faceCapacity();
     for (auto* refs : {&next->add, &next->remove})
         for (geo::EdgeRef& r : *refs)
-        {
-            Index e = r.edge < remap.edges.size() ? remap.edges[r.edge] : geo::kInvalid;
-            // Gone: keep the old ids out of the way so only its position can find it again.
-            if (e == geo::kInvalid || !base.edgeValid(e))
-                r.edge = r.p0 = r.p1 = geo::kInvalid;
-            else
-                r = geo::edgeRef(base, e);
-        }
-    g.setValue({mod.id(), kOverrides, -1}, DataPtr(next));
+            geo::transformRef(r, m);
+    g.setValue({modifier.id(), kOverrides, -1}, DataPtr(next));
 }
 
 void registerTypes()
@@ -493,7 +541,7 @@ void registerCommands()
                 if (a.has(flag))
                     params[flag] = enumArg(a, flag, *names, "autoBevel");
             json out = json::array();
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 if (Node* n = g.find(name); n && n->type().isA("mesh"))
                     out.push_back(ops::execute("addModifier", {{"args", {name}}, {"kind", "autoBevel"}, {"params", params}}));
             if (out.empty())
@@ -665,7 +713,7 @@ void registerCommands()
             bool first = !a.get<bool>("add");
             size_t total = 0;
             bool any = false;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
                 Node* n = g.find(name);
                 if (!n || !n->type().isA("mesh"))

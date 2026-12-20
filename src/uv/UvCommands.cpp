@@ -10,6 +10,7 @@
 #include "bake/BakeNodes.h"
 #include "bake/Naming.h"
 #include "scene/Camera.h"
+#include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/DeformEval.h"
 #include "scene/Graph.h"
@@ -100,15 +101,22 @@ void renumberUvSets(geo::Mesh& m, const std::vector<std::string>& order)
         corners.rename("~uvset" + std::to_string(i), geo::attr::uvName(int(i)));
 }
 
-/** Meshes to work on: the component selection converted to kind, or whole selected meshes in object mode. */
-std::vector<NodeId> selectedMeshes(const Graph& g)
+/**
+ * Whole meshes to work on: the selected ones, and those under them with includeChildren. Collision meshes (UCX_, UBX_,
+ * USP_, UCP_) have no use for uvs and would take texture space, so they count only when nothing else is selected.
+ */
+std::vector<NodeId> uvTargetMeshes(const Graph& g)
 {
-    if (includeChildren())
-        return meshesUnder(g, g.selection());
     std::vector<NodeId> out;
-    for (NodeId id : g.selection())
-        if (Node* n = g.node(id); n && n->type().isA("mesh"))
-            out.push_back(id);
+    if (includeChildren())
+        out = meshesUnder(g, g.selection());
+    else
+        for (NodeId id : g.selection())
+            if (Node* n = g.node(id); n && n->type().isA("mesh"))
+                out.push_back(id);
+    auto collision = [&](NodeId id) { return scene::selectionMask::isCollisionName(g.node(id)->name()); };
+    if (!std::ranges::all_of(out, collision))
+        std::erase_if(out, collision);
     return out;
 }
 
@@ -132,7 +140,7 @@ std::map<NodeId, Ids> targets(ComponentMode kind, bool allowWhole)
                 into.erase(std::unique(into.begin(), into.end()), into.end());
             }
     if (out.empty() && allowWhole)
-        for (NodeId id : selectedMeshes(g))
+        for (NodeId id : uvTargetMeshes(g))
             if (cageOf(g, id))
                 out[scene::instancing::root(g, id)] = {};
     return out;
@@ -731,7 +739,9 @@ Stack exportStack(Node& n)
         else
             out.push_back({name, [mod](const geo::Mesh& in) {
                                scene::deformEval::CpuOnly cpu;
-                               return mod->apply(in, *mod);
+                               geo::Mesh marked = in;
+                               scene::modifiers::markPicks(*mod, marked);
+                               return mod->apply(marked, *mod);
                            }, subdivides});
     }
     // Inside a shaped edit (ShapedPoints) each modifier still runs in object space, so bevel widths and the like are its own.
@@ -1245,7 +1255,7 @@ void setIncludeChildren(bool on)
 std::vector<NodeId> shownMeshes()
 {
     Graph& g = graph();
-    std::vector<NodeId> out = selectedMeshes(g);
+    std::vector<NodeId> out = uvTargetMeshes(g);
     ComponentMode mode = scene::components::mode();
     // Component selections outlive the object selection, so only the current kind counts, and only with no objects selected.
     if (out.empty() && mode != ComponentMode::Object)

@@ -36,6 +36,9 @@ LILA_UI_API bool frontFacing(const geo::Mesh& mesh, const glm::dmat4& world, sce
 /** The general pref /select/backfaceCulling: clicks and marquees skip back-facing components. */
 LILA_UI_API bool backfaceCulling();
 
+/** Pref (general): right-click component modes go to the object under the cursor alone, the other selected ones staying whole. */
+inline constexpr const char* kModePerObjectPref = "/select/modePerObject";
+
 /** Components of the current mode on the hilited meshes under a screen circle: front facing and unoccluded. */
 LILA_UI_API std::map<scene::NodeId, scene::components::Ids> componentsUnder(const ViewInfo& view, QPointF at, double radiusPx);
 /** Pickable meshes whose front-facing surface shows within the circle; radius 0 is the one mesh under `at`, if any. */

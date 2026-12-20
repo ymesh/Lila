@@ -5,6 +5,7 @@
 #include "ops/Command.h"
 #include "scene/BatchRename.h"
 #include "scene/Graph.h"
+#include "scene/SceneData.h"
 
 using namespace lila;
 using json = nlohmann::json;
@@ -95,6 +96,46 @@ TEST_CASE("batchRename follows selection order, previews and swaps names")
     makeTransform("Taken");
     json clash = run("batchRename", {{"args", {"n1"}}, {"name", "Taken"}, {"preview", true}});
     CHECK(clash[0]["status"] == "clash");
+}
+
+TEST_CASE("a scene's naming settings override the shared ones, save with it and undo")
+{
+    run("newScene");
+    const json shared = run("namingConvention", json::object());
+    CHECK(run("namingConvention", {{"scene", true}}).empty());
+
+    run("namingConvention", {{"settings", {{"enabled", true}, {"rules", {{"joint", "PascalCase"}}}}}, {"scene", true}});
+    scene::Graph& g = scene::Graph::current();
+    const scene::NodeType& joint = *scene::types::find("joint");
+    CHECK(g.namingPolicy().enabled);
+    CHECK(g.namingPolicy().styleFor(joint) == scene::CaseStyle::Pascal);
+    // Only what it sets: the rest follows the shared settings.
+    const json now = run("namingConvention", json::object());
+    CHECK(now["rules"]["joint"] == "PascalCase");
+    CHECK(now["rules"]["*"] == shared["rules"]["*"]);
+    CHECK(now["prefixes"] == shared["prefixes"]);
+
+    // A setting the scene overrides changes there when no place is named.
+    run("namingConvention", {{"enable", false}});
+    CHECK(run("namingConvention", {{"scene", true}})["enabled"] == false);
+    run("undo");
+    CHECK(g.namingPolicy().enabled);
+
+    // None goes back to the shared setting.
+    run("namingConvention", {{"settings", {{"rules", {{"joint", nullptr}}}}}, {"scene", true}});
+    CHECK(g.namingPolicy().styleFor(joint) == scene::CaseStyle::Snake);
+    CHECK_FALSE(run("namingConvention", {{"scene", true}}).contains("rules"));
+    CHECK_THROWS(run("namingConvention", {{"settings", {{"typo", 1}}}, {"scene", true}}));
+
+    // It belongs to the scene, so another scene doesn't have it.
+    const json saved = scene::data::toJson();
+    run("newScene");
+    CHECK(run("namingConvention", json::object()) == shared);
+    CHECK(g.namingPolicy().enabled == shared["enabled"]);
+    scene::data::fromJson(saved);
+    CHECK(g.namingPolicy().enabled);
+    run("namingConvention", {{"reset", true}, {"scene", true}});
+    CHECK(run("namingConvention", json::object()) == shared);
 }
 
 TEST_CASE("namingConvention fix covers a hierarchy and keeps side suffixes")

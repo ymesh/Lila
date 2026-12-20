@@ -6,6 +6,7 @@
 
 #include "ui/HotkeyChord.h"
 
+#include <chrono>
 #include <nlohmann/json.hpp>
 
 #include <QObject>
@@ -100,6 +101,7 @@ private:
         uint32_t scan = 0;
         int qtKey = 0;
         hotkeys::HeldKey state;
+        std::chrono::steady_clock::time_point downAt = std::chrono::steady_clock::now();
     };
 
     Hotkeys();
@@ -112,6 +114,8 @@ private:
     /** By physical key when both sides know it, else by Qt key with shifted symbols normalized. */
     static bool chordMatches(const Chord& chord, QKeyEvent* e);
     static bool textInputFocused(QWidget* w);
+    /** Ctrl pressed just after a held key was meant as that key's Ctrl shortcut: drops the key's own tap and runs the shortcut. */
+    void rollIntoCtrl(QKeyEvent* ctrl, QWidget* focus);
     void onHoldTimeout();
     bool onMousePress(QObject* obj, QMouseEvent* e);
     bool fireButton(const nlohmann::json& target, QMouseEvent* e);

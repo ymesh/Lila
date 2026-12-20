@@ -5,12 +5,14 @@
 #include "core/Profile.h"
 #include "geo/Bvh.h"
 #include "ops/Command.h"
+#include "scene/ComponentPick.h"
 #include "scene/DisplayLayers.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
 #include "ui/Isolate.h"
+#include "ui/ViewportDisplay.h"
 
 #include <algorithm>
 #include <map>
@@ -87,8 +89,8 @@ std::optional<Target> target(const scene::Graph& g, NodeId id)
 using Shapes = std::unordered_map<NodeId, scene::MeshPtr>;
 
 /**
- * The snap surfaces if any are set (and designated allows them), else every visible mesh but templated ones, minus
- * exclude. A mesh in shapes takes that shape.
+ * The snap surfaces if any are set (and designated allows them), else every visible mesh but templated ones and those
+ * the viewport's Show filter hides, minus exclude. A mesh in shapes takes that shape.
  */
 std::vector<Target> targets(const std::vector<NodeId>& exclude, bool designated = true, const Shapes& shapes = {})
 {
@@ -98,13 +100,20 @@ std::vector<Target> targets(const std::vector<NodeId>& exclude, bool designated 
     const bool all = ids.empty();
     if (all)
         ids = g.nodes();
+    const bool meshes = scene::selectionMask::shown(scene::selectionMask::Kind::Mesh);
+    const bool collision = scene::selectionMask::shown(scene::selectionMask::Kind::Collision);
+    const auto filtered = [&](NodeId id) {
+        const scene::Node* n = g.node(id);
+        return n && !(scene::selectionMask::isCollisionName(n->name()) ? collision : meshes);
+    };
     std::vector<Target> out;
     for (NodeId id : ids)
     {
-        if (contains(exclude, id))
+        if (contains(exclude, id) || (all && filtered(id)))
             continue;
-        // A template layer draws its meshes as wire, so they are no surface to land on or hide behind.
-        if (all && scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template)
+        // Template layers and collision draw as wire, so they are no surface to land on or hide behind.
+        if (all && (scene::displayLayers::display(g, id).type == scene::displayLayers::DisplayType::Template ||
+                    viewportDisplay::isCollisionWire(*g.node(id))))
             continue;
         if (auto t = target(g, id))
         {

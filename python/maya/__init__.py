@@ -11,7 +11,7 @@ import _lila
 from . import _pycompat
 
 LilaUnsupportedError = _lila.maya.Unsupported
-REPORT = "is not supported by Lila's Maya Compatibility yet. Help > Report Issue to ask for it."
+REPORT = "is not supported by Lila's Maya Compatibility yet. Help > Request Feature to ask for it."
 
 
 class UnsupportedName(LilaUnsupportedError, AttributeError):

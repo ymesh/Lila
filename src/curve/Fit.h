@@ -27,6 +27,8 @@ struct RebuildOptions
     int degree = 3;
     /** Keep tangent breaks: each run between kinks is rebuilt separately and the kinks stay sharp. */
     bool keepCorners = true;
+    /** With keepCorners, only breaks of this many radians or more count, so the facets of a round poly curve are rebuilt smooth. */
+    double cornerAngle = 0.5236;
     double tolerance = 0.01; // Bezier fitting, cm
     /** Keep the curve's kind and point count and only spread the points evenly by arc length (kind and spans are ignored). */
     bool keepPointCount = false;

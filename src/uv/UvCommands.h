@@ -32,8 +32,8 @@ LILA_SCENE_API std::vector<scene::NodeId> meshesUnder(const scene::Graph& g, std
 
 /**
  * Meshes the uv editor shows and whole-mesh uv tools work on: those at or under the object selection (only the
- * selected meshes themselves when includeChildren is off). With nothing selected, the meshes with components selected
- * in the current component mode.
+ * selected meshes themselves when includeChildren is off), without collision meshes unless only those are selected.
+ * With nothing selected, the meshes with components selected in the current component mode.
  */
 LILA_SCENE_API std::vector<scene::NodeId> shownMeshes();
 

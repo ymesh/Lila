@@ -190,11 +190,7 @@ void registerMeshEditSymmetryCommands()
             };
             if (a.get<bool>("pivot"))
             {
-                std::vector<std::string> names = a.objects();
-                if (names.empty())
-                    for (NodeId id : g.selection())
-                        names.push_back(g.path(id));
-                for (const std::string& name : names)
+                for (const std::string& name : withGroupMeshes(a.objects()))
                 {
                     Node* n = g.find(name);
                     if (!n || !n->type().isA("mesh") || n->as<int64_t>(MeshNode::kSymmetryPlane) == 0)
@@ -260,7 +256,7 @@ void registerMeshEditSymmetryCommands()
         .flags = {{"axis", "", T::String, nullptr, "x, y, z or radial to turn on with. Defaults to the axis already in use, else the last one picked."}},
         .run = [warnIfAsymmetric](const Args& a) -> json {
             std::vector<NodeId> ids;
-            for (const std::string& name : a.objects())
+            for (const std::string& name : withGroupMeshes(a.objects()))
                 if (Node* n = graph().find(name); n && n->type().isA("mesh"))
                     ids.push_back(n->id());
             if (ids.empty())

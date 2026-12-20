@@ -18,9 +18,12 @@
 #include "ui/Isolate.h"
 #include "ui/MeshCache.h"
 #include "ui/Tools.h"
+#include "ui/ViewInfo.h"
+#include "ui/ViewportDisplay.h"
 #include "ui/ViewportTool.h"
 #include "uv/UvCommands.h"
 
+#include <QGuiApplication>
 #include <QTimer>
 #include <QWidget>
 
@@ -53,7 +56,7 @@ std::vector<NodeId> hilited()
     std::vector<NodeId> out;
     const bool inherit = scene::inheritVisibility();
     // Meshes under a selected group count too; hidden ones only when selected themselves.
-    for (NodeId id : uv::meshesUnder(g, g.selection()))
+    for (NodeId id : scene::components::hilitedMeshes())
         if ((std::ranges::find(g.selection(), id) != g.selection().end() || pickableMesh(g, id, inherit)) &&
             isolate::shows(scene::isolation::active(), id))
             out.push_back(id);
@@ -89,12 +92,13 @@ bool unoccluded(const scene::Graph& g, const std::vector<NodeId>& meshes, const 
     if (dist <= 0.0)
         return true;
     dir /= dist;
+    const double slack = std::max(viewportDisplay::wirePull(view, world, qGuiApp->devicePixelRatio()), dist * 1e-4 + 1e-3);
     for (NodeId id : meshes)
     {
         const scene::Node* n = g.node(id);
         if (auto hit = isolate::raycast(scene::isolation::active(), id, n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh),
                                         n->as<glm::dmat4>(scene::Transform::kWorldMatrix), eye, dir);
-            hit && hit->distance < dist * (1.0 - 1e-4) - 1e-3)
+            hit && hit->distance < dist - slack)
             return false;
     }
     return true;

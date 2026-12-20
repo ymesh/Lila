@@ -1157,7 +1157,7 @@ void registerCommands()
         .run = [](const Args& a) -> json {
             json out = json::array();
             UndoChunk chunk("Delete Sculpt Levels");
-            for (const std::string& name : a.objects())
+            for (const std::string& name : scene::withGroupMeshes(a.objects()))
             {
                 Node& n = meshArg(name, "sculptDeleteLevels");
                 if (std::shared_ptr<Session> s = activeRef(); s && s->node == n.id())

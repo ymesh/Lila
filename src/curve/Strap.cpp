@@ -4,13 +4,16 @@
 #include "curve/CurveBoolean.h"
 #include "curve/Fit.h"
 #include "curve/Tessellate.h"
+#include "geo/Ops.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/norm.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <random>
 
 namespace lila::curve
 {
@@ -255,6 +258,112 @@ std::vector<D3> subdivide(const std::vector<D3>& p, bool closed, double step)
     return out;
 }
 
+double angleBetween(const D3& a, const D3& b) { return std::atan2(glm::length(glm::cross(a, b)), glm::dot(a, b)); }
+
+/**
+ * A curve through the facets of a path whose outside is tangent x up. Outward bends are passed through, bulging off the
+ * chords, and inward ones are cut across, so it never goes inside the path it was given. Bends sharper than limit (radians)
+ * stay corners, and a run much longer than its neighbours is a flat side and stays straight.
+ */
+Spline roundFacets(std::vector<D3> p, bool closed, const D3& up, double limit)
+{
+    constexpr double kStraight = 1e-6, kFlatRatio = 2.5;
+    const size_t n = p.size(), segs = closed ? n : n - 1;
+    if (n < 3 || limit <= 0.0)
+        return polySpline(std::move(p), closed);
+    std::vector<D3> dir(segs);
+    std::vector<double> len(segs);
+    for (size_t i = 0; i < segs; ++i)
+    {
+        dir[i] = p[(i + 1) % n] - p[i];
+        len[i] = glm::length(dir[i]);
+        dir[i] /= len[i];
+    }
+    std::vector<uint8_t> flat(segs, 0);
+    for (size_t i = 0; i < segs; ++i)
+    {
+        const double before = closed || i > 0 ? len[(i + segs - 1) % segs] : 0.0;
+        const double after = closed || i + 1 < segs ? len[(i + 1) % segs] : 0.0;
+        flat[i] = len[i] > kFlatRatio * std::max(before, after);
+    }
+
+    struct Anchor
+    {
+        D3 at, in, out;
+    };
+    std::vector<Anchor> anchors;
+    auto add = [&](const Anchor& a) {
+        if (!anchors.empty() && glm::distance(anchors.back().at, a.at) < 1e-7)
+            anchors.back().out = a.out;
+        else
+            anchors.push_back(a);
+    };
+    for (size_t i = 0; i < n; ++i)
+    {
+        if (!closed && (i == 0 || i + 1 == n))
+        {
+            const D3& d = i == 0 ? dir.front() : dir.back();
+            add({p[i], d, d});
+            continue;
+        }
+        const size_t prev = (i + segs - 1) % segs;
+        const D3 &a = dir[prev], &b = dir[i];
+        if (angleBetween(a, b) > limit)
+            add({p[i], a, b});
+        else if (glm::dot(glm::cross(a, b), up) >= 0.0)
+        {
+            // The tangent there of the circle through the point and its neighbours.
+            const D3 t = flat[prev] ? a : flat[i] ? b : glm::normalize(a * len[i] + b * len[prev]);
+            add({p[i], t, t});
+        }
+        else
+        {
+            const double cut = std::min(len[prev], len[i]) * 0.5;
+            add({p[i] - a * cut, a, a});
+            add({p[i] + b * cut, b, b});
+        }
+    }
+    if (closed && anchors.size() > 1 && glm::distance(anchors.front().at, anchors.back().at) < 1e-7)
+    {
+        anchors.front().in = anchors.back().in;
+        anchors.pop_back();
+    }
+
+    const size_t count = anchors.size();
+    Spline s;
+    s.kind = Kind::Bezier;
+    s.closed = closed;
+    s.handleL.resize(count);
+    s.handleR.resize(count);
+    for (const Anchor& a : anchors)
+    {
+        s.points.push_back(a.at);
+        const HandleType type = angleBetween(a.in, a.out) > kStraight ? HandleType::Free : HandleType::Aligned;
+        s.typeL.push_back(type);
+        s.typeR.push_back(type);
+    }
+    if (!closed)
+    {
+        s.handleL.front() = s.points.front();
+        s.handleR.back() = s.points.back();
+    }
+    bool curved = false;
+    for (size_t i = 0; i < (closed ? count : count - 1); ++i)
+    {
+        const size_t j = (i + 1) % count;
+        const D3 chord = anchors[j].at - anchors[i].at;
+        // Handles this long make an arc of a circle when both ends leave the chord by the same angle.
+        auto reach = [&](const D3& t) { return 2.0 * glm::length(chord) / (3.0 * (1.0 + std::max(0.0, glm::dot(t, glm::normalize(chord))))); };
+        s.handleR[i] = anchors[i].at + anchors[i].out * reach(anchors[i].out);
+        s.handleL[j] = anchors[j].at - anchors[j].in * reach(anchors[j].in);
+        curved = curved || angleBetween(anchors[i].out, chord) > kStraight || angleBetween(anchors[j].in, chord) > kStraight;
+    }
+    if (!curved)
+        return polySpline(std::move(p), closed);
+    s.normalize();
+    return s;
+}
+
 /** The unit normal of the face nearest p (by centroid), world space; zero with no faces. */
 D3 surfaceNormalNear(std::span<const geo::SectionMesh> meshes, const D3& p)
 {
@@ -310,6 +419,176 @@ void tagFaces(geo::Mesh& m, StrapPart part)
     for (geo::Index f = 0; f < m.faceCapacity(); ++f)
         if (m.faceValid(f))
             v[f] = int32_t(part);
+}
+
+/** A bead of unit radius, z from -halfLength to halfLength along the strap. */
+geo::Mesh beadMesh(const StrapOptions& o, double halfLength)
+{
+    const int rings = std::clamp(o.beadRings, 2, 64) + std::clamp(o.beadRings, 2, 64) % 2;
+    const double soft = std::clamp(o.beadRounding, 0.0, 1.0);
+    std::vector<D3> outline = {D3(0, 0, -halfLength)};
+    const bool square = o.beadShape == BeadShape::Cylinder && soft < 0.02;
+    if (square)
+        outline.insert(outline.end(), {D3(1, 0, -halfLength), D3(1, 0, halfLength)});
+    for (int k = 0; k <= rings && !square; ++k)
+    {
+        const double t = 2.0 * k / rings - 1.0;
+        double z = std::sin(t * glm::half_pi<double>()), r = k % rings ? std::cos(t * glm::half_pi<double>()) : 0.0;
+        if (o.beadShape == BeadShape::Bicone)
+        {
+            constexpr double kEndRadius = 0.3;
+            z = t * (0.4 + 0.6 * std::abs(t));
+            r = 1.0 - (1.0 - kEndRadius) * (std::sqrt(z * z + soft * soft) - soft) / (std::sqrt(1.0 + soft * soft) - soft);
+        }
+        else if (o.beadShape == BeadShape::Cylinder)
+        {
+            // A superellipse: square at no rounding, round at full.
+            z = std::copysign(std::pow(std::abs(z), soft), z);
+            r = std::pow(r, soft);
+        }
+        if (r > 1e-3 && glm::distance(outline.back(), D3(r, 0, z * halfLength)) > 1e-6)
+            outline.push_back(D3(r, 0, z * halfLength));
+    }
+    outline.push_back(D3(0, 0, halfLength));
+    RevolveOptions ro;
+    ro.axis = D3(0, 0, 1);
+    ro.segments = std::clamp(o.beadSides, 3, 64);
+    return revolve(polylineFrom(outline, false), ro);
+}
+
+/** The bead's 0 to 1 UVs (u around, v along) put on the strap's strip; length is the bead's own, cm. */
+void placeBeadUvs(geo::Mesh& m, const StripUv& uv, double length)
+{
+    const bool along = uv.layout == UvLayout::Along;
+    for (glm::vec2& c : m.cornerAttrs().get<glm::vec2>(geo::attr::uvName(0)))
+    {
+        const double around = c.x, run = c.y;
+        c = along ? uv.rect.at(run, around) : uv.rect.at(around, run);
+        if (uv.perCm > 0.0)
+            c[along ? 0 : 1] = float((along ? uv.rect.lo.x : uv.rect.lo.y) + run * length * uv.perCm);
+    }
+}
+
+/** A custom bead centred, its axis on z and its widest side across at unit radius. Returns its length in those units. */
+double fitBead(geo::Mesh& m, const StrapBead& bead, BeadAxis axis)
+{
+    const int a = int(axis);
+    glm::dmat3 turn(0.0);
+    for (int k = 0; k < 3; ++k)
+        turn[(a + k) % 3][(2 + k) % 3] = 1.0;
+    m = *bead.mesh;
+    geo::transformMesh(m, glm::dmat4(turn * bead.linear));
+    const geo::Bounds b = m.bounds();
+    const D3 size = b.max - b.min;
+    const double across = std::max(size.x, size.y);
+    if (across < 1e-9 || size.z < 1e-9)
+        return 0.0;
+    const double scale = 2.0 / across;
+    geo::transformMesh(m, glm::scale(glm::dmat4(1.0), D3(scale)) * glm::translate(glm::dmat4(1.0), -b.center()));
+    return size.z * scale;
+}
+
+/** Beads in a row along the centre line, each resting on the surface width / 2 below it. */
+void addBeads(StrapResult& r, const Polyline& centre, const D3& up, const StrapOptions& o)
+{
+    constexpr size_t kMost = 20000;
+    const double radius = std::max(o.width, 1e-3) * 0.5;
+
+    struct Kind
+    {
+        geo::Mesh mesh;
+        double length;
+    };
+    std::vector<Kind> kinds;
+    if (o.beadShape == BeadShape::Custom)
+    {
+        for (const StrapBead& b : o.beads)
+            if (b.mesh && b.mesh->numFaces() > 0)
+                if (Kind k; (k.length = fitBead(k.mesh, b, o.beadAxis)) > 0.0)
+                    kinds.push_back(std::move(k));
+        if (kinds.empty())
+        {
+            r.warnings.push_back("custom beads need a mesh: select one with the strap and run Use Mesh as Bead");
+            return;
+        }
+    }
+    else
+    {
+        const double length = 2.0 * std::max(o.beadLength, 0.01);
+        kinds.push_back({beadMesh(o, length * 0.5), length});
+        placeBeadUvs(kinds.front().mesh, o.uv, length * radius);
+    }
+
+    struct Bead
+    {
+        size_t kind;
+        double scale, length;
+        StrapPart part;
+    };
+    const double L = centre.length, gap = std::max(0.0, o.beadGap), at = std::clamp(o.buckleAt, 0.0, 1.0) * L;
+    std::vector<Bead> beads;
+    double used = 0.0;
+    bool large = o.buckle;
+    std::minstd_rand random(uint32_t(o.beadSeed));
+    while (beads.size() < kMost)
+    {
+        const size_t k = beads.size();
+        Bead b{.kind = k % kinds.size(), .scale = 1.0, .length = 0.0, .part = StrapPart::Body};
+        const double roll = double(random() - random.min()) / double(random.max() - random.min());
+        b.scale += std::clamp(o.beadVariation, 0.0, 0.9) * (roll * 2.0 - 1.0);
+        const double plain = kinds[b.kind].length * b.scale * radius;
+        // A loop is laid out from its large bead; an open strap puts it where the row reaches that point.
+        if (large && (centre.closed || used + plain >= at - 1e-9))
+        {
+            b.scale *= std::max(o.buckleScale, 0.05);
+            b.part = StrapPart::Buckle;
+            large = false;
+        }
+        else if (o.accentEvery > 0 && (k + 1) % size_t(o.accentEvery) == 0)
+        {
+            b.scale *= std::max(o.accentScale, 0.05);
+            b.part = StrapPart::Accent;
+        }
+        b.length = kinds[b.kind].length * b.scale * radius;
+        if (used + b.length + (centre.closed ? gap : 0.0) > L + 1e-9)
+            break;
+        used += b.length + gap;
+        beads.push_back(b);
+    }
+    if (beads.empty())
+    {
+        r.warnings.push_back("the strap is too short for a bead");
+        return;
+    }
+    if (beads.size() == kMost)
+        r.warnings.push_back("stopped at " + std::to_string(kMost) + " beads");
+
+    const size_t gaps = centre.closed ? beads.size() : beads.size() - 1;
+    const double slack = std::max(0.0, L - (centre.closed ? used : used - gap));
+    const double step = gap + (gaps ? slack / double(gaps) : 0.0);
+    double s = centre.closed ? at - beads.front().length * 0.5 : gaps ? 0.0 : slack * 0.5;
+    auto pointAt = [&](double d) { return centre.pointAtLength(centre.closed ? std::fmod(d + 2.0 * L, L) : d); };
+    for (const Bead& b : beads)
+    {
+        const D3 mid = pointAt(s + b.length * 0.5);
+        D3 along = pointAt(s + b.length) - pointAt(s);
+        s += b.length + step;
+        along -= up * glm::dot(along, up);
+        if (glm::length(along) < 1e-12)
+            continue;
+        along = glm::normalize(along);
+        const D3 out = glm::cross(along, up);
+        const double size = radius * b.scale;
+        glm::dmat4 place(1.0);
+        place[0] = glm::dvec4(up * size, 0.0);
+        place[1] = glm::dvec4(out * size, 0.0);
+        place[2] = glm::dvec4(along * size, 0.0);
+        place[3] = glm::dvec4(mid + out * (size - radius), 1.0);
+        geo::Mesh m = kinds[b.kind].mesh;
+        geo::transformMesh(m, place);
+        tagFaces(m, b.part);
+        r.mesh.append(m);
+    }
 }
 } // namespace
 } // namespace strapimpl
@@ -449,7 +728,8 @@ StrapPathResult strapPath(std::span<const geo::SectionMesh> meshes, const StrapS
     // Simplifying cuts chords up to the tolerance into curved surfaces; lifting by it as well keeps the strap outside.
     if (const double lift = std::max(0.0, o.gap) + std::max(0.0, o.tolerance); lift > 0.0)
         pts = strapimpl::offsetOut(pts, closed, n, lift);
-    r.path = strapimpl::polySpline(std::move(pts), closed);
+    strapimpl::dropRepeats(pts, closed);
+    r.path = strapimpl::roundFacets(std::move(pts), closed, n, o.cornerAngle);
     return r;
 }
 
@@ -483,7 +763,8 @@ StrapResult makeStrap(const Spline& path, const StrapOptions& o)
 
     const bool rope = o.style == StrapStyle::Rope;
     const double width = std::max(o.width, 1e-3);
-    const double thickness = rope ? width : std::max(o.thickness, 1e-4);
+    const bool beads = o.style == StrapStyle::Beads;
+    const double thickness = rope || beads ? width : std::max(o.thickness, 1e-4);
     FrameOptions fo;
     fo.mode = FrameMode::FixedUp;
     fo.up = up;
@@ -502,6 +783,16 @@ StrapResult makeStrap(const Spline& path, const StrapOptions& o)
     if (!pl.closed)
         so.startCap = so.endCap = CapMode::Ngon;
 
+    if (beads)
+    {
+        if (o.cordWidth > 0.0)
+        {
+            r.mesh = sweep(circleProfile(8, width * 0.5 * std::min(o.cordWidth, 1.0)), p, so).mesh;
+            strapimpl::tagFaces(r.mesh, StrapPart::Cord);
+        }
+        strapimpl::addBeads(r, centre, up, o);
+        return r;
+    }
     if (rope)
     {
         const int strands = std::clamp(o.strands, 1, 12);

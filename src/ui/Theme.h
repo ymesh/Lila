@@ -29,7 +29,7 @@ LILA_UI_API void roundWindow(QWidget* window, const QColor& edge);
 
 /** A panel's empty-state hint: dim, centred and wrapped, for the space a panel's content would fill. */
 LILA_UI_API QLabel* emptyStateLabel(const QString& text, QWidget* parent);
-/** Shows an emptyStateLabel over the view while its model has no rows. */
+/** Shows an emptyStateLabel over the view while its model has no rows. Called again, it changes the text. */
 LILA_UI_API void setEmptyHint(QAbstractItemView* view, const QString& text);
 
 /** The current theme's colour for a token (see themes::tokens). */

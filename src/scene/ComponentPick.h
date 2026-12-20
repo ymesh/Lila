@@ -31,6 +31,8 @@ struct LILA_SCENE_API Screen
     std::optional<glm::dvec2> project(const glm::dvec3& world) const;
     /** The part of segment a-b in front of the near plane, in pixels; nullopt when none of it is. */
     std::optional<std::pair<glm::dvec2, glm::dvec2>> projectSegment(const glm::dvec3& a, const glm::dvec3& b) const;
+    /** The world point of segment a-b that draws nearest to the pixel; nullopt when all of it is behind the near plane. */
+    std::optional<glm::dvec3> nearestOnSegment(const glm::dvec3& a, const glm::dvec3& b, glm::dvec2 pixel) const;
     /** The part of the polygon in front of the near plane, in pixels; empty when none of it is. */
     std::vector<glm::dvec2> projectPolygon(const std::vector<glm::dvec3>& corners) const;
 };
@@ -64,7 +66,7 @@ LILA_SCENE_API double centerRadius();
 LILA_SCENE_API std::vector<Candidate> nearbyCenters(const geo::Mesh& mesh, ComponentMode mode, const std::function<glm::dvec3(uint32_t)>& centerOf,
                                                    const Screen& screen, glm::dvec2 cursor, double maxPx);
 
-/** The world point that must be unoccluded for a candidate to count: the vertex, or the edge's midpoint. */
+/** The vertex's world point, or the edge's midpoint. */
 LILA_SCENE_API glm::dvec3 anchor(const geo::Mesh& mesh, const glm::dmat4& world, ComponentMode mode, uint32_t id);
 
 /** What a click under the cursor would select, kept while hovering. Object mode leaves id unused. */

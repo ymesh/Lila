@@ -674,7 +674,7 @@ TEST_CASE("baker panel: an occlusion result under sculpt lighting gets a Lightin
     prefs.set("general", "/viewport/lighting", std::string("sculpt"));
     pump();
     REQUIRE(findRow(tree, "Lighting"));
-    CHECK(findRow(tree, "Lighting")->text(1) == "Sculpt");
+    CHECK(findRow(tree, "Lighting")->text(1) == "Form");
     CHECK_FALSE(button->isHidden());
 
     panel.showResult(normalOnly);

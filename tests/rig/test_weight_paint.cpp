@@ -140,8 +140,13 @@ TEST_CASE("refusals name their reason and strict off marks the split automatic")
     json r = run("floodSkinWeights", {{"args", {mesh}}, {"influence", "bone_c"}, {"value", 0.0}, {"vertices", {p}}});
     CHECK(r["refused"]["nowhereToGo"] == 1);
     CHECK(r["hint"].get<std::string>().find("unlock") != std::string::npos);
+    // A locked joint is still painted directly; its weight goes to the one unlocked joint, and bone_b keeps its own.
+    const double b = weightsAt(mesh, p).value("bone_b", 0.0);
     r = run("floodSkinWeights", {{"args", {mesh}}, {"influence", "bone_a"}, {"value", 0.0}, {"vertices", {p}}});
-    CHECK(r["refused"]["locked"] == 1);
+    CHECK(r["painted"] == 1);
+    CHECK(weightsAt(mesh, p).value("bone_a", 0.0) == doctest::Approx(0.0));
+    CHECK(weightsAt(mesh, p).value("bone_b", 0.0) == doctest::Approx(b));
+    run("undo");
     lockJoint(mesh, "bone_a", false);
     lockJoint(mesh, "bone_b", false);
 
@@ -376,4 +381,21 @@ TEST_CASE("the Ctrl pref picks between 0 and Maya's 1 - value")
     CHECK(skin::ctrlPaintTarget(1.0f) == 0.0f);
     CHECK(skin::ctrlPaintTarget(0.0f) == 1.0f);
     CHECK(skin::ctrlPaintTarget(0.3f) == 0.0f);
+}
+
+TEST_CASE("with one other joint unlocked, removed weight goes to it even where it has none")
+{
+    std::string mesh = skinnedCylinder(20);
+    // A point bone_a and bone_b share and bone_c has no weight at.
+    const int p = 0;
+    run("skinPercent", {{"args", {mesh}}, {"vertices", {p}}, {"transformValue", {{"bone_a", 0.6}, {"bone_b", 0.4}, {"bone_c", 0.0}}}});
+    run("acceptSkinWeights", {{"args", {mesh}}});
+    REQUIRE(weightsAt(mesh, p).value("bone_c", 0.0) == 0.0);
+    lockJoint(mesh, "bone_a", true);
+    const double a = weightsAt(mesh, p).value("bone_a", 0.0);
+    json r = run("floodSkinWeights", {{"args", {mesh}}, {"influence", "bone_b"}, {"value", 0.0}, {"vertices", {p}}});
+    CHECK(r["painted"] == 1);
+    CHECK(weightsAt(mesh, p).value("bone_b", 0.0) == doctest::Approx(0.0));
+    CHECK(weightsAt(mesh, p).value("bone_a", 0.0) == doctest::Approx(a));
+    CHECK(weightsAt(mesh, p).value("bone_c", 0.0) > 0.1);
 }

@@ -558,8 +558,8 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
                           "Matcaps light the sculpt from a lit-sphere image; Matcap from File uses your own.");
     setComboDefault(mMaterial, std::max(0, mMaterial->findData(QString::fromStdString(SculptSettings{}.material))));
     dform->addRow("Material", mMaterial);
-    mSculptLighting = new QCheckBox("Sculpt Lighting", displayBox);
-    mSculptLighting->setToolTip("Sculpt Lighting: one key light at an angle to your view, so surface form reads. "
+    mSculptLighting = new QCheckBox("Form Lighting", displayBox);
+    mSculptLighting->setToolTip("Form Lighting: one key light at an angle to your view, so surface form reads. "
                                 "Off goes back to the lighting you had. Shift+Alt+right-drag in the viewport moves the light.");
     dform->addRow("", mSculptLighting);
     mLightAngle = sculptSlider(displayBox, 0, 90, 0, QString(QChar(0x00B0)));
@@ -684,7 +684,8 @@ SculptPanel::SculptPanel(QWidget* parent) : QWidget(parent)
         if (auto s = sculpt::active(); s && scene::Graph::current().node(s->node))
             targets.push_back(scene::Graph::current().node(s->node)->path());
         else
-            targets = selectedMeshes();
+            for (scene::NodeId mesh : scene::selectedMeshes(scene::Graph::current()))
+                targets.push_back(scene::Graph::current().path(mesh));
         if (!targets.empty())
             runActionWithOptions("setSymmetry", {{"args", targets}, {"axis", kAxes[size_t(std::clamp(id, 0, 4))]}});
     });

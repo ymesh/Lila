@@ -14,6 +14,7 @@
 #include <lila/Graph.h>
 #include <lila/Log.h>
 #include <lila/Node.h>
+#include <lila/OptionBox.h>
 #include <lila/Relocate.h>
 #include <lila/Transform.h>
 
@@ -463,6 +464,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         def.run = [command = def.name](const Args& a) { return runBackend(command.c_str(), a); };
         return ctx.registerCommand(std::move(def)) != 0;
     };
+    ops::options::setOverride("usdStageOpen", {.choices = {{"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
     const bool stagesOk =
         stageCommand({
             .name = "usdStageOpen",

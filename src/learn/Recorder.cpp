@@ -2,6 +2,7 @@
 
 #include "core/Log.h"
 #include "core/Paths.h"
+#include "core/Progress.h"
 #include "core/Version.h"
 #include "io/SceneFile.h"
 #include "learn/Checks.h"
@@ -12,10 +13,14 @@
 
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <format>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <set>
+#include <thread>
 
 namespace lila::learn::recorder
 {
@@ -24,12 +29,79 @@ using Clock = std::chrono::steady_clock;
 
 namespace
 {
+/** Runs the recording's file writes in order on one thread, so the journal stays in the order things happened. */
+class Writer
+{
+public:
+    ~Writer() { finish(); }
+
+    void post(std::function<void()> task)
+    {
+        {
+            std::scoped_lock lock(mMutex);
+            mTasks.push_back(std::move(task));
+            if (!mThread.joinable())
+                mThread = std::thread([this] { run(); });
+        }
+        mWake.notify_one();
+    }
+
+    /** Waits for every task posted so far, then stops the thread. */
+    void finish()
+    {
+        {
+            std::scoped_lock lock(mMutex);
+            if (!mThread.joinable())
+                return;
+            mStopping = true;
+        }
+        mWake.notify_one();
+        mThread.join();
+        std::scoped_lock lock(mMutex);
+        mThread = {};
+        mStopping = false;
+    }
+
+private:
+    void run()
+    {
+        for (;;)
+        {
+            std::function<void()> task;
+            {
+                std::unique_lock lock(mMutex);
+                mWake.wait(lock, [&] { return !mTasks.empty() || mStopping; });
+                if (mTasks.empty())
+                    return;
+                task = std::move(mTasks.front());
+                mTasks.pop_front();
+            }
+            try
+            {
+                task();
+            }
+            catch (const std::exception& e)
+            {
+                log::warn("Apprentice: recording write failed: {}", e.what());
+            }
+        }
+    }
+
+    std::mutex mMutex;
+    std::condition_variable mWake;
+    std::deque<std::function<void()>> mTasks;
+    std::thread mThread;
+    bool mStopping = false;
+};
+
 struct State
 {
     bool active = false;
     Options options;
     fs::path dir;
+    /** Written only from writer's thread while recording. */
     std::ofstream journal;
+    Writer writer;
     Clock::time_point started;
     std::string startedIso;
     double lastCheckpoint = 0.0;
@@ -98,8 +170,11 @@ void write(json event)
         return;
     if (!event.contains("t"))
         event["t"] = now();
-    s.journal << event.dump() << '\n';
-    s.journal.flush();
+    s.writer.post([line = event.dump()] {
+        State& s = state();
+        s.journal << line << '\n';
+        s.journal.flush();
+    });
     ++s.lines;
 }
 
@@ -125,10 +200,13 @@ std::string checkpoint(const std::string& reason, json extra = json::object(), s
     State& s = state();
     if (rel.empty())
         rel = std::format("checkpoints/{:04}.lila", s.checkpoints++);
+    // The scene is read here; converting, measuring and writing it run on the writer, so a dense scene doesn't stall the UI.
     s.writingCheckpoint = true;
+    std::function<void()> scene, ghost;
+    std::function<json()> summary;
     try
     {
-        io::saveCopy(s.dir / rel);
+        scene = io::prepareCopy(s.dir / rel);
     }
     catch (const std::exception& e)
     {
@@ -138,20 +216,43 @@ std::string checkpoint(const std::string& reason, json extra = json::object(), s
     }
     try
     {
-        ghosts::write(s.dir / paths::fromUtf8(ghosts::besideCheckpoint(rel)));
+        ghost = ghosts::prepare(s.dir / paths::fromUtf8(ghosts::besideCheckpoint(rel)));
     }
     catch (const std::exception& e)
     {
         log::warn("Apprentice: ghost for {} not written: {}", rel, e.what());
     }
+    summary = checks::summarizeDeferred();
     s.writingCheckpoint = false;
     const double t = now();
     s.lastCheckpoint = t;
-    json summary = checks::summarize();
     s.checkpointList.push_back({{"file", rel}, {"t", t}, {"reason", reason}, {"line", s.lines}});
-    json event = {{"type", "checkpoint"}, {"t", t}, {"file", rel}, {"reason", reason}, {"summary", summary}};
+    json event = {{"type", "checkpoint"}, {"t", t}, {"file", rel}, {"reason", reason}};
     event.update(extra);
-    write(event);
+    s.writer.post([rel, scene = std::move(scene), ghost = std::move(ghost), summary = std::move(summary), event = std::move(event)]() mutable {
+        try
+        {
+            scene();
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("Apprentice: checkpoint {} not written: {}", rel, e.what());
+        }
+        try
+        {
+            if (ghost)
+                ghost();
+        }
+        catch (const std::exception& e)
+        {
+            log::warn("Apprentice: ghost for {} not written: {}", rel, e.what());
+        }
+        event["summary"] = summary();
+        State& s = state();
+        s.journal << event.dump() << '\n';
+        s.journal.flush();
+    });
+    ++s.lines;
     return rel;
 }
 
@@ -408,6 +509,10 @@ fs::path stop()
     if (s.subscription)
         stream::unsubscribe(s.subscription);
     s.subscription = 0;
+    {
+        lila::progress::Scope scope("Saving the recording");
+        lila::progress::runOnWorker([&] { s.writer.finish(); });
+    }
     writeManifest();
     s.journal.close();
     s.active = false;

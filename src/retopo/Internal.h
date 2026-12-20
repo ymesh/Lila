@@ -130,6 +130,8 @@ struct LILA_SCENE_API Surface
      * cornerDeficitDeg, like a cone's tip.
      */
     void detectFeatures(double sharpAngleDeg, double cornerDeficitDeg = 75.0, double minCreaseLength = 0.0);
+    /** Passes of the bilateral filter over face normals before creases are read off them. */
+    int creaseFilterPasses = 6;
     /**
      * Angle creases, open or closed, must run three times minCreaseLength once the noise is gone: a shorter one holds
      * no loop and only walls off a sliver of the layout.
@@ -241,6 +243,14 @@ struct PatchRemeshInput
     const geo::Mesh* src = nullptr;
     const geo::MeshBvh* bvh = nullptr;
     double h0 = 1.0;
+    /** Faces asked for; 0 takes the sizes as they are. */
+    int targetFaces = 0;
+    /** Source edges bending more than this many degrees are creases. */
+    double sharpAngle = 30.0;
+    /** Creases running alongside a stronger one closer than this many quads let go. */
+    double thinRatio = 0.15;
+    /** Corrugation finer than this many quads is flattened; 0 keeps it. */
+    double corrugation = 0.0;
 };
 
 struct PatchRemeshResult

@@ -7,6 +7,7 @@
 #include "ui/Hotkeys.h"
 #include "ui/Panels.h"
 #include "ui/Theme.h"
+#include "ui/SpinScrub.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -85,6 +86,7 @@ QSpinBox* intSpin(QWidget* parent, int lo, int hi, int value)
     auto* s = new QSpinBox(parent);
     s->setRange(lo, hi);
     s->setValue(value);
+    setSpinDefault(s, value);
     s->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     s->setButtonSymbols(QAbstractSpinBox::NoButtons);
     return s;
@@ -418,8 +420,8 @@ void registerRenamePanel()
                               log::warn("{}", e.what());
                           }
                       },
-                  .doc = "New and renamed objects follow the naming conventions as they are named (for this workspace, else for "
-                         "you).",
+                  .doc = "New and renamed objects follow the naming conventions as they are named (for the scene if it sets this "
+                         "itself, else the workspace, else you).",
                   .python = "namingConvention(enable=True)",
                   .checked = [] { return scene::Graph::current().namingPolicy().enabled; }});
 }

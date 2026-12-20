@@ -54,6 +54,7 @@ add_test(NAME lila_extensions_python_expressions COMMAND lila_extensions_tests -
 if(WIN32)
     add_test(NAME lila_extensions_python_junction COMMAND lila_extensions_tests --no-skip "--test-case=python extension: a folder junctioned*")
 endif()
+add_test(NAME lila_extensions_workspace_switch COMMAND lila_extensions_tests --no-skip "--test-case=changing workspace*")
 add_test(NAME lila_extensions_python_group_reload COMMAND lila_extensions_tests --no-skip "--test-case=python extension: reloading one that rebuilds*")
 add_test(NAME lila_extensions_python_registries COMMAND lila_extensions_tests --no-skip "--test-case=scene extension points from Python*")
 

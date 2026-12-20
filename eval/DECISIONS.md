@@ -234,3 +234,94 @@ Not acceptable yet (Jared, 2026-12-16): shipped for the release only. Rob's tran
 - The retry picker counted flaws but not missing surface, so an attempt missing a part could win; the pairs count uncovered surface too.
 - Patch remesher (src/retopo/PatchRemesh.cpp, LILA_QR_PATCHES=1, off): creases and curves traced in the field from poles and concave crease corners along mesh edges, repaired until every patch is a disc with 2 to 6 corners, edge counts by integer least squares, Takayama patterns per patch. Works on the cube; poles near hole rims give wandering curves and patches with 7 to 11 corners on the drilled box, so it falls back. Left: pole placement clear of creases, candidate selection, layout cleanup, count.
 - Left: run time, face count over target (the per-part floor), a cleaner layout than pairs where the flow layout fails, the flange's jagged holes.
+
+# Quad Remesh: hard-surface patch layout as a motorcycle graph (main, 2026-12-17)
+
+Jared: the transmission's disc must keep its flows, loops and edges. The disc is welded and closed with real 90 degree creases on every rim (not a source problem). Reference: QuadWild-BiMDF v0.0.2 (GPL-3, run as a binary only, nothing taken from it) holds 81-94% of the disc's creases at 3-11k faces and 59% of the whole transmission at its smallest count, about 28k. The flow layout held 21-33% of the disc at any count.
+
+## Decisions
+
+- The patch path (LILA_QR_PATCHES, still opt-in) lays its curves as a motorcycle graph: separatrices from every pole and concave crease corner are traced as streamlines on the working triangles split in four (in two on large parts), all advancing together, each stopping where it first touches a crease or a trail already laid (0.12 quad), or runs alongside one closer than 0.3 quad within 30 degrees. Each is laid on the shortest edge path through the triangles it crossed. Patches come out four-sided where the field allows.
+- Sizes are scaled to the face count before the layout, so spacing is judged at the quads' real size.
+- Crease clean-up first: gaps closed, open runs under 3 quads dropped, runs closer than 0.4 quad to a stronger parallel one dropped (threads, stacked chamfers).
+- Repair loop of 20 rounds: curves beside slivers dropped, open ends carried on, rings cut by two geodesic runs, patches still failing after round 10 split by farthest-point regions, slits softened late, loose curve stubs trimmed to their junction every round, more than 6 corners keep the sharpest 6, fewer than 2 get 4.
+- Counts: an edge per 36 degrees an arc turns, parity paired across the patch graph, at least 4 edges round a patch; final relax with crease points pinned.
+- Assemblies share faces by area plus a strip 4 quads wide along each part's creases (bolts got 41 faces by area and came out as paired quads). This applies to the default path too.
+- A part that comes back with no faces (bolts at 25 faces in the flow layout) is asked again with twice the faces, up to three times, then kept as it was.
+- Patches are now on for hard-surface parts, compared with the flow layout: patches are kept when they hold more than 5% more of the creases, or more than 1% more with no more flaws and poles; a tie goes to the flow (cube, cylinder). LILA_QR_NO_PATCHES=1 turns them off. Crease poles: a field pole within 1.25 quads of a crease corner sends no curves (the cube came out with 13 poles, now 8). Suites retopo, uv, bake pass; rig fails only on the unrelated piecesModifier/splitPlane classification.
+
+## Measured (patches, countTolerance 0)
+
+- Disc alone at 2500: 3593-3827 faces, 64-72% held (77-79% of 90 degree creases), against 21% for the flow layout.
+- Transmission at 28000: 37.6% (50% of 90 degree), against 27% before the budget change and 59% for QuadWild; bolts 3% -> 40%, disc 63%, housing 17% (QuadWild 51%). Run time about 210 s.
+- Bug that mattered: the contact cache was per curve instead of per segment, so most contacts were never seen and curves ran past each other.
+
+## Left
+
+- The housing's front flange face and bosses; folds in thin strips along rims; the face count overshoots (6000 asked on the transmission gives about 14600); at 6000 the transmission's parts get too few faces for any layout to hold the disc (QuadWild can't go under about 28k on it); comparing with the flow layout doubles the time per hard-surface part (transmission at 6000 single pass about 185 s).
+
+## Follow-up: hard counts and fills on the surface (2026-12-17)
+
+- Edge counts are solved by solveCounts in PatchRemesh.cpp instead of the homogeneous mixed-integer solver: least squares toward each arc's target with opposite sides of four-sided patches as stiff penalties, arcs under one held at one (active set), rounded a fifth at a time; a four-sided patch whose sides still differ drops to an even total (3-8 of 200 on the disc). Odd totals are paired by walks that cross a four-sided patch only between opposite sides, then between any sides, and may end on an arc of an open border.
+- Every patch is filled on its own triangles: laid flat by a Tutte embedding (a rectangle for a four-sided patch with matching sides, a circle otherwise), filled there (a grid, or the pattern fill in the plane) and mapped back. The 3D fill cut across patches bending round rounded edges.
+- Disc alone at 2500: flaws 262 -> 46, poles 506 -> 337 (QuadWild 281), 69% of creases held by the C++ measure.
+- The patch-or-flow pick also rejects patches that stray from the shape (the farthest source point more than 1.5 times the flow's plus a quarter quad): the cone's tip. The transmission's housing goes to the flow layout on that test (its patches miss part of the lower boss), so the transmission at 28k stays at 38.9%.
+- Left: the curve layout is still the greedy motorcycle graph with repairs, not a global selection; the housing's lower boss; run time.
+
+## Follow-up: creases, corners and speed (2026-12-17)
+
+- Parts prepared for patches read creases off unfiltered face normals (`Surface::creaseFilterPasses` 0; 6 elsewhere). The bilateral filter blended normals across 35-40 degree edges until they fell under the 30 degree threshold, so half the soft creases never reached the layout. Housing 57.7% -> 66.6% held.
+- Corners are decided per node, not per patch (`jointQuarters`): each patch at a node spans a whole number of quarter turns, rounded from its measured angle and adjusted so the node's quarters add up. Transmission 68.0% -> 71.5% held, turned faces 450 -> 354.
+- A patch too small for four corners (a ring of three points) opens one side and joins a neighbour, instead of failing every round and sinking the whole layout.
+- Hole rims get an edge per 24 degrees of turn (was 36): holes come out round, not octagonal.
+- In an assembly the organic test needs 70% of the surface curved both ways (40% alone): small bolts and domed parts were laid out by flow and held 10-30%.
+- Speed: parts are laid out in parallel, the flow layout to compare is laid alongside the patches, faces per patch are listed once, the fine surface is split only until it has about 100k triangles. Transmission at 28k 1030 s -> 106 s. Patch and assembly results skip the finer retries in `cleanest` (they never won and cost two more full runs).
+- Crease spacing (`fitCreaseSpacing`) is opt-in (`LILA_QR_CREASE_SPACING`): on a ring with crowded creases the working triangles came out 8x the prediction (1.7M) and the cross field solve crashed in Eigen's AMD ordering. Without it the disc and housing hold as much.
+- The count solve bounds three- and five-sided patches so their star pattern fits (every side two or more, every spoke at least one; `starBounds`). Before, most of those fills dropped a corner, which put the pole on a layout node. Transmission irregular vertices 4529 -> 3988, turned faces 354 -> 304, for 7% more faces. `LILA_PATCH_STAR_COUNTS` picks the side counts bounded.
+- Tried and dropped: smoothing folds after the fills (more flaws), fixed runs from reflex corners (housing stopped converging), lines end to end not counting as alongside (fewer held), star bounds on two- and six-sided patches (more faces and folds than poles saved).
+
+## Measured (countTolerance 0)
+
+- Transmission at 28000: 36450 faces, 70.9% held (90 degree 77.6%, 30-70 degree 64.6%), 3988 irregular, 304 faces turned against their neighbours, 107 s. Default options (count fitting): 29627 faces, 70.4% held, 273 s (was 984 s). QuadWild: 61% at 35062 faces (2797 irregular, 284 turned), 59% at 27942, 62% at 68942.
+- Disc alone at 3100: 3635 faces, 84.5% held, 358 irregular, 17 turned (QuadWild 81% at 3122, 89% at 4193). Housing alone at 8862: 11094 faces, 67.5% held, 1338 irregular, 101 turned (QuadWild 56.7% at 9529, 677 irregular, 68 turned).
+- Left: irregular vertices (about 1.4x QuadWild): two- and six-sided patches and four-sided ones with unmatched sides still drop corners; the layout has more small patches than QuadWild's. Folds on parts with slits thinner than a quad (the ring's V-notch). Default options still fit the count by rerunning the whole assembly.
+
+## Follow-up: poles and folds (2026-12-18)
+
+- Small lenses (two corners, under four quads of area, no corner point inside) lose their traced curve early and join a neighbour: a lens fills only round two poles. Larger lenses stay (merging a cone's side cut off its tip).
+- Star bounds in the count solve are held at a hundredth of the quads' stiffness: as stiff, they left three times the quads unmatched.
+- A crease corner where the crease only bends (an octagonal rim's 135 degree vertices) is judged by its bend like any crease point, so a faceted rim stays one line instead of one-quad arcs. Run time halves on the housing.
+- A part whose patches fold (flaws over 2% of faces) is laid again with creases thinned at 0.3 quad and keeps that when flaws halve and held drops under 0.2: the ring with a scalloped wall and a V-slit, 416 -> 48 turned faces.
+- Patches that stray from the shape lose to the flow layout only when the flow is about as clean (flaws at most twice and ten more).
+- Tried and dropped: wider pole cancellation, curvature weight 0 or 0.3, corner cap 5, two- and six-sided star bounds, merging a triangle and a pentagon across a curve, dropping only the unequal side pair of a quad, finer rounding, keeping near-whole angles out of the joint corner adjustment (neutral averaged over 24k, 28k, 32k: single runs vary by +-10% on poles and turned faces).
+
+## Measured (countTolerance 0)
+
+- Transmission at 24k / 28k / 32k asked: 33.2k / 35.9k / 38.2k faces, 66.3 / 69.3 / 69.6% held, 3846 / 3475 / 3460 irregular, 234 / 283 / 279 turned. QuadWild: 59% at 27.9k (2784 irregular, 349 turned), 61% at 35.1k (2797, 284).
+- Default options at 28k: 30.4k faces, 67.9% held, 3831 irregular, 275 turned.
+- Left: irregular vertices 1.25x QuadWild at 36k, 1.4x at 30k. Almost all of the gap is the housing (1183 against 539): QuadWild's poles sit on the crease lines, ours are spread over the flange faces, from field singularities (about 290, as many as QuadWild's whole interior count) and from 2-, 5- and 6-sided fills (QuadWild has no 2-sided and one 6-sided patch). Closing it needs QuadWild-style global selection of the curves, not more local repairs.
+
+## Follow-up: sizes, small parts and flat faces (2026-12-19)
+
+- Patch sizes are held within 1.5x of their median (`LILA_PATCH_SIZE_SPREAD`): with Hard Surface's adaptivity a flat face came out three times coarser than the rest and filled with skewed quads round a few poles.
+- A patch that won't settle is cut across along the field (from its deepest point, the shorter field-aligned run to its border both ways) before falling back to the Voronoi split. Once the layout is valid, patches over 64 quads (not holding an apex) get the same cut, up to three rounds: large patches otherwise fill with rows bent to their corners. The housing's flange face now lays a regular grid.
+- A layout within five patches of usable at its last round gets up to ten more rounds; a stubborn patch under eight triangles opens its curve borders (and late on its crease borders) to join a neighbour.
+- Parts of an assembly never take the stock (smooth shape) path, and count as organic only past 70% curved both ways: a washer's rims 0.09 apart read as noise at its quad size and it came out at 1% held; now 92%.
+- The patch-or-flow pick: on a near tie in creases (within 2%), the one with fewer flaws or poles; and patches also win by more than 0.05 on creases held less five times the flawed share (a paired-quad layout holding every crease with 25x the flaws lost to it before).
+- Folding patch layouts (flaws over 2% of faces) are retried side by side with creases thinned at 0.3 and 0.6 quad and with corrugation flattened (`flattenCorrugation`: a crease with opposite-bending parallel creases within half a quad on both sides), and the best by that score is kept.
+- Hole rims: an arc's fewest edges from its turning (one per 24 degrees) is a hard bound in the count solve, not only a target: rims no longer come out notched. Thin strips (a pair of sides a quad or less) hold their equal sides 100x harder.
+- A part of an assembly whose patches fold over 2% of their faces is laid again with the density doubled within two quads of the folds, kept on the fold-weighted score: the ring's folds no longer swing run to run.
+- Slivers are patches under half a quad wide (was 0.3): the strips between 0.3 and 0.5 filled with stretched quads. Disc at 2443: held 77.8% -> 84.2%, turned 12 -> 1, faces 3932 -> 3387; housing turned 198 -> 79, twice as fast.
+- The denser relay of a folding part lays patches only (no flow comparison, no fold retries): the ring took 236 s of a 267 s run.
+- The count fitting judges a retry's flaws by their share of its faces: a smaller count was rejected for a few more flaws in absolute terms and the result stayed a third over the target.
+- Thread-local flags (in part, flow only, denser pass) are saved and restored by every task that sets them: a TBB task can run on the waiting thread, and a leaked flag laid the count retry's whole assembly as one part, so the default run changed from run to run. Runs are now byte-identical.
+- The count retry is kept unless its flawed share more than doubles (or rises a point): fewer faces fold a little more, and the count asked for matters more.
+- A patch layout that no early repair can mend jumps to the late rounds' fallbacks instead of failing (a nut's two reflex corners sent it to paired quads).
+- The post-layout cuts across only take broad patches (width over three quads): cutting a long strip left skinny stretched bands on the disc.
+- Tried and dropped: splitting six-sided patches corner to corner (faces +40%, more folds), support loops laid a quad out round small rims (helped where they fit, skewed strips elsewhere), cutting only four-sided patches, projecting fills onto the working triangles, curvature weight 0, no crease-junction field constraints (layouts failed), batch removal of curves by predicted poles.
+
+## Measured
+
+- Transmission, default options at 28k: 29510 faces, 67.7% held (QuadWild 59.1% at 27942), 2979 irregular (2784), 338 turned (349), no part on paired quads, 352 s, deterministic. countTolerance 0: 37149 faces, 66.9% held, 2851 irregular (QuadWild 2797 at 35062), 217 turned (284).
+- countTolerance 0 at 28k: 37947 faces, 66.6% held, 3110 irregular (QuadWild 2797 at 35062), 311 turned (284), 142 s.
+- Left: at the default count the disc still has stretched strips and fans between its holes where QuadWild lays clean rows; flat faces come out coarser than QuadWild's even grid (sizes spread 1.5x); run time about 6 minutes for the transmission. The disc needs QuadWild-style global selection of the layout curves.

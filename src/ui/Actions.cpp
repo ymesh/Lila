@@ -23,6 +23,7 @@
 #include "ui/LocateFlash.h"
 #include "ui/MaterialDraw.h"
 #include "ui/OptionBox.h"
+#include "ui/PaintSelect.h"
 #include "ui/SpinScrub.h"
 #include "ui/SceneLights.h"
 #include "ui/ViewportDisplay.h"
@@ -709,12 +710,15 @@ void registerBuiltins()
         "Gives the selected instances and references data of their own, so edits to them stop reaching the others.");
     cmd("edit.convertToInstance", "Convert to Instances", "Edit", "convertToInstance", json::object(),
         "Replaces the selected meshes with instances of the last one selected. With only one selected, it replaces every identical mesh in the scene.");
+    cmd("edit.separateInEngine", "Separate in Engine", "Edit", "separateInEngine", json::object(),
+        "Sends the instances of the selected meshes to game engines as separate objects that share the mesh, never merged into one "
+        "instanced draw, so each can be painted or edited there. Turn it off in the options or the Attribute Editor.");
     cmd("select.instances", "Select Instances", "Select", "selectInstances", json::object(),
         "Selects every mesh sharing data with the selected ones: their source, instances and references.");
     cmd("select.instanceSource", "Select Instance Source", "Select", "selectInstanceSource", json::object(),
         "Selects the source of the selected instances and references.");
     setEnabledWhen("edit.duplicateWithTransform", [] { return !scene::duplicate::lastPairs().empty(); });
-    for (const char* id : {"edit.instance", "edit.instanceReference", "edit.makeUnique", "edit.convertToInstance", "select.instances", "select.instanceSource"})
+    for (const char* id : {"edit.instance", "edit.instanceReference", "edit.makeUnique", "edit.convertToInstance", "edit.separateInEngine", "select.instances", "select.instanceSource"})
         setEnabledWhen(id, hasSelection);
     cmd("modify.centerPivot", "Center Pivot", "Modify", "centerPivot", json::object(), "Moves each selected object's pivot to the center of its bounds.");
     cmd("display.hide", "Hide Selection", "Display", "hide", json::object(), "Hides the selected objects in every viewport.");
@@ -912,6 +916,10 @@ void registerBuiltins()
         "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces. The option box picks the checks.");
     cmd("mesh.selectIssues", "Select Mesh Issues", "Mesh", "meshRepair", {{"mode", "select"}},
         "Selects what Repair Mesh would fix, without changing anything, and logs the counts per check.");
+    add({.id = "mesh.checkScene", .label = "Check All Meshes", .category = "Mesh",
+         .doc = "Looks for broken geometry on every mesh in the scene and lists it in the Validation panel. Changes nothing. The option box picks the checks.",
+         .python = ops::toPython("checkMeshes", json::object()), .command = "checkMeshes", .call = json::object(),
+         .keywords = {"mesh issues", "scene check", "cleanup", "non-manifold", "lamina", "n-gons", "ngons", "zero-area", "flipped", "bad geometry", "validate"}});
     cmd("mesh.voxelRemesh", "Voxel Remesh", "Mesh", "voxelRemesh", json::object(),
         "Rebuilds the mesh as one closed surface from a voxel grid, closing holes and fusing shells.");
     cmd("mesh.relax", "Relax", "Mesh", "relaxMesh", json::object(), "Evens out the spacing of the selected vertices, keeping the shape.");
@@ -1142,6 +1150,8 @@ void registerBuiltins()
                "Smooth preview draws the edges of every subdivided face, not just the edges of the mesh.");
     togglePref("viewport.modifierEdges", "Show Modifier Edges", vd::kModifierEdges, false,
                "Editing components on a mesh with modifiers (bevel, subdivide) also draws the edges the modifiers add, faintly.");
+    togglePref("viewport.collisionWireframe", "Collision as Wireframe", vd::kCollisionWireframe, true,
+               "Collision meshes (UCX_, UBX_, USP_, UCP_) draw as orange wireframes. Click a wire to pick one, or click through it to the mesh inside.");
     togglePref("viewport.defaultMaterial", "Use Default Material", vd::kDefaultMaterial, false, "Shades every mesh with the plain default material.");
     togglePref("viewport.randomColors", "Random Colors", vd::kRandomColors, false,
                "Shades every mesh with the default material in a colour of its own, to tell objects apart.");
@@ -1159,6 +1169,9 @@ void registerBuiltins()
                "The component modes still show their components.");
     togglePref("viewport.togglePreselectObjects", "Highlight Objects Under Cursor", "/viewport/preselect/objects", false,
                "In object mode, the object under the cursor highlights before it is clicked.");
+    togglePref("select.toggleModePerObject", "Component Mode Per Object", paintSelect::kModePerObjectPref, false,
+               "Right-click an object and pick Vertex, Edge or Face to edit that object only. The other selected objects stay "
+               "selected as whole objects, like in Maya. Use it to copy skin weights onto picked vertices.");
     togglePref("select.toggleSymmetric", "Symmetric Selection", "/select/symmetric", true,
                "With symmetry on, clicking, dragging and loop picks select the mirror images too.");
     togglePref("viewport.toggleSymmetryLine", "Show Symmetry Line", vd::kSymmetryEdges, true,
@@ -1185,9 +1198,10 @@ void registerBuiltins()
                   .doc = "One sample a frame, refined once the view stops. Dense scenes draw about twice as fast while they move.",
                   .python = "lila.prefs.set(\"general\", \"/viewport/aa/mode\", \"temporal\")"});
     for (auto [mode, label, doc] : {std::tuple{"environment", "Environment Lighting", "Lights the scene with the HDRI environment."},
+                                    {"sculpt", "Form Lighting",
+                                     "One key light at an angle to your view over little fill, so surface form and detail read. Shift+Alt+right-drag "
+                                     "turns it."},
                                     {"studio", "Studio Lighting", "Lights the scene with a fixed studio rig, whatever the HDRI."},
-                                    {"sculpt", "Sculpt Lighting",
-                                     "One grazing key light over little fill, so surface detail reads while sculpting. Shift+Alt+right-drag turns it."},
                                     {"flat", "Flat Lighting", "Unlit base colors, for checking textures and silhouettes."}})
     {
         std::string m = mode;
@@ -1213,10 +1227,10 @@ void registerBuiltins()
                       .keywords = {"reflections", "ssr", "raytraced", "rtx", "mirror", "lumen", "eevee", "screen space"}});
     }
     actions::add({.id = "viewport.resetLight", .label = "Reset Light", .category = "Display", .run = [] { vd::resetLight(); },
-                  .doc = "Puts the light back where it starts for the lighting mode in use: the HDRI unturned, or the studio or sculpt rig "
+                  .doc = "Puts the light back where it starts for the lighting mode in use: the HDRI unturned, or the studio or form rig "
                          "at its default rotation and angle. Shift+Alt+right-click in the viewport does the same.",
                   .python = "lila.ui.run_action(\"viewport.resetLight\")"});
-    actions::add({.id = "viewport.toggleSculptLighting", .label = "Sculpt Lighting", .category = "Display", .run = [] {
+    actions::add({.id = "viewport.toggleSculptLighting", .label = "Form Lighting", .category = "Display", .run = [] {
                       PrefStore& p = PrefStore::get();
                       const std::string mode = p.value<std::string>("general", vd::kLighting, "environment");
                       if (mode == "sculpt")
@@ -1227,7 +1241,7 @@ void registerBuiltins()
                           p.set("general", vd::kLighting, std::string("sculpt"));
                       }
                   },
-                  .doc = "Switches the viewport to sculpt lighting, or back to the lighting it had before.",
+                  .doc = "Switches the viewport to form lighting, or back to the lighting it had before.",
                   .python = "lila.ui.run_action(\"viewport.toggleSculptLighting\")",
                   .checked = [] { return PrefStore::get().value<std::string>("general", vd::kLighting, "environment") == "sculpt"; }});
     sceneLights::registerActions();

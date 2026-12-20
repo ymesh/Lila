@@ -307,9 +307,17 @@ void copyHistory(Graph& g, NodeId srcMesh, NodeId dstMesh, std::unordered_map<No
                 if (!(defs[i].flags & AttrInput))
                     continue;
                 else if (defs[i].flags & AttrArray)
-                    g.copyElements(up->id(), copy->id(), i, false);
-                else if (!g.source({up->id(), i, -1}))
+                    g.copyElements(up->id(), copy->id(), i, true);
+                else if (const auto from = g.source({up->id(), i, -1}); !from)
                     g.setValue({copy->id(), i, -1}, up->value(i));
+                else if (defs[i].name != "inMesh")
+                {
+                    // A scene object a modifier works with, such as a split plane or a Boolean's cutter, serves the copy too.
+                    if (g.node(from->node)->type().dag)
+                        g.connect(*from, {copy->id(), i, -1});
+                    else
+                        g.setValue({copy->id(), i, -1}, up->value(i));
+                }
             copyId = copy->id();
             copies[up->id()] = copyId;
         }
@@ -322,8 +330,17 @@ void copyHistory(Graph& g, NodeId srcMesh, NodeId dstMesh, std::unordered_map<No
     }
 }
 
+bool separateInEngine(const Graph& g, NodeId mesh)
+{
+    const Node* n = g.node(root(g, mesh));
+    return n && n->type().isA("mesh") && n->as<bool>(MeshNode::kSeparateInEngine);
+}
+
+void setSeparateInEngine(Graph& g, NodeId mesh, bool on) { g.setValue({root(g, mesh), MeshNode::kSeparateInEngine, -1}, on); }
+
 void promote(Graph& g, NodeId from, NodeId to)
 {
+    const bool separate = separateInEngine(g, from);
     PlugRef fromIn{from, MeshNode::kInMesh, -1};
     PlugRef toIn{to, MeshNode::kInMesh, -1};
     std::vector<NodeId> others = directInstances(g, from);
@@ -345,6 +362,7 @@ void promote(Graph& g, NodeId from, NodeId to)
             g.disconnect(in);
             g.connect({to, MeshNode::kOutMesh, -1}, in);
         }
+    setSeparateInEngine(g, to, separate);
 }
 
 bool makeUnique(Graph& g, NodeId mesh)
@@ -591,8 +609,31 @@ void registerCommands()
     });
 
     ops::registerCommand({
+        .name = "separateInEngine",
+        .doc = "Send the instances of these meshes to game engines as separate objects that share the mesh, never merged into one "
+               "instanced draw (Unreal's ISM and foliage, Godot's MultiMesh), so each can be painted or edited there. It is set for the whole "
+               "instance group, and for what the mesh's geometry nodes instance. Nothing changes in Lila. Returns the sources it was set on.",
+        .positionalDoc = "meshes",
+        .flags = {{"on", "", T::Bool, true, "False lets engines merge them again."}},
+        .run = [meshes, names](const Args& a) -> json {
+            Graph& g = Graph::current();
+            std::vector<NodeId> out;
+            for (NodeId id : meshes(a, "separateInEngine"))
+                if (const NodeId src = root(g, id); std::find(out.begin(), out.end(), src) == out.end())
+                {
+                    setSeparateInEngine(g, src, a.get<bool>("on", true));
+                    out.push_back(src);
+                }
+            if (out.empty())
+                throw CommandError("separateInEngine: select the meshes to change");
+            return names(g, out);
+        },
+        .examples = {"separateInEngine(\"RoofRod\")", "separateInEngine(\"RoofRod\", on=False)"},
+    });
+
+    ops::registerCommand({
         .name = "instanceInfo",
-        .doc = "How a mesh shares data: {kind: none | source | instance | reference, source, members}.",
+        .doc = "How a mesh shares data: {kind: none | source | instance | reference, source, members, separateInEngine}.",
         .positionalDoc = "mesh",
         .undoable = false,
         .run = [names](const Args& a) -> json {
@@ -607,7 +648,8 @@ void registerCommands()
             const NodeId src = source(g, n->id());
             return {{"kind", kindName(k)},
                     {"source", src == kNoNode ? json(nullptr) : json(g.node(src)->path())},
-                    {"members", k == Kind::None ? json::array() : names(g, members(g, n->id()))}};
+                    {"members", k == Kind::None ? json::array() : names(g, members(g, n->id()))},
+                    {"separateInEngine", separateInEngine(g, n->id())}};
         },
     });
 }

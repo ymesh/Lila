@@ -18,7 +18,7 @@ attributes, and decorate a function with @panel to get a dockable window.
 
 import _lila
 
-API_VERSION = (1, 1)
+API_VERSION = (1, 2)
 """The version of this module's extension UI API, (major, minor). The minor number goes up when something is added; the
 major one when something an extension may use changes or goes away, which the release notes then list under Extension API changes."""
 
@@ -68,6 +68,8 @@ __all__ = [
     "remove_hotkey_layer",
     "add_shelf",
     "remove_shelf",
+    "add_level_section",
+    "remove_level_section",
     "add_preferences_page",
     "remove_preferences_page",
     "remove_owned",
@@ -626,6 +628,19 @@ def add_shelf(name, items, owner=None):
 
 def remove_shelf(name):
     return _call("shelf.remove", name=name)
+
+
+def add_level_section(id, title, items, order=100, docs="", owner=None):
+    """A section of the Level Toolkit, the panel of level building tools. Each item is a registered action's id or {"action", "icon",
+    "text", "shelf", "group", "rare"}. text shortens the action's label and icon replaces its icon. shelf is a label that makes it a
+    daily tool: a tile at the top of the section and a button on the Level shelf. group puts it with others under that title. rare
+    keeps it in the section's overflow menu. Lower order comes first. docs names a docs page for a button on the section's header."""
+    items = [{"action": i} if isinstance(i, str) else dict(i) for i in items]
+    return _call("levelSection.add", id=id, title=title, items=items, order=int(order), docs=docs, owner=_owner(owner))
+
+
+def remove_level_section(id):
+    return _call("levelSection.remove", id=id)
 
 
 def add_preferences_page(id, title, rows, file="general", build=None, owner=None):

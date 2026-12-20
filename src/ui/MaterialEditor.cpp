@@ -23,6 +23,7 @@
 #include "ui/Menus.h"
 #include "ui/Deletion.h"
 #include "ui/DockSidebar.h"
+#include "ui/GripSplitter.h"
 #include "ui/Icons.h"
 #include "ui/ImagePicker.h"
 #include "ui/MaterialDraw.h"
@@ -50,6 +51,7 @@
 #include <QDockWidget>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -68,6 +70,7 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -88,6 +91,8 @@ constexpr const char* kSetValuePrefix = "texset:";
 void dimLabel(QLabel* l) { l->setStyleSheet("color: #8a8a8a;"); }
 constexpr const char* kPreviewSizePref = "/materialEditor/previewSize";
 constexpr const char* kPreviewShapePref = "/materialEditor/previewShape";
+/** Height of the list and preview above the attributes, once dragged. */
+constexpr const char* kListHeightPref = "/materialEditor/listHeight";
 constexpr int kPreviewDefault = 160, kPreviewMin = 96, kPreviewMax = 512;
 /** The preview shape that draws on the first selected mesh. */
 constexpr const char* kSelectedShape = "selected";
@@ -534,6 +539,22 @@ public:
         QStyledItemDelegate::updateEditorGeometry(editor, row, index);
     }
 
+    /** Room for the indent too, so scrolling sideways reaches the end of a name. */
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        return QStyledItemDelegate::sizeHint(option, index) + QSize(indent(index.data(kDepthRole).toInt()), 0);
+    }
+
+    bool helpEvent(QHelpEvent* e, QAbstractItemView* view, const QStyleOptionViewItem& option, const QModelIndex& index) override
+    {
+        if (e->type() != QEvent::ToolTip || !index.isValid() || index.data(Qt::ToolTipRole).isValid())
+            return QStyledItemDelegate::helpEvent(e, view, option, index);
+        // The name can be wider than the list.
+        QToolTip::showText(e->globalPos(), QString("<b>%1</b><br>Middle-drag to move it in the list.").arg(index.data().toString().toHtmlEscaped()), view,
+                           option.rect);
+        return true;
+    }
+
 private:
     static constexpr int kArrow = 12;
     static int indent(int depth) { return depth > 0 ? 4 + depth * 14 : 0; }
@@ -641,7 +662,14 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(4, 4, 4, 4);
 
-    auto* top = new QHBoxLayout;
+    auto* split = new GripSplitter(this);
+    split->setObjectName("materialEditorSplit");
+    split->setChildrenCollapsible(false);
+    root->addWidget(split);
+    auto* topPane = new QWidget(split);
+    topPane->setObjectName("materialEditorTop");
+    auto* top = new QHBoxLayout(topPane);
+    top->setContentsMargins(0, 0, 0, 4);
     auto* listColumn = new QVBoxLayout;
     mFilter = new QLineEdit(this);
     mFilter->setPlaceholderText("Filter");
@@ -701,10 +729,8 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     filterRow->addWidget(mFilterMenu);
     listColumn->addLayout(filterRow);
     mList = new QListWidget(this);
-    mList->setMaximumHeight(140);
     mList->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     mList->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    mList->setToolTip("Middle-drag a material to move it in the list.");
     mList->setItemDelegate(new InstanceRowDelegate(mList));
     new MiddleDragReorder(
         mList, [this] { return mList->count() && isDefaultRow(mList->item(0)) ? 1 : 0; },
@@ -734,7 +760,7 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
     buttons->addStretch();
     top->addLayout(buttons);
     mPreview = new PreviewLabel(this, [this] { requestPreview(); });
-    top->addWidget(mPreview);
+    top->addWidget(mPreview, 0, Qt::AlignTop);
     mPreviewTimer = new QTimer(this);
     mPreviewTimer->setSingleShot(true);
     mPreviewTimer->setInterval(60);
@@ -747,17 +773,21 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
             requestPreview();
     });
     epochPoll->start();
-    root->addLayout(top);
 
-    auto* scroll = mScroll = new QScrollArea(this);
+    auto* scroll = mScroll = new QScrollArea(split);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mBody = new QWidget;
     mBodyLayout = new QVBoxLayout(mBody);
-    mBodyLayout->setContentsMargins(0, 0, 0, 0);
+    mBodyLayout->setContentsMargins(0, 4, 0, 0);
     scroll->setWidget(mBody);
-    root->addWidget(scroll, 1);
+    // Resizing the panel resizes the attributes; the list keeps its height.
+    split->setStretchFactor(0, 0);
+    split->setStretchFactor(1, 1);
+    if (const int height = PrefStore::get().value<int>("general", kListHeightPref, 0); height > 0)
+        split->setSizes({height, 1});
+    connect(split, &QSplitter::splitterMoved, this, [split] { PrefStore::get().set("general", kListHeightPref, split->sizes().value(0)); });
     auto dropByName = [this](const std::vector<std::string>& files) {
         if (scene::Node* m = current())
             assignByName(*m, files);

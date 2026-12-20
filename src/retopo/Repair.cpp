@@ -4,6 +4,10 @@
 #include "geo/Attribute.h"
 #include "geo/Ops.h"
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#include <tbb/parallel_sort.h>
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -223,19 +227,52 @@ std::vector<Index> zeroLengthEdges(const geo::Mesh& mesh, double tol)
     return out;
 }
 
+/** A hash of the face's points that ignores their order. */
+uint64_t pointSetHash(const geo::Mesh& mesh, Index f)
+{
+    uint64_t sum = 0;
+    mesh.forEachFaceCorner(f, [&](Index c) {
+        uint64_t x = uint64_t(mesh.cornerPoint(c)) + 0x9E3779B97F4A7C15ull;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+        sum += x ^ (x >> 31);
+    });
+    return sum;
+}
+
 std::vector<Index> laminaFaces(const geo::Mesh& mesh)
 {
-    std::vector<Index> out;
-    std::map<std::vector<Index>, Index> seen;
+    LILA_ZONE();
+
+    std::vector<std::pair<uint64_t, Index>> faces;
+    faces.reserve(mesh.numFaces());
     for (Index f = 0; f < mesh.faceCapacity(); ++f)
+        if (mesh.faceValid(f))
+            faces.emplace_back(0, f);
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, faces.size(), 4096), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t i = r.begin(); i < r.end(); ++i)
+            faces[i].first = pointSetHash(mesh, faces[i].second);
+    });
+    tbb::parallel_sort(faces.begin(), faces.end());
+
+    std::vector<Index> out;
+    for (size_t i = 0, end = 0; i < faces.size(); i = end)
     {
-        if (!mesh.faceValid(f))
+        for (end = i + 1; end < faces.size() && faces[end].first == faces[i].first;)
+            ++end;
+        if (end - i < 2)
             continue;
-        std::vector<Index> key = mesh.facePoints(f);
-        std::sort(key.begin(), key.end());
-        if (!seen.emplace(std::move(key), f).second)
-            out.push_back(f);
+        // Different faces can share a hash, so the points decide.
+        std::map<std::vector<Index>, Index> seen;
+        for (size_t k = i; k < end; ++k)
+        {
+            std::vector<Index> key = mesh.facePoints(faces[k].second);
+            std::sort(key.begin(), key.end());
+            if (!seen.emplace(std::move(key), faces[k].second).second)
+                out.push_back(faces[k].second);
+        }
     }
+    std::sort(out.begin(), out.end());
     return out;
 }
 

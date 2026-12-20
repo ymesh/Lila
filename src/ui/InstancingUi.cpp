@@ -7,6 +7,7 @@
 #include "scene/Instancing.h"
 #include "ui/AttributeEditor.h"
 
+#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -37,21 +38,22 @@ QWidget* instancingPanel(NodeId mesh)
 {
     Graph& g = Graph::current();
     const inst::Kind kind = inst::kind(g, mesh);
-    if (kind == inst::Kind::None)
+    if (kind == inst::Kind::None && !inst::separateInEngine(g, mesh))
         return nullptr;
     const NodeId src = inst::source(g, mesh);
     const auto count = qsizetype(inst::members(g, mesh).size());
     auto* w = new QWidget;
     auto* v = new QVBoxLayout(w);
     v->setContentsMargins(8, 2, 4, 2);
-    QString what = kind == inst::Kind::Source ? QString("Source shared by %1 other meshes").arg(count - 1)
+    QString what = kind == inst::Kind::None   ? QString("Not shared by other meshes")
+                   : kind == inst::Kind::Source ? QString("Source shared by %1 other meshes").arg(count - 1)
                                               : QString("%1 of %2, %3 meshes share it")
                                                     .arg(kind == inst::Kind::Instance ? "Instance" : "Reference")
                                                     .arg(QString::fromStdString(g.node(src)->name()))
                                                     .arg(count);
     auto* label = new QLabel(what);
     QFont f = label->font();
-    f.setItalic(kind != inst::Kind::Source);
+    f.setItalic(kind == inst::Kind::Instance || kind == inst::Kind::Reference);
     label->setFont(f);
     label->setWordWrap(true);
     if (src)
@@ -65,11 +67,22 @@ QWidget* instancingPanel(NodeId mesh)
         QObject::connect(b, &QPushButton::clicked, b, [cmd, path] { runOnNode(cmd, path); });
         row->addWidget(b);
     };
-    if (kind != inst::Kind::Source)
+    if (kind == inst::Kind::Instance || kind == inst::Kind::Reference)
         button("Select Source", "selectInstanceSource", "Select the mesh this one shares from.");
-    button("Select All", "selectInstances", "Select every mesh sharing this data.");
-    button("Make Unique", "makeUnique", "Give this mesh data of its own, so edits to it stop reaching the others.");
+    if (kind != inst::Kind::None)
+        button("Select All", "selectInstances", "Select every mesh sharing this data.");
+    if (kind != inst::Kind::None)
+        button("Make Unique", "makeUnique", "Give this mesh data of its own, so edits to it stop reaching the others.");
     v->addLayout(row);
+    if (kind != inst::Kind::Reference)
+    {
+        auto* separate = new QCheckBox("Separate in Engine");
+        separate->setToolTip("Game engines get each instance as an object of its own that shares the mesh, so you can paint or edit one "
+                             "there. Off, an engine may merge many into one instanced draw. Applies to every instance of this mesh.");
+        separate->setChecked(inst::separateInEngine(g, mesh));
+        QObject::connect(separate, &QCheckBox::toggled, separate, [path](bool on) { runOnNode("separateInEngine", path, {{"on", on}}); });
+        v->addWidget(separate);
+    }
     return w;
 }
 QWidget* arrayPanel(NodeId id)

@@ -4,7 +4,11 @@
 
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "geo/Mesh.h"
+#include "scene/ExtrudeModifier.h"
+#include "scene/Graph.h"
 #include "scene/LastOp.h"
+#include "scene/Modifiers.h"
 
 #include <filesystem>
 
@@ -177,6 +181,56 @@ TEST_CASE("extrude modifier keeps its faces through edits under it")
     CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 1);
 }
 
+TEST_CASE("extrude modifier follows its faces through a subdivision and bevel under it")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    const std::string sub = run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    const double before = extent(cube, 1).second;
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    const std::string mod = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    // The 4 quads of the top face, as one region with 8 border edges.
+    CHECK(faces(cube) == 24 + 8);
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 0);
+    CHECK(extent(cube, 1).second > before + 20.0);
+
+    // A second one on the same pick takes the first's cap, not its sides.
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    CHECK(faces(cube) == 24 + 16);
+    run("undo");
+
+    // Deeper subdivision, and an edit of the cage, keep it on the face.
+    run("setAttr", {{"args", {sub + ".levels", 2}}});
+    CHECK(faces(cube) == 96 + 16);
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(run("getAttr", {{"args", {mod + ".lostComponents"}}}) == 0);
+    CHECK(faces(cube) == 80);
+    run("undo");
+    CHECK(faces(cube) == 96 + 16);
+
+    run("newScene");
+    cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("addModifier", {{"args", {cube}}, {"kind", "bevel"}});
+    const int bevelled = faces(cube);
+    run("selectComponents", {{"args", {cube}}, {"faces", {faceOnAxis(cube, 1, 1.0)}}});
+    run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    CHECK(faces(cube) > bevelled);
+    CHECK(extent(cube, 1).second == doctest::Approx(80.0));
+}
+
+TEST_CASE("extrude modifier grows whole edges through a subdivision under it")
+{
+    run("newScene");
+    std::string plane = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}})[0];
+    run("addModifier", {{"args", {plane}}, {"kind", "subdivision"}});
+    run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
+    run("addModifier", {{"args", {plane}}, {"kind", "extrude"}, {"params", {{"thickness", 0.0}, {"offset", 25.0}}}});
+    CHECK(faces(plane) == 4 + 2);
+}
+
 TEST_CASE("extrude modifier grows edges and follows symmetry")
 {
     run("newScene");
@@ -330,4 +384,90 @@ TEST_CASE("weighted normals modifier shades big faces flat beside a bevel")
         });
     }
     CHECK(flatCorners == 24);
+}
+
+TEST_CASE("a pick on deleted geometry goes, and one on a split edge or face covers every piece")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    run("selectComponents", {{"args", {cube}}, {"faces", {top, faceOnAxis(cube, 1, -1.0)}}});
+    const std::string mod = run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    auto picks = [&] {
+        scene::Graph& g = scene::Graph::current();
+        g.evaluate();
+        const auto* c = scene::extrudeModifier::storedComponents(*g.find(mod));
+        REQUIRE(c);
+        return int(c->edges ? c->edgeRefs.size() : c->faces.size());
+    };
+    auto lost = [&] { return run("getAttr", {{"args", {mod + ".lostComponents"}}}).get<int>(); };
+    CHECK(picks() == 2);
+
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("deleteComponents");
+    CHECK(picks() == 1);
+    CHECK(lost() == 0);
+    CHECK(extent(cube, 1).first == doctest::Approx(-80.0));
+    run("undo");
+    CHECK(picks() == 2);
+    CHECK(extent(cube, 1).second == doctest::Approx(80.0));
+
+    // A loop cut through both picked faces: both halves of each still extrude.
+    scene::Graph& g = scene::Graph::current();
+    const scene::MeshPtr cage = scene::modifiers::cage(g, g.find(cube)->id());
+    int across = -1;
+    for (geo::Index e = 0; e < cage->edgeCapacity(); ++e)
+        if (cage->edgeValid(e) && cage->position(cage->edgePoint(e, 0)).y > 49.0 && cage->position(cage->edgePoint(e, 1)).y > 49.0)
+            across = int(e);
+    REQUIRE(across >= 0);
+    run("polyKnife", {{"mesh", cube}, {"loopEdge", across}});
+    CHECK(lost() == 0);
+    CHECK(picks() == 4);
+    CHECK(extent(cube, 1).second == doctest::Approx(80.0));
+    // No part of the top stays down at the cube's own height.
+    const json cut = run("meshData", {{"args", {cube}}});
+    for (const json& f : cut["faces"])
+    {
+        bool flatTop = true;
+        for (const json& p : f)
+            flatTop &= std::abs(cut["points"][p.get<int>()][1].get<double>() - 50.0) < 1e-6;
+        CHECK_FALSE(flatTop);
+    }
+}
+
+TEST_CASE("an inset of a picked face keeps the pick on the inner face")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const int top = faceOnAxis(cube, 1, 1.0);
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("addModifier", {{"args", {cube}}, {"kind", "extrude"}, {"params", {{"thickness", 30.0}}}});
+    run("selectComponents", {{"args", {cube}}, {"faces", {top}}});
+    run("polyInset", {{"thickness", 20.0}});
+    // 5 sides, 4 border faces, and the inner face raised on 4 walls.
+    CHECK(faces(cube) == 5 + 4 + 5);
+}
+
+TEST_CASE("clearLostPicks drops only the picks that match nothing")
+{
+    run("newScene");
+    std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    const std::string sub = run("addModifier", {{"args", {cube}}, {"kind", "subdivision"}, {"params", {{"levels", 2}}}});
+    const std::string mod = run("autoBevel", {{"args", {cube}}, {"mode", "manual"}, {"offset", 1.0}})[0];
+    run("bevelEditEdges", {{"args", {mod}}});
+    run("selectComponents", {{"args", {cube}}, {"edges", {0, 1, 2, 3}}});
+    run("bevelApplyEdges", {{"args", {mod}}});
+    auto lost = [&] { return run("getAttr", {{"args", {mod + ".lostOverrides"}}}).get<int>(); };
+    CHECK(lost() == 0);
+
+    run("setAttr", {{"args", {sub + ".levels", 1}}});
+    const int gone = lost();
+    REQUIRE(gone > 0);
+    const json shown = run("meshData", {{"args", {cube}}});
+    CHECK(run("clearLostPicks", {{"args", {cube}}}) == gone);
+    CHECK(lost() == 0);
+    CHECK(run("meshData", {{"args", {cube}}}) == shown);
+    CHECK(run("clearLostPicks", {{"args", {mod}}}) == 0);
+    run("undo");
+    CHECK(lost() == gone);
 }

@@ -2,9 +2,7 @@
 
 #include "core/Log.h"
 #include "core/Profile.h"
-#include "core/Progress.h"
 #include "geo/Bvh.h"
-#include "geo/CrossSection.h"
 #include "geo/Mesh.h"
 #include "geo/Ops.h"
 #include "ops/Command.h"
@@ -16,10 +14,14 @@
 #include "scene/RigUtil.h"
 #include "scene/Skin.h"
 #include "scene/Transform.h"
+#include "scene/WeightProxyCage.h"
 
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -117,20 +119,31 @@ geo::Mesh worldShape(Graph& g, NodeId mesh)
     return w;
 }
 
+/** Adds m's faces, its points at the same place as one: an Unreal export splits them at UV seams, which would leave cuts open. */
 void append(geo::Mesh& into, const geo::Mesh& m)
 {
-    std::unordered_map<geo::Index, geo::Index> map;
+    std::vector<geo::Index> map(m.pointCapacity(), geo::kInvalid);
+    std::map<std::array<int64_t, 3>, geo::Index> at;
+    const double grid = std::max(1e-9, glm::length(m.bounds().size()) * 1e-6);
     for (geo::Index p = 0; p < m.pointCapacity(); ++p)
         if (m.pointValid(p))
-            map[p] = into.addPoint(m.position(p));
+        {
+            const glm::dvec3 q = m.position(p) / grid;
+            auto [it, added] = at.try_emplace({std::llround(q.x), std::llround(q.y), std::llround(q.z)}, geo::kInvalid);
+            if (added)
+                it->second = into.addPoint(m.position(p));
+            map[p] = it->second;
+        }
     for (geo::Index f = 0; f < m.faceCapacity(); ++f)
     {
         if (!m.faceValid(f))
             continue;
         std::vector<geo::Index> pts;
         for (geo::Index p : m.facePoints(f))
-            pts.push_back(map.at(p));
-        into.addFace(pts);
+            if (pts.empty() || (pts.back() != map[p] && pts.front() != map[p]))
+                pts.push_back(map[p]);
+        if (pts.size() >= 3)
+            into.addFace(pts);
     }
 }
 
@@ -140,7 +153,6 @@ struct Bone
     NodeId joint = kNoNode;
     glm::dvec3 pos{0.0};
     int parent = -1;
-    std::vector<int> children;
 };
 
 std::vector<Bone> bonesOf(Graph& g, const std::vector<NodeId>& joints, const std::unordered_map<NodeId, glm::dmat4>& bindPre)
@@ -163,193 +175,7 @@ std::vector<Bone> bonesOf(Graph& g, const std::vector<NodeId>& joints, const std
                 b.parent = it->second;
                 break;
             }
-    for (size_t k = 0; k < bones.size(); ++k)
-        if (bones[k].parent >= 0)
-            bones[size_t(bones[k].parent)].children.push_back(int(k));
     return bones;
-}
-
-double segmentDistance(const glm::dvec3& p, const glm::dvec3& a, const glm::dvec3& b, glm::dvec3* closest = nullptr)
-{
-    const glm::dvec3 d = b - a;
-    const double len2 = glm::dot(d, d);
-    const double t = len2 > 0.0 ? std::clamp(glm::dot(p - a, d) / len2, 0.0, 1.0) : 0.0;
-    const glm::dvec3 q = a + d * t;
-    if (closest)
-        *closest = q;
-    return glm::length(p - q);
-}
-
-/** The bone (child index, from its parent) nearest p, and the closest point on it; -1 without bones. */
-int nearestBone(const std::vector<Bone>& bones, const glm::dvec3& p, glm::dvec3* closest = nullptr)
-{
-    int best = -1;
-    double bestD = 1e300;
-    for (size_t k = 0; k < bones.size(); ++k)
-    {
-        if (bones[k].parent < 0)
-            continue;
-        glm::dvec3 q;
-        const double d = segmentDistance(p, bones[size_t(bones[k].parent)].pos, bones[k].pos, &q);
-        if (d < bestD)
-        {
-            bestD = d;
-            best = int(k);
-            if (closest)
-                *closest = q;
-        }
-    }
-    if (best < 0 && !bones.empty())
-    {
-        // A lone joint: everything is nearest to it.
-        if (closest)
-            *closest = bones[0].pos;
-        return 0;
-    }
-    return best;
-}
-
-/**
- * Keeps the faces that look away from the nearest bone: of a thick shell (a coat's outside and its lining) only the
- * outside stays, so both layers later take weights from one sheet.
- */
-void keepOuterSide(geo::Mesh& m, const std::vector<Bone>& bones)
-{
-    std::vector<geo::Index> drop;
-    for (geo::Index f = 0; f < m.faceCapacity(); ++f)
-    {
-        if (!m.faceValid(f))
-            continue;
-        glm::dvec3 q;
-        const glm::dvec3 c = m.faceCentroid(f);
-        if (nearestBone(bones, c, &q) < 0)
-            continue;
-        // Clearly facing away: a hem or cuff edge, side-on to the bone, goes with the inside.
-        const glm::dvec3 out = c - q;
-        if (glm::length(out) < 1e-9 || glm::dot(m.faceNormal(f), glm::normalize(out)) < 0.2)
-            drop.push_back(f);
-    }
-    if (drop.size() < size_t(m.numFaces()))
-        geo::deleteFaces(m, drop);
-    m.compact();
-}
-
-/** A cut plane and the bones whose part of the surface it may cut. */
-struct LoopPlane
-{
-    glm::dvec3 origin, normal;
-    std::vector<int> bones;
-};
-
-std::vector<LoopPlane> loopPlanes(const std::vector<Bone>& bones, int between)
-{
-    std::vector<LoopPlane> out;
-    for (size_t k = 0; k < bones.size(); ++k)
-    {
-        const Bone& b = bones[k];
-        const bool hasParent = b.parent >= 0;
-        if (hasParent)
-        {
-            const glm::dvec3 a = bones[size_t(b.parent)].pos;
-            const glm::dvec3 d = b.pos - a;
-            if (glm::length(d) < 1e-9)
-                continue;
-            for (int s = 1; s <= between; ++s)
-                out.push_back({a + d * (double(s) / double(between + 1)), glm::normalize(d), {int(k)}});
-        }
-        // The joint's own loop, on the bisector of the bones meeting there. Branch joints are left to the poles.
-        if (b.children.size() > 1)
-            continue;
-        glm::dvec3 n(0.0);
-        LoopPlane lp{b.pos, {}, {}};
-        if (hasParent)
-        {
-            n += glm::normalize(b.pos - bones[size_t(b.parent)].pos);
-            lp.bones.push_back(int(k));
-        }
-        if (b.children.size() == 1)
-        {
-            const glm::dvec3 d = bones[size_t(b.children[0])].pos - b.pos;
-            if (glm::length(d) > 1e-9)
-            {
-                n += glm::normalize(d);
-                lp.bones.push_back(b.children[0]);
-            }
-        }
-        if (glm::length(n) < 1e-9 || lp.bones.empty())
-            continue;
-        lp.normal = glm::normalize(n);
-        out.push_back(lp);
-    }
-    return out;
-}
-
-/** The parts of each plane's cut through the sheet that lie on its bones, as polylines the remesh lands loops on. */
-std::vector<std::vector<glm::dvec3>> loopGuides(const geo::Mesh& sheet, const std::vector<Bone>& bones, int between)
-{
-    std::vector<std::vector<glm::dvec3>> guides;
-    const geo::SectionMesh sm{&sheet, glm::dmat4(1.0)};
-    for (const LoopPlane& lp : loopPlanes(bones, between))
-        for (const geo::SectionChain& chain : geo::sectionChains(std::span(&sm, 1), lp.origin, lp.normal))
-        {
-            std::vector<glm::dvec3> run;
-            auto flush = [&] {
-                if (run.size() >= 3)
-                    guides.push_back(run);
-                run.clear();
-            };
-            for (const glm::dvec3& p : chain.points)
-            {
-                const int nb = nearestBone(bones, p);
-                if (std::find(lp.bones.begin(), lp.bones.end(), nb) != lp.bones.end())
-                    run.push_back(p);
-                else
-                    flush();
-            }
-            if (chain.closed && run.size() == chain.points.size() && !run.empty())
-                run.push_back(run.front());
-            flush();
-        }
-    return guides;
-}
-
-/** Median bone length over the loops it carries: the edge length that puts loopsPerBone loops on a bone. */
-double edgeLengthFor(const std::vector<Bone>& bones, int between, double fallback)
-{
-    std::vector<double> lens;
-    for (const Bone& b : bones)
-        if (b.parent >= 0)
-            lens.push_back(glm::length(b.pos - bones[size_t(b.parent)].pos) / double(between + 1));
-    if (lens.empty())
-        return fallback;
-    std::nth_element(lens.begin(), lens.begin() + lens.size() / 2, lens.end());
-    return lens[lens.size() / 2];
-}
-
-/** Median length around the sheet at each bone's middle, counting only the part on that bone; 0 when none is cut. */
-double medianGirth(const geo::Mesh& sheet, const std::vector<Bone>& bones)
-{
-    std::vector<double> girths;
-    const geo::SectionMesh sm{&sheet, glm::dmat4(1.0)};
-    for (size_t k = 0; k < bones.size(); ++k)
-    {
-        if (bones[k].parent < 0)
-            continue;
-        const glm::dvec3 a = bones[size_t(bones[k].parent)].pos, d = bones[k].pos - a;
-        if (glm::length(d) < 1e-9)
-            continue;
-        double girth = 0.0;
-        for (const geo::SectionChain& chain : geo::sectionChains(std::span(&sm, 1), a + d * 0.5, glm::normalize(d)))
-            for (size_t i = 1; i < chain.points.size(); ++i)
-                if (nearestBone(bones, chain.points[i]) == int(k) && nearestBone(bones, chain.points[i - 1]) == int(k))
-                    girth += glm::length(chain.points[i] - chain.points[i - 1]);
-        if (girth > 0.0)
-            girths.push_back(girth);
-    }
-    if (girths.empty())
-        return 0.0;
-    std::nth_element(girths.begin(), girths.begin() + girths.size() / 2, girths.end());
-    return girths[girths.size() / 2];
 }
 
 Node& meshArg(Graph& g, const std::string& name, const char* cmd)
@@ -538,8 +364,21 @@ NodeId create(Graph& g, const std::vector<NodeId>& meshes, const Options& o)
         if (NodeId sk = skin::find(g, m); sk != kNoNode)
         {
             skins.push_back(sk);
+            // Only joints that move the meshes: IK joints and other unweighted ones would cut across the body.
+            const WeightTable t = skin::table(g, sk);
+            std::unordered_set<uint32_t> weighted;
+            for (const auto& point : t.points)
+                for (const auto& [i, w] : point)
+                    if (w > 0.0f)
+                        weighted.insert(i);
+            // A joint holding no weight itself still counts when one below it does (an upper arm whose twist joints take its weight).
+            std::unordered_set<NodeId> structural;
             for (const skin::Influence& i : skin::influences(g, sk))
-                if (i.joint != kNoNode && !bindPre.contains(i.joint))
+                if (i.joint != kNoNode && weighted.contains(i.index))
+                    for (NodeId j = i.joint; j != kNoNode && structural.insert(j).second; j = g.parent(j))
+                        ;
+            for (const skin::Influence& i : skin::influences(g, sk))
+                if (i.joint != kNoNode && structural.contains(i.joint) && !bindPre.contains(i.joint))
                 {
                     joints.push_back(i.joint);
                     bindPre[i.joint] = g.node(i.link)->as<glm::dmat4>(SkinInfluenceNode::kBindPreMatrix);
@@ -556,50 +395,29 @@ NodeId create(Graph& g, const std::vector<NodeId>& meshes, const Options& o)
         append(fused, worldShape(g, m));
     const std::vector<Bone> bones = bonesOf(g, joints, bindPre);
 
-    // Fused into one closed solid, which fills buttons, cuffs and the gap between a coat and its lining.
+    // One closed solid: fills buttons, cuffs, the gap between a coat and its lining, and the holes where meshes meet.
     retopo::VoxelOptions vo;
-    vo.resolution = std::clamp(o.resolution, 16, 1024);
+    vo.resolution = std::clamp(o.resolution, 32, 256);
     vo.project = false;
-    geo::Mesh sheet = retopo::voxelRemesh(fused, vo);
-    keepOuterSide(sheet, bones);
-    if (sheet.numFaces() == 0)
-        throw CommandError("createWeightProxy: nothing of the meshes faces away from the joints. Check the joints");
-
-    retopo::QuadRemeshOptions qo;
-    qo.targetEdgeLength = edgeLengthFor(bones, std::max(0, o.loopsPerBone), glm::length(sheet.bounds().size()) / 40.0);
-    if (const double girth = medianGirth(sheet, bones); girth > 0.0 && o.edgesAround > 0)
-        // A little under the girth's share: the remesh rounds a loop's count down as often as up.
-        qo.targetEdgeLength = std::min(qo.targetEdgeLength, 0.85 * girth / double(o.edgesAround));
-    qo.adaptivity = 0.0;
-    qo.jointDensity = 0.0;
-    // The voxel sheet's steps aren't creases to keep; only the joint loops are.
-    qo.sharpAngle = -1.0;
-    qo.useHardEdges = false;
-    qo.smoothInput = true;
-    qo.featureGuides = loopGuides(sheet, bones, std::max(0, o.loopsPerBone));
-    // Off the UI thread, cancellable, and bounded: a shape the remesh struggles with fails with a reason, not a freeze.
-    qo.timeout = 120.0;
-    retopo::QuadRemeshResult r;
-    {
-        progress::Scope scope("Weight proxy", 1.0, progress::Cancellable);
-        progress::runOnWorker([&] { r = retopo::quadRemesh(sheet, qo); });
-    }
-    if (!r.ok())
-        throw CommandError("createWeightProxy: " + r.error + (r.error.rfind("gave up", 0) == 0 ? "; try a lower resolution or fewer loops" : ""));
+    const geo::Mesh solid = retopo::voxelRemesh(fused, vo);
+    if (solid.numFaces() == 0)
+        throw CommandError("createWeightProxy: the meshes have no faces");
+    std::vector<cage::Joint> cj;
+    for (const Bone& b : bones)
+        cj.push_back({b.pos, b.parent, g.node(b.joint)->name()});
+    const glm::dvec3 size = fused.bounds().size();
+    const double voxel = std::max({size.x, size.y, size.z}) / double(vo.resolution);
+    cage::Result r = cage::build(solid, fused, 2.5 * voxel, cj, {.loopsPerBone = o.loopsPerBone, .edgesAround = o.edgesAround, .maxAspect = o.maxAspect});
     for (const std::string& note : r.notes)
         log::warn("createWeightProxy: {}", note);
+    if (!r.ok())
+        throw CommandError("createWeightProxy: " + r.error);
 
-    // Beside the first render mesh in the outliner.
+    // At the top of the outliner, outside the character's hierarchy, so it never goes to a game engine with it.
     const NodeId first = meshes.front();
-    const NodeId parent = g.parent(first);
     const std::string name = o.name.empty() ? g.node(first)->name() + "_weightProxy" : o.name;
-    Node* proxy = g.createNode(*types::find("mesh"), name, parent, true);
+    Node* proxy = g.createNode(*types::find("mesh"), name, kNoNode, true);
     const NodeId id = proxy->id();
-    const auto& siblings = parent != kNoNode ? g.children(parent) : g.roots();
-    const auto at = std::find(siblings.begin(), siblings.end(), first);
-    g.setParent(id, parent, false, at != siblings.end() ? size_t(at - siblings.begin()) + 1 : SIZE_MAX);
-    // Points are in world space at the bind, so the proxy stays at the origin whatever its parent does.
-    Transform::setLocalMatrix(g, id, glm::inverse(parent != kNoNode ? worldOf(*g.node(parent)) : glm::dmat4(1.0)));
     g.setValue({id, MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(r.mesh))));
     auto targets = std::make_shared<Targets>();
     for (NodeId m : meshes)
@@ -625,8 +443,8 @@ NodeId create(Graph& g, const std::vector<NodeId>& meshes, const Options& o)
     if (!skins.empty())
         transfer(g, skins, proxySkin);
     skin::reportAutomatic(g);
-    log::info("createWeightProxy {}: {} faces, {} loop guides, edge {:.2f} cm, layout {}", name, g.node(id)->as<MeshPtr>(MeshNode::kInMesh)->numFaces(),
-              qo.featureGuides.size(), qo.targetEdgeLength, r.layout);
+    log::info("createWeightProxy {}: {} faces, {} rings, {} patches, edge {:.2f} cm{}", name, g.node(id)->as<MeshPtr>(MeshNode::kInMesh)->numFaces(),
+              r.rings, r.patches, r.edgeLength, r.symmetricAxis < 0 ? "" : r.symmetricAxis == 0 ? ", mirrored across X" : ", mirrored across Z");
     return id;
 }
 
@@ -637,15 +455,16 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "createWeightProxy",
-        .doc = "Make a light, single-sided mesh to paint weights on in place of the render meshes (a coat with its lining, "
-               "buttons and cuffs). It has edge loops at the joints with loopsPerBone more between each pair. It is bound to "
-               "the same joints and takes their weights, and it goes beside the first mesh. Push its weights back with "
-               "pushProxyWeights. Returns the proxy.",
+        .doc = "Make a light mesh to paint weights on in place of the render meshes (a coat with its lining, buttons and "
+               "cuffs). It has a ring of quads round each limb at every joint, loopsPerBone rings between, and more where a "
+               "span would leave long faces. It is bound to the same joints, takes their weights, and goes at the top of "
+               "the outliner, apart from the character. Push its weights back with pushProxyWeights. Returns the proxy.",
         .positionalDoc = "meshes...",
         .flags = {
-            {"loopsPerBone", "lpb", T::Int, 3, "Edge loops between each joint's loop and the next, at least.", {}, {}, 0.0, 20.0},
-            {"edgesAround", "ea", T::Int, 8, "Edges around a limb, at least. More makes the loops closer too.", {}, {}, 0.0, 64.0},
-            {"resolution", "res", T::Int, 128, "Voxels along the longest side when fusing the meshes. Lower fills more detail.", {}, {}, 16.0, 1024.0},
+            {"loopsPerBone", "lpb", T::Int, 1, "Rings between each joint's ring and the next.", {}, {}, 0.0, 8.0},
+            {"edgesAround", "ea", T::Int, 8, "Edges round the median limb. Thicker limbs get more, at the same edge length.", {}, {}, 4.0, 32.0},
+            {"maxAspect", "ma", T::Float, 3.0, "Longest a face may run along a limb, in widths. Longer spans get more rings.", {}, {}, 0.5, 4.0},
+            {"resolution", "res", T::Int, 128, "Voxels along the longest side when fusing the meshes. Lower fills more detail. Fingers follow the meshes themselves, whatever this is.", {}, {}, 32.0, 256.0},
             {"joints", "j", T::List, nullptr, "Joints to bind to when the meshes aren't skinned."},
             {"name", "n", T::String, nullptr, "Name of the proxy."},
         },
@@ -659,7 +478,8 @@ void registerCommands()
                 if (n && rig::isJoint(*n))
                     o.joints.push_back(n->id());
                 else
-                    meshes.push_back(meshArg(g, name, "createWeightProxy").id());
+                    for (const std::string& m : withGroupMeshes({name}))
+                        meshes.push_back(meshArg(g, m, "createWeightProxy").id());
             }
             if (a.has("joints"))
                 for (const json& j : a.flags["joints"])
@@ -669,11 +489,15 @@ void registerCommands()
                         throw CommandError("createWeightProxy: " + j.get<std::string>() + " is not a joint");
                     o.joints.push_back(n->id());
                 }
-            o.loopsPerBone = a.get<int>("loopsPerBone", 3);
+            o.loopsPerBone = a.get<int>("loopsPerBone", 1);
             o.edgesAround = a.get<int>("edgesAround", 8);
+            o.maxAspect = a.get<double>("maxAspect", 3.0);
             o.resolution = a.get<int>("resolution", 128);
             o.name = a.get<std::string>("name", "");
-            return g.node(create(g, meshes, o))->path();
+            const std::string path = g.node(create(g, meshes, o))->path();
+            // Selected, so weight painting moves straight onto it.
+            ops::execute("select", {{"args", json::array({path})}});
+            return path;
         },
     });
 

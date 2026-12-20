@@ -283,6 +283,7 @@ LILA_SCENE_API json preflight(scene::Graph& g, const std::vector<scene::NodeId>&
 struct PlacementOptions
 {
     std::string folder = "/Game/Lila/Instances";
+    /** Groups with scene::instancing::separateInEngine go as actors whatever this says, except customHlod. */
     std::string mode = "auto"; // actors | ism | hism | auto (actors up to threshold members, then hism)
     int threshold = 50;
     /** Give members without a link id (or sharing one with an older node) a new one, undoably. Off, they are keyed by node id. */

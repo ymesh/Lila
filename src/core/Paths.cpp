@@ -34,6 +34,8 @@ fs::path findDataDir(const char* name)
 
 bool isUrl(std::string_view s)
 {
+    if (s.starts_with(kIconScheme))
+        return true;
     size_t colon = s.find("://");
     return colon != std::string_view::npos && colon > 1;
 }
@@ -208,6 +210,8 @@ std::string storedPath(const fs::path& path, const fs::path& sceneDir)
 
 fs::path resolvePath(std::string_view stored, const fs::path& sceneDir)
 {
+    if (stored.starts_with(kIconScheme))
+        return resourcesDir() / "icons" / "tabler" / fromUtf8(std::string(stored.substr(kIconScheme.size())) + ".svg");
     fs::path p = fromUtf8(stored);
     if (stored.empty() || isUrl(stored) || p.is_absolute())
         return p;
@@ -224,6 +228,15 @@ fs::path resolvePath(std::string_view stored, const fs::path& sceneDir)
         if (fs::is_directory((b / p).parent_path(), ec))
             return (b / p).lexically_normal();
     return bases.empty() ? p : (bases.front() / p).lexically_normal();
+}
+
+bool isBuiltinIcon(std::string_view stored) { return stored.starts_with(kIconScheme); }
+
+std::string iconPath(std::string_view nameOrFile)
+{
+    if (nameOrFile.empty() || nameOrFile.find_first_of("./\\:") != std::string_view::npos)
+        return std::string(nameOrFile);
+    return std::string(kIconScheme) + std::string(nameOrFile);
 }
 
 int64_t unixSeconds(fs::file_time_type t)

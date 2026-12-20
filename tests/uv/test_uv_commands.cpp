@@ -245,6 +245,46 @@ TEST_CASE("uv editor meshes follow the selection and its hierarchy")
     CHECK(uv::shownMeshes().empty());
 }
 
+TEST_CASE("collision meshes have no uvs and stay out of their parent's layout")
+{
+    run("newScene");
+    const std::string crate = made(run("polyCube", {{"name", "Crate"}}));
+    scene::Graph& g = scene::Graph::current();
+    auto hasUvs = [&](const std::string& name) {
+        const scene::MeshPtr m = scene::modifiers::cage(g, idOf(name));
+        return !m->cornerAttrs().get<glm::vec2>("uv0").empty();
+    };
+    std::vector<std::string> shapes;
+    for (const char* shape : {"box", "sphere", "capsule", "cylinder", "hull"})
+        shapes.push_back(made(run("boundingMesh", {{"args", {crate}}, {"shape", shape}})));
+    for (const json& s : run("multiBoxBounds", {{"args", {crate}}})["meshes"])
+        shapes.push_back(s);
+    for (const std::string& s : shapes)
+    {
+        CAPTURE(s);
+        CHECK(!hasUvs(s));
+    }
+
+    run("select", {{"args", {crate}}});
+    CHECK(uv::shownMeshes() == std::vector<scene::NodeId>{idOf(crate)});
+    const double alone = [&] {
+        run("uvPack");
+        return run("uvPack")["coverage"].get<double>();
+    }();
+    for (const std::string& s : shapes)
+        CHECK(!hasUvs(s));
+
+    // Picked along with the crate, as a marquee does, they are still left out, uvs or not.
+    const std::string proxy = made(run("polyCube", {{"name", "UBX_Crate_09"}}));
+    run("select", {{"args", {crate, shapes[0], proxy}}});
+    CHECK(uv::shownMeshes() == std::vector<scene::NodeId>{idOf(crate)});
+    CHECK(run("uvPack")["coverage"].get<double>() == doctest::Approx(alone));
+
+    // Selected on their own, the tools work on them.
+    run("select", {{"args", {proxy}}});
+    CHECK(uv::shownMeshes() == std::vector<scene::NodeId>{idOf(proxy)});
+}
+
 TEST_CASE("uv editor meshes leave out children when includeChildren is off")
 {
     run("newScene");

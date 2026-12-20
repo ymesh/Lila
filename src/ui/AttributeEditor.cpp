@@ -8,6 +8,7 @@
 #include "ui/DrivePopover.h"
 #include "ui/DocsUi.h"
 #include "core/PrefStore.h"
+#include "scene/ObjectNotes.h"
 #include "scene/AttrComponents.h"
 
 #include "ops/Command.h"
@@ -731,10 +732,10 @@ private:
     QString mBefore;
 };
 
-/** The range a field's fill spans: the soft range, else the hard one; none unless both ends are known. */
-std::optional<std::pair<double, double>> fillSpan(const scene::AttrDef& def)
+/** The range a field's fill spans: its drag range, none unless both ends are known. */
+std::optional<std::pair<double, double>> fillSpan(const scene::PlugRef& plug)
 {
-    const std::optional<double> lo = def.softMin ? def.softMin : def.minValue, hi = def.softMax ? def.softMax : def.maxValue;
+    const auto [lo, hi] = attrView::dragRange(plug);
     if (!lo || !hi || *hi <= *lo)
         return std::nullopt;
     return std::pair{*lo, *hi};
@@ -775,21 +776,9 @@ QString aeUnitOf(const scene::AttrDef& def)
     return {};
 }
 
-/** An enum value as users read it: "boundingBoxCenter" as "Bounding Box Center", axis names upper case. */
 QString aeEnumLabel(const std::string& name)
 {
-    if (name.empty())
-        return {};
-    if (name.find_first_not_of("xyzXYZ") == std::string::npos)
-        return QString::fromStdString(name).toUpper();
-    bool acronym = name.find(' ') != std::string::npos;
-    for (size_t i = 1; i < name.size() && !acronym; ++i)
-        acronym = std::isupper(static_cast<unsigned char>(name[i])) && std::isupper(static_cast<unsigned char>(name[i - 1]));
-    if (!acronym)
-        return attrView::niceName(name);
-    QString out = QString::fromStdString(name);
-    out[0] = out[0].toUpper();
-    return out;
+    return attrView::enumLabel(name);
 }
 
 std::vector<std::string> aeEnumLabels(const scene::AttrDef& def)
@@ -924,6 +913,14 @@ std::vector<attributeEditor::Section*> extraSections()
     return attributeEditor::registry().allInOrder();
 }
 } // namespace
+
+bool attributeEditor::showsAttr(const scene::Node& node, const std::string& attr)
+{
+    for (const AttrFilter* f : filters().all())
+        if (f->shows && node.type().isA(f->typeName) && !f->shows(node, attr))
+            return false;
+    return true;
+}
 
 Registry<attributeEditor::AttrFilter>& attributeEditor::filters()
 {
@@ -1729,7 +1726,7 @@ void AttributeEditor::rebuild()
 
         const QString unit = aeUnitOf(def);
         auto numberEdit = [&](int component) {
-            const std::optional<std::pair<double, double>> span = fillSpan(def);
+            const std::optional<std::pair<double, double>> span = fillSpan(ref);
             auto* e = new NumberField(span, unit, component >= 0 && !(def.flags & scene::AttrColor) ? char('X' + component) : 0);
             e->setReadOnly(readOnly);
             if (readOnly)
@@ -2430,7 +2427,8 @@ void AttributeEditor::rebuild()
         };
         // The schema list itself stays out: each schema is its section, and removing the section removes it.
         const int schemaList = n->type().attrIndex("usdApiSchemas");
-        auto shownExtra = [&](const scene::AttrDef& def) { return (def.flags & scene::AttrUser) && def.name != "usdApiSchemas"; };
+        auto shownExtra = [&](const scene::AttrDef& def) { return (def.flags & scene::AttrUser) && def.name != "usdApiSchemas" &&
+                                                                  !(def.name == scene::objectNotes::kAttr && (def.flags & scene::AttrHidden)); };
         for (const scene::AttrDef& def : n->type().attrs)
             if (shownExtra(def))
                 addCategory(keyOf(def.category));

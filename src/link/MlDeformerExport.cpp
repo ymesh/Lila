@@ -11,10 +11,18 @@
 #include "scene/MeshCache.h"
 #include "scene/MeshNodes.h"
 #include "scene/Transform.h"
-#include "nedo/Deformable.h"
+#include "nedo/FleshSettle.h"
+
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <numeric>
+#include <queue>
 
 namespace lila::link
 {
@@ -53,15 +61,370 @@ std::string importInto(RpcClient& client, const fs::path& file, json mapping, js
                     return asset.get<std::string>();
     return assets[0].get<std::string>();
 }
-/**
- * A NeDO soft-body solve of the mesh over frames [start, end]: the mesh rides a lattice of tets whose core (deeper than
- * depth inside the surface) follows the skinning, while the rest settles under Neo-Hookean elasticity, so flesh keeps
- * its volume and bulges where joints fold. Each frame settles from the last. Baked as a meshCache on top of the stack.
- */
-NodeId bakeSoftBodyPoses(Graph& g, NodeId mesh, int64_t start, int64_t end, double fps, double stiffness, double depthCm, int settle)
+/** The skin's joint matrices acting on world-space points in metres, by influence id. */
+std::vector<glm::dmat4> jointMatrices(Graph& g, NodeId mesh, NodeId skin)
 {
-    if (!nedo::shipped())
-        throw CommandError("exportMLDeformer: simulate='softBody' needs the NeDO weights (resources/models/nedo.lilanet)");
+    const glm::dmat4 world = g.node(mesh)->as<glm::dmat4>(scene::Transform::kWorldMatrix);
+    const glm::dmat4 toMesh = glm::inverse(world);
+    std::vector<glm::dmat4> out = scene::skin::objectMatrices(g, skin);
+    for (glm::dmat4& m : out)
+    {
+        m = world * m * toMesh;
+        m[3] = glm::dvec4(glm::dvec3(m[3]) / 100.0, 1.0);
+    }
+    return out;
+}
+
+using JointWeights = std::vector<std::pair<uint32_t, float>>;
+
+/** Tells points that are close through the air but far along the skin (two fingers) from true neighbours. */
+class SkinDistance
+{
+public:
+    SkinDistance(const std::vector<glm::vec3>& points, const std::vector<std::array<int, 3>>& tris, float slack)
+        : mPoints(points), mSlack(slack), mNext(points.size()), mReach(points.size())
+    {
+        for (const auto& t : tris)
+            for (size_t k = 0; k < 3; ++k)
+            {
+                mNext[size_t(t[k])].push_back(t[(k + 1) % 3]);
+                mNext[size_t(t[k])].push_back(t[(k + 2) % 3]);
+            }
+    }
+    /** True when the way along the skin isn't much longer than the straight line. */
+    bool near(int a, int b)
+    {
+        const float limit = kDetour * glm::length(mPoints[size_t(a)] - mPoints[size_t(b)]) + mSlack;
+        const std::vector<float>& reach = from(a);
+        return reach[size_t(b)] <= limit;
+    }
+
+private:
+    static constexpr float kDetour = 3.f;
+
+    const std::vector<float>& from(int a)
+    {
+        std::vector<float>& reach = mReach[size_t(a)];
+        if (!reach.empty())
+            return reach;
+        reach.assign(mPoints.size(), std::numeric_limits<float>::infinity());
+        reach[size_t(a)] = 0.f;
+        std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> open;
+        open.push({0.f, a});
+        while (!open.empty())
+        {
+            const auto [d, p] = open.top();
+            open.pop();
+            if (d > reach[size_t(p)])
+                continue;
+            for (int n : mNext[size_t(p)])
+                if (const float to = d + glm::length(mPoints[size_t(n)] - mPoints[size_t(p)]); to < reach[size_t(n)])
+                {
+                    reach[size_t(n)] = to;
+                    open.push({to, n});
+                }
+        }
+        return reach;
+    }
+
+    const std::vector<glm::vec3>& mPoints;
+    float mSlack = 0.f;
+    std::vector<std::vector<int>> mNext;
+    std::vector<std::vector<float>> mReach;
+};
+
+/** Whether the straight way from a place inside the mesh to a point on its skin leaves the mesh first. */
+bool crossesGap(const nedo::DistanceGrid& sdf, const glm::vec3& from, const glm::vec3& to)
+{
+    // Stops short of the skin, where the distance is about zero.
+    constexpr int kSteps = 12;
+    for (int k = 0; k < kSteps - 1; ++k)
+        if (sdf.sample(glm::mix(from, to, float(k) / float(kSteps))) > 0.f)
+            return true;
+    return false;
+}
+
+/**
+ * The mesh points a place belongs to, nearest first. Inside the mesh only skin reached without crossing a gap counts: the
+ * middle of a plump finger can be nearer the next finger's skin than its own.
+ */
+std::vector<std::pair<float, int>> ownPoints(const nedo::DistanceGrid& sdf, const std::vector<glm::vec3>& points, const glm::vec3& at, size_t count)
+{
+    std::vector<std::pair<float, int>> d(points.size());
+    for (size_t p = 0; p < points.size(); ++p)
+        d[p] = {glm::length(points[p] - at), int(p)};
+    std::sort(d.begin(), d.end());
+    std::vector<std::pair<float, int>> out;
+    if (sdf.sample(at) < 0.f)
+        for (size_t i = 0; i < d.size() && out.size() < count; ++i)
+            if (!crossesGap(sdf, at, points[size_t(d[i].second)]))
+                out.push_back(d[i]);
+    if (out.empty())
+        out.assign(d.begin(), d.begin() + std::ptrdiff_t(std::min(count, d.size())));
+    return out;
+}
+
+/**
+ * Splits the lattice where it bridges the gap between surfaces that only sit side by side, such as two fingers closer
+ * than a cell. A tet across the gap becomes one copy per side, and each copy brings its own stand-ins for the other
+ * side's nodes (virtual nodes, Molino et al. 2004). Returns, per node of the split lattice, the mesh point it belongs to,
+ * as ~point for a stand-in.
+ */
+std::vector<int> splitBridges(nedo::TetLattice& lattice, const nedo::DistanceGrid& sdf, const std::vector<glm::vec3>& points, SkinDistance& skin)
+{
+    std::vector<int> nearest(lattice.points.size());
+    tbb::parallel_for(size_t(0), nearest.size(), [&](size_t i) { nearest[i] = ownPoints(sdf, points, lattice.points[i], 1).front().second; });
+    const auto nearestTo = [&](const glm::vec3& place) { return ownPoints(sdf, points, place, 1).front().second; };
+    // Whether the straight way between two places leaves the mesh and comes back in through skin that isn't connected
+    // nearby: the two faces of a gap.
+    const auto bridges = [&](const glm::vec3& a, int nearA, const glm::vec3& b, int nearB) {
+        constexpr int kSteps = 12;
+        const auto at = [&](int k) { return glm::mix(a, b, float(k) / float(kSteps)); };
+        int out = 0, in = kSteps;
+        while (out <= kSteps && sdf.sample(at(out)) <= 0.f)
+            ++out;
+        if (out > kSteps)
+            return false;
+        while (in > out && sdf.sample(at(in)) <= 0.f)
+            --in;
+        const int leaves = out == 0 ? nearA : nearestTo(at(out - 1));
+        const int enters = in == kSteps ? nearB : nearestTo(at(in + 1));
+        return !skin.near(leaves, enters);
+    };
+    struct Copy
+    {
+        std::array<int, 4> nodes{};
+        std::array<bool, 4> real{};
+    };
+    std::vector<Copy> copies;
+    for (const auto& t : lattice.tets)
+    {
+        std::array<int, 4> side{0, 1, 2, 3};
+        for (size_t a = 0; a < 4; ++a)
+            for (size_t b = a + 1; b < 4; ++b)
+                if (side[a] != side[b] &&
+                    !bridges(lattice.points[size_t(t[a])], nearest[size_t(t[a])], lattice.points[size_t(t[b])], nearest[size_t(t[b])]))
+                {
+                    const int from = side[b];
+                    for (int& v : side)
+                        if (v == from)
+                            v = side[a];
+                }
+        for (int k = 0; k < 4; ++k)
+            if (std::find(side.begin(), side.end(), k) != side.end())
+            {
+                Copy c{t, {}};
+                for (size_t n = 0; n < 4; ++n)
+                    c.real[n] = side[n] == k;
+                copies.push_back(c);
+            }
+    }
+    // Copies that share a real node are one piece of material there, so they share all their common corners.
+    std::vector<int> parent(copies.size() * 4);
+    std::iota(parent.begin(), parent.end(), 0);
+    const auto root = [&](int i) {
+        while (parent[size_t(i)] != i)
+            i = parent[size_t(i)] = parent[size_t(parent[size_t(i)])];
+        return i;
+    };
+    std::vector<std::vector<int>> around(lattice.points.size());
+    for (size_t c = 0; c < copies.size(); ++c)
+        for (size_t n = 0; n < 4; ++n)
+            if (copies[c].real[n])
+                around[size_t(copies[c].nodes[n])].push_back(int(c));
+    for (const std::vector<int>& ring : around)
+    {
+        std::map<int, int> corner;
+        for (int c : ring)
+            for (int n = 0; n < 4; ++n)
+            {
+                const auto [at, fresh] = corner.try_emplace(copies[size_t(c)].nodes[size_t(n)], c * 4 + n);
+                if (!fresh)
+                    parent[size_t(root(c * 4 + n))] = root(at->second);
+            }
+    }
+    nedo::TetLattice out;
+    std::vector<int> id(parent.size(), -1), owner, tetHome;
+    for (size_t c = 0; c < copies.size(); ++c)
+    {
+        const Copy& copy = copies[c];
+        const int homeNode = copy.nodes[size_t(std::find(copy.real.begin(), copy.real.end(), true) - copy.real.begin())];
+        const int home = nearest[size_t(homeNode)];
+        std::array<int, 4> t{};
+        for (size_t n = 0; n < 4; ++n)
+        {
+            int& at = id[size_t(root(int(c * 4 + n)))];
+            if (at < 0)
+            {
+                at = int(out.points.size());
+                out.points.push_back(lattice.points[size_t(copy.nodes[n])]);
+                owner.push_back(~home);
+            }
+            if (copy.real[n])
+                owner[size_t(at)] = nearest[size_t(copy.nodes[n])];
+            t[n] = at;
+        }
+        out.tets.push_back(t);
+        tetHome.push_back(homeNode);
+    }
+    // Embed each point in the tet it is most inside, on its own side.
+    out.pointTet.assign(points.size(), 0);
+    out.pointWeights.assign(points.size(), glm::vec4(1.f, 0.f, 0.f, 0.f));
+    std::vector<float> best(points.size(), -std::numeric_limits<float>::infinity());
+    for (size_t n = 0; n < out.tets.size(); ++n)
+    {
+        const auto& t = out.tets[n];
+        const glm::vec3 p0 = out.points[size_t(t[0])];
+        const glm::mat3 inv = glm::inverse(glm::mat3(out.points[size_t(t[1])] - p0, out.points[size_t(t[2])] - p0, out.points[size_t(t[3])] - p0));
+        for (size_t p = 0; p < points.size(); ++p)
+        {
+            const glm::vec3 b = inv * (points[p] - p0);
+            const glm::vec4 w(1.f - b.x - b.y - b.z, b);
+            const float inside = std::min({w.x, w.y, w.z, w.w});
+            const int home = tetHome[n];
+            if (inside <= best[p] || inside < -2.f || bridges(points[p], int(p), lattice.points[size_t(home)], nearest[size_t(home)]))
+                continue;
+            best[p] = inside;
+            out.pointTet[p] = int(n);
+            out.pointWeights[p] = w;
+        }
+    }
+    lattice = std::move(out);
+    return owner;
+}
+
+/** Joint weights for each lattice node, blended from the part's nearest points at rest on its own side of any gap. */
+std::vector<JointWeights> latticeWeights(const scene::WeightTable& table, const std::vector<int>& points, const std::vector<glm::vec3>& rest,
+                                         const std::vector<glm::vec3>& nodes, const std::vector<int>& owner, const nedo::DistanceGrid& sdf)
+{
+    std::vector<JointWeights> out(nodes.size());
+    tbb::parallel_for(size_t(0), nodes.size(), [&](size_t i) {
+        // A node in the open, or standing in for one across a gap, moves as the skin it belongs to.
+        const int skin = owner[i] < 0 ? ~owner[i] : owner[i];
+        const bool inside = owner[i] >= 0 && sdf.sample(nodes[i]) < 0.f;
+        const std::vector<std::pair<float, int>> d = inside ? ownPoints(sdf, rest, nodes[i], 4) : std::vector<std::pair<float, int>>{{1.f, skin}};
+        float sum = 0.f;
+        for (const auto& [distance, p] : d)
+            for (const auto& [joint, w] : table.points[size_t(points[size_t(p)])])
+            {
+                const float add = w / std::max(distance, 1e-5f);
+                auto at = std::find_if(out[i].begin(), out[i].end(), [&](const auto& e) { return e.first == joint; });
+                if (at == out[i].end())
+                    out[i].push_back({joint, add});
+                else
+                    at->second += add;
+                sum += add;
+            }
+        for (auto& e : out[i])
+            e.second /= std::max(sum, 1e-12f);
+    });
+    return out;
+}
+
+/**
+ * The nodes that follow the joints exactly: those deeper than depth, and the centreline of parts too thin to have any
+ * (fingers), where no neighbour is deeper.
+ */
+std::vector<char> coreNodes(const nedo::TetLattice& lattice, const std::vector<int>& owner, const nedo::DistanceGrid& sdf, float depth, float cell)
+{
+    // A stand-in node lies in empty space as far as its own side is concerned.
+    std::vector<float> distance;
+    for (size_t i = 0; i < lattice.points.size(); ++i)
+        distance.push_back(owner[i] < 0 ? cell : sdf.sample(lattice.points[i]));
+    std::vector<float> deepest = distance;
+    for (const auto& t : lattice.tets)
+        for (int a : t)
+            for (int b : t)
+                deepest[size_t(a)] = std::min(deepest[size_t(a)], distance[size_t(b)]);
+    std::vector<char> core;
+    for (size_t i = 0; i < distance.size(); ++i)
+        core.push_back(distance[i] < -depth || (distance[i] < -0.25f * cell && distance[i] <= deepest[i] + 0.15f * cell));
+    return core;
+}
+
+/** One closed shell of the mesh with its own lattice, so shells that only sit near each other aren't glued together. */
+struct SoftPart
+{
+    std::vector<int> points; // mesh point ids
+    nedo::TetLattice lattice;
+    std::vector<JointWeights> weights; // per lattice node
+    std::unique_ptr<nedo::FleshSettle> flesh;
+};
+
+/** An open point (a belt, a hair card) that moves with the soft point under it at rest. */
+struct Rider
+{
+    int point = -1;
+    int carrier = -1;
+};
+
+/** Connected shells as mesh point ids and triangles, and whether each is closed. */
+struct Shell
+{
+    std::vector<int> points;
+    std::vector<std::array<int, 3>> tris; // indices into points
+    bool closed = true;
+};
+
+std::vector<Shell> shellsOf(const std::vector<std::array<int, 3>>& tris, size_t pointCount)
+{
+    std::vector<int> parent(pointCount);
+    std::iota(parent.begin(), parent.end(), 0);
+    const auto root = [&](int i) {
+        while (parent[size_t(i)] != i)
+            i = parent[size_t(i)] = parent[size_t(parent[size_t(i)])];
+        return i;
+    };
+    std::map<std::pair<int, int>, int> edges;
+    for (const auto& t : tris)
+        for (int k = 0; k < 3; ++k)
+        {
+            const int a = t[size_t(k)], b = t[size_t((k + 1) % 3)];
+            parent[size_t(root(a))] = root(b);
+            ++edges[{std::min(a, b), std::max(a, b)}];
+        }
+    std::vector<int> shellOf(pointCount, -1), local(pointCount, -1);
+    std::vector<Shell> out;
+    for (const auto& t : tris)
+    {
+        int& shell = shellOf[size_t(root(t[0]))];
+        if (shell < 0)
+        {
+            shell = int(out.size());
+            out.emplace_back();
+        }
+        Shell& s = out[size_t(shell)];
+        std::array<int, 3> l{};
+        for (size_t k = 0; k < 3; ++k)
+        {
+            int& at = local[size_t(t[k])];
+            if (at < 0)
+            {
+                at = int(s.points.size());
+                s.points.push_back(t[k]);
+            }
+            l[k] = at;
+        }
+        s.tris.push_back(l);
+    }
+    for (const auto& [edge, uses] : edges)
+        if (uses == 1)
+            out[size_t(shellOf[size_t(root(edge.first))])].closed = false;
+    return out;
+}
+
+/**
+ * A soft-body solve of the mesh over frames [start, end]. Each closed shell fills with a lattice of tets whose nodes
+ * follow the joints. The core (deeper than depth inside the surface, or the centreline of thinner parts) is held there, while the rest settles
+ * elastically, so flesh keeps its volume and bulges where joints fold. What the settling moved is added to the
+ * posed surface, so parts that stay rigid keep their exact shape however coarse the lattice is. Open shells move with
+ * the soft surface under them. Frames are unrelated poses, so each settles from its own skinned lattice. Baked as a
+ * meshCache on top of the stack.
+ */
+NodeId bakeSoftBodyPoses(Graph& g, NodeId mesh, NodeId skin, int64_t start, int64_t end, double fps, double depthCm, int settle, double cellCm,
+                         const std::vector<std::string>& skip)
+{
+    constexpr int kSettleSweeps = 20;
     auto worldPoints = [&](double frame) {
         g.setTime(frame / fps);
         g.evaluate();
@@ -75,6 +438,9 @@ NodeId bakeSoftBodyPoses(Graph& g, NodeId mesh, int64_t start, int64_t end, doub
     };
     const double saved = g.time();
     const std::vector<glm::vec3> rest = worldPoints(double(start));
+    std::vector<glm::dmat4> fromRest = jointMatrices(g, mesh, skin);
+    for (glm::dmat4& m : fromRest)
+        m = glm::inverse(m);
     const scene::MeshPtr& m0 = g.node(mesh)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
     std::vector<std::array<int, 3>> tris;
     for (geo::Index f = 0; f < m0->faceCapacity(); ++f)
@@ -85,73 +451,105 @@ NodeId bakeSoftBodyPoses(Graph& g, NodeId mesh, int64_t start, int64_t end, doub
         for (size_t k = 1; k + 1 < c.size(); ++k)
             tris.push_back({int(m0->cornerPoint(c[0])), int(m0->cornerPoint(c[k])), int(m0->cornerPoint(c[k + 1]))});
     }
-    glm::vec3 lo(1e30f), hi(-1e30f);
-    for (const glm::vec3& p : rest)
+    const auto packed = g.node(skin)->as<scene::DataPtr>(scene::SkinClusterNode::kWeights);
+    const scene::WeightTable table = scene::WeightTable::from(dynamic_cast<const scene::SkinWeights*>(packed.get()), rest.size());
+
+    // How much of each point's settling shows: none on the skipped joints and those below them.
+    std::vector<char> skipped(fromRest.size(), 0);
+    size_t matched = 0;
+    for (const scene::skin::Influence& i : scene::skin::influences(g, skin))
+        for (NodeId j = i.joint; j != scene::kNoNode; j = g.parent(j))
+            if (std::find(skip.begin(), skip.end(), g.node(j)->name()) != skip.end() && i.index < skipped.size())
+            {
+                skipped[i.index] = 1;
+                ++matched;
+                break;
+            }
+    if (!skip.empty() && matched == 0)
+        throw CommandError("exportMLDeformer: none of the skip joints is one the skin uses");
+    std::vector<float> shows(rest.size(), 1.f);
+    for (size_t p = 0; p < table.points.size(); ++p)
+        for (const auto& [joint, w] : table.points[p])
+            if (joint < skipped.size() && skipped[joint])
+                shows[p] = std::max(0.f, shows[p] - w);
+
+    std::vector<std::unique_ptr<SoftPart>> parts;
+    std::vector<int> loose, carriers;
+    for (Shell& shell : shellsOf(tris, rest.size()))
     {
-        lo = glm::min(lo, p);
-        hi = glm::max(hi, p);
-    }
-    const float cell = std::clamp(glm::length(hi - lo) / 40.f, 0.01f, 0.1f);
-    const nedo::TetLattice lattice = nedo::TetLattice::fill(rest, tris, cell);
-    if (lattice.tets.empty())
-        throw CommandError("exportMLDeformer: the mesh encloses no volume for a soft-body solve");
-    const nedo::DistanceGrid sdf = nedo::DistanceGrid::fromTriangles(rest, tris, cell * 0.5f, cell * 2.f);
-    // Each lattice node follows the skinning through the mesh points nearest it at rest.
-    constexpr int kNear = 4;
-    std::vector<std::array<int, kNear>> near(lattice.points.size());
-    std::vector<std::array<float, kNear>> weight(lattice.points.size());
-    std::vector<int> core;
-    for (size_t i = 0; i < lattice.points.size(); ++i)
-    {
-        std::vector<std::pair<float, int>> d;
-        d.reserve(rest.size());
-        for (size_t p = 0; p < rest.size(); ++p)
-            d.push_back({glm::length(rest[p] - lattice.points[i]), int(p)});
-        std::partial_sort(d.begin(), d.begin() + std::min<size_t>(kNear, d.size()), d.end());
-        float sum = 0.f;
-        for (int k = 0; k < kNear && k < int(d.size()); ++k)
+        auto part = std::make_unique<SoftPart>();
+        std::vector<glm::vec3> pts;
+        glm::vec3 lo(1e30f), hi(-1e30f);
+        for (int p : shell.points)
         {
-            near[i][size_t(k)] = d[size_t(k)].second;
-            weight[i][size_t(k)] = 1.f / std::max(d[size_t(k)].first, 1e-5f);
-            sum += weight[i][size_t(k)];
+            pts.push_back(rest[size_t(p)]);
+            lo = glm::min(lo, pts.back());
+            hi = glm::max(hi, pts.back());
         }
-        for (float& w : weight[i])
-            w /= sum;
-        if (sdf.sample(lattice.points[i]) < -float(depthCm / 100.0))
-            core.push_back(int(i));
+        std::vector<char> held;
+        std::vector<int> owner;
+        std::unique_ptr<SkinDistance> along;
+        std::unique_ptr<nedo::DistanceGrid> sdf;
+        bool soft = shell.closed;
+        if (soft)
+        {
+            const float cell = cellCm > 0.0 ? float(cellCm / 100.0) : std::clamp(glm::length(hi - lo) / 40.f, 0.01f, 0.1f);
+            part->lattice = nedo::TetLattice::fill(pts, shell.tris, cell);
+            sdf = std::make_unique<nedo::DistanceGrid>(nedo::DistanceGrid::fromTriangles(pts, shell.tris, cell * 0.2f, cell * 2.f));
+            along = std::make_unique<SkinDistance>(pts, shell.tris, cell * 2.f);
+            owner = splitBridges(part->lattice, *sdf, pts, *along);
+            held = coreNodes(part->lattice, owner, *sdf, float(depthCm / 100.0), cell);
+            soft = std::find(held.begin(), held.end(), char(1)) != held.end();
+        }
+        if (!soft)
+        {
+            loose.insert(loose.end(), shell.points.begin(), shell.points.end());
+            continue;
+        }
+        part->weights = latticeWeights(table, shell.points, pts, part->lattice.points, owner, *sdf);
+        part->flesh = std::make_unique<nedo::FleshSettle>(part->lattice, std::move(held));
+        part->points = std::move(shell.points);
+        carriers.insert(carriers.end(), part->points.begin(), part->points.end());
+        parts.push_back(std::move(part));
     }
-    nedo::Material mat;
-    mat.youngs = float(stiffness);
-    mat.poisson = 0.45f;
-    mat.density = 1000.f;
-    mat.damping = 5e-3f;
-    nedo::Settings set;
-    set.gravity = glm::vec3(0.f);
-    set.dt = float(1.0 / fps);
-    nedo::Deformable body;
-    std::string err;
-    if (!body.reset(lattice.points, {}, lattice.tets, mat, set, &err))
-        throw CommandError("exportMLDeformer: " + err);
+    if (parts.empty())
+        throw CommandError("exportMLDeformer: the mesh has no closed part thicker than depth for a soft-body solve");
+    std::vector<Rider> riders;
+    for (int p : loose)
+        riders.push_back({p, *std::min_element(carriers.begin(), carriers.end(), [&](int a, int b) {
+                              return glm::length(rest[size_t(a)] - rest[size_t(p)]) < glm::length(rest[size_t(b)] - rest[size_t(p)]);
+                          })});
+
     auto samples = std::make_shared<scene::MeshCacheSamples>();
     for (int64_t f = start; f <= end; ++f)
     {
-        const std::vector<glm::vec3> posed = worldPoints(double(f));
-        std::vector<nedo::Pin> pins;
-        for (int i : core)
-        {
-            glm::vec3 t = lattice.points[size_t(i)];
-            for (int k = 0; k < kNear; ++k)
-                t += weight[size_t(i)][size_t(k)] * (posed[size_t(near[size_t(i)][size_t(k)])] - rest[size_t(near[size_t(i)][size_t(k)])]);
-            pins.push_back({i, t});
-        }
-        body.setPins(pins);
-        for (int k = 0; k < std::max(1, settle); ++k)
-            body.step();
-        const std::vector<glm::vec3> surface = lattice.embed(body.positions());
+        std::vector<glm::vec3> posed = worldPoints(double(f));
+        std::vector<glm::dmat4> joints = jointMatrices(g, mesh, skin);
+        for (size_t j = 0; j < joints.size(); ++j)
+            joints[j] = joints[j] * fromRest[j];
+        std::vector<glm::vec3> moved(posed.size(), glm::vec3(0.f));
+        tbb::parallel_for(size_t(0), parts.size(), [&](size_t n) {
+            const SoftPart& part = *parts[n];
+            std::vector<glm::vec3> skinned(part.lattice.points.size());
+            for (size_t i = 0; i < skinned.size(); ++i)
+            {
+                const glm::dvec4 p(glm::dvec3(part.lattice.points[i]), 1.0);
+                glm::dvec3 to(0.0);
+                for (const auto& [j, w] : part.weights[i])
+                    to += double(w) * glm::dvec3(joints[j] * p);
+                skinned[i] = glm::vec3(to);
+            }
+            const std::vector<glm::vec3> before = part.lattice.embed(skinned);
+            const std::vector<glm::vec3> after = part.lattice.embed(part.flesh->solve(skinned, settle * kSettleSweeps));
+            for (size_t i = 0; i < part.points.size(); ++i)
+                moved[size_t(part.points[i])] = after[i] - before[i];
+        });
+        for (const Rider& r : riders)
+            moved[size_t(r.point)] = moved[size_t(r.carrier)];
         const glm::dmat4 inv = glm::inverse(g.node(mesh)->as<glm::dmat4>(scene::Transform::kWorldMatrix));
-        std::vector<glm::dvec3> local(surface.size());
-        for (size_t i = 0; i < surface.size(); ++i)
-            local[i] = glm::dvec3(inv * glm::dvec4(glm::dvec3(surface[i]) * 100.0, 1.0));
+        std::vector<glm::dvec3> local(posed.size());
+        for (size_t i = 0; i < posed.size(); ++i)
+            local[i] = glm::dvec3(inv * glm::dvec4(glm::dvec3(posed[i] + shows[i] * moved[i]) * 100.0, 1.0));
         samples->add(double(f) / fps, local);
     }
     g.setTime(saved);
@@ -180,12 +578,14 @@ void registerMlDeformerCommands()
                   {"send", "", T::Bool, true, "Import into the connected Unreal editor and create the ML Deformer asset."},
                   {"save", "", T::Bool, true, "Save the Unreal assets afterwards."},
                   {"simulate", "sim", T::String, "none",
-                   "none trains on the deformer stack as it is. softBody adds a NeDO soft-body solve over the skinning per pose, so the "
+                   "none trains on the deformer stack as it is. softBody settles soft flesh over the skinning per pose, so the "
                    "cache carries the volume and the bulges at folded joints (baked as a meshCache on the mesh).",
                    {"none", "softBody"}},
-                  {"stiffness", "", T::Float, 2e4, "With softBody: the flesh's stiffness, Pa.", {}, {}, 100.0},
+                  {"stiffness", "", T::Float, 2e4, "No effect: flesh settles until nothing pulls on it, and stiffness cancels out of that.", {}, {}, 100.0},
                   {"depth", "", T::Float, 2.0, "With softBody: how far under the surface the flesh follows the skinning exactly, cm.", {}, {}, 0.0},
-                  {"settle", "", T::Int, 3, "With softBody: solver frames per pose.", {}, {}, 1.0, 100.0}},
+                  {"settle", "", T::Int, 3, "With softBody: how long each pose settles. Raise it if bulges look unfinished.", {}, {}, 1.0, 100.0},
+                  {"cell", "", T::Float, 0.0, "With softBody: spacing of the simulated lattice, cm. 0 picks it per shell from its size.", {}, {}, 0.0},
+                  {"skip", "", T::List, nullptr, "With softBody: joints whose skin, and that of the joints below them, stays as skinned, such as hands whose fingers touch."}},
         .undoable = true,
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -237,20 +637,23 @@ void registerMlDeformerCommands()
                 end = rom["end"].get<int64_t>();
             }
 
-            json simulated;
-            if (a.get<std::string>("simulate") == "softBody")
-            {
-                const NodeId cache = bakeSoftBodyPoses(g, mesh, start, end, fps, a.get<double>("stiffness"), a.get<double>("depth"),
-                                                       a.get<int>("settle"));
-                simulated = g.node(cache)->name();
-            }
-
             const fs::path folder = a.has("folder") ? resolveFolder(a.get<std::string>("folder")) : cacheDir() / "mldeformer" / name;
             fs::create_directories(folder);
             const fs::path meshFile = folder / (name + ".fbx"), animFile = folder / (name + "_" + take + ".fbx"),
                            cacheFile = folder / (name + "_" + take + ".abc");
             const std::string meshPath = g.node(mesh)->path(), rootPath = g.node(root)->path();
             ops::execute("exportFbx", {{"args", {meshFile.generic_string(), meshPath, rootPath}}, {"kind", "skeletal"}, {"animation", false}});
+            // After the FBX, whose linear weights are fitted to the skinning alone.
+            json simulated;
+            if (a.get<std::string>("simulate") == "softBody")
+            {
+                std::vector<std::string> skip;
+                if (a.has("skip"))
+                    skip = a.get<std::vector<std::string>>("skip");
+                const NodeId cache = bakeSoftBodyPoses(g, mesh, skin, start, end, fps, a.get<double>("depth"), a.get<int>("settle"),
+                                                       a.get<double>("cell"), skip);
+                simulated = g.node(cache)->name();
+            }
             ops::execute("exportFbx", {{"args", {animFile.generic_string(), rootPath}},
                                        {"kind", "animation"},
                                        {"start", double(start)},

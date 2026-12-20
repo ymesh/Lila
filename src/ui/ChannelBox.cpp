@@ -5,6 +5,8 @@
 #include "ui/Controls.h"
 #include "ui/DrivePopover.h"
 #include "ui/Tools.h"
+#include "ui/AttributeEditor.h"
+#include "curve/StrapNode.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -34,8 +36,10 @@
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
 #include "scene/Transform.h"
+#include "scene/Deformers.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
+#include "scene/Skin.h"
 #include "scene/Spaces.h"
 #include "ui/Animation.h"
 #include "ui/Deletion.h"
@@ -128,14 +132,17 @@ double currentNumber(Graph& g, const scene::PlugRef& p)
     return 0.0;
 }
 
-/** An enum channel's choices: the node's spaces for its space channel, else the attr's names. */
+/** An enum channel's choices as shown: the node's spaces for its space channel, else the attr's names as labels. */
 std::vector<std::string> enumChoices(const Graph& g, scene::NodeId owner, int attrIndex)
 {
     if (attrIndex == scene::Transform::kSpace && scene::spaces::hasSpaces(g, owner))
         return scene::spaces::names(g, owner);
     const scene::Node* n = g.node(owner);
-    return n && attrIndex >= 0 && attrIndex < int(n->type().attrs.size()) ? n->type().attrs[size_t(attrIndex)].enumNames
-                                                                           : std::vector<std::string>();
+    std::vector<std::string> out;
+    if (n && attrIndex >= 0 && attrIndex < int(n->type().attrs.size()))
+        for (const std::string& e : n->type().attrs[size_t(attrIndex)].enumNames)
+            out.push_back(attrView::enumLabel(e).toStdString());
+    return out;
 }
 
 /** What each of enumChoices means; spaces have no docs. */
@@ -291,6 +298,19 @@ double clampToLimits(const scene::AttrDef& def, double v)
     return v;
 }
 
+/** Where a scrub from start stops: the plug's drag range, stretched to a start already outside it so the value never jumps. */
+std::pair<double, double> scrubLimits(const scene::PlugRef& plug, double start)
+{
+    const auto [lo, hi] = attrView::dragRange(plug);
+    return {std::min(lo.value_or(-HUGE_VAL), start), std::max(hi.value_or(HUGE_VAL), start)};
+}
+
+double scrubbed(const scene::PlugRef& plug, double start, double offset)
+{
+    const auto [lo, hi] = scrubLimits(plug, start);
+    return clampToLimits(Graph::current().attr(plug), std::clamp(start + offset, lo, hi));
+}
+
 /**
  * The setAttr value for text typed into a channel: on/off for bools, an enum's name or index, otherwise a number or
  * an expression on the channel's current value. nullopt when the text doesn't fit the channel.
@@ -307,9 +327,10 @@ std::optional<json> parseValue(Graph& g, const std::string& plug, scene::PlugTyp
         const scene::PlugRef ref = g.plug(plug);
         const auto& names = ref.attr == scene::Transform::kSpace && scene::spaces::hasSpaces(g, ref.node) ? scene::spaces::names(g, ref.node)
                                                                                                      : g.attr(ref).enumNames;
-        auto it = std::find(names.begin(), names.end(), text.trimmed().toStdString());
-        if (it != names.end())
-            return json(int64_t(it - names.begin()));
+        const QString typed = text.trimmed();
+        for (size_t i = 0; i < names.size(); ++i)
+            if (typed == QString::fromStdString(names[i]) || typed.compare(attrView::enumLabel(names[i]), Qt::CaseInsensitive) == 0)
+                return json(int64_t(i));
         bool ok = false;
         int idx = text.toInt(&ok);
         return ok ? std::optional<json>(idx) : std::nullopt;
@@ -328,7 +349,10 @@ std::optional<json> parseValue(Graph& g, const std::string& plug, scene::PlugTyp
 QString defaultText(const scene::AttrDef& def, int component)
 {
     std::optional<json> v = valueReset::plugDefault(def, component);
-    return v ? QString::fromStdString(valueReset::describe(*v, def.enumNames)) : QString();
+    std::vector<std::string> labels;
+    for (const std::string& e : def.enumNames)
+        labels.push_back(attrView::enumLabel(e).toStdString());
+    return v ? QString::fromStdString(valueReset::describe(*v, labels)) : QString();
 }
 
 bool hasPlug(Graph& g, const std::string& plug)
@@ -667,6 +691,33 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
     mTable->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(mTable, &QTableWidget::customContextMenuRequested, this, [this](QPoint pos) {
         QModelIndex idx = mTable->indexAt(pos);
+        if (idx.isValid() && isNodeHeader(idx.row()))
+        {
+            QMenu menu(this);
+            menu.addAction(icon("pencil"), "Rename", [this, row = idx.row()] { editHeaderName(row); });
+            auto select = [&menu](const char* label, const scene::Node* node) {
+                if (node)
+                    menu.addAction(label, [path = node->path()] {
+                        try
+                        {
+                            ops::execute("select", {{"args", {path}}}, CallSource::UI);
+                        }
+                        catch (const CommandError& e)
+                        {
+                            log::error("{}", e.what());
+                        }
+                    });
+            };
+            Graph& g = Graph::current();
+            const Row& head = mRows[size_t(idx.row())];
+            select("Select", g.node(head.node));
+            if (head.binding)
+                select("Select Mesh", g.node(scene::skin::meshOf(g, head.node)));
+            else if (!head.label.empty() && head.peers.empty())
+                select("Select Mesh", g.node(scene::modifiers::meshOf(g, head.node)));
+            menu.exec(mTable->viewport()->mapToGlobal(pos));
+            return;
+        }
         if (!idx.isValid() || idx.column() != 0 || idx.row() >= int(mRows.size()) || !isChannel(mRows[idx.row()]))
             return;
         if (!mTable->item(idx.row(), 0)->isSelected())
@@ -678,7 +729,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
             if (item->column() != 0 || item->row() >= int(mRows.size()) || !isChannel(mRows[item->row()]))
                 continue;
             const Row& row = mRows[item->row()];
-            for (const std::string& name : row.node ? std::vector<std::string>{g.node(row.node)->path()} : allTargets())
+            for (const std::string& name : row.node ? ownPaths(row) : allTargets())
                 if (hasPlug(g, name + "." + row.attr))
                     plugs.push_back(name + "." + row.attr);
         }
@@ -1136,13 +1187,14 @@ uint32_t ChannelBox::stateOf(scene::PlugRef ref, scene::NodeId* source)
 
 bool ChannelBox::passesFilter(const Row& row, scene::NodeId lead) const
 {
-    if (row.header)
+    if (row.header && !row.binding)
         return true;
-    if (row.point >= 0)
+    if (row.point >= 0 || row.binding)
     {
         const QString q = mFilter ? mFilter->text().trimmed() : QString();
         return std::all_of(mChips.begin(), mChips.end(), [](const auto& c) { return c.second == 0; }) &&
-               (q.isEmpty() || QString::fromStdString(row.label).contains(q, Qt::CaseInsensitive));
+               (q.isEmpty() || QString::fromStdString(row.label).contains(q, Qt::CaseInsensitive) ||
+                (row.binding && QString::fromStdString(row.attr).contains(q, Qt::CaseInsensitive)));
     }
     Graph& g = Graph::current();
     const scene::NodeId owner = row.node ? row.node : lead;
@@ -1323,6 +1375,7 @@ void ChannelBox::showSettings(QWidget* anchor)
     auto* speed = new QDoubleSpinBox(pop);
     speed->setObjectName("cbScrubSpeed");
     speed->setRange(0.01, 100.0);
+    setSpinDefault(speed, 1.0);
     speed->setDecimals(2);
     speed->setSingleStep(0.25);
     speed->setValue(attrView::scrubSpeed());
@@ -1382,6 +1435,7 @@ void ChannelBox::showSettings(QWidget* anchor)
     auto* places = new QSpinBox(pop);
     places->setObjectName("cbPrecision");
     places->setRange(0, 10);
+    setSpinDefault(places, 3);
     places->setValue(attrView::precision());
     places->setToolTip("Decimal places, shared with the Attribute Editor");
     connect(places, &QSpinBox::valueChanged, pop, [](int v) { attrView::setPrecision(v); });
@@ -1435,6 +1489,16 @@ void ChannelBox::jumpToSource(int row)
         }
 }
 
+std::vector<std::string> ChannelBox::ownPaths(const Row& r)
+{
+    Graph& g = Graph::current();
+    std::vector<std::string> out{g.node(r.node)->path()};
+    for (scene::NodeId id : r.peers)
+        if (const scene::Node* n = g.node(id))
+            out.push_back(n->path());
+    return out;
+}
+
 std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
 {
     std::vector<Row> rows;
@@ -1444,6 +1508,9 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
         for (int i = 0; i < int(attrs.size()); ++i)
         {
             const scene::AttrDef& a = attrs[i];
+            // An input's settings that do nothing as it is set stay out, as in the Attribute Editor.
+            if (owner != scene::kNoNode && !attributeEditor::showsAttr(*n, a.name))
+                continue;
             const bool space = i == scene::Transform::kSpace && scene::spaces::hasSpaces(g, n->id());
             if (!(a.flags & (scene::AttrKeyable | scene::AttrChannelBox)) || ((a.flags & scene::AttrHidden) && !space))
                 continue;
@@ -1472,6 +1539,30 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
     if (!rows.empty())
         rows.push_back({n->name(), -1, -1, scene::PlugType::Float, lead, true});
     addChannels(n, scene::kNoNode);
+    for (const scene::skin::Binding& b : scene::skin::bindingsOf(g, lead))
+    {
+        const scene::Node* mesh = g.node(b.mesh);
+        Row row;
+        row.attr = g.node(b.skin)->name();
+        row.node = b.skin;
+        row.header = row.binding = true;
+        row.label = !b.weighted ? "No weights" : mesh ? mesh->name() : std::string();
+        rows.push_back(std::move(row));
+    }
+    for (const std::vector<scene::NodeId>& same : scene::deformers::controlledBy(g, lead))
+    {
+        const size_t first = rows.size();
+        Row head;
+        head.attr = g.node(same.front())->name();
+        head.node = same.front();
+        head.header = true;
+        const scene::Node* mesh = g.node(scene::modifiers::meshOf(g, same.front()));
+        head.label = same.size() > 1 ? std::to_string(same.size()) + " meshes" : mesh ? mesh->name() : std::string();
+        rows.push_back(std::move(head));
+        addChannels(g.node(same.front()), same.front());
+        for (size_t i = first; i < rows.size(); ++i)
+            rows[i].peers.assign(same.begin() + 1, same.end());
+    }
     if (!n->type().isA("mesh"))
         return rows;
 
@@ -1481,7 +1572,12 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
     scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
                                            : scene::PlugRef{inputs.back(), 0, -1};
     if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
+    {
         inputs.push_back(src->node);
+        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
+            if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
+                inputs.push_back(path->id());
+    }
     for (scene::NodeId id : inputs)
     {
         scene::Node* in = g.node(id);
@@ -1577,7 +1673,7 @@ void ChannelBox::refresh()
         std::vector<Row> all = buildRows(lead);
         for (size_t i = 0; i < all.size(); ++i)
         {
-            if (all[i].header)
+            if (all[i].header && !all[i].binding)
             {
                 size_t j = i + 1;
                 while (j < all.size() && !all[j].header && !passesFilter(all[j], lead))
@@ -1592,7 +1688,7 @@ void ChannelBox::refresh()
     }
     bool sameLayout = rows.size() == mRows.size() &&
                       std::equal(rows.begin(), rows.end(), mRows.begin(), [](const Row& a, const Row& b) {
-                          return a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
+                          return a.binding == b.binding && a.peers == b.peers && a.attr == b.attr && a.node == b.node && a.header == b.header && a.component == b.component && a.label == b.label &&
                                  a.element == b.element && a.point == b.point;
                       });
     // A scrub holds row indices, so it only ever sees values change.
@@ -1620,10 +1716,38 @@ void ChannelBox::refresh()
                 if (row.point >= 0)
                     head->setToolTip("The selected components. Their centre is in world space: type or drag a value to move them.");
                 else if (scene::Node* in = g.node(row.node))
-                    head->setToolTip(QString::fromStdString(in->type().name + (in->type().doc.empty() ? "" : "\n" + in->type().doc)));
+                    head->setToolTip(hintedTip(QString::fromStdString(in->type().name + (in->type().doc.empty() ? "" : "\n" + in->type().doc)),
+                                               in->referenceId() ? QString() : QString("Double-click to rename")));
                 mTable->setItem(r, 0, head);
                 mTable->setItem(r, 1, new QTableWidgetItem());
                 mTable->item(r, 1)->setFlags(Qt::NoItemFlags);
+                if (row.binding)
+                {
+                    const scene::Node* mesh = g.node(scene::skin::meshOf(g, row.node));
+                    const QString bound = mesh ? QString::fromStdString("Bound to " + mesh->path()) : QString("Feeds no mesh");
+                    QTableWidgetItem* what = mTable->item(r, 1);
+                    what->setFlags(Qt::ItemIsEnabled);
+                    what->setText(QString::fromStdString(row.label));
+                    what->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                    what->setForeground(themeColor("dimText"));
+                    what->setToolTip(row.label == "No weights" ? bound + "\nNo point has weight on this object" : bound);
+                    continue;
+                }
+                if (!row.label.empty())
+                {
+                    QStringList meshes;
+                    for (const std::string& path : ownPaths(row))
+                        if (const scene::Node* d = findNode(path))
+                            if (const scene::Node* mesh = g.node(scene::modifiers::meshOf(g, d->id())))
+                                meshes << QString::fromStdString(mesh->path());
+                    QTableWidgetItem* what = mTable->item(r, 1);
+                    what->setFlags(Qt::ItemIsEnabled);
+                    what->setText(QString::fromStdString(row.label));
+                    what->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                    what->setForeground(themeColor("dimText"));
+                    what->setToolTip("Deforms " + meshes.join(", "));
+                    continue;
+                }
                 mTable->setSpan(r, 0, 1, 2);
                 continue;
             }
@@ -1677,7 +1801,6 @@ void ChannelBox::refresh()
         }
         scene::NodeId owner = row.node ? row.node : lead;
         scene::PlugRef ref{owner, row.attrIndex, row.component, row.element};
-        const scene::AttrDef& def = g.node(owner)->type().attrs[row.attrIndex];
         scene::PlugValue v = g.value(scene::PlugRef{owner, row.attrIndex, -1, row.element});
         QString text;
         if (row.type == scene::PlugType::Bool)
@@ -1685,8 +1808,7 @@ void ChannelBox::refresh()
         else if (row.type == scene::PlugType::Enum)
         {
             int64_t idx = std::get<int64_t>(v);
-            const auto& names = row.attrIndex == scene::Transform::kSpace && scene::spaces::hasSpaces(g, owner) ? scene::spaces::names(g, owner)
-                                                                                                           : def.enumNames;
+            const std::vector<std::string> names = enumChoices(g, owner, row.attrIndex);
             text = idx >= 0 && idx < int64_t(names.size()) ? QString::fromStdString(names[size_t(idx)]) : QString::number(idx);
         }
         else
@@ -1725,8 +1847,53 @@ void ChannelBox::refresh()
     mUpdating = false;
 }
 
+bool ChannelBox::isNodeHeader(int row) const
+{
+    return row >= 0 && row < int(mRows.size()) && mRows[size_t(row)].header && mRows[size_t(row)].node != scene::kNoNode;
+}
+
+void ChannelBox::editHeaderName(int row)
+{
+    const scene::Node* n = isNodeHeader(row) ? Graph::current().node(mRows[size_t(row)].node) : nullptr;
+    if (!n || n->referenceId())
+        return;
+    // Editable only while the editor opens: a heading left editable would take hotkeys as typing.
+    QTableWidgetItem* head = mTable->item(row, 0);
+    mUpdating = true;
+    head->setFlags(Qt::ItemIsEnabled | Qt::ItemIsEditable);
+    mTable->editItem(head);
+    head->setFlags(Qt::ItemIsEnabled);
+    mUpdating = false;
+}
+
+void ChannelBox::renameFromHeader(int row, const std::string& name)
+{
+    const Row& r = mRows[size_t(row)];
+    // The heading shows the current name until the rename's refresh, so a refused one leaves it right.
+    mUpdating = true;
+    mTable->item(row, 0)->setText(QString::fromStdString(r.attr));
+    mUpdating = false;
+    const scene::Node* n = Graph::current().node(r.node);
+    if (!n || name.empty() || name == r.attr)
+        return;
+    try
+    {
+        ops::execute("rename", {{"args", {n->path(), name}}}, CallSource::UI);
+    }
+    catch (const CommandError& e)
+    {
+        log::error("{}", e.what());
+    }
+    scheduleRefresh();
+}
+
 void ChannelBox::commitCell(QTableWidgetItem* item)
 {
+    if (item->column() == 0 && isNodeHeader(item->row()))
+    {
+        renameFromHeader(item->row(), item->text().trimmed().toStdString());
+        return;
+    }
     if (item->column() != 1 || item->row() >= int(mRows.size()))
         return;
     // Apply the same text to every selected channel row, like Maya.
@@ -1778,7 +1945,7 @@ void ChannelBox::apply(const Row& row, const QString& text)
         return;
     }
     Graph& g = Graph::current();
-    std::vector<std::string> names = row.node ? std::vector<std::string>{g.node(row.node)->path()} : targets();
+    std::vector<std::string> names = row.node ? ownPaths(row) : targets();
     for (const std::string& name : names)
     {
         scene::Node* n = findNode(name);
@@ -1842,6 +2009,11 @@ bool ChannelBox::eventFilter(QObject* obj, QEvent* e)
         if (me->button() == Qt::LeftButton)
         {
             QModelIndex idx = mTable->indexAt(me->position().toPoint());
+            if (idx.isValid() && isNodeHeader(idx.row()))
+            {
+                editHeaderName(idx.row());
+                return true;
+            }
             if (idx.isValid() && idx.row() < int(mRows.size()) && !mRows[idx.row()].header && mRows[idx.row()].type == scene::PlugType::Bool)
             {
                 toggleBool(idx.row());
@@ -2000,7 +2172,7 @@ void ChannelBox::beginScrub(QPoint pos)
     Graph& g = Graph::current();
     for (int r : s.rows)
         for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{}
-                                       : mRows[r].node     ? std::vector<std::string>{g.node(mRows[r].node)->path()}
+                                       : mRows[r].node     ? ownPaths(mRows[r])
                                                            : targets())
         {
             try
@@ -2041,10 +2213,10 @@ void ChannelBox::scrub(QPoint pos, Qt::KeyboardModifiers mods)
     double lo = HUGE_VAL, hi = -HUGE_VAL;
     for (auto& [plug, value] : s.saved)
     {
-        const scene::AttrDef& def = Graph::current().attr(plug);
-        double base = numericOf(value, -1);
-        lo = std::min(lo, def.minValue.value_or(-HUGE_VAL) - base);
-        hi = std::max(hi, def.maxValue.value_or(HUGE_VAL) - base);
+        const double start = numericOf(value, -1);
+        const auto [from, to] = scrubLimits(plug, start);
+        lo = std::min(lo, from - start);
+        hi = std::max(hi, to - start);
     }
     if (lo <= hi)
         s.accum = std::clamp(s.accum, lo, hi);
@@ -2070,7 +2242,7 @@ void ChannelBox::applyScrub()
     {
         try
         {
-            double v = clampToLimits(g.attr(plug), numericOf(value, -1) + s.accum);
+            double v = scrubbed(plug, numericOf(value, -1), s.accum);
             if (std::holds_alternative<int64_t>(value))
                 g.setValue(plug, int64_t(std::llround(v)));
             else
@@ -2134,7 +2306,7 @@ void ChannelBox::endScrub(bool commit)
         UndoChunk chunk("Drag Channels");
         for (auto& [plug, value] : s.saved)
         {
-            double v = clampToLimits(g.attr(plug), numericOf(value, -1) + s.accum);
+            double v = scrubbed(plug, numericOf(value, -1), s.accum);
             json jv = std::holds_alternative<int64_t>(value) ? json(int64_t(std::llround(v))) : json(std::round(v * 1e4) / 1e4);
             try
             {
@@ -2171,7 +2343,7 @@ void ChannelBox::resetRows(const std::vector<int>& rows)
                 continue;
             const Row& row = mRows[r];
             bool any = false;
-            for (const std::string& name : row.node ? std::vector<std::string>{g.node(row.node)->path()} : targets())
+            for (const std::string& name : row.node ? ownPaths(row) : targets())
             {
                 try
                 {
@@ -2321,7 +2493,8 @@ void ChannelBox::pasteValues()
             // Input nodes are per object: paste onto the matching input shown here.
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == c.attr && g.node(row.node) && g.node(row.node)->type().name == c.inputType)
-                    set(g.node(row.node)->path() + "." + c.attr, c.value);
+                    for (const std::string& name : ownPaths(row))
+                        set(name + "." + c.attr, c.value);
         }
     else
         for (auto& [attr, value] : lines)
@@ -2338,11 +2511,9 @@ void ChannelBox::pasteValues()
                 continue;
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == attr && g.node(row.node))
-                {
-                    std::string plug = g.node(row.node)->path() + "." + attr;
-                    if (auto v = parsed(plug, value))
-                        set(plug, *v);
-                }
+                    for (const std::string& name : ownPaths(row))
+                        if (auto v = parsed(name + "." + attr, value))
+                            set(name + "." + attr, *v);
         }
     scheduleRefresh();
 }

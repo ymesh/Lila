@@ -1,4 +1,5 @@
 #include "ui/BakePaintTool.h"
+#include "ui/SpinScrub.h"
 
 // Before Qt: Qt's emit macro breaks TBB's headers.
 #include <tbb/parallel_for.h>
@@ -147,15 +148,18 @@ public:
         mValue->setDecimals(3);
         mValue->setSingleStep(0.05);
         form->addRow("Value", mValue);
+        setSpinDefault(mValue, BakePaintSettings{}.value);
         mRadius = new QSpinBox(this);
         mRadius->setRange(2, 2000);
         mRadius->setSuffix(" px");
         form->addRow("Radius", mRadius);
+        setSpinDefault(mRadius, BakePaintSettings{}.stroke.radius);
         mStrength = new QDoubleSpinBox(this);
         mStrength->setRange(0.0, 1.0);
         mStrength->setDecimals(3);
         mStrength->setSingleStep(0.05);
         form->addRow("Strength", mStrength);
+        setSpinDefault(mStrength, BakePaintSettings{}.stroke.strength);
         mFalloff = new QComboBox(this);
         mFalloff->addItems({"Smooth", "Linear", "Constant"});
         form->addRow("Falloff", mFalloff);

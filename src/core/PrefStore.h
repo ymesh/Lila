@@ -64,14 +64,16 @@ public:
         }
     }
 
-    /** Whole merged document for a file. */
-    json merged(std::string_view file) const;
+    /** Whole merged document for a file. `top` is the last layer included: User leaves the workspace's values out. */
+    json merged(std::string_view file, PrefScope top = PrefScope::Workspace) const;
 
     void set(std::string_view file, std::string_view key, json value, PrefScope scope = PrefScope::User);
     void remove(std::string_view file, std::string_view key, PrefScope scope = PrefScope::User);
 
     /** The user dir's own document for a file, without the layers around it. */
     json userDoc(std::string_view file) const;
+    /** The workspace's own document for a file, empty when no workspace is open. */
+    json workspaceDoc(std::string_view file) const;
     /** Replaces the user dir's document for a file; an empty object leaves the file to its defaults. */
     void setUserDoc(std::string_view file, json data);
 

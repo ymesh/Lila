@@ -8,6 +8,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <functional>
+#include <string_view>
 
 class QAbstractSpinBox;
 class QCheckBox;
@@ -40,6 +41,9 @@ inline constexpr const char* kScrubFieldProperty = "lilaScrubField";
 
 /** Gives a spin box a default to restore on middle click (on it, or on its buddy label); its tooltip then says so. */
 LILA_UI_API void setSpinDefault(QAbstractSpinBox* box, double value);
+
+/** setSpinDefault with the default of a node type's attr. Does nothing when there is no such attr or it isn't a number. */
+LILA_UI_API void setSpinAttrDefault(QAbstractSpinBox* box, std::string_view nodeType, std::string_view attr);
 
 /** The same for a check box, or a combo box (by item index). The form label naming the field as buddy resets it too. */
 LILA_UI_API void setCheckDefault(QCheckBox* box, bool on);

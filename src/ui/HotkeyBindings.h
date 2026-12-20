@@ -77,6 +77,13 @@ LILA_UI_API QString keyName(int qtKey);
 /** The keysFollow pref is "positions": keys match by their US position rather than their label. */
 LILA_UI_API bool keysByPosition();
 
+/**
+ * The key pressed, by its label. Windows reports Ctrl with a symbol key by the control character it types, so Ctrl+`
+ * arrives as '@' and would read as Ctrl+Shift+2; the layout's own character for the physical key is the key pressed.
+ * Qt::Key_unknown when the layout names none, so it never matches another key's hotkey.
+ */
+LILA_UI_API int eventKey(const QKeyEvent* e);
+
 /** Chord for a key event, named the way Hotkeys matches it (see keysByPosition). Empty for a lone modifier. */
 LILA_UI_API std::optional<QKeyCombination> chordFromEvent(QKeyEvent* e);
 

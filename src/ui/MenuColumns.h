@@ -9,6 +9,9 @@ class QMenu;
 
 namespace lila::ui::menuColumns
 {
+/** A QMenu property: wrap into columns once the menu runs past this many rows, even when it fits the screen. */
+inline constexpr const char* kMaxRowsProperty = "lilaMenuMaxRows";
+
 /**
  * Lays a menu that is too tall for the space below it out in columns, each starting at a section, so it opens below the
  * menu bar without scrolling. Qt draws, navigates and tears off the menu as usual; only where its columns break changes.

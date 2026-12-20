@@ -597,7 +597,7 @@ std::vector<fs::path> PrefStore::studioDirs() const
     return out;
 }
 
-json PrefStore::merged(std::string_view file) const
+json PrefStore::merged(std::string_view file, PrefScope top) const
 {
     std::scoped_lock lock(m->mutex);
     json out = json::object();
@@ -605,6 +605,8 @@ json PrefStore::merged(std::string_view file) const
     json locked = json::array();
     for (int li = 0; li < LayerCount; ++li)
     {
+        if (li == Workspace && top == PrefScope::User)
+            break;
         if (!m->layers[li].dir.empty())
             out.merge_patch(m->doc(li, file).data);
         if (li != Defaults)
@@ -747,6 +749,12 @@ void PrefStore::remove(std::string_view file, std::string_view key, PrefScope sc
     }
     m->cv.notify_all();
     m->notify(std::string(file), std::string(key));
+}
+
+json PrefStore::workspaceDoc(std::string_view file) const
+{
+    std::scoped_lock lock(m->mutex);
+    return m->layers[Workspace].dir.empty() ? json::object() : m->doc(Workspace, file).data;
 }
 
 json PrefStore::userDoc(std::string_view file) const

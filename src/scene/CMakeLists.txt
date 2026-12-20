@@ -26,6 +26,7 @@ lila_module(lila_scene Scene
     Constraint.cpp
     Pin.cpp Pin.h
     Deformers.cpp
+    Lattice.cpp Lattice.h
     ShapeDeformers.cpp ShapeDeformers.h
     SurfaceDeformers.cpp SurfaceDeformers.h
     TextureDeformers.cpp TextureDeformers.h
@@ -37,9 +38,11 @@ lila_module(lila_scene Scene
     Duplicate.cpp
     DisplayLayers.cpp
     ObjectDisplay.cpp ObjectDisplay.h
+    ObjectNotes.cpp ObjectNotes.h
     EditSkeleton.cpp
     ExtrudeModifier.cpp ExtrudeModifier.h
     SplitRingsModifier.cpp SplitRingsModifier.h
+    Pieces.cpp Pieces.h
     AutoPose.cpp AutoPose.h
     FullBodyIk.cpp FullBodyIk.h
     Grapple.cpp Grapple.h
@@ -64,6 +67,7 @@ lila_module(lila_scene Scene
     Ink.cpp Ink.h
     SkyAtmosphere.cpp SkyAtmosphere.h
     FloatPrecision.cpp FloatPrecision.h
+    ManifoldInput.cpp ManifoldInput.h
     ColorManagement.cpp ColorManagement.h
     LodGroup.cpp LodGroup.h
     MaterialInstances.cpp
@@ -124,7 +128,7 @@ lila_module(lila_scene Scene
     SkinBake.cpp SkinBake.h
     SkinMethods.cpp SkinMethods.h
     SkinPaint.cpp SkinPaint.h
-    WeightProxy.cpp WeightProxy.h
+    WeightProxy.cpp WeightProxy.h WeightProxyCage.cpp WeightProxyCage.h WeightProxyFill.cpp WeightProxyFill.h SkinWeightsIo.cpp SkinWeightsIo.h
     Jiggle.cpp Jiggle.h
     SmartJoin.cpp
     SplitMesh.cpp SplitMesh.h

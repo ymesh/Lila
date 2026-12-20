@@ -6,6 +6,7 @@
 #include "ui/Actions.h"
 #include "ui/IconBars.h"
 #include "ui/Layouts.h"
+#include "ui/LevelToolkit.h"
 #include "ui/Menus.h"
 
 #include <doctest/doctest.h>
@@ -45,6 +46,7 @@ void writeExtension(const std::filesystem::path& dir, const std::string& greetin
            "    ui.add_menu_item('studio.menu/Make', action='studio.cube')\n"
            "    ui.add_bar_item('topBar', action='studio.hello', icon='folder', id='studio.top', icon_size=20)\n"
            "    ui.add_bar_item('statusBar', actions=['studio.hello', '', 'studio.cube'], icon='tools', id='studio.status')\n"
+           "    ui.add_level_section('studio.level', 'Studio', ['studio.hello', {'action': 'studio.cube', 'shelf': 'Cube', 'group': 'Make'}], order=5)\n"
            "    ui.add_layout('Studio Layout', os.path.join(os.path.dirname(__file__), 'layout.json'))\n"
            "    events.when_ready(lambda: ready.append(helpers.GREETING))\n";
     // A module outside the package's name that the package imports from its own folder.
@@ -73,6 +75,15 @@ TEST_CASE("extension UI API from Python: registered at load, kept to the extensi
     CHECK(cube->call == json{{"name", "studioCube"}});
     CHECK(*actions::registry().ownerOf("studio.hello") == "studiokit");
     CHECK(menus::itemsIn("studio.menu/Make").size() == 1);
+    const levelToolkit::Section* level = levelToolkit::registry().find("studio.level");
+    REQUIRE(level);
+    CHECK(level->title == "Studio");
+    CHECK(level->order == 5);
+    REQUIRE(level->items.size() == 2);
+    CHECK(level->items[0].action == "studio.hello");
+    CHECK(level->items[1].shelf == "Cube");
+    CHECK(level->items[1].group == "Make");
+    CHECK(*levelToolkit::registry().ownerOf("studio.level") == "studiokit");
     CHECK(hasBarItem(iconBars::kTopBar, "studio.top"));
     CHECK(hasBarItem(iconBars::kStatusBar, "studio.status"));
     CHECK(iconBars::registry().find("studio.top")->iconSize == 20);
@@ -97,6 +108,7 @@ TEST_CASE("extension UI API from Python: registered at load, kept to the extensi
     CHECK_FALSE(actions::find("studio.hello"));
     CHECK_FALSE(actions::find("studio.cube"));
     CHECK(menus::itemsIn("studio.menu/Make").empty());
+    CHECK_FALSE(levelToolkit::registry().contains("studio.level"));
     CHECK_FALSE(hasBarItem(iconBars::kTopBar, "studio.top"));
     CHECK_FALSE(hasBarItem(iconBars::kStatusBar, "studio.status"));
     CHECK_FALSE(layouts::find("Studio Layout"));

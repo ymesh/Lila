@@ -1131,12 +1131,13 @@ def _lattice(c):
         raise maya.unsupported("cmds.lattice: a lattice not centred on its objects")
     if c.query:
         if c.get("divisions"):
-            return list(cmds.getAttr(c.names()[0] + ".divisions")[0])
+            cage = cmds.listConnections(c.names()[0] + ".lattice", shapes=True)[0]
+            return [cmds.getAttr(f"{cage}.{a}Divisions") for a in "stu"]
         return None
     if c.edit:
         return None
     name = free_name(c.get("name") or "ffd#")
-    r, _ = _deform(c, "lattice", "ffd1", divisions=list(c.get("divisions", (2, 5, 2))), name=name + "Lattice")
+    r, _ = _deform(c, "lattice", "ffd1", divisions=[n - 1 for n in c.get("divisions", (2, 5, 2))], name=name + "Lattice")
     cage, *ffds = r
     ffds[0] = cmds.rename(ffds[0], name)
     cage = maya_name(cage)

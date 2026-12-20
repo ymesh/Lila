@@ -11,6 +11,8 @@
 #include "uv/Metrics.h"
 #include "uv/Uv.h"
 
+#include <tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -109,14 +111,18 @@ template <class Fn> Result best(const Check& c, Fn&& test)
 }
 
 /** Texel density in px per world cm at a texture resolution, over every live face. */
-double worldTexelDensity(Node* n, const geo::Mesh& m, const std::string& set, double resolution)
+double worldTexelDensity(const glm::dmat3& linear, const geo::Mesh& m, const std::string& set, double resolution)
 {
     std::vector<geo::Index> faces;
     for (geo::Index f = 0; f < m.faceCapacity(); ++f)
         if (m.faceValid(f))
             faces.push_back(f);
-    const glm::dmat3 linear(n->as<glm::dmat4>(Transform::kWorldMatrix));
     return uv::texelDensity(m, set, faces, resolution, linear);
+}
+
+double worldTexelDensity(Node* n, const geo::Mesh& m, const std::string& set, double resolution)
+{
+    return worldTexelDensity(glm::dmat3(n->as<glm::dmat4>(Transform::kWorldMatrix)), m, set, resolution);
 }
 
 double closeness(double value, double lo, double hi)
@@ -703,7 +709,19 @@ bool allPass(const std::vector<Result>& results)
 
 json summarize()
 {
-    json out = {{"meshes", json::object()}};
+    return summarizeDeferred()();
+}
+
+std::function<json()> summarizeDeferred()
+{
+    struct Entry
+    {
+        std::string name;
+        MeshPtr mesh;
+        glm::dmat3 linear{1.0};
+        json e;
+    };
+    std::vector<Entry> entries;
     Graph& g = Graph::current();
     g.evaluate();
     const std::string set = uv::currentUvSet();
@@ -711,30 +729,6 @@ json summarize()
     {
         MeshPtr m = meshOf(n);
         json e = {{"faces", m ? int(m->numFaces()) : 0}, {"uvs", m && hasUvLayer(*m, set)}};
-        if (m)
-        {
-            // Tells a reshaped mesh (moved points, same counts) from an untouched one.
-            uint64_t h = 1469598103934665603ull;
-            for (geo::Index p = 0; p < m->pointCapacity(); ++p)
-                if (m->pointValid(p))
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        const int64_t q = int64_t(std::llround(m->position(p)[k] * 1000.0));
-                        for (int b = 0; b < 8; ++b)
-                        {
-                            h ^= uint64_t(q >> (8 * b)) & 0xff;
-                            h *= 1099511628211ull;
-                        }
-                    }
-            e["hash"] = std::format("{:016x}", h);
-        }
-        if (m && hasUvLayer(*m, set))
-        {
-            std::vector<uint8_t> flags;
-            e["overlaps"] = uv::overlappingFaces(*m, set, flags);
-            e["texel"] = worldTexelDensity(n, *m, set, 1024.0);
-            e["stretch"] = uv::summarize(*m, uv::faceDistortion(*m, set)).meanAngle;
-        }
         json mats = json::array();
         try
         {
@@ -747,9 +741,43 @@ json summarize()
         {
         }
         e["materials"] = mats;
-        out["meshes"][n->name()] = e;
+        entries.push_back({n->name(), m, glm::dmat3(n->as<glm::dmat4>(Transform::kWorldMatrix)), std::move(e)});
     }
-    return out;
+    return [entries = std::move(entries), set]() mutable {
+        tbb::parallel_for(size_t(0), entries.size(), [&](size_t i) {
+            Entry& entry = entries[i];
+            const MeshPtr& m = entry.mesh;
+            json& e = entry.e;
+            if (m)
+            {
+                // Tells a reshaped mesh (moved points, same counts) from an untouched one.
+                uint64_t h = 1469598103934665603ull;
+                for (geo::Index p = 0; p < m->pointCapacity(); ++p)
+                    if (m->pointValid(p))
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            const int64_t q = int64_t(std::llround(m->position(p)[k] * 1000.0));
+                            for (int b = 0; b < 8; ++b)
+                            {
+                                h ^= uint64_t(q >> (8 * b)) & 0xff;
+                                h *= 1099511628211ull;
+                            }
+                        }
+                e["hash"] = std::format("{:016x}", h);
+            }
+            if (m && e.value("uvs", false))
+            {
+                std::vector<uint8_t> flags;
+                e["overlaps"] = uv::overlappingFaces(*m, set, flags);
+                e["texel"] = worldTexelDensity(entry.linear, *m, set, 1024.0);
+                e["stretch"] = uv::summarize(*m, uv::faceDistortion(*m, set)).meanAngle;
+            }
+        });
+        json out = {{"meshes", json::object()}};
+        for (Entry& entry : entries)
+            out["meshes"][entry.name] = std::move(entry.e);
+        return out;
+    };
 }
 
 std::vector<Check> suggest(const json& before, const json& after, const std::vector<Call>& calls)

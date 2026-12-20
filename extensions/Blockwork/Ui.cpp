@@ -113,13 +113,16 @@ public:
         mSides = intField(3, 256, "Sides: cylinder and arch curve sides  (Shift+wheel while drawing)");
         connect(mSides, &QDoubleSpinBox::valueChanged, this, [](double x) { settings().options.sides = int(x), saveSettings(); });
         mShapeForm->addRow("Sides", mSides);
+        setSpinDefault(mSides, ShapeOptions{}.sides);
         mSteps = intField(1, 512, "Steps: stairs step count  (Shift+wheel while drawing)");
         connect(mSteps, &QDoubleSpinBox::valueChanged, this, [](double x) { settings().options.steps = int(x), saveSettings(); });
         mShapeForm->addRow("Steps", mSteps);
+        setSpinDefault(mSteps, ShapeOptions{}.steps);
         mThickness = controls::valueField(0.0, 1e5, 1, "cm", mShapeBox);
         mThickness->setToolTip("Frame: the arch's width around its opening");
         connect(mThickness, &QDoubleSpinBox::valueChanged, this, [](double x) { settings().options.thickness = x, saveSettings(); });
         mShapeForm->addRow("Frame", mThickness);
+        setSpinDefault(mThickness, ShapeOptions{}.thickness);
         mCorners = new QCheckBox("Corners on Radius", mShapeBox);
         mCorners->setToolTip("Corners on Radius: the cylinder's corners touch the drawn footprint. When off, its side centres do");
         connect(mCorners, &QCheckBox::clicked, this, [](bool on) { settings().options.radiusToCorners = on, saveSettings(); });
@@ -160,6 +163,7 @@ public:
         mGrid->setToolTip("Grid: the step every Blockwork tool and move snapping use  ([ and ] while the tool is on)");
         connect(mGrid, &QDoubleSpinBox::valueChanged, this, [](double s) { ops::execute("blockworkGrid", {{"step", s}}, CallSource::UI); });
         gridForm->addRow("Step", mGrid);
+        setSpinDefault(mGrid, 16.0);
         mSnap = new controls::Segmented(gridBox);
         mSnap->add("Lines", {}, "Moves snap onto grid lines", 1);
         mSnap->add("Steps", {}, "Moves snap by whole grid steps from where they start", 0);

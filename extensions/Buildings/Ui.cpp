@@ -217,13 +217,16 @@ QWidget* buildingForm(scene::NodeId meshId)
     f->addRow("Floors", floors);
 
     auto* bay = controls::valueField(80.0, 3000.0, 0, " cm", w);
-    bay->setValue(edits.value("bayWidth", findStyle(res.style) ? findStyle(res.style)->bayWidth : 320.0));
+    const double styleBay = findStyle(res.style) ? findStyle(res.style)->bayWidth : 320.0;
+    bay->setValue(edits.value("bayWidth", styleBay));
+    setSpinDefault(bay, styleBay);
     QObject::connect(bay, &QDoubleSpinBox::editingFinished, w, [bay, edit] { edit({{"bayWidth", bay->value()}}); });
     f->addRow("Bay Width", bay);
 
     auto* seed = new QSpinBox(w);
     seed->setRange(0, 9999);
     seed->setValue(edits.value("seed", 0));
+    setSpinDefault(seed, 0);
     seed->setAlignment(Qt::AlignRight);
     seed->setButtonSymbols(QAbstractSpinBox::NoButtons);
     seed->setToolTip("Another seed gives other colours, balconies, awnings and clutter");

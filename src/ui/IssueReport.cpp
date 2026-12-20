@@ -676,7 +676,7 @@ public:
     void syncTitle()
     {
         const QString kind = mKind->currentData().toString();
-        setWindowTitle(kind == "Request" ? "Request a Feature" : kind == "Question" ? "Ask a Question" : "Report a Bug");
+        setWindowTitle(kind == "Request" ? "Request Feature" : kind == "Question" ? "Ask a Question" : "Report Issue");
         if (mDriverNote)
             mDriverNote->setVisible(mDriverOutdated && kind != "Request" && kind != "Question");
     }
@@ -1208,7 +1208,7 @@ void showMyReports(QWidget* parent)
     auto* thread = new QTextBrowser(&dlg);
     thread->setOpenExternalLinks(true);
     thread->setPlaceholderText("No replies");
-    auto* empty = new QLabel("No reports sent from this machine. Help > Report a Bug or Request a Feature sends one.", &dlg);
+    auto* empty = new QLabel("No reports sent from this machine. Help > Report Issue or Request Feature sends one.", &dlg);
     empty->setStyleSheet("color: #9a9a9a;");
     layout->addWidget(empty);
     layout->addWidget(list, 2);
@@ -1273,7 +1273,7 @@ void showMyReports(QWidget* parent)
         pick->setEnabled(!closed && !*sending);
         unpick->setEnabled(!*sending);
         send->setEnabled(!closed && !*sending && !edit->toPlainText().trimmed().isEmpty());
-        edit->setPlaceholderText(closed ? "Closed. Help > Report a Bug or Request a Feature sends a new one." : "Reply");
+        edit->setPlaceholderText(closed ? "Closed. Help > Report Issue or Request Feature sends a new one." : "Reply");
     };
 
     auto fill = [=] {

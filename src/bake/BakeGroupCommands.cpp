@@ -378,7 +378,7 @@ void registerGroupCommands()
             const auto op = paintOpFromName(a.get<std::string>("op", "set"));
             if (!op)
                 throw CommandError("bakePaint: op must be add, subtract, smooth or set");
-            std::vector<std::string> objs = a.objects();
+            std::vector<std::string> objs = scene::withGroupMeshes(a.objects());
             if (objs.empty())
                 throw CommandError("bakePaint: give or select a mesh");
             UndoChunk chunk("Bake Paint");
@@ -513,7 +513,7 @@ void registerGroupCommands()
                   {"preset", "ps", T::String, nullptr, "Bake modifier preset for self highs (Smooth x2, Auto Bevel + Smooth)."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
-            std::vector<std::string> names = a.objects();
+            std::vector<std::string> names = scene::withGroupMeshes(a.objects());
             if (names.empty())
                 throw CommandError("bakeGroupPerMesh: give or select meshes");
             json stack = json::array();

@@ -1,5 +1,6 @@
 #include "curve/PlanarNodes.h"
 
+#include "core/Events.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
@@ -13,6 +14,7 @@
 #include "ops/Command.h"
 #include "io/FileTranslators.h"
 #include "ops/CommandOptions.h"
+#include "ops/Undo.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
@@ -22,6 +24,7 @@
 #include <algorithm>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 
 namespace lila::curve
@@ -124,6 +127,7 @@ void append(std::vector<std::string>& to, const std::vector<std::string>& from) 
 
 const std::vector<std::string> kOps = {"union", "subtract", "intersect", "xor"};
 const std::vector<std::string> kJoins = {"round", "miter", "square"};
+const std::vector<std::string> kSideProfiles = {"flat", "matchEnds", "straight", "convex", "concave", "step", "custom"};
 const std::vector<std::string> kProfiles = {"straight", "convex", "concave", "step", "custom"};
 
 PlugValue booleanRun(const Node& n, std::vector<std::string>& warnings)
@@ -208,6 +212,21 @@ BevelPlusOptions bevelPlusOptionsOf(const Node& n)
     if (custom.size() < 2)
         custom = parsePairs(s(n, "customProfile"));
     o.front.custom = o.back.custom = custom;
+    if (const int64_t wall = i(n, "sideProfile"); wall > 0)
+    {
+        auto half = [&](const BevelSide& end) {
+            BevelSide s = end;
+            s.width = std::max(0.0, f(n, "sideWidth"));
+            if (wall > 1)
+            {
+                s.profile = BevelProfile(std::clamp<int64_t>(wall - 2, 0, 4));
+                s.segments = int(std::max<int64_t>(1, i(n, "sideSegments")));
+            }
+            return s;
+        };
+        o.sideFront = half(o.front);
+        o.sideBack = half(o.back);
+    }
     o.frontCap = b(n, "frontCap");
     o.backCap = b(n, "backCap");
     o.capSpacing = std::max(0.0, f(n, "capSpacing"));
@@ -261,6 +280,71 @@ PlugValue textRun(const Node& n, std::vector<std::string>& warnings)
     TextResult r = textCurves(o);
     append(warnings, r.warnings);
     return makeCurveData(std::move(r.curves));
+}
+
+/** An SVG file's text; nullopt when it can't be read. */
+std::optional<std::string> svgFileText(const std::string& stored)
+{
+    std::ifstream in(paths::resolvePath(stored), std::ios::binary);
+    if (stored.empty() || !in)
+        return std::nullopt;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+PlugValue svgRun(const Node& n, std::vector<std::string>& warnings)
+{
+    const std::string& file = s(n, "file");
+    if (file.empty())
+    {
+        warnings.push_back("set file to an SVG");
+        return makeCurveData({});
+    }
+    std::optional<std::string> text = svgFileText(file);
+    if (!text)
+    {
+        if (s(n, "source").empty() || s(n, "sourceFile") != file)
+        {
+            warnings.push_back("cannot read " + file);
+            return makeCurveData({});
+        }
+        warnings.push_back("cannot read " + file + ", so the copy saved with the scene is used");
+        text = s(n, "source");
+    }
+    SvgImportOptions o;
+    o.scale = std::max(1e-6, f(n, "scale"));
+    o.plane = SvgPlane(std::clamp<int64_t>(i(n, "plane"), 0, 2));
+    o.center = b(n, "center");
+    o.painted = true;
+    SvgDocument doc = readSvg(std::move(*text), o);
+    append(warnings, doc.warnings);
+    Splines out;
+    for (SvgShape& sh : doc.shapes)
+        out.insert(out.end(), std::make_move_iterator(sh.curves.begin()), std::make_move_iterator(sh.curves.end()));
+    return makeCurveData(std::move(out));
+}
+
+/** Keeps each curveSvg's copy of its file current in the saved scene, outside undo: it only matters once the file is gone. */
+void storeSvgSources()
+{
+    Graph& g = Graph::current();
+    UndoStack& undo = UndoStack::get();
+    const bool was = undo.enabled();
+    undo.setEnabled(false);
+    for (NodeId id : g.nodes())
+    {
+        Node* n = g.node(id);
+        if (!n->type().isA("curveSvg"))
+            continue;
+        const std::string file = s(*n, "file");
+        std::optional<std::string> text = svgFileText(file);
+        if (!text || (*text == s(*n, "source") && file == s(*n, "sourceFile")))
+            continue;
+        g.setValue({id, n->type().attrIndex("source"), -1}, std::move(*text));
+        g.setValue({id, n->type().attrIndex("sourceFile"), -1}, file);
+    }
+    undo.setEnabled(was);
 }
 
 PlugValue roofRun(const Node& n, std::vector<std::string>& warnings)
@@ -333,7 +417,12 @@ void registerTypesHere()
     bp.push_back({.name = "meshMatrix", .type = PlugType::Matrix, .defaultValue = glm::dmat4(1.0), .flags = AttrInput | AttrStorable | AttrHidden,
                   .doc = "The mesh's world matrix when it was made. The curves are read relative to it, so the mesh is at their transform."});
     for (AttrDef a : {fAttr("extrudeDepth", 2.0, "Length of the straight sides along the normal, cm. Negative extrudes the other way.", ext),
-                      iAttr("extrudeDivisions", 1, "Rows of faces along the sides.", ext, 1),
+                      iAttr("extrudeDivisions", 1, "Rows of faces along flat sides.", ext, 1),
+                      eAttr("sideProfile", kSideProfiles, 0,
+                            "Shape of the sides: flat, or curved from the outline at the middle in to each end. matchEnds uses the front and back "
+                            "profiles and segments.", ext),
+                      fAttr("sideWidth", 0.3, "How far curved sides come in from the outline by the time they reach each end, cm.", ext, 0.0),
+                      iAttr("sideSegments", 6, "Segments from the middle to each end on curved sides. matchEnds uses the front's and back's.", ext, 1),
                       bAttr("frontBevel", true, "Bevel the front.", fb),
                       fAttr("frontWidth", 0.3, "How far in from the outline the front bevel reaches, cm.", fb, 0.0),
                       fAttr("frontDepth", 0.5, "How far the front bevel rises past the sides, cm.", fb, 0.0),
@@ -408,6 +497,17 @@ void registerTypesHere()
                     bAttr("mergeOverlaps", true, "Join a glyph's overlapping contours so each area fills once (variable fonts overlap them).", lay),
                     curveOut()},
                    textRun);
+
+    registerPlanar("curveSvg", "file-type-svg",
+                   "An SVG file as closed Bezier curves, live: what the drawing shows, with strokes as outlines of their width and "
+                   "overlapping shapes joined. It follows the file when it changes.",
+                   {sAttr("file", "SVG file. Relative paths resolve from the workspace root, then the scene folder.", "SVG", AttrFile),
+                    fAttr("scale", 0.1, "cm per SVG unit (px).", "SVG", 1e-6),
+                    eAttr("plane", {"xy", "xz", "yz"}, 0, "Plane the drawing lies on: xy (front), xz (ground) or yz (side).", "SVG"),
+                    bAttr("center", true, "Centre the drawing on the origin. When off, its top left corner goes there.", "SVG"),
+                    sAttr("source", "The file's text when the scene was saved, used when the file is missing.", AttrHidden),
+                    sAttr("sourceFile", "The file source was read from.", AttrHidden | AttrFile), curveOut()},
+                   svgRun);
 
     registerPlanar("bevelPlus", "text-size",
                    "Bevel Plus: closed planar curves (holes by containment) into a solid with sides, front and back bevels mitred along "
@@ -748,6 +848,84 @@ void registerSvgCommands()
         },
     });
 
+    ops::registerCommand({
+        .name = "svgMesh",
+        .doc = "Make an SVG file as a solid mesh in one step. A curveSvg node reads the file and feeds a bevelPlus, both live: saving the "
+               "file again rebuilds the mesh, and the scale, depth and bevels stay editable. Strokes become outlines of their width, "
+               "unpainted shapes are left out and overlapping ones join. Takes every curveSvg and bevelPlus setting. "
+               "Returns [mesh, curveSvg, bevelPlus].",
+        .positionalDoc = "file",
+        .flags = withFlags(textMeshDefaults(withFlags(attrFlagsWithDefaults("curveSvg"), attrFlagsWithDefaults("bevelPlus"))),
+                           {chFlag(), {"name", "n", T::String, nullptr, "Mesh name; made unique. Default: the file name."}}),
+        .run = [](const Args& a) -> json {
+            Args args = a;
+            if (!args.positional.empty())
+                args.flags["file"] = args.positional[0];
+            const std::string path = args.get<std::string>("file", "");
+            if (path.empty())
+                throw CommandError("svgMesh: give an SVG file");
+            const std::string stored = paths::storedPath(paths::fromUtf8(path));
+            const std::optional<std::string> text = svgFileText(stored);
+            if (!text)
+                throw CommandError("svgMesh: cannot read " + path);
+            SvgImportOptions o;
+            o.painted = true;
+            if (readSvg(*text, o).shapes.empty())
+                throw CommandError("svgMesh: " + path + " shows no shapes to make a mesh of");
+            args.flags["file"] = stored;
+            Graph& g = Graph::current();
+            Graph::Batch batch(g);
+            Node* svg = g.createNode(*types::find("curveSvg"), {}, kNoNode, true);
+            applyFlags(g, *svg, args, "svgMesh");
+            g.setValue({svg->id(), svg->type().attrIndex("source"), -1}, *text);
+            g.setValue({svg->id(), svg->type().attrIndex("sourceFile"), -1}, stored);
+            Node* op = g.createNode(*types::find("bevelPlus"), {}, kNoNode, true);
+            applyFlags(g, *op, args, "svgMesh");
+            g.connect({svg->id(), svg->type().attrIndex("outCurve"), -1}, {op->id(), op->type().attrIndex("inCurves")});
+            std::string stem = paths::toUtf8(paths::fromUtf8(path).stem());
+            std::ranges::replace_if(stem, [](char c) { return c == '-' || c == ' ' || c == '.'; }, '_');
+            json r = meshResult(g, *op, args, Graph::validName(stem) ? stem.c_str() : "Svg");
+            if (r[1].is_null())
+            {
+                g.deleteNode(svg->id());
+                return json::array({r[0], nullptr, nullptr});
+            }
+            return json::array({r[0], svg->path(), r[1]});
+        },
+        .adjustable = true,
+    });
+
+    ops::registerCommand({
+        .name = "reloadSvg",
+        .doc = "Read the files of curveSvg nodes again. Lila's window does this by itself when a file changes. Returns the nodes.",
+        .positionalDoc = "curveSvg nodes (omit for all of them)",
+        .undoable = false,
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            std::vector<NodeId> nodes;
+            for (const json& p : a.positional)
+            {
+                Node* n = g.find(p.get<std::string>());
+                if (!n || !n->type().isA("curveSvg"))
+                    throw CommandError("reloadSvg: " + p.get<std::string>() + " is not a curveSvg node");
+                nodes.push_back(n->id());
+            }
+            if (nodes.empty())
+                for (NodeId id : g.nodes())
+                    if (g.node(id)->type().isA("curveSvg"))
+                        nodes.push_back(id);
+            json out = json::array();
+            for (NodeId id : nodes)
+            {
+                g.touch(id);
+                out.push_back(g.node(id)->path());
+            }
+            return out;
+        },
+    });
+    static const events::SubscriptionId onSave = events::subscribe(events::Event::SceneBeforeSave, [](const events::EventData&) { storeSvgSources(); });
+    (void)onSave;
+
     if (!io::translators::find("svg"))
         io::translators::add({.id = "svg",
                               .label = "SVG",
@@ -846,10 +1024,10 @@ void registerCommandsHere()
         .adjustable = true,
     });
     layout("bevelPlus", "bevelPlus",
-           {"extrudeDepth", "extrudeDivisions", "frontBevel", "frontWidth", "frontDepth", "frontProfile", "frontSegments", "customProfile", "backBevel",
+           {"extrudeDepth", "extrudeDivisions", "sideProfile", "sideWidth", "sideSegments", "frontBevel", "frontWidth", "frontDepth", "frontProfile", "frontSegments", "customProfile", "backBevel",
             "backWidth", "backDepth", "backProfile", "backSegments"},
            {{"extrudeDepth", {-1e5, 1e5, 0.1, " cm"}},
-            {"frontWidth", {0.0, 1e4, 0.05, " cm"}},
+            {"sideWidth", {0.0, 1e4, 0.05, " cm"}}, {"frontWidth", {0.0, 1e4, 0.05, " cm"}},
             {"frontDepth", {0.0, 1e4, 0.05, " cm"}},
             {"backWidth", {0.0, 1e4, 0.05, " cm"}},
             {"backDepth", {0.0, 1e4, 0.05, " cm"}},
@@ -900,7 +1078,7 @@ void registerCommandsHere()
     {
         namespace opt = ops::options;
         opt::Override o;
-        o.order = {"text", "font", "size", "alignment", "anchor", "wrapWidth", "extrudeDepth", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
+        o.order = {"text", "font", "size", "alignment", "anchor", "wrapWidth", "extrudeDepth", "sideProfile", "sideWidth", "sideSegments", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
                    "frontSegments", "backBevel", "backWidth", "backDepth", "backProfile", "backSegments"};
         o.hidden = {"name"};
         for (const char* type : {"curveText", "bevelPlus"})
@@ -913,6 +1091,26 @@ void registerCommandsHere()
         o.editors = {{"text", "multiline"}, {"font", "font"}};
         o.docs = "curves?id=text";
         opt::setOverride("textMesh", std::move(o));
+
+        opt::Override svg;
+        svg.order = {"scale", "plane", "center", "extrudeDepth", "sideProfile", "sideWidth", "sideSegments", "frontBevel", "frontWidth", "frontDepth", "frontProfile",
+                     "frontSegments", "backBevel", "backWidth", "backDepth", "backProfile", "backSegments"};
+        svg.hidden = {"name", "file"}; // the action asks for the file
+        for (const char* type : {"curveSvg", "bevelPlus"})
+            for (const AttrDef& d : types::find(type)->ownAttrs)
+                if (!d.category.empty())
+                    svg.sections[d.name] = d.category;
+        svg.ranges = opt::findOverride("bevelPlus")->ranges;
+        svg.ranges["scale"] = {1e-6, 1e4, 0.01, " cm"};
+        svg.docs = "curves?id=svg";
+        opt::setOverride("svgMesh", std::move(svg));
+
+        opt::Override import;
+        import.order = {"scale", "plane", "center", "merge"};
+        import.hidden = {"name"};
+        import.ranges["scale"] = {1e-6, 1e4, 0.01, " cm"};
+        import.docs = "curves?id=svg";
+        opt::setOverride("importSvg", std::move(import));
     }
 }
 } // namespace

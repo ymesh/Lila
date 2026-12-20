@@ -4,6 +4,9 @@
 #include "ui/BasicRenderer.h"
 #include "ui/SceneThumbs.h"
 #include "ui/FileDialog.h"
+#include "ops/CommandOptions.h"
+
+#include <QComboBox>
 #include "ui/FileDrop.h"
 #include "ui/Shelf.h"
 #include "ui/UnrealSendOptions.h"
@@ -471,6 +474,15 @@ void MainWindow::exportSelection()
                 if (entry.startsWith(QString::fromStdString(t->label + " (")))
                     selected = entry;
     const ui::fileDialog::ContextScope scope("export", "Exports");
+    const ui::fileDialog::OptionsScope options([](const QString& entry, QWidget* parent) -> QWidget* {
+        for (const io::translators::FileTranslator* t : io::translators::supporting(io::translators::Op::Export))
+        {
+            const io::translators::Operation& o = t->exportSelection;
+            if (entry.startsWith(QString::fromStdString(t->label + " (")) && !o.command.empty() && ops::options::hasOptions(o.command, o.flags))
+                return optionBox::fieldsPanel(o.command, o.flags, QString::fromStdString(t->label + " Options"), parent);
+        }
+        return nullptr;
+    });
     QString file = ui::fileDialog::getSaveFileName(this, "Export Selection", start, filter, &selected);
     if (file.isEmpty())
         return;
@@ -489,6 +501,63 @@ void MainWindow::exportSelection()
             }
     if (runTranslator(io::translators::Op::Export, file, translator))
         viewportToast::showActive("Exported " + QFileInfo(file).fileName());
+}
+
+void MainWindow::exportSelectionOptions()
+{
+    static QPointer<QDialog> open;
+    if (open)
+    {
+        open->show();
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    auto* d = new QDialog(this);
+    open = d;
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowTitle("Export Selection Options");
+    auto* root = new QVBoxLayout(d);
+    root->setContentsMargins(12, 10, 12, 10);
+    auto* formatRow = new QHBoxLayout;
+    formatRow->addWidget(new QLabel("Format", d));
+    auto* format = new QComboBox(d);
+    for (const io::translators::FileTranslator* t : io::translators::supporting(io::translators::Op::Export))
+        if (!t->exportSelection.command.empty() && ops::options::hasOptions(t->exportSelection.command, t->exportSelection.flags))
+            format->addItem(QString::fromStdString(t->label), QString::fromStdString(t->id));
+    formatRow->addWidget(format, 1);
+    root->addLayout(formatRow);
+    auto* host = new QVBoxLayout;
+    host->setContentsMargins(0, 0, 0, 0);
+    root->addLayout(host, 1);
+    auto show = [d, format, host] {
+        while (QLayoutItem* item = host->takeAt(0))
+        {
+            delete item->widget();
+            delete item;
+        }
+        const io::translators::FileTranslator* t = io::translators::find(format->currentData().toString().toStdString());
+        if (!t)
+            return;
+        PrefStore::get().set("general", "/export/lastFormat", t->id);
+        host->addWidget(optionBox::fieldsPanel(t->exportSelection.command, t->exportSelection.flags, QString::fromStdString(t->label + " Options"), d));
+    };
+    const int last = format->findData(QString::fromStdString(PrefStore::get().value<std::string>("general", "/export/lastFormat", "fbx")));
+    format->setCurrentIndex(last >= 0 ? last : std::max(0, format->findData("fbx")));
+    QObject::connect(format, &QComboBox::currentIndexChanged, d, show);
+    show();
+    auto* buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    auto* go = new QPushButton("Export...", d);
+    go->setDefault(true);
+    auto* close = new QPushButton("Close", d);
+    buttons->addWidget(go);
+    buttons->addWidget(close);
+    root->addLayout(buttons);
+    QObject::connect(go, &QPushButton::clicked, this, [this] { exportSelection(); });
+    QObject::connect(close, &QPushButton::clicked, d, &QDialog::close);
+    d->resize(440, 640);
+    d->show();
 }
 
 void MainWindow::exportWebViewer()

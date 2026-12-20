@@ -3,9 +3,11 @@
 #include "core/Log.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/MeshNodes.h"
 #include "scene/SceneData.h"
 #include "ui/Actions.h"
 #include "ui/ViewportToast.h"
+#include "ui/SpinScrub.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -325,6 +327,7 @@ void openOptions(QWidget* parent, const std::vector<std::string>& meshes)
     auto* start = numberBox(dialog, -1e6, 1e6, 0, s.value("start", 1.0));
     auto* end = numberBox(dialog, -1e6, 1e6, 0, s.value("end", 24.0));
     auto* step = numberBox(dialog, 0.01, 1000.0, 2, s.value("step", 1.0));
+    setSpinDefault(step, 1.0);
     auto* range = new QHBoxLayout;
     range->addWidget(playback);
     for (auto [label, box] : {std::pair{"Start", start}, {"End", end}, {"Step", step}})
@@ -334,6 +337,7 @@ void openOptions(QWidget* parent, const std::vector<std::string>& meshes)
     }
     form->addRow("Frames", range);
     auto* scale = numberBox(dialog, 0.0001, 10000.0, 4, s.value("scale", 1.0));
+    setSpinDefault(scale, 1.0);
     form->addRow("Scale", scale);
     auto* folder = new QLineEdit(QString::fromStdString(s.value("folder", std::string())), dialog);
     folder->setToolTip("Output folder for files. A relative one is under the workspace.");
@@ -461,9 +465,8 @@ void registerActions(QWidget* parent)
     auto selectedMeshes = [] {
         std::vector<std::string> out;
         scene::Graph& g = scene::Graph::current();
-        for (scene::NodeId id : g.selection())
-            if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
-                out.push_back(n->path());
+        for (scene::NodeId id : scene::selectedMeshes(g))
+            out.push_back(g.path(id));
         return out;
     };
     QPointer<QWidget> owner(parent);

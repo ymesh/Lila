@@ -8,7 +8,11 @@
 #include "scene/Ik.h"
 #include "scene/Rig.h"
 #include "scene/RigElements.h"
+#include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "ui/Actions.h"
+#include "ui/FileDialog.h"
+#include "ui/ViewportToast.h"
 #include "ui/AnimProxyUi.h"
 #include "ui/CursorBadges.h"
 #include "ui/DominantInfluenceUi.h"
@@ -21,6 +25,8 @@
 #include "ui/WeightPaintTool.h"
 #include "scene/SceneIndex.h"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QColor>
 #include <QTimer>
 
@@ -37,6 +43,8 @@ namespace
 // Same grayscale ranks as locators: unselected, under a selected node, selected.
 const glm::vec4 kJointColor(0.02f, 0.02f, 0.02f, 1.0f);
 const glm::vec4 kChildOfSelectedJointColor(0.55f, 0.55f, 0.55f, 1.0f);
+uint64_t gPaintedJoint = 0;
+std::unordered_map<uint64_t, glm::vec4> gJointTints;
 const glm::vec4 kSelectedJointColor(0.95f, 0.95f, 0.95f, 1.0f);
 
 using scene::Joint;
@@ -226,6 +234,11 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo&)
             continue;
         if (highlight && g.isSelected(id))
             styled.push_back({id, 1000, chainColor(0, chainLook)});
+        else if (auto tint = gJointTints.find(id); tint != gJointTints.end())
+            styled.push_back({id, 600, tint->second});
+        // The painted joint: a faint step toward the selection colour, enough to find it, not to compete with the weights.
+        else if (id == gPaintedJoint)
+            styled.push_back({id, 500, glm::mix(kJointColor, chainColor(0, chainLook), 0.3f)});
         else if (auto it = chain.find(id); it != chain.end())
             styled.push_back({id, 1000 - it->second, chainColor(it->second, chainLook), true});
         else
@@ -465,12 +478,79 @@ void registerRigActions()
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",
         "Removes the selected mesh's skinning. The mesh returns to its bind shape.");
     add("rig.goToBindPose", "Go to Bind Pose", [] { command("goToBindPose"); }, "goToBindPose()",
-        "Puts the skinned mesh's joints back where they were when bound.");
+        "Puts the selected skinned mesh's joints, or the selected joint's whole skeleton, back where they were when bound.");
     add("rig.paintWeights", "Paint Skin Weights", [] { startWeightPaint(); }, "", "Paint how strongly each joint moves the selected skinned mesh.");
     add("rig.mirrorSkinWeights", "Mirror Skin Weights", [] { command("mirrorSkinWeights"); }, "mirrorSkinWeights()",
         "Copies weights from one side of the mesh to the matching joints on the other.");
-    add("rig.copySkinWeights", "Copy Skin Weights", [] { command("copySkinWeights"); }, "copySkinWeights()",
-        "Copies weights from the first selected skinned mesh to the second by closest surface point.");
+    add("rig.copySkinWeights", "Copy Skin Weights", [] {
+            try
+            {
+                const nlohmann::json r = ops::execute("copySkinWeights", ops::options::callWith("copySkinWeights"));
+                QStringList lines;
+                for (const auto& [mesh, res] : r.items())
+                    lines << QString("Copied skin weights to %1 by %2, %3 points")
+                                 .arg(QString::fromStdString(mesh).section('|', -1))
+                                 .arg(QString::fromStdString(res.value("match", "")))
+                                 .arg(res.value("points", 0));
+                viewportToast::showActive(lines.join('\n'), 3000);
+            }
+            catch (const std::exception& e)
+            {
+                viewportToast::showActive(QString::fromStdString(e.what()), 4000, viewportToast::Kind::Warning);
+            }
+        },
+        "copySkinWeights()",
+        "Select the mesh to copy from, then the meshes to copy to, or pick vertices on one to copy to just those. Uses point id when the meshes match, else closest point. "
+        "The option box picks point id, closest point (in world or object space) or UV, and how joints match.");
+    add("rig.exportSkinWeights", "Export Skin Weights", [] {
+            const fileDialog::ContextScope scope("skinWeights", "Skin Weights");
+            const QString file = fileDialog::getSaveFileName(nullptr, "Export Skin Weights", {}, "Skin weights (*.json)");
+            if (!file.isEmpty())
+                actions::runWithOptions("exportSkinWeights", {{"file", file.toStdString()}});
+        },
+        "exportSkinWeights(file=...)", "Writes the selected skinned mesh's weights to a JSON file, with its shape and UVs.");
+    add("rig.importSkinWeights", "Import Skin Weights", [] {
+            const fileDialog::ContextScope scope("skinWeights", "Skin Weights");
+            const QString file = fileDialog::getOpenFileName(nullptr, "Import Skin Weights", {}, "Skin weights (*.json)");
+            if (!file.isEmpty())
+                actions::runWithOptions("importSkinWeights", {{"file", file.toStdString()}});
+        },
+        "importSkinWeights(file=...)", "Reads weights from a JSON file onto the selected skinned mesh, by point id, closest point or UV.");
+    add("rig.copySkinWeightsClipboard", "Copy Skin Weights to Clipboard", [] {
+            try
+            {
+                const nlohmann::json j = ops::execute("exportSkinWeights", nlohmann::json::object());
+                QApplication::clipboard()->setText(QString::fromStdString(j.dump()));
+                viewportToast::showActive(QString("Copied the skin weights of %1 points. Select a mesh and Paste Skin Weights.").arg(j["weights"].size()), 3000);
+            }
+            catch (const std::exception& e)
+            {
+                viewportToast::showActive(QString::fromStdString(e.what()), 4000, viewportToast::Kind::Warning);
+            }
+        },
+        "exportSkinWeights()", "Puts the selected skinned mesh's weights on the clipboard, to paste onto another mesh or into another Lila.");
+    add("rig.pasteSkinWeights", "Paste Skin Weights", [] {
+            const QString text = QApplication::clipboard()->text();
+            if (!text.contains("lilaSkinWeights"))
+            {
+                viewportToast::showActive("No skin weights on the clipboard. Use Copy Skin Weights to Clipboard first.", 3000,
+                                          viewportToast::Kind::Warning);
+                return;
+            }
+            try
+            {
+                const nlohmann::json n = ops::execute("importSkinWeights", ops::options::callWith("importSkinWeights", {{"data", text.toStdString()}}));
+                viewportToast::showActive(QString("Pasted skin weights onto %1 points").arg(n.is_number() ? n.get<qlonglong>() : 0), 2000);
+            }
+            catch (const std::exception& e)
+            {
+                viewportToast::showActive(QString::fromStdString(e.what()), 4000, viewportToast::Kind::Warning);
+            }
+        },
+        "importSkinWeights(data=...)", "Puts weights from the clipboard onto the selected skinned mesh, by point id, closest point or UV.");
+    for (auto [id, cmd] : {std::pair{"rig.copySkinWeights", "copySkinWeights"}, {"rig.pasteSkinWeights", "importSkinWeights"}})
+        if (Action* a = actions::registry().find(id))
+            a->command = cmd;
     add("rig.normalizeWeights", "Normalize Weights", [] { command("normalizeWeights"); }, "normalizeWeights()",
         "Scales each point's weights to sum to 1. Locked joints keep theirs.");
     add("rig.pruneWeights", "Prune Small Weights", [] { command("pruneWeights"); }, "pruneWeights()",
@@ -538,6 +618,22 @@ void registerRigActions()
         xray->checked = [] { return PrefStore::get().value<bool>("general", "/rig/xrayJoints", false); };
 }
 } // namespace
+
+void setJointTints(std::unordered_map<uint64_t, glm::vec4> tints)
+{
+    if (tints == gJointTints)
+        return;
+    gJointTints = std::move(tints);
+    viewportTools::requestRedraw();
+}
+
+void setPaintedJoint(uint64_t joint)
+{
+    if (gPaintedJoint == joint)
+        return;
+    gPaintedJoint = joint;
+    viewportTools::requestRedraw();
+}
 
 void registerRigViewport()
 {

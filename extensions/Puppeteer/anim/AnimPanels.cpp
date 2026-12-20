@@ -790,6 +790,7 @@ QWidget* makeMixer(QWidget* parent)
             weight->setRange(0.0, 1.0);
             weight->setSingleStep(0.05);
             weight->setValue(r.weight);
+            setSpinDefault(weight, 1.0);
             weight->setKeyboardTracking(false);
             QObject::connect(weight, &QDoubleSpinBox::valueChanged, w,
                              [name](double x) { runCommand("editAnimLayer", {{"args", {name.toStdString()}}, {"weight", x}}); });
@@ -997,6 +998,7 @@ QWidget* makeCycleMaker(QWidget* parent)
         s->setRange(lo, hi);
         s->setDecimals(decimals);
         s->setValue(def);
+        setSpinDefault(s, def);
         s->setToolTip(QString("%1\n%2").arg(label, tip));
         form->addRow(label, s);
         return s;
@@ -1017,11 +1019,14 @@ QWidget* makeCycleMaker(QWidget* parent)
     numberStyle(keysPerStep, {});
     keysPerStep->setRange(1, 32);
     keysPerStep->setValue(4);
+    setSpinDefault(keysPerStep, 4);
     form->addRow("Keys per Step", keysPerStep);
     QObject::connect(run, &QCheckBox::toggled, w, [stride, bounce, length](bool on) {
-        stride->setValue(on ? 90 : 50);
-        bounce->setValue(on ? 6 : 3);
-        length->setValue(on ? 20 : 32);
+        for (auto [field, value] : {std::pair{stride, on ? 90.0 : 50.0}, {bounce, on ? 6.0 : 3.0}, {length, on ? 20.0 : 32.0}})
+        {
+            field->setValue(value);
+            setSpinDefault(field, value);
+        }
     });
     form->addRow(textButton(box, "Generate", "Generate\nKey a looping cycle into a new take for the selected character", [=] {
         onCharacter("walkCycle", {{"run", run->isChecked()},

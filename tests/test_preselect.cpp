@@ -93,6 +93,23 @@ TEST_CASE("preselect: edges by distance to the projected segment")
     CHECK(mid.y == doctest::Approx(0.0));
 }
 
+TEST_CASE("preselect: the point of an edge under the cursor")
+{
+    // At the camera looking down -z, the edge runs away from it.
+    const cp::Screen s{glm::perspective(glm::radians(90.0), 1.0, 0.1, 100.0), 100.0, 100.0};
+    const glm::dvec3 a(1, 0, -2), b(1, 0, -10);
+    for (double t : {0.0, 0.25, 0.5, 0.9, 1.0})
+    {
+        const glm::dvec3 at = glm::mix(a, b, t);
+        const auto p = s.nearestOnSegment(a, b, *s.project(at));
+        REQUIRE(p);
+        CHECK(glm::length(*p - at) < 1e-9);
+    }
+    const auto end = s.nearestOnSegment(a, b, {100, 50});
+    REQUIRE(end);
+    CHECK(glm::length(*end - a) < 1e-9);
+}
+
 TEST_CASE("preselect: edges and faces by their center")
 {
     geo::Mesh m = quad();

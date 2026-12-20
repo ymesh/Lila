@@ -33,7 +33,7 @@ struct BareEarthStats
  */
 BareEarthStats bareEarth(Heightfield& h, const BareEarthParams& p);
 
-struct AmplifyParams
+struct DemAmplifyParams
 {
     /** Samples per original sample along each side: 2, 4 or 8 (rounded up to a power of two). */
     int factor = 4;
@@ -49,5 +49,5 @@ struct AmplifyParams
  * the finer cell, then restores the coarse shape, so the place stays where it was and gains gullies, ridgelets and
  * scree. Masks are resampled. Returns the finer heightfield; cell shrinks by factor.
  */
-Heightfield amplify(const Heightfield& h, const AmplifyParams& p);
+Heightfield amplify(const Heightfield& h, const DemAmplifyParams& p);
 } // namespace terrain

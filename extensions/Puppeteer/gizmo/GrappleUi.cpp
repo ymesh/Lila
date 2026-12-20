@@ -450,6 +450,7 @@ public:
             viewportTools::requestRedraw();
         });
         label("Blend", 2);
+        setSpinDefault(mBlend, Settings{}.blendFrames);
         form->addWidget(mBlend, 2, 1);
         v->addWidget(controls::section("Contact", contactBox, this, kSections));
 

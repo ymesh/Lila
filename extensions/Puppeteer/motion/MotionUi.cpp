@@ -625,6 +625,7 @@ QWidget* makePanel(QWidget* parent)
     pv->addWidget(fieldRow("Style", styles, pathBox));
     QDoubleSpinBox* speed = controls::valueField(0.0, 8.0, 2, " m/s", pathBox);
     speed->setSpecialValueText("Gait");
+    setSpinDefault(speed, 0.0);
     speed->setToolTip("Speed\nm/s along the path; Gait uses the gait's own");
     QObject::connect(speed, &QDoubleSpinBox::valueChanged, w, [](double s) { state().speed = s; });
     pv->addWidget(fieldRow("Speed", speed, pathBox));

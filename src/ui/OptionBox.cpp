@@ -108,13 +108,16 @@ QWidget* optionSectionHeader(const QString& title, QWidget* parent)
 class OptionsDialog : public QDialog
 {
 public:
-    OptionsDialog(const Action& a, QWidget* parent)
-        : QDialog(parent), mAction(a.id), mCommand(a.command), mCall(a.call.is_object() ? a.call : json::object())
+    /** Embedded, it is a plain child widget with no buttons that remembers each change at once (fieldsPanel). */
+    OptionsDialog(const Action& a, QWidget* parent, bool embedded = false)
+        : QDialog(parent), mAction(a.id), mCommand(a.command), mCall(a.call.is_object() ? a.call : json::object()), mEmbedded(embedded)
     {
+        if (embedded)
+            setWindowFlags(Qt::Widget);
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(QString::fromStdString(title(a)) + " Options");
         auto* root = new QVBoxLayout(this);
-        root->setContentsMargins(0, 8, 0, 10);
+        root->setContentsMargins(0, embedded ? 4 : 8, 0, embedded ? 4 : 10);
         root->setSpacing(6);
 
         // The doc line, then help and a ... menu with the settings, presets and Copy Python.
@@ -126,7 +129,14 @@ public:
         auto* doc = new QLabel(QString::fromStdString(a.doc), this);
         doc->setWordWrap(true);
         doc->setVisible(!a.doc.empty());
-        optionDim(doc);
+        if (embedded)
+        {
+            QFont bold = doc->font();
+            bold.setBold(true);
+            doc->setFont(bold);
+        }
+        else
+            optionDim(doc);
         header->addWidget(doc, 1, Qt::AlignTop);
         if (a.doc.empty())
             header->addStretch(1);
@@ -221,6 +231,8 @@ public:
                 std::string flag = f.flag;
                 FlagFieldWidgets w = makeFlagField(f, values.value(flag, f.defaultValue), [this, flag](const json& v) {
                     mValues[flag] = v;
+                    if (mEmbedded)
+                        opt::setValue(mCommand, flag, v);
                     if (!mFilling && mPresetMenu)
                         mPresetMenu->setCurrentIndex(-1);
                     refreshEnabled();
@@ -259,6 +271,8 @@ public:
             });
         refreshEnabled();
 
+        if (embedded)
+            return;
         // Apply is the primary action and Enter's default; Esc or the window's close button closes.
         auto* buttons = new QHBoxLayout();
         buttons->setContentsMargins(12, 4, 12, 0);
@@ -460,8 +474,17 @@ private:
                 it->second(v);
         }
         mFilling = false;
+        remember();
         refreshEnabled();
         scheduleLiveNotes();
+    }
+
+    /** Embedded: every value is remembered as it changes. */
+    void remember()
+    {
+        if (mEmbedded)
+            for (auto& [flag, v] : mValues.items())
+                opt::setValue(mCommand, flag, v);
     }
 
     void resetSettings()
@@ -667,6 +690,7 @@ private:
     std::vector<opt::presets::Preset> mSaved;
     /** Set while a preset or reset writes the fields, so their change doesn't read as an edit. */
     bool mFilling = false;
+    bool mEmbedded = false;
 };
 
 std::map<std::string, QPointer<OptionsDialog>>& dialogs()
@@ -931,6 +955,13 @@ bool openCommand(const std::string& title, const std::string& command, const nlo
     return true;
 }
 
+QWidget* fieldsPanel(const std::string& command, const nlohmann::json& call, const QString& title, QWidget* parent)
+{
+    const nlohmann::json fixed = call.is_object() ? call : nlohmann::json::object();
+    const std::string name = title.toStdString();
+    return new OptionsDialog(Action{.id = "embedded:" + command, .label = name, .doc = name, .command = command, .call = fixed}, parent, true);
+}
+
 void decorateMenu(QMenu* menu)
 {
     if (!menu || menu->property(kDecorated).toBool())
@@ -1052,7 +1083,7 @@ void install()
 {
     for (auto [id, command] : {std::pair{"rig.orientJoint", "orientJoint"}, {"rig.mirrorJoints", "mirrorJoints"}, {"rig.insertJoint", "insertJoint"},
                                {"rig.bindSkin", "skinCluster"}, {"rig.mirrorSkinWeights", "mirrorSkinWeights"},
-                               {"rig.copySkinWeights", "copySkinWeights"}, {"rig.pruneWeights", "pruneWeights"},
+                               {"rig.importSkinWeights", "importSkinWeights"}, {"rig.pruneWeights", "pruneWeights"},
                                {"rig.parentConstraint", "parentConstraint"}, {"rig.pointConstraint", "pointConstraint"},
                                {"rig.orientConstraint", "orientConstraint"}, {"rig.aimConstraint", "aimConstraint"}, {"rig.pin", "pin"},
                                {"rig.bakePin", "bakePin"}, {"rig.splineChain", "splineChain"}, {"rig.hoseLimb", "hoseLimb"},
