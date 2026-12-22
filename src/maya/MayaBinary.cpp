@@ -778,7 +778,7 @@ private:
                     case 0: strings = 3; break;
                     case 1: strings = 4; break;
                     case 2: strings = 3; break;
-                    case 3: strings = 2; break;
+                    case 3: strings = 3; break; // src, dst, flags ("-na" or "")
                     case 5: ed.args.push_back(std::to_string(c.u32())); strings = 4; break;
                     case 7: strings = 2; break;
                     case 8: strings = 2; break;

@@ -43,6 +43,8 @@
 #include "scene/Morphs.h"
 #include "scene/Rig.h"
 #include "scene/Skin.h"
+#include "scene/Transform.h"
+#include "seq/Alembic.h"
 
 #include <nlohmann/json.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -3869,7 +3871,7 @@ private:
             info.path = p;
             info.mayaNs = ref.ns.empty() ? p.stem().string() : ref.ns;
             const std::string ext = lower(p.extension().string());
-            if (ext != ".ma" && ext != ".mb" && ext != ".fbx" && ext != ".obj")
+            if (ext != ".ma" && ext != ".mb" && ext != ".fbx" && ext != ".obj" && ext != ".abc")
             {
                 mR.warnings.push_back(std::format("reference '{}': {} files are not supported", ref.path, ref.type.empty() ? ext : ref.type));
                 continue;
@@ -3932,6 +3934,20 @@ private:
             merge(sub, info.ref->path);
             return true;
         }
+        if (ext == ".abc")
+        {
+            std::vector<std::pair<std::string, NodeId>> paths;
+            std::vector<NodeId> ids = importAlembic(mG, info.path, paths);
+            for (NodeId id : ids)
+                mG.rename(id, ns + ":" + mG.node(id)->name());
+            for (const auto& [path, id] : paths)
+                info.names[path] = relName(mG, id, ns);
+            mR.nodes.insert(mR.nodes.end(), ids.begin(), ids.end());
+            for (NodeId id : ids)
+                if (mG.parent(id) == scene::kNoNode)
+                    mR.roots.push_back(id);
+            return !ids.empty();
+        }
         std::vector<NodeId> ids = importForeign(mG, info.path, mR.warnings);
         for (NodeId id : ids)
             mG.rename(id, ns + ":" + mG.node(id)->name());
@@ -3969,6 +3985,73 @@ private:
             g.setValue({n->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(o.mesh))));
             out.push_back(n->id());
         }
+        return out;
+    }
+
+    /**
+     * An Alembic file's Xforms and PolyMeshes as Maya's AbcImport builds them: a transform per Xform, its one PolyMesh
+     * folded into it the way the importer folds a transform and its mesh shape, at the file's first sample. Alembic
+     * written by Maya is in centimetres and Maya's axes, so it converts like this scene's own nodes. paths: each Maya
+     * DAG path the file's objects get to the node standing for it (a folded shape names its transform's node).
+     */
+    std::vector<NodeId> importAlembic(Graph& g, const fs::path& p, std::vector<std::pair<std::string, NodeId>>& paths)
+    {
+        LILA_ZONE();
+
+        const std::string file = p.filename().string();
+        std::string err;
+        std::vector<seq::abc::HierarchyNode> objs = seq::abc::readHierarchy(p, &err);
+        if (!err.empty())
+        {
+            mR.warnings.push_back(std::format("{}: {}", file, err));
+            return {};
+        }
+        std::vector<int> meshKids(objs.size(), 0);
+        for (const seq::abc::HierarchyNode& o : objs)
+            if (o.mesh && o.parent >= 0)
+                ++meshKids[size_t(o.parent)];
+        const glm::dmat4 c4(mC3), c4t(glm::transpose(mC3));
+        std::vector<NodeId> node(objs.size(), scene::kNoNode);
+        std::vector<std::string> mayaPath(objs.size());
+        std::vector<NodeId> out;
+        bool animated = false;
+        for (size_t k = 0; k < objs.size(); ++k)
+        {
+            seq::abc::HierarchyNode& o = objs[k];
+            const int parent = o.parent;
+            mayaPath[k] = (parent >= 0 ? mayaPath[size_t(parent)] : std::string()) + "|" + o.name;
+            animated = animated || o.animated;
+            const bool foldedShape = o.mesh && parent >= 0 && !objs[size_t(parent)].mesh && meshKids[size_t(parent)] == 1;
+            if (foldedShape)
+            {
+                const NodeId id = node[size_t(parent)];
+                geo::transformMesh(o.geometry, c4);
+                g.setValue({id, scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(o.geometry))));
+                node[k] = id;
+                paths.emplace_back(mayaPath[k], id);
+                continue;
+            }
+            const bool foldsShape = !o.mesh && meshKids[k] == 1;
+            const char* type = o.mesh || foldsShape ? "mesh" : "transform";
+            const NodeId under = parent >= 0 ? node[size_t(parent)] : scene::kNoNode;
+            scene::Node* n = g.createNode(*scene::types::find(type), lilaName(o.name, "", type), under, false);
+            node[k] = n->id();
+            out.push_back(n->id());
+            paths.emplace_back(mayaPath[k], n->id());
+            if (o.mesh)
+            {
+                geo::transformMesh(o.geometry, c4);
+                g.setValue({n->id(), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(o.geometry))));
+            }
+            else
+            {
+                scene::Transform::setLocalMatrix(g, n->id(), c4 * o.local * c4t);
+                if (!o.inherits)
+                    mR.warnings.push_back(std::format("{}: {}: inheritsTransform off is not supported, so it inherits", file, o.name));
+            }
+        }
+        if (animated)
+            mR.warnings.push_back(std::format("{}: its animation is not read; it shows its first sample", file));
         return out;
     }
 
@@ -4158,6 +4241,13 @@ private:
             for (const std::string& w : sub.warnings)
                 mR.warnings.push_back(std::format("{}: {}", src.filename().string(), w));
             mR.converted.insert(mR.converted.end(), sub.converted.begin(), sub.converted.end());
+        }
+        else if (ext == ".abc")
+        {
+            std::vector<std::pair<std::string, NodeId>> paths;
+            importAlembic(tmp, src, paths);
+            for (const auto& [path, id] : paths)
+                names[path] = relName(tmp, id, "");
         }
         else
         {
@@ -4882,7 +4972,7 @@ private:
             else if (e.kind == 1)
                 ++unsupported["addAttr (custom attributes)"];
             else if (e.kind == 3)
-                ++unsupported["disconnectAttr"];
+                ++unsupported["connectAttr"];
             else if (e.kind == 7)
                 ++unsupported["deleteAttr"];
             else
@@ -4936,13 +5026,40 @@ private:
                     return it->second;
             return std::nullopt;
         };
-        int skipped = 0;
+        int skipped = 0, perFace = 0;
         for (const FileIndex::Conn& c : mIx.conns)
         {
             const bool srcRef = mIx.node(c.src.node).type == "reference", dstRef = mIx.node(c.dst.node).type == "reference";
-            if ((!srcRef && !dstRef) || mIx.node(c.src.node).type.starts_with("animCurve"))
+            // Reference to reference (sharedReferenceNode.sr) is Maya's bookkeeping.
+            if ((!srcRef && !dstRef) || (srcRef && dstRef) || mIx.node(c.src.node).type.starts_with("animCurve"))
                 continue;
             auto from = lookup(c.src), to = lookup(c.dst);
+            // A scene shading group taking a referenced shape (what surfacing a referenced model makes): its material
+            // on the referenced mesh, which the reference keeps as an edit.
+            if (srcRef && from && mOpts.materials && mG.node(from->first)->type().isA("mesh"))
+            {
+                const MNode& sg = mIx.node(c.dst.node);
+                std::vector<AttrSeg> d = splitAttr(c.dst.attr), s = splitAttr(from->second);
+                if ((sg.type == "shadingEngine" || shortName(sg.name) == "initialShadingGroup") && !d.empty() &&
+                    oneOf(d[0].name, {"dsm", "dagSetMembers"}) && !s.empty() && oneOf(s[0].name, {"iog", "instObjGroups"}))
+                {
+                    if (s.size() > 1)
+                    {
+                        ++perFace; // its faces are in the referenced shape's group components, edits Lila doesn't read
+                        continue;
+                    }
+                    try
+                    {
+                        scene::materials::assignTo(mG, from->first, slotFor(c.dst.node));
+                        mHandled.insert(c.dst.node);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        mR.warnings.push_back(std::format("{}: material of {}: {}", mG.node(from->first)->path(), sg.name, e.what()));
+                    }
+                    continue;
+                }
+            }
             std::optional<PlugRef> a = from ? channel(*from) : std::nullopt, b = to ? channel(*to) : std::nullopt;
             if (!a || !b || !mIdentityAxes)
             {
@@ -4960,6 +5077,8 @@ private:
         }
         if (skipped)
             mR.skipped.push_back(std::format("{} connection(s) with referenced nodes other than translate / rotate / scale channels", skipped));
+        if (perFace)
+            mR.skipped.push_back(std::format("{} per-face material assignment(s) to referenced shapes", perFace));
     }
 
 public:

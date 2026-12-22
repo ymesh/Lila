@@ -329,6 +329,9 @@ LILA_SCENE_API std::vector<Node*> ordered(Graph& g);
 LILA_SCENE_API int32_t slotIndex(geo::Mesh& mesh, const std::string& name);
 /** Points every face (faces empty) or the given faces at the named slot, then drops slots no face uses. */
 LILA_SCENE_API void assign(geo::Mesh& mesh, const std::string& slot, const std::vector<uint32_t>& faces);
+/** assignMaterial on one mesh node, without undo or selection: every face (faces empty) or the given ones. Works on a
+ * referenced mesh too, where it becomes the reference's edit. */
+LILA_SCENE_API void assignTo(Graph& g, NodeId mesh, const std::string& slot, const std::vector<uint32_t>& faces = {});
 /** Drops slots no face uses and renumbers the rest, keeping their order. */
 LILA_SCENE_API void pruneSlots(geo::Mesh& mesh);
 /** Slot name per face id; ids outside the names get "Material<id>", like the FBX exporter. */

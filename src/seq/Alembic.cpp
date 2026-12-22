@@ -14,6 +14,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <optional>
 #include <stdexcept>
 
 namespace lila::seq::abc
@@ -433,6 +434,65 @@ std::vector<G> cornerValues(const V& vals, AbcG::GeometryScope scope, size_t cor
         out.clear();
     return out;
 }
+
+/** A PolyMesh sample through world, faces turned back to counter-clockwise, with uv0 and normals when the file has them. */
+std::optional<geo::Mesh> meshAt(AbcG::IPolyMeshSchema& s, const Alembic::Abc::ISampleSelector& sel, const glm::dmat4& world)
+{
+    AbcG::IPolyMeshSchema::Sample sample;
+    s.get(sample, sel);
+    if (!sample.getPositions() || !sample.getFaceCounts() || !sample.getFaceIndices())
+        return std::nullopt;
+    std::vector<glm::dvec3> points;
+    const auto& positions = *sample.getPositions();
+    for (size_t p = 0; p < positions.size(); ++p)
+        points.push_back(glm::dvec3(world * glm::dvec4(positions[p].x, positions[p].y, positions[p].z, 1.0)));
+    const auto& counts = *sample.getFaceCounts();
+    const auto& idx = *sample.getFaceIndices();
+    std::vector<int32_t> written(idx.get(), idx.get() + idx.size());
+    // Faces back to counter-clockwise: each face's corners reversed, remembering where each came from.
+    std::vector<Index> sizes, ccw;
+    std::vector<size_t> source;
+    size_t at = 0;
+    for (size_t f = 0; f < counts.size(); ++f)
+    {
+        const size_t n = size_t(counts[f]);
+        sizes.push_back(Index(n));
+        for (size_t k = 0; k < n; ++k)
+        {
+            ccw.push_back(Index(written[at + n - 1 - k]));
+            source.push_back(at + n - 1 - k);
+        }
+        at += n;
+    }
+    geo::Mesh mesh = geo::Mesh::fromPolygons(points, sizes, ccw);
+    std::vector<glm::vec2> uvs;
+    std::vector<glm::vec3> normals;
+    if (AbcG::IV2fGeomParam uvp = s.getUVsParam(); uvp.valid())
+    {
+        AbcG::IV2fGeomParam::Sample us = uvp.getExpandedValue(sel);
+        uvs = cornerValues<glm::vec2>(us.getVals(), uvp.getScope(), idx.size(), written, [](const Imath::V2f& v) { return glm::vec2(v.x, v.y); });
+    }
+    if (AbcG::IN3fGeomParam np = s.getNormalsParam(); np.valid())
+    {
+        AbcG::IN3fGeomParam::Sample ns = np.getExpandedValue(sel);
+        normals = cornerValues<glm::vec3>(ns.getVals(), np.getScope(), idx.size(), written, [](const Imath::V3f& v) { return glm::vec3(v.x, v.y, v.z); });
+    }
+    // Corners keep the order they were given in when no face was skipped.
+    if (mesh.numFaces() == counts.size() && mesh.cornerCapacity() == ccw.size() && (!uvs.empty() || !normals.empty()))
+    {
+        std::span<glm::vec2> uv = uvs.empty() ? std::span<glm::vec2>{} : mesh.cornerAttrs().getOrAdd<glm::vec2>("uv0");
+        std::span<glm::vec3> nn = normals.empty() ? std::span<glm::vec3>{} : mesh.cornerAttrs().getOrAdd<glm::vec3>(geo::attr::kNormal);
+        const glm::dmat3 nm = glm::transpose(glm::inverse(glm::dmat3(world)));
+        for (size_t c = 0; c < ccw.size(); ++c)
+        {
+            if (!uv.empty())
+                uv[c] = uvs[source[c]];
+            if (!nn.empty())
+                nn[c] = glm::vec3(glm::normalize(nm * glm::dvec3(normals[source[c]])));
+        }
+    }
+    return mesh;
+}
 } // namespace
 
 std::vector<MeshSample> readMeshes(const fs::path& path, double time, const std::string& filter, std::string* error)
@@ -466,70 +526,79 @@ std::vector<MeshSample> readMeshes(const fs::path& path, double time, const std:
                 else if (AbcG::IPolyMesh::matches(child.getHeader()) && (filter.empty() || child.getFullName().find(filter) != std::string::npos))
                 {
                     AbcG::IPolyMesh pm(child, Alembic::Abc::kWrapExisting);
-                    AbcG::IPolyMeshSchema& s = pm.getSchema();
-                    AbcG::IPolyMeshSchema::Sample sample;
-                    s.get(sample, sel);
-                    if (sample.getPositions() && sample.getFaceCounts() && sample.getFaceIndices())
-                    {
-                        std::vector<glm::dvec3> points;
-                        const auto& positions = *sample.getPositions();
-                        for (size_t p = 0; p < positions.size(); ++p)
-                            points.push_back(glm::dvec3(world * glm::dvec4(positions[p].x, positions[p].y, positions[p].z, 1.0)));
-                        const auto& counts = *sample.getFaceCounts();
-                        const auto& idx = *sample.getFaceIndices();
-                        std::vector<int32_t> written(idx.get(), idx.get() + idx.size());
-                        // Faces back to counter-clockwise: each face's corners reversed, remembering where each came from.
-                        std::vector<Index> sizes, ccw;
-                        std::vector<size_t> source;
-                        size_t at = 0;
-                        for (size_t f = 0; f < counts.size(); ++f)
-                        {
-                            const size_t n = size_t(counts[f]);
-                            sizes.push_back(Index(n));
-                            for (size_t k = 0; k < n; ++k)
-                            {
-                                ccw.push_back(Index(written[at + n - 1 - k]));
-                                source.push_back(at + n - 1 - k);
-                            }
-                            at += n;
-                        }
-                        MeshSample ms;
-                        ms.path = child.getFullName();
-                        ms.mesh = geo::Mesh::fromPolygons(points, sizes, ccw);
-                        std::vector<glm::vec2> uvs;
-                        std::vector<glm::vec3> normals;
-                        if (AbcG::IV2fGeomParam uvp = s.getUVsParam(); uvp.valid())
-                        {
-                            AbcG::IV2fGeomParam::Sample us = uvp.getExpandedValue(sel);
-                            uvs = cornerValues<glm::vec2>(us.getVals(), uvp.getScope(), idx.size(), written, [](const Imath::V2f& v) { return glm::vec2(v.x, v.y); });
-                        }
-                        if (AbcG::IN3fGeomParam np = s.getNormalsParam(); np.valid())
-                        {
-                            AbcG::IN3fGeomParam::Sample ns = np.getExpandedValue(sel);
-                            normals = cornerValues<glm::vec3>(ns.getVals(), np.getScope(), idx.size(), written, [](const Imath::V3f& v) { return glm::vec3(v.x, v.y, v.z); });
-                        }
-                        // Corners keep the order they were given in when no face was skipped.
-                        const geo::Mesh& m = ms.mesh;
-                        if (m.numFaces() == counts.size() && m.cornerCapacity() == ccw.size() && (!uvs.empty() || !normals.empty()))
-                        {
-                            std::span<glm::vec2> uv = uvs.empty() ? std::span<glm::vec2>{} : ms.mesh.cornerAttrs().getOrAdd<glm::vec2>("uv0");
-                            std::span<glm::vec3> nn = normals.empty() ? std::span<glm::vec3>{} : ms.mesh.cornerAttrs().getOrAdd<glm::vec3>(geo::attr::kNormal);
-                            const glm::dmat3 nm = glm::transpose(glm::inverse(glm::dmat3(world)));
-                            for (size_t c = 0; c < ccw.size(); ++c)
-                            {
-                                if (!uv.empty())
-                                    uv[c] = uvs[source[c]];
-                                if (!nn.empty())
-                                    nn[c] = glm::vec3(glm::normalize(nm * glm::dvec3(normals[source[c]])));
-                            }
-                        }
-                        out.push_back(std::move(ms));
-                    }
+                    if (std::optional<geo::Mesh> m = meshAt(pm.getSchema(), sel, world))
+                        out.push_back({child.getFullName(), std::move(*m)});
                 }
                 walk(child, world);
             }
         };
         walk(archive.getTop(), glm::dmat4(1.0));
+    }
+    catch (const std::exception& e)
+    {
+        if (error)
+            *error = e.what();
+        out.clear();
+    }
+    return out;
+}
+
+std::vector<HierarchyNode> readHierarchy(const fs::path& path, std::string* error)
+{
+    LILA_ZONE();
+
+    std::vector<HierarchyNode> out;
+    try
+    {
+        Alembic::AbcCoreFactory::IFactory factory;
+        AbcG::IArchive archive = factory.getArchive(path.string());
+        if (!archive.valid())
+        {
+            if (error)
+                *error = "not an Alembic file: " + path.string();
+            return out;
+        }
+        const Alembic::Abc::ISampleSelector first{Alembic::Abc::index_t(0)};
+        std::function<void(const AbcG::IObject&, int)> walk = [&](const AbcG::IObject& obj, int parent) {
+            for (size_t i = 0; i < obj.getNumChildren(); ++i)
+            {
+                AbcG::IObject child = obj.getChild(i);
+                HierarchyNode h;
+                h.name = child.getName();
+                h.parent = parent;
+                if (AbcG::IXform::matches(child.getHeader()))
+                {
+                    AbcG::IXform x(child, Alembic::Abc::kWrapExisting);
+                    AbcG::IXformSchema& xs = x.getSchema();
+                    if (xs.getNumSamples() > 0)
+                    {
+                        AbcG::XformSample sample;
+                        xs.get(sample, first);
+                        h.local = toGlm(sample.getMatrix());
+                        h.inherits = sample.getInheritsXforms();
+                    }
+                    h.animated = !xs.isConstant();
+                }
+                else if (AbcG::IPolyMesh::matches(child.getHeader()))
+                {
+                    AbcG::IPolyMesh pm(child, Alembic::Abc::kWrapExisting);
+                    AbcG::IPolyMeshSchema& s = pm.getSchema();
+                    if (s.getNumSamples() == 0)
+                        continue;
+                    std::optional<geo::Mesh> m = meshAt(s, first, glm::dmat4(1.0));
+                    if (!m)
+                        continue;
+                    h.mesh = true;
+                    h.geometry = std::move(*m);
+                    h.animated = !s.isConstant();
+                }
+                else
+                    continue; // cameras, curves, points and the like: not read, nor anything under them
+                out.push_back(std::move(h));
+                walk(child, int(out.size()) - 1);
+            }
+        };
+        walk(archive.getTop(), -1);
     }
     catch (const std::exception& e)
     {

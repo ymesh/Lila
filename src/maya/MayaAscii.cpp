@@ -309,7 +309,7 @@ std::vector<RefEdit> parseRefEdits(std::span<const std::string> tok, std::string
         case 0: return 3;
         case 1: return 4;
         case 2: return 3;
-        case 3: return 2;
+        case 3: return 3; // src, dst, flags ("-na" or "")
         case 5: return 5;
         case 7: return 2;
         case 8: return 2;

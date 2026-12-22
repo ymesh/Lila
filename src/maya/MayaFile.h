@@ -82,7 +82,7 @@ struct AttrValue
 /**
  * One edit a scene made to a node of a referenced file (a reference node's "ed" attribute). kind is Maya's: 0 parent
  * (child, parent, flags), 1 addAttr (node, long, short, flags), 2 setAttr (node, attr, MEL value text),
- * 3 disconnectAttr (src, dst), 5 connectAttr (side, reference node, referenced plug, placeholder plug, flags; side 3
+ * 3 connectAttr between nodes the scene names (src, dst, flags), 5 connectAttr (side, reference node, referenced plug, placeholder plug, flags; side 3
  * means the referenced plug is the source, 4 the destination), 7 deleteAttr (node, attr), 8 lock (node, attr).
  */
 struct RefEdit

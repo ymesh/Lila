@@ -543,6 +543,14 @@ void renameSetUsers(Graph& g, const std::string& from, const std::string& to)
 
 namespace materials
 {
+void assignTo(Graph& g, NodeId mesh, const std::string& slot, const std::vector<uint32_t>& faces)
+{
+    json op = {{"assign", slot}};
+    if (!faces.empty())
+        op["faces"] = faces;
+    editSlots(g, mesh, op);
+}
+
 Node* find(Graph& g, std::string_view slot)
 {
     // Slots hold the material's name, which a DAG node elsewhere may share.

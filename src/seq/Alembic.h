@@ -4,6 +4,8 @@
 
 #include "geo/Mesh.h"
 
+#include <glm/mat4x4.hpp>
+
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -86,6 +88,22 @@ struct MeshSample
  * keeps all). Empty with `error` set when the file cannot be read.
  */
 LILA_SCENE_API std::vector<MeshSample> readMeshes(const fs::path& path, double time, const std::string& filter = {}, std::string* error = nullptr);
+
+/** An Xform or PolyMesh of the file's hierarchy at its first sample. */
+struct HierarchyNode
+{
+    std::string name;
+    int parent = -1;        // index of its parent in the list (parents come first), -1 at the top
+    bool mesh = false;      // a PolyMesh; else an Xform
+    glm::dmat4 local{1.0};  // Xform: its matrix, column vectors
+    bool inherits = true;   // Xform: inherits its parent's
+    geo::Mesh geometry;     // PolyMesh: in its own space, built as readMeshes builds it
+    bool animated = false;  // more than one distinct sample
+};
+
+/** Every Xform and PolyMesh, parents before children; other objects and what sits under them are left out. Empty with
+ * `error` set when the file cannot be read. */
+LILA_SCENE_API std::vector<HierarchyNode> readHierarchy(const fs::path& path, std::string* error = nullptr);
 
 /** A PolyMesh as a point cache: its first sample as a mesh, then every sample's points, all through its transforms. */
 struct MeshCache
