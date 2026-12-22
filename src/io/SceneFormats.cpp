@@ -1848,7 +1848,14 @@ json decodeBinaryFile(const fs::path& path, std::vector<std::string>* warnings, 
     {
         const size_t minBytes = scene::paging::minBytes();
         std::vector<json*> meshes;
-        meshObjects(doc, meshes);
+        // Meshes inside reference edits (doc "references"[].edits[].attrs, e.g. an edited inMesh) are never paged. Only the
+        // node loader turns {"$paged": id} into a paged attr; refs::applyEdits passes edit values to scene::fromJson, which
+        // makes an empty mesh of the placeholder, so every edited referenced mesh over minBytes() opened empty from a
+        // binary .lila (the .lilaa copy, never paged, was fine). An unloaded reference also keeps its edits as JSON and
+        // writes them back on save, where a stashed record could only be taken once. So they decode here with the rest.
+        for (auto& [key, part] : doc.items())
+            if (key != "references")
+                meshObjects(part, meshes);
         for (json* m : meshes)
         {
             // A stored stand-in for far views reads on its own.
