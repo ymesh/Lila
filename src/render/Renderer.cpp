@@ -2748,6 +2748,9 @@ struct Renderer::Impl
             return bindless ? t->key : placeholder;
         if (t->isUdimSet())
         {
+            // Without the bindless array the whole set draws through its atlas.
+            if (!bindless && t->atlas)
+                return textureKey(t->atlas, placeholder);
             uint64_t first = placeholder;
             for (const UdimTile& tile : t->tiles)
                 if (tile.image && !tile.image->isUdimSet())
@@ -2769,6 +2772,11 @@ struct Renderer::Impl
             return;
         if (t->isUdimSet())
         {
+            if (!bindless && t->atlas)
+            {
+                prepareTexture(cmd, f, t->atlas, what);
+                return;
+            }
             for (const UdimTile& tile : t->tiles)
                 if (tile.image && !tile.image->isUdimSet())
                     prepareTexture(cmd, f, tile.image, what);
@@ -8842,6 +8850,15 @@ struct Renderer::Impl
             }
             p.maps[0] = base | normal << 16;
             p.maps[1] = orm | emissive << 16;
+            if (!bindless)
+            {
+                // The maps bound are a UDIM set's atlas where there is one: its grid per map, 8 bits each.
+                auto grid = [&](const TexturePtr& t) -> uint32_t {
+                    return t && t->isUdimSet() && t->atlas && textureKey(t, 0) != 0 ? uint32_t(t->atlasCols) | uint32_t(t->atlasRows) << 4 : 0u;
+                };
+                p.maps[0] = grid(mat->baseColorMap) | grid(mat->normalMap) << 8 | grid(mat->ormMap) << 16 | grid(mat->emissiveMap) << 24;
+                p.maps[1] = 0;
+            }
             p.textureTable = frameTableAddress;
             if (frameTableAddress)
                 if (auto it = frameStyles.find({&d, sec.material}); it != frameStyles.end())
@@ -10127,6 +10144,7 @@ Renderer::GpuInfo Renderer::gpuInfo() const
     info.rayTracing = m->vk.rayQuery;
     info.basic = m->vk.basic;
     info.basicFromCrash = m->vk.basicFromCrash;
+    info.bindless = m->bindless;
     info.vendorId = m->vk.properties.vendorID;
     info.deviceId = m->vk.properties.deviceID;
     VkPhysicalDeviceMemoryProperties mem;

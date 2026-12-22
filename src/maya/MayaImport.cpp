@@ -1,6 +1,7 @@
 #include "maya/Maya.h"
 
 #include "core/FileBytes.h"
+#include "core/ImageIO.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
@@ -2470,8 +2471,12 @@ private:
             mHandled.insert(uv->node);
         if (fileNode)
             *fileNode = s;
-        std::string path = text(mIx.node(s), {"ftn", "fileTextureName", "filename"});
-        return resolveTexture(path);
+        std::string path = resolveTexture(text(mIx.node(s), {"ftn", "fileTextureName", "filename"}));
+        // UV tiling mode UDIM (Mari): Maya keeps one tile's name, name.1001.png; Lila names the set by its token.
+        if (num(mIx.node(s), {"uvt", "uvTilingMode"}, 0.0) == 3.0)
+            if (std::optional<image::UdimPattern> udim = image::udimPattern(path, true); udim && udim->style == "1001")
+                path = udim->prefix + "<UDIM>" + udim->suffix;
+        return path;
     }
 
     /** A file node's wrap and filter: wrap and mirror from its place2dTexture (or itself), filter type Off as nearest. */

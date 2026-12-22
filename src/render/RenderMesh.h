@@ -201,6 +201,14 @@ struct TextureImage
     int mipLevels = 1;
     /** Ascending by udim. */
     std::vector<UdimTile> tiles;
+    /**
+     * A UDIM set's tiles in one image, for a renderer without bindless textures (the Basic one): atlasCols x atlasRows
+     * square cells, udim 1001 top left, U along a row and the next row of tiles (1011) below. Each tile fills the
+     * middle of its cell, with a border of its own wrapped texels 1/66 of the cell wide on every side.
+     */
+    std::shared_ptr<const TextureImage> atlas;
+    int atlasCols = 0;
+    int atlasRows = 0;
     std::shared_ptr<GpuImage> gpu;
     std::shared_ptr<vt::Texture> vt;
     int vtLayer = 0;

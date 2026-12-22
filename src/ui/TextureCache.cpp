@@ -10,10 +10,12 @@
 #include "core/Profile.h"
 #include "render/HdrImage.h"
 #include "render/Ocio.h"
+#include "render/Renderer.h"
 #include "render/TextureStreaming.h"
 #include "render/VirtualTexture.h"
 #include "ui/ViewportTool.h"
 
+#include <QColor>
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QThreadPool>
@@ -21,6 +23,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -959,8 +962,82 @@ Result loadSingle(const std::string& path, bool srgb, Usage usage = Usage::Image
     return r;
 }
 
-/** A UDIM set: every tile found on disk, each its own texture. */
-Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srgb, Usage usage = Usage::Image)
+/**
+ * A UDIM set's tiles in one texture (TextureImage::atlas) for a renderer without bindless textures. Cells are square and
+ * as large as the biggest tile while the atlas fits kMaxSize; tiles are scaled to fill them, with a wrapped border of
+ * 1/64 of the tile (1/66 of the cell) so filtering and mips don't bleed between tiles. Null for more than 10 rows.
+ */
+render::TexturePtr buildAtlas(const std::vector<std::pair<int, std::string>>& found, bool srgb, Usage usage, int& cols, int& rows)
+{
+    LILA_ZONE();
+    cols = rows = 0;
+    std::vector<std::string> files;
+    for (const auto& [udim, file] : found)
+    {
+        const int index = udim - 1001;
+        if (index < 0)
+            continue;
+        cols = std::max(cols, index % 10 + 1);
+        rows = std::max(rows, index / 10 + 1);
+        files.push_back(file);
+    }
+    if (cols == 0 || rows > 10)
+        return nullptr;
+    const std::string made = recipe(srgb ? "udim atlas srgb" : "udim atlas", usage, files);
+    if (usage != Usage::Image)
+        if (render::TexturePtr t = cachedStream(made))
+            return t;
+
+    std::vector<std::pair<int, QImage>> tiles;
+    int biggest = 0;
+    for (const auto& [udim, file] : found)
+    {
+        if (udim < 1001)
+            continue;
+        std::string err;
+        Pixels px = readPixels(file, err);
+        if (srgb)
+            convertToSrgb(px);
+        QImage img = !px.floats.rgba.empty() ? toRgba8(px.floats, srgb && px.linear) : px.rgba8.convertToFormat(QImage::Format_RGBA8888);
+        if (img.isNull())
+            continue;
+        biggest = std::max({biggest, img.width(), img.height()});
+        tiles.emplace_back(udim, std::move(img));
+    }
+    if (tiles.empty())
+        return nullptr;
+    const int fit = kMaxSize * 64 / (66 * std::max(cols, rows)) / 64 * 64;
+    const int cell = std::max(64, std::min(fit, biggest / 64 * 64));
+    const int border = cell / 64, pitch = cell + 2 * border;
+    QImage atlas(cols * pitch, rows * pitch, QImage::Format_RGBA8888);
+    // Cells without a tile hold what the renderer's placeholders do.
+    atlas.fill(usage == Usage::Normal ? QColor(128, 128, 255, 255) : QColor(255, 255, 255, 255));
+    for (const auto& [udim, img] : tiles)
+    {
+        const QImage scaled = img.scaled(cell, cell, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
+        const int x0 = ((udim - 1001) % 10) * pitch + border, y0 = ((udim - 1001) / 10) * pitch + border;
+        for (int y = -border; y < cell + border; ++y)
+        {
+            const uchar* src = scaled.constScanLine((y + cell) % cell);
+            uchar* dst = atlas.scanLine(y0 + y) + size_t(x0 - border) * 4;
+            for (int x = -border; x < cell + border; ++x, dst += 4)
+                std::memcpy(dst, src + size_t((x + cell) % cell) * 4, 4);
+        }
+    }
+    render::TexturePtr t = toTexture(atlas, srgb);
+    return usage != Usage::Image ? toStreamed(t, usage, made) : t;
+}
+
+/** Whether material maps draw without the bindless array, so UDIM sets need their atlas. */
+bool needsAtlas()
+{
+    const render::Renderer::GpuInfo gpu = render::Renderer::get().gpuInfo();
+    return !gpu.name.empty() && !gpu.bindless;
+}
+
+/** A UDIM set: every tile found on disk, each its own texture; tileLoader, when given, reads each tile instead. */
+Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srgb, Usage usage = Usage::Image,
+                 const std::function<Result(const std::string&)>& tileLoader = {})
 {
     LILA_ZONE();
     // One tile's preview would show on the whole set.
@@ -979,10 +1056,18 @@ Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srg
     for (const auto& [udim, file] : found)
     {
         std::string err;
+        render::TexturePtr tile;
         const bool streams = usage != Usage::Image && !isDds(file);
         const std::string made = streams ? recipe(srgb ? "tile srgb" : "tile", usage, {file}) : std::string();
-        render::TexturePtr tile = streams ? cachedStream(made) : usage != Usage::Image ? streamDds(file, srgb) : nullptr;
-        if (!tile)
+        if (tileLoader)
+        {
+            Result one = tileLoader(file);
+            tile = std::move(one.image);
+            err = one.error;
+        }
+        else
+            tile = streams ? cachedStream(made) : usage != Usage::Image ? streamDds(file, srgb) : nullptr;
+        if (!tile && !tileLoader)
         {
             Pixels px = readPixels(file, err, true);
             if (srgb)
@@ -1011,6 +1096,8 @@ Result loadTiles(const std::vector<std::pair<int, std::string>>& found, bool srg
             r.error = "no UDIM tiles found";
         return r;
     }
+    if (!tileLoader && needsAtlas())
+        set->atlas = buildAtlas(found, srgb, usage, set->atlasCols, set->atlasRows);
     r.image = std::move(set);
     return r;
 }
@@ -1232,6 +1319,68 @@ render::TexturePtr get(const std::string& path, bool srgb, bool udimTiles, Usage
            }).image;
 }
 
+/** One file read through an OCIO colour space into linear, streamed for material use. */
+static Result loadOcio(const std::string& path, const std::string& config, const std::string& ocioSpace, bool srgb, Usage usage)
+{
+    Result r;
+    r.times = stamps({path});
+    const std::string made = recipe("ocio|" + config + "|" + ocioSpace + (srgb ? "|srgb" : ""), usage, {path});
+    if (usage != Usage::Image)
+        if (render::TexturePtr t = cachedStream(made))
+        {
+            r.image = std::move(t);
+            return r;
+        }
+    Pixels px = readPixels(path, r.error, true, true);
+    if (px.empty())
+        return r;
+    std::vector<float> rgba;
+    int w = 0, h = 0;
+    if (!px.floats.rgba.empty())
+    {
+        rgba = px.floats.rgba;
+        w = px.floats.width;
+        h = px.floats.height;
+    }
+    else if (!px.rgba8.isNull())
+    {
+        const QImage img = px.rgba8.convertToFormat(QImage::Format_RGBA8888);
+        w = img.width();
+        h = img.height();
+        rgba.resize(size_t(w) * size_t(h) * 4);
+        for (int y = 0; y < h; ++y)
+        {
+            const uchar* s = img.constScanLine(y);
+            for (int x = 0; x < w * 4; ++x)
+                rgba[size_t(y) * size_t(w) * 4 + size_t(x)] = float(s[x]) / 255.0f;
+        }
+    }
+    else
+    {
+        r.error = "OCIO colour spaces need a decoded image, not compressed blocks";
+        Result plain = loadSingle(path, srgb, usage);
+        plain.error = r.error;
+        return plain;
+    }
+    std::string err;
+    if (!render::ocio::toWorking(config, ocioSpace, rgba, &err))
+    {
+        log::warn("textures: {} in OCIO space {}: {}; read as {}", path, ocioSpace, err, srgb ? "sRGB" : "linear");
+        Result plain = loadSingle(path, srgb, usage);
+        plain.error = "OCIO " + ocioSpace + ": " + err;
+        return plain;
+    }
+    Pixels lin;
+    lin.floats.width = w;
+    lin.floats.height = h;
+    lin.floats.rgba = std::move(rgba);
+    lin.linear = true;
+    if (w > kMaxSize || h > kMaxSize)
+        shrinkToFit(lin.floats);
+    r.image = toStreamed(toTexture(lin, false), usage, made);
+    return r;
+}
+
 render::TexturePtr getOcio(const std::string& path, const std::string& config, const std::string& ocioSpace, bool srgb, Usage usage)
 {
     if (path.empty())
@@ -1240,63 +1389,14 @@ render::TexturePtr getOcio(const std::string& path, const std::string& config, c
         return get(path, srgb, true, usage);
     const std::string key = "o" + std::to_string(int(usage)) + config + "|" + ocioSpace + "|" + path;
     return entry(key, {path}, [path, config, ocioSpace, srgb, usage] {
-               Result r;
-               r.times = stamps({path});
-               const std::string made = recipe("ocio|" + config + "|" + ocioSpace + (srgb ? "|srgb" : ""), usage, {path});
-               if (usage != Usage::Image)
-                   if (render::TexturePtr t = cachedStream(made))
-                   {
-                       r.image = std::move(t);
-                       return r;
-                   }
-               Pixels px = readPixels(path, r.error, true, true);
-               if (px.empty())
-                   return r;
-               std::vector<float> rgba;
-               int w = 0, h = 0;
-               if (!px.floats.rgba.empty())
+               // A UDIM set, as get finds it, each tile through the colour space.
+               if (auto pattern = image::udimPattern(path, true))
                {
-                   rgba = px.floats.rgba;
-                   w = px.floats.width;
-                   h = px.floats.height;
+                   std::vector<std::pair<int, std::string>> found = image::findUdimTiles(*pattern);
+                   if (image::udimPattern(path, false) || found.size() > 1)
+                       return loadTiles(found, srgb, usage, [&](const std::string& file) { return loadOcio(file, config, ocioSpace, srgb, usage); });
                }
-               else if (!px.rgba8.isNull())
-               {
-                   const QImage img = px.rgba8.convertToFormat(QImage::Format_RGBA8888);
-                   w = img.width();
-                   h = img.height();
-                   rgba.resize(size_t(w) * size_t(h) * 4);
-                   for (int y = 0; y < h; ++y)
-                   {
-                       const uchar* s = img.constScanLine(y);
-                       for (int x = 0; x < w * 4; ++x)
-                           rgba[size_t(y) * size_t(w) * 4 + size_t(x)] = float(s[x]) / 255.0f;
-                   }
-               }
-               else
-               {
-                   r.error = "OCIO colour spaces need a decoded image, not compressed blocks";
-                   Result plain = loadSingle(path, srgb, usage);
-                   plain.error = r.error;
-                   return plain;
-               }
-               std::string err;
-               if (!render::ocio::toWorking(config, ocioSpace, rgba, &err))
-               {
-                   log::warn("textures: {} in OCIO space {}: {}; read as {}", path, ocioSpace, err, srgb ? "sRGB" : "linear");
-                   Result plain = loadSingle(path, srgb, usage);
-                   plain.error = "OCIO " + ocioSpace + ": " + err;
-                   return plain;
-               }
-               Pixels lin;
-               lin.floats.width = w;
-               lin.floats.height = h;
-               lin.floats.rgba = std::move(rgba);
-               lin.linear = true;
-               if (w > kMaxSize || h > kMaxSize)
-                   shrinkToFit(lin.floats);
-               r.image = toStreamed(toTexture(lin, false), usage, made);
-               return r;
+               return loadOcio(path, config, ocioSpace, srgb, usage);
            }).image;
 }
 

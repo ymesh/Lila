@@ -385,8 +385,33 @@ float4 sampleMap(uint slot, float2 uv)
 
 static uint2 gVtPixel;
 
+/**
+ * A UDIM set's atlas (TextureImage::atlas), whose grid pc.maps.x holds per slot (cols | rows << 4, 8 bits a slot, 0 for
+ * a plain map): the tile from floor of the V-up uv, then uv within it into the middle of its cell. Wrap and filter
+ * settings apply to plain maps only, as for the bindless tiles.
+ */
+float4 sampleAtlas(Sampler2D tex, uint grid, uint slot, float2 uv)
+{
+    const float2 cells = float2(grid & 15, grid >> 4);
+    const int col = int(floor(uv.x)), row = int(floor(1.0 - uv.y));
+    if (col < 0 || col >= int(cells.x) || row < 0 || row >= int(cells.y))
+        return slot == kNormalSlot ? float4(0.5, 0.5, 1.0, 1.0) : float4(1.0); // the placeholders' values
+    const float border = 1.0 / 66.0, inner = 1.0 - 2.0 * border;
+    const float2 at = (float2(col, row) + border + (uv - floor(uv)) * inner) / cells;
+    return tex.SampleGrad(at, gUvDx * inner / cells, gUvDy * inner / cells);
+}
+
 float4 sampleMap(uint slot, float2 uv)
 {
+    const uint grid = (pc.maps.x >> (slot * 8)) & 0xff;
+    if (grid != 0)
+        switch (slot)
+        {
+        case kBaseColorSlot: return sampleAtlas(baseColorTex, grid, slot, uv);
+        case kNormalSlot: return sampleAtlas(normalTex, grid, slot, uv);
+        case kOrmSlot: return sampleAtlas(ormTex, grid, slot, uv);
+        default: return sampleAtlas(emissiveTex, grid, slot, uv);
+        }
     switch (slot)
     {
     case kBaseColorSlot: return sampleWrapped(baseColorTex, slot, uv);

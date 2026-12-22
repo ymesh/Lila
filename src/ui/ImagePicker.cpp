@@ -394,8 +394,12 @@ void ImagePicker::refresh()
                 if (e.value == mValue)
                     found = &e;
         }
-        const fs::path file = found ? found->file : mResolve ? mResolve(mValue) : paths::resolvePath(mValue);
+        fs::path file = found ? found->file : mResolve ? mResolve(mValue) : paths::resolvePath(mValue);
         std::error_code ec;
+        // A <UDIM> or <UVTILE> set stands for its tiles: the first one on disk shows.
+        if (std::optional<image::UdimPattern> udim = image::udimPattern(paths::toUtf8(file), false))
+            if (std::vector<std::pair<int, std::string>> tiles = image::findUdimTiles(*udim); !tiles.empty())
+                file = paths::fromUtf8(tiles.front().second);
         const bool exists = !file.empty() && fs::exists(file, ec);
         thumb = imagePicker::thumbnail(file);
         if (exists)
