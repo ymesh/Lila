@@ -10,6 +10,8 @@
 #include "scene/Components.h"
 #include "scene/Diagnostics.h"
 #include "scene/DeformerUtil.h"
+#include "scene/Duplicate.h"
+#include "scene/Instancing.h"
 #include "scene/MeshNodes.h"
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
@@ -2195,10 +2197,50 @@ void registerSkinCommandsImpl()
 
 // ------------------------------------------------------------------------------------------------ registration
 
+/** Points a duplicated mesh's joint and handle links at the copies of the joints duplicated with it. */
+static void linkCopiedJoints(Graph& g, const std::unordered_map<NodeId, NodeId>& copied)
+{
+    for (const auto& [from, to] : copied)
+    {
+        const Node* mesh = g.node(to);
+        if (!mesh || !mesh->type().isA("mesh") || instancing::instanceParent(g, to) != kNoNode)
+            continue;
+        for (NodeId mod : modifiers::stack(g, to))
+            for (const char* attr : {"influences", "handles"})
+            {
+                const int links = g.node(mod)->type().attrIndex(attr);
+                auto link = links < 0 ? std::nullopt : g.source({mod, links, -1});
+                while (link && dynamic_cast<const SkinInfluenceNode*>(g.node(link->node)))
+                {
+                    const PlugRef matrix{link->node, SkinInfluenceNode::kMatrix, -1};
+                    if (auto joint = g.source(matrix))
+                        if (const auto it = copied.find(joint->node); it != copied.end())
+                        {
+                            joint->node = it->second;
+                            g.connect(*joint, matrix, true);
+                        }
+                    link = g.source({link->node, SkinInfluenceNode::kPrevious, -1});
+                }
+            }
+    }
+}
+
+/** Drops the automatic weights warning of a mesh whose skinCluster has gone. */
+static void clearUnskinned(Graph& g)
+{
+    std::vector<NodeId> gone;
+    for (const diagnostics::Issue& i : diagnostics::issues())
+        if (i.source == "skinWeights" && g.node(i.node) && skin::find(g, i.node) == kNoNode)
+            gone.push_back(i.node);
+    for (NodeId mesh : gone)
+        diagnostics::clear("skinWeights", mesh);
+}
+
 void registerSkinTypes()
 {
     if (types::find("skinCluster"))
         return;
+    duplicate::addFixup(linkCopiedJoints);
     data::registerKind("skinWeights", &SkinWeights::fromJson);
     data::registerKind("skinLayers", &SkinLayers::fromJson);
 
@@ -2272,6 +2314,16 @@ void registerSkinTypes()
 
 void registerSkinCommands()
 {
+    static bool listening = false;
+    if (!listening)
+    {
+        listening = true;
+        Graph& g = Graph::current();
+        g.addListener([&g](Change c, NodeId) {
+            if (c == Change::Deleted)
+                clearUnskinned(g);
+        });
+    }
     registerSkinCommandsImpl();
     skinpaint::registerCommands();
     weightproxy::registerCommands();

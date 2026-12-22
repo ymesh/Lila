@@ -38,6 +38,7 @@ struct MeshSettings
     bool randomColors = false;
     viewportDisplay::RandomPalette randomPalette = viewportDisplay::RandomPalette::Contrast;
     int randomSeed = 0;
+    bool randomByInstance = false;
     render::VertexColorMode vertexColors = render::VertexColorMode::Off;
     render::ColorChannel colorChannel = render::ColorChannel::Rgb;
     glm::vec4 componentWire{0.0f};
@@ -327,7 +328,7 @@ void buildEntry(MeshEntry& e, scene::Graph& g, const MeshSettings& set, const sc
     if (previewed)
         d.materials = std::move(hooked);
     else if (set.randomColors)
-        d.baseColor = viewportDisplay::randomColor(n.name(), set.randomPalette, set.randomSeed);
+        d.baseColor = viewportDisplay::randomColor(viewportDisplay::randomColorName(g, n, set.randomByInstance), set.randomPalette, set.randomSeed);
     else if (textured && !instanced)
     {
         std::vector<render::Material> materials = drawMaterials(*shown);
@@ -439,6 +440,7 @@ MeshSettings meshSettings(scene::Graph& g, const ViewportWidget::RenderView* rv,
     set.randomColors = viewportDisplay::randomColors();
     set.randomPalette = viewportDisplay::randomPalette();
     set.randomSeed = viewportDisplay::randomSeed();
+    set.randomByInstance = viewportDisplay::randomByInstance();
     set.showMaterials = materialsShown() && !viewportDisplay::defaultMaterial() && !set.randomColors;
     set.smoothSubdivisions = p.value<bool>("general", viewportDisplay::kSmoothSubdivisions, false);
     set.modifierEdges = p.value<bool>("general", viewportDisplay::kModifierEdges, false);

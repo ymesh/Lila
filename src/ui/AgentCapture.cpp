@@ -565,7 +565,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
             d.materials = std::move(materials);
         }
         else if (randomColors)
-            d.baseColor = viewportDisplay::randomColor(n->name(), viewportDisplay::randomPalette(), viewportDisplay::randomSeed());
+            d.baseColor = viewportDisplay::randomColor(viewportDisplay::randomColorName(scene::Graph::current(), *n, viewportDisplay::randomByInstance()),
+                                                       viewportDisplay::randomPalette(), viewportDisplay::randomSeed());
         d.world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix);
         d.node = uint64_t(id);
         d.drawOffset = scene::drawOffset(*n);

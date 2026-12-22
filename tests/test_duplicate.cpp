@@ -15,6 +15,7 @@
 #include "ui/Manipulator.h"
 #include "ui/Tools.h"
 #include "ui/ViewInfo.h"
+#include "ui/ViewportDisplay.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -309,4 +310,56 @@ TEST_CASE("a clone drag on the manipulator moves copies and leaves the originals
     m.release();
     ui::tools::setCloneDrag(false);
     CHECK(count("mesh") == 1);
+}
+
+TEST_CASE("the grid adapts to the zoom in the views the pref names, and grid snapping follows it or keeps to the spacing")
+{
+    namespace vd = ui::viewportDisplay;
+    PrefStore& p = PrefStore::get();
+    auto set = [&](const char* adaptive, bool snap, double spacing) {
+        p.set("general", vd::kGridAdaptive, adaptive);
+        p.set("general", vd::kGridSnapAdaptive, snap);
+        p.set("general", vd::kGridSpacing, spacing);
+    };
+    set("ortho", true, 10.0);
+    CHECK(vd::gridSteps(true, 100.0).drawn == doctest::Approx(1.0));
+    CHECK(vd::gridSteps(true, 100.0).snap == doctest::Approx(1.0));
+    CHECK(vd::gridSteps(true, 5000.0).drawn == doctest::Approx(100.0));
+    CHECK(vd::gridSteps(false, 100.0).drawn == doctest::Approx(10.0));
+    set("ortho", true, 16.0);
+    CHECK(vd::gridSteps(true, 400.0).drawn == doctest::Approx(16.0));
+    CHECK(vd::gridSteps(true, 40.0).drawn == doctest::Approx(1.6));
+    set("all", false, 10.0);
+    CHECK(vd::gridSteps(false, 100.0).drawn == doctest::Approx(1.0));
+    CHECK(vd::gridSteps(false, 100.0).snap == doctest::Approx(10.0));
+    set("off", true, 10.0);
+    CHECK(vd::gridSteps(true, 100.0).drawn == doctest::Approx(10.0));
+
+    // Held X snaps a move to the view's step.
+    run("newScene");
+    const std::string c = run("polyCube")[0];
+    run("select", {{"args", {c}}});
+    run("selectMode", {{"args", {"object"}}});
+    ui::tools::setCurrent(ui::Tool::Move);
+    ui::tools::setSnap(ui::SnapGrid, true);
+    ui::ViewInfo view;
+    view.proj = glm::ortho(-50.0, 50.0, -50.0, 50.0, -100.0, 100.0);
+    view.width = view.height = 100.0;
+    view.ortho = true;
+    view.eye = {0.0, 0.0, 50.0};
+    for (const auto& [step, x] : {std::pair{0.0, 20.0}, {1.0, 23.0}, {5.0, 25.0}})
+    {
+        CAPTURE(step);
+        run("setAttr", {{"args", {c + ".translate", {0.0, 0.0, 0.0}}}});
+        view.gridStep = step;
+        ui::Manipulator m;
+        m.setView(view);
+        REQUIRE(m.press({50, 50}, Qt::LeftButton, Qt::NoModifier));
+        m.drag({60, 50}, Qt::NoModifier);
+        m.drag({73, 50}, Qt::NoModifier);
+        m.release();
+        CHECK(get(c + ".tx") == doctest::Approx(x));
+    }
+    ui::tools::setSnap(ui::SnapGrid, false);
+    set(vd::kDefaultGridAdaptive, true, vd::kDefaultGridSpacing);
 }

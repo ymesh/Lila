@@ -1076,6 +1076,24 @@ std::shared_ptr<render::RenderMesh> lineMesh(const std::shared_ptr<const render:
     m->boundsMax = surface->boundsMax;
     return m;
 }
+
+/** When result has the cage's subdivided topology, the cage edge each of its edges runs along (kInvalid for one inside a face). */
+std::optional<std::vector<geo::Index>> subdividedEdges(const geo::Mesh& cage, const geo::Mesh& result)
+{
+    size_t faces = cage.numCorners();
+    int level = 1;
+    for (; level < 4 && faces < result.numFaces(); ++level)
+        faces *= 4;
+    if (faces != result.numFaces())
+        return std::nullopt;
+    geo::SubdivideOptions o;
+    o.levels = level;
+    o.uvs = geo::SubdivideUvs::Blend;
+    geo::SubdivideMap map;
+    if (!sameEdges(geo::subdivide(cage, o, &map), result) || map.edges.size() < result.edgeCapacity())
+        return std::nullopt;
+    return std::move(map.edges);
+}
 } // namespace
 
 ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& result)
@@ -1097,8 +1115,22 @@ ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& r
     LILA_ZONE();
     std::erase_if(cache, [](const auto& kv) { return kv.second.result.expired() || kv.second.cage.expired(); });
     const geo::Mesh& r = *result;
-    const geo::MeshBvh bvh(r);
     auto real = lineMesh(surface), added = lineMesh(surface);
+    if (const auto along = subdividedEdges(*cage, r))
+    {
+        for (geo::Index e = 0; e < r.edgeCapacity(); ++e)
+        {
+            if (!r.edgeValid(e))
+                continue;
+            auto& lines = (*along)[e] != geo::kInvalid ? real->edgePoints : added->edgePoints;
+            lines.push_back(glm::vec3(r.position(r.edgePoint(e, 0))));
+            lines.push_back(glm::vec3(r.position(r.edgePoint(e, 1))));
+        }
+        ModifierWire out{real, added};
+        cache[result.get()] = {cage, result, out};
+        return out;
+    }
+    const geo::MeshBvh bvh(r);
 
     // Each cage edge, sampled and laid onto the surface. Samples crowd the ends, where the surface turns around a corner,
     // and sit a hair off it so the straight pieces between them don't sink under a curve.

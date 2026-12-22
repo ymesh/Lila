@@ -8,6 +8,7 @@
 #include "ui/SurfaceSnap.h"
 #include "ui/Tools.h"
 #include "ui/ViewInfo.h"
+#include "ui/ViewportDisplay.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolMath.h"
 
@@ -111,7 +112,7 @@ public:
         D3 p = o + d * t;
         if (snaps & SnapGrid)
         {
-            double step = std::max(1e-6, prefs().value<double>("general", "/grid/spacing", 10.0));
+            const double step = viewportDisplay::gridSnapStep(view);
             D3 q = p - origin;
             for (int i = 0; i < 3; ++i)
                 q[i] = std::round(q[i] / step) * step;

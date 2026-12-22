@@ -1,6 +1,7 @@
 #include "TestUtil.h"
 
 #include "scene/Components.h"
+#include "scene/Diagnostics.h"
 #include "scene/Skin.h"
 
 #include <filesystem>
@@ -366,4 +367,48 @@ TEST_CASE("undoing a component mode on one mesh restores the mode, the selection
     run("selectModeOn", {{"args", {a, "vertex"}}});
     CHECK(components::wholeObjects().empty());
     run("selectMode", {{"args", {"object"}}});
+}
+
+TEST_CASE("a duplicated skinned mesh stays bound: to the same joints, or to their copies when they are duplicated too")
+{
+    const std::string mesh = skinnedCylinder();
+    const std::string copy = run("duplicate", {{"args", {mesh}}})[0];
+    CHECK(run("skinInfo", {{"args", {copy}}})["influences"] == json::array({"bone_a", "bone_b", "bone_c"}));
+    const std::vector<glm::dvec3> rest = points(copy);
+    run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 90)}}});
+    const std::vector<glm::dvec3> a = points(mesh), b = points(copy);
+    REQUIRE(a.size() == b.size());
+    for (size_t i = 0; i < a.size(); ++i)
+        CHECK(glm::length(a[i] - b[i]) < 1e-9);
+    CHECK(maxY(b) < maxY(rest) - 10.0);
+    run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 0)}}});
+
+    // Weights are the copy's own.
+    run("removeInfluence", {{"args", {copy, "bone_c"}}});
+    CHECK(run("skinInfo", {{"args", {mesh}}})["influences"].size() == 3);
+
+    const json both = run("duplicate", {{"args", {mesh, "bone_a"}}});
+    const NodeId skin = skin::find(graph(), node(both[0]).id());
+    const NodeId joints = node(both[1]).id();
+    const auto infs = skin::influences(graph(), skin);
+    REQUIRE(infs.size() == 3);
+    for (const skin::Influence& i : infs)
+    {
+        NodeId top = i.joint;
+        while (graph().parent(top) != graph().parent(joints))
+            top = graph().parent(top);
+        CHECK(top == joints);
+    }
+    run("undo");
+    CHECK(skin::influences(graph(), skin::find(graph(), node(mesh).id())).size() == 3);
+}
+
+TEST_CASE("the automatic weights warning goes with the skinCluster")
+{
+    const std::string mesh = skinnedCylinder();
+    run("validate", {{"args", {"skinWeights"}}});
+    REQUIRE(diagnostics::issuesOf(node(mesh).id()).size() == 1);
+    run("unbindSkin", {{"args", {mesh}}});
+    graph().evaluate();
+    CHECK(diagnostics::issuesOf(node(mesh).id()).empty());
 }

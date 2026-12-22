@@ -982,7 +982,7 @@ static glm::dvec3 snapExtents(glm::dvec3 s, const glm::dvec3& extent, double ste
 
 glm::dvec3 Manipulator::snapGrid(const glm::dvec3& p, const glm::dvec3& mask) const
 {
-    double step = generalPref("/grid/spacing", 10.0);
+    const double step = viewportDisplay::gridSnapStep(mView);
     glm::dvec3 out = p;
     for (int i = 0; i < 3; ++i)
         if (mask[i] != 0.0)

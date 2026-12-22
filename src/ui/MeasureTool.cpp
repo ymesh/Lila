@@ -14,6 +14,7 @@
 #include "ui/GeometrySnap.h"
 #include "ui/MeshCache.h"
 #include "ui/Tools.h"
+#include "ui/ViewportDisplay.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportToast.h"
 #include "ui/ViewportTool.h"
@@ -638,7 +639,7 @@ Snap snapAt(QPointF px, const ViewInfo& view)
     }
     if ((snaps & SnapGrid) && !best)
     {
-        double step = prefs().value<double>("general", "/grid/spacing", 10.0);
+        const double step = viewportDisplay::gridSnapStep(view);
         for (int i = 0; i < 3; ++i)
             out.p[i] = std::round(out.p[i] / step) * step;
         out.kind = "grid";

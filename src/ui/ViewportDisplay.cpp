@@ -13,6 +13,7 @@
 #include "scene/Anim.h"
 #include "scene/ComponentPick.h"
 #include "scene/Graph.h"
+#include "scene/Instancing.h"
 #include "scene/Light.h"
 #include "scene/Materials.h"
 #include "scene/NodeBounds.h"
@@ -57,6 +58,28 @@ int msaaSamples()
     return aa && temporalAa() ? 1 : render::msaaSamples(aa, p.value<int>("general", kAaSamples, kDefaultSamples), 0xFFu);
 }
 
+double gridSpacing()
+{
+    return std::max(1e-3, PrefStore::get().value<double>("general", kGridSpacing, kDefaultGridSpacing));
+}
+
+GridSteps gridSteps(bool ortho, double viewWidth)
+{
+    const PrefStore& p = PrefStore::get();
+    const double spacing = gridSpacing();
+    const std::string adaptive = p.value<std::string>("general", kGridAdaptive, kDefaultGridAdaptive);
+    if (adaptive != "all" && !(adaptive == "ortho" && ortho))
+        return {spacing, spacing};
+    // 20 to 200 cells across the view.
+    const double drawn = spacing * std::pow(10.0, std::floor(std::log10(std::max(1e-3, viewWidth / 20.0) / spacing)));
+    return {drawn, p.value<bool>("general", kGridSnapAdaptive, true) ? drawn : spacing};
+}
+
+double gridSnapStep(const ViewInfo& view)
+{
+    return view.gridStep > 0.0 ? view.gridStep : gridSpacing();
+}
+
 void apply(render::FrameState& s)
 {
     const PrefStore& p = PrefStore::get();
@@ -68,6 +91,7 @@ void apply(render::FrameState& s)
     s.frameCap = frameCap();
     s.vsync = p.value<bool>("general", kVsync, false);
     s.grid = p.value<bool>("general", kGrid, true);
+    s.gridSpacing = float(gridSpacing());
     s.backfaceCulling = p.value<bool>("general", kBackfaceCulling, false);
     s.xray = p.value<bool>("general", kXray, false);
     s.greyBaseColor = p.value<bool>("general", kGreyBaseColor, false);
@@ -782,6 +806,19 @@ void setRandomPalette(RandomPalette palette)
 int randomSeed()
 {
     return PrefStore::get().value<int>("general", kRandomColorsSeed, 0);
+}
+
+bool randomByInstance()
+{
+    return PrefStore::get().value<bool>("general", kRandomColorsByInstance, false);
+}
+
+std::string randomColorName(const scene::Graph& g, const scene::Node& mesh, bool byInstance)
+{
+    if (byInstance)
+        if (const scene::Node* source = g.node(scene::instancing::root(g, mesh.id())))
+            return source->name();
+    return mesh.name();
 }
 
 glm::vec3 randomColor(std::string_view name, RandomPalette palette, int seed)

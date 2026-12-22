@@ -64,6 +64,8 @@ void registerRandomColors()
                   {"palette", "", T::String, "viewport", "viewport (the display's palette and seed), contrast or pastel.",
                    {"viewport", "contrast", "pastel"}},
                   {"seed", "", T::Int, 0, "Colour seed for the contrast and pastel palettes.", {}, {}, 0.0, 99999.0},
+                  {"byInstance", "", T::Bool, nullptr,
+                   "A mesh and its instances share one colour and material. Defaults to the display's setting with the viewport palette, else off."},
                   {"materialPrefix", "", T::String, "M_Random", "Material names: the prefix, then the mesh name. A material of that name is reused."},
                   {"colorSet", "", T::String, "randomColor", "Vertex color set to fill, made when missing."}},
         .run = [](const Args& a) -> json {
@@ -76,6 +78,7 @@ void registerRandomColors()
             const bool viewport = paletteName != "pastel" && paletteName != "contrast";
             const RandomPalette palette = viewport ? randomPalette() : paletteName == "pastel" ? RandomPalette::Pastel : RandomPalette::Contrast;
             const int seed = viewport ? randomSeed() : a.get<int>("seed", 0);
+            const bool byInstance = a.has("byInstance") ? a.get<bool>("byInstance") : viewport && randomByInstance();
             const std::string prefix = a.get<std::string>("materialPrefix", "M_Random");
             const std::string colorSet = a.get<std::string>("colorSet", "randomColor");
 
@@ -83,7 +86,8 @@ void registerRandomColors()
             json out = json::array();
             for (scene::Node* n : meshes)
             {
-                const glm::vec3 c = randomColor(n->name(), palette, seed);
+                const std::string name = randomColorName(g, *n, byInstance);
+                const glm::vec3 c = randomColor(name, palette, seed);
                 const std::string path = n->path();
                 if (to == "vertexColors")
                 {
@@ -92,7 +96,7 @@ void registerRandomColors()
                     out.push_back(path + "." + colorSet);
                     continue;
                 }
-                std::string mat = prefix + n->name();
+                std::string mat = prefix + name;
                 if (scene::materials::find(g, mat))
                     ops::execute("setAttr", {{"args", {mat + ".baseColor", {c.r, c.g, c.b}}}});
                 else

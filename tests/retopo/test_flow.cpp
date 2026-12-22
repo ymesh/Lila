@@ -2,9 +2,11 @@
 #include "geo/ObjIO.h"
 #include "geo/Primitives.h"
 #include "retopo/Retopo.h"
+#include "scene/MeshBoolean.h"
 
 #include <doctest/doctest.h>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -172,6 +174,72 @@ TEST_CASE("hard surface keeps closed crease loops with no corners as edge loops"
         CHECK(rimLoop(r.mesh, 12.0, 3.0) > 0.97 * 12.0 * chord48);
         CHECK(rimLoop(r.mesh, 7.0, 3.0) > 0.97 * 7.0 * chord48);
         CHECK(rimLoop(r.mesh, 7.0, 6.0) > 0.97 * 7.0 * chord48);
+    }
+}
+
+namespace
+{
+/** A box with a row of round holes straight through it from top to bottom. */
+geo::Mesh drilledPlate()
+{
+    const geo::Mesh box = geo::makeCube({.width = 20.0, .height = 2.0, .depth = 8.0});
+    const geo::Mesh drill = geo::makeCylinder({.radius = 1.5, .height = 6.0, .subdivAxis = 32, .capFill = geo::CapFill::Ngon});
+    std::vector<scene::BooleanOperand> ops{{&box, glm::dmat4(1.0)}};
+    for (double x : {-6.0, 0.0, 6.0})
+        ops.push_back({&drill, glm::translate(glm::dmat4(1.0), glm::dvec3(x, 0.0, 0.0))});
+    scene::BooleanOptions bo;
+    bo.op = scene::BooleanOp::Difference;
+    return scene::meshBoolean(ops, glm::dmat4(1.0), bo).mesh;
+}
+} // namespace
+
+TEST_CASE("hard surface patches turn only where the shape does")
+{
+    SUBCASE("a drilled plate: a ring round every hole, four poles each side of it")
+    {
+        const retopo::QuadRemeshResult r = remeshHard(drilledPlate(), 1500);
+        REQUIRE(r.ok());
+        MESSAGE(r.metrics.summary());
+        CHECK(r.layout == "patches");
+        CHECK(r.defects == 0);
+        CHECK(r.metrics.triangles + r.metrics.ngons == 0);
+        // Eight box corners and four poles at each of the six rims, and room for a couple of pairs more.
+        CHECK(r.metrics.irregular <= 8 + 6 * 4 + 8);
+        CHECK(std::abs(double(r.mesh.numFaces()) / 1500.0 - 1.0) <= 0.15);
+        for (double y : {-1.0, 1.0})
+            for (double x : {-6.0, 0.0, 6.0})
+            {
+                double length = 0.0;
+                for (geo::Index e = 0; e < r.mesh.edgeCapacity(); ++e)
+                    if (r.mesh.edgeValid(e))
+                    {
+                        const glm::dvec3 a = r.mesh.position(r.mesh.edgePoint(e, 0)), b = r.mesh.position(r.mesh.edgePoint(e, 1));
+                        auto on = [&](const glm::dvec3& p) { return std::abs(p.y - y) < 1e-3 && std::abs(std::hypot(p.x - x, p.z) - 1.5) < 0.02; };
+                        length += on(a) && on(b) ? glm::distance(a, b) : 0.0;
+                    }
+                CHECK(length > 0.94 * 2.0 * glm::pi<double>() * 1.5);
+            }
+    }
+    SUBCASE("an O-ring thinner than a quad: rows straight across it")
+    {
+        const retopo::QuadRemeshResult r = remeshHard(geo::makeTorus({.radius = 50.0, .sectionRadius = 1.0, .subdivAxis = 48, .subdivHeight = 8}), 700);
+        REQUIRE(r.ok());
+        MESSAGE(r.metrics.summary());
+        CHECK(r.defects == 0);
+        CHECK(r.metrics.triangles + r.metrics.ngons == 0);
+        CHECK(r.metrics.irregular <= 16);
+    }
+    SUBCASE("the same mesh comes out the same every time")
+    {
+        const geo::Mesh plate = drilledPlate();
+        const retopo::QuadRemeshResult a = remeshHard(plate, 900), b = remeshHard(plate, 900);
+        REQUIRE(a.ok());
+        REQUIRE(a.mesh.pointCapacity() == b.mesh.pointCapacity());
+        REQUIRE(a.mesh.numFaces() == b.mesh.numFaces());
+        int moved = 0;
+        for (geo::Index p = 0; p < a.mesh.pointCapacity(); ++p)
+            moved += a.mesh.position(p) != b.mesh.position(p);
+        CHECK(moved == 0);
     }
 }
 

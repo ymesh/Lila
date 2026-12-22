@@ -7,6 +7,7 @@
 #include "scene/MaterialInstances.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/Skin.h"
 
 #include <algorithm>
 #include <set>
@@ -278,6 +279,29 @@ void connectReference(Graph& g, NodeId src, NodeId target)
     g.connect(*base, top);
 }
 
+/** Copies a chain of joint or handle links from its last one up, each copy on the same joint. Returns the last copy. */
+static NodeId copyLinks(Graph& g, NodeId last)
+{
+    NodeId first = kNoNode, below = kNoNode;
+    for (NodeId link = last; link != kNoNode;)
+    {
+        Node* from = g.node(link);
+        Node* to = g.createNode(from->type(), {}, kNoNode, true);
+        for (int a : {int(SkinInfluenceNode::kIndex), int(SkinInfluenceNode::kBindPreMatrix), int(SkinInfluenceNode::kLockWeights)})
+            g.setValue({to->id(), a, -1}, from->value(a));
+        if (const auto joint = g.source({link, SkinInfluenceNode::kMatrix, -1}))
+            g.connect(*joint, {to->id(), SkinInfluenceNode::kMatrix, -1});
+        if (below != kNoNode)
+            g.connect({to->id(), SkinInfluenceNode::kLink, -1}, {below, SkinInfluenceNode::kPrevious, -1});
+        else
+            first = to->id();
+        below = to->id();
+        const auto next = g.source({link, SkinInfluenceNode::kPrevious, -1});
+        link = next ? next->node : kNoNode;
+    }
+    return first;
+}
+
 void copyHistory(Graph& g, NodeId srcMesh, NodeId dstMesh, std::unordered_map<NodeId, NodeId>& copies)
 {
     PlugRef srcPlug{srcMesh, MeshNode::kInMesh, -1};
@@ -315,6 +339,8 @@ void copyHistory(Graph& g, NodeId srcMesh, NodeId dstMesh, std::unordered_map<No
                     // A scene object a modifier works with, such as a split plane or a Boolean's cutter, serves the copy too.
                     if (g.node(from->node)->type().dag)
                         g.connect(*from, {copy->id(), i, -1});
+                    else if (dynamic_cast<const SkinInfluenceNode*>(g.node(from->node)))
+                        g.connect({copyLinks(g, from->node), SkinInfluenceNode::kLink, -1}, {copy->id(), i, -1});
                     else
                         g.setValue({copy->id(), i, -1}, up->value(i));
                 }

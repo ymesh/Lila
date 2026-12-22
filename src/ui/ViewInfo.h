@@ -27,6 +27,8 @@ struct LILA_UI_API ViewInfo
     std::string camera; // view name: persp, top, front, ...
     bool ortho = false;
     glm::dvec2 film{0.0}; // film back half extents: tangents for perspective, cm for orthographic
+    /** The spacing grid snapping uses in this view, cm; 0 outside a viewport (see viewportDisplay::gridSnapStep). */
+    double gridStep = 0.0;
     /** The view's isolate select set, for drawers to hide what its faces hide; null outside a viewport. */
     const scene::isolation::Set* isolation = nullptr;
 

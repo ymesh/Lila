@@ -683,7 +683,7 @@ private:
         QWidget* label;
         std::function<void(const json&)> show;
         std::function<bool(const json&)> shown;
-        int row;
+        QWidget* editor;
         std::shared_ptr<Section> section;
     };
 
@@ -722,7 +722,7 @@ private:
     Field& field(Page& p, const char* key, std::function<void(const json&)> show)
     {
         const int row = p.form->rowCount() - 1;
-        mFields.push_back({key, p.form->itemAt(row, QFormLayout::LabelRole)->widget(), std::move(show), {}, row, p.section});
+        mFields.push_back({key, p.form->itemAt(row, QFormLayout::LabelRole)->widget(), std::move(show), {}, p.form->itemAt(row, QFormLayout::FieldRole)->widget(), p.section});
         return mFields.back();
     }
 
@@ -784,7 +784,7 @@ private:
         h->addWidget(mStatus, 1);
         h->addWidget(mReset);
         addRow(p, "Overrides", line, "", nullptr);
-        mStatusRow = p.form->rowCount() - 1;
+        mStatusLine = line;
 
         sectionHeader(p, "Conventions");
         toggle(p, "Enforce conventions", "/enabled", false);
@@ -835,6 +835,13 @@ private:
         update();
     }
 
+    /** Shows or hides an editor's row. A search moves rows out of the form, and those are left alone until it ends. */
+    void showRow(QWidget* editor, bool on)
+    {
+        if (mForm->indexOf(editor) >= 0)
+            mForm->setRowVisible(editor, on);
+    }
+
     void update()
     {
         const bool workspace = Workspace::get().isOpen();
@@ -850,9 +857,9 @@ private:
         QStringList overridden;
         for (const Field& f : mFields)
         {
-            if (QWidget* focus = QApplication::focusWidget(); !focus || focus != mForm->itemAt(f.row, QFormLayout::FieldRole)->widget())
+            if (QWidget* focus = QApplication::focusWidget(); !focus || focus != f.editor)
                 f.show(at(now, f.key));
-            mForm->setRowVisible(f.row, (!f.section || f.section->header->isChecked()) && (!f.shown || f.shown(now)));
+            showRow(f.editor, (!f.section || f.section->header->isChecked()) && (!f.shown || f.shown(now)));
             const bool here = mScope != Scope::User && own.contains(json::json_pointer(f.key));
             QFont font = f.label->font();
             font.setBold(here);
@@ -862,7 +869,7 @@ private:
         }
         mUpdating = false;
 
-        mForm->setRowVisible(mStatusRow, mScope != Scope::User);
+        showRow(mStatusLine, mScope != Scope::User);
         mReset->setVisible(!overridden.empty());
         mStatus->setText(overridden.empty() ? (mScope == Scope::Scene && workspace ? "None, same as This Workspace" : "None, same as All Workspaces")
                                             : overridden.join(", "));
@@ -874,7 +881,7 @@ private:
     QToolButton* mWorkspace = nullptr;
     QLabel* mStatus = nullptr;
     QPushButton* mReset = nullptr;
-    int mStatusRow = 0;
+    QWidget* mStatusLine = nullptr;
     std::deque<Field> mFields;
     bool mUpdating = false;
 };
@@ -1257,7 +1264,11 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         toggleField(viewport, "Right-drag dollies", "/viewport/viewCube/rightDrag", true);
         sectionHeader(viewport, "Grid");
         toggleField(viewport, "Show grid", vd::kGrid, true);
-        numberField(viewport, "Spacing (cm)", "/grid/spacing", 10.0, 0.1, 10000.0, 1.0, 1);
+        numberField(viewport, "Spacing (cm)", vd::kGridSpacing, vd::kDefaultGridSpacing, 0.1, 10000.0, 1.0, 1);
+        choiceField(viewport, "Adaptive grid", vd::kGridAdaptive, {{"Off", "off"}, {"Orthographic views", "ortho"}, {"All views", "all"}}, vd::kDefaultGridAdaptive);
+        pageTip(viewport, "The grid gets finer as you zoom in and coarser as you zoom out.");
+        toggleField(viewport, "Snap to adaptive grid", vd::kGridSnapAdaptive, true);
+        pageTip(viewport, "When off, grid snapping always uses Spacing.");
         sectionHeader(viewport, "Display");
         toggleField(viewport, "Poly count", "/viewport/polyCount", true);
         toggleField(viewport, "Panel toolbar", vd::kToolbar, true);

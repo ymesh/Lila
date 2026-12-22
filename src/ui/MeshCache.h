@@ -72,7 +72,7 @@ LILA_UI_API std::shared_ptr<const SmoothCage> smoothCageFor(const scene::MeshPtr
 LILA_UI_API bool modifiersAddEdges(const scene::MeshPtr& cage, const scene::MeshPtr& result);
 /**
  * Wire for a modifier result, as line-only render meshes in the result's space: real is each cage edge laid onto the
- * result's surface (a bevelled edge runs along the middle of its bevel), added is every result edge that is not on one
+ * result's surface (a bevelled edge runs along the middle of its bevel, a subdivided one along its smoothed edges), added is every result edge that is not on one
  * of those (the bevel's own edges).
  */
 struct ModifierWire

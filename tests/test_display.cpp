@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "render/DisplayOptions.h"
+#include "ops/Command.h"
+#include "scene/Graph.h"
 #include "ui/ViewportDisplay.h"
 
 #include <string>
@@ -117,4 +119,20 @@ TEST_CASE("the random colour seed reshuffles colours")
     CHECK(randomColor("pCube1", RandomPalette::Contrast, 0) == randomColor("pCube1"));
     CHECK(randomColor("pCube1", RandomPalette::Contrast, 7) == randomColor("pCube1", RandomPalette::Contrast, 7));
     CHECK(glm::length(randomColor("pCube1", RandomPalette::Contrast, 1) - randomColor("pCube1")) > 0.02f);
+}
+
+TEST_CASE("grouped by instance, a mesh and its instances share a random colour and copies keep their own")
+{
+    using namespace lila::ui::viewportDisplay;
+    using nlohmann::json;
+    lila::ops::execute("newScene", json::object());
+    const std::string a = lila::ops::execute("polyCube", json::object())[0];
+    const std::string inst = lila::ops::execute("duplicate", {{"args", {a}}, {"mode", "instance"}})[0];
+    const std::string copy = lila::ops::execute("duplicate", {{"args", {a}}})[0];
+    lila::scene::Graph& g = lila::scene::Graph::current();
+    const lila::scene::Node &na = *g.find(a), &ni = *g.find(inst), &nc = *g.find(copy);
+    CHECK(randomColorName(g, ni, false) == inst);
+    CHECK(randomColorName(g, ni, true) == randomColorName(g, na, true));
+    CHECK(randomColorName(g, na, true) == a);
+    CHECK(randomColorName(g, nc, true) == copy);
 }

@@ -538,6 +538,23 @@ TEST_CASE("the viewport tells a bevel's added edges from a deformer's moved poin
     CHECK(ui::modifiersAddEdges(scene::modifiers::cage(g, n->id()), n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh)));
 }
 
+TEST_CASE("a subdivided mesh's wire runs along its smoothed cage edges")
+{
+    ops::execute("newScene", json::object());
+    const std::string cube = ops::execute("polyCube", {{"width", 40}, {"height", 40}, {"depth", 40}})[0];
+    ops::execute("addModifier", {{"args", {cube}}, {"kind", "subdivision"}, {"params", {{"levels", 3}}}});
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const scene::NodeId id = g.find(cube)->id();
+    const scene::MeshPtr cage = scene::modifiers::cage(g, id), result = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    REQUIRE(result->numFaces() == 6 * 64);
+    const ui::ModifierWire wire = ui::modifierWireFor(cage, result);
+    REQUIRE(wire.real);
+    // Every cage edge is 8 result edges at level 3, and the rest are the modifier's own.
+    CHECK(wire.real->edgePoints.size() == size_t(cage->numEdges()) * 8 * 2);
+    CHECK(wire.real->edgePoints.size() + wire.added->edgePoints.size() == size_t(result->numEdges()) * 2);
+}
+
 TEST_CASE("freezeTransforms carries picked edges, extruded faces and stored normals along")
 {
     run("newScene");

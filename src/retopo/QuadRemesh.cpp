@@ -826,6 +826,8 @@ struct Work
      * creases stays as it was.
      */
     bool hardSurface = false;
+    /** The source has the creases of a modelled shape, however few survive at this face size. */
+    bool modelled = false;
     /** The quads asked of the stock layout, over all of iso off its caps. */
     double stockQuads = 0.0;
     /**
@@ -2237,9 +2239,6 @@ void fitCreaseSpacing(const Surface& s, std::vector<double>& target, double h0, 
 /** Set while laying out one part of a hard-surface assembly. */
 thread_local bool tInPart = false;
 
-/** Set while a folding part is laid again denser: patches only, no flow layout to compare and no fold retries. */
-thread_local bool tDenserPass = false;
-
 /**
  * The share of a surface curved both ways past which it is sculpted, not modelled. A part of a hard-surface assembly
  * (a bolt with a domed head, a fillet-heavy boss) takes much more before it counts.
@@ -2247,6 +2246,37 @@ thread_local bool tDenserPass = false;
 double organicCurved()
 {
     return tInPart ? 0.7 : 0.4;
+}
+
+/** A mesh's area, and the length of its edges bending more than sharpAngle (30 degrees when that is off). */
+std::pair<double, double> areaAndCreases(const geo::Mesh& m, double sharpAngle)
+{
+    const double sharp = std::cos(glm::radians(sharpAngle > 0.0 ? sharpAngle : 30.0));
+    double area = 0.0, creases = 0.0;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        area += m.faceArea(f);
+        for (Index c : m.faceCorners(f))
+        {
+            const Index e = m.cornerEdge(c), g = m.oppositeFace(e, f);
+            if (g != kInvalid && g > f && glm::dot(m.faceNormal(f), m.faceNormal(g)) < sharp)
+                creases += m.edgeLength(e);
+        }
+    }
+    return {area, creases};
+}
+
+/**
+ * Whether the source is creased enough to be modelled, whatever is left of its creases at the face size asked for: their
+ * length against the square root of its area. A cube has 4.9, a bolt 12, a detailed sculpt 4.7 of stray ones, so only a
+ * part of an assembly, which is modelled as a whole, passes on few.
+ */
+bool creasedLikeAModel(const geo::Mesh& source, double sharpAngle)
+{
+    const auto [area, creases] = areaAndCreases(source, sharpAngle);
+    return creases > (tInPart ? 2.0 : 8.0) * std::sqrt(area);
 }
 
 /** Set while a hard-surface part is laid out by flow only, to compare with its patches; clear in the patch pass. */
@@ -2272,6 +2302,7 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
     w.adaptivity = opts.adaptivity;
     w.bvh.emplace(w.src);
     w.closed = isClosed(w.src);
+    w.modelled = w.closed && creasedLikeAModel(w.src, opts.sharpAngle);
     clock.lap("bvh");
 
     Surface& s = w.s;
@@ -2341,7 +2372,9 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
         for (size_t e = 0; e < s.edges.size(); ++e)
             if (s.edgeFeature[e] && !s.edgeBoundary[e])
                 creasedHere += glm::distance(s.pos[s.edges[e][0]], s.pos[s.edges[e][1]]);
-        w.patchPrep = opts.method == RemeshMethod::Patches || (curvedHere <= organicCurved() && (curvedHere < kHardSurfaceCurved || creasedHere * w.h0 > kHardSurfaceCreased * s.totalArea()));
+        w.patchPrep = opts.method == RemeshMethod::Patches ||
+                      ((curvedHere <= organicCurved() || (tInPart && w.modelled)) &&
+                       (w.modelled || curvedHere < kHardSurfaceCurved || creasedHere * w.h0 > kHardSurfaceCreased * s.totalArea()));
     }
     const double shortestCrease = w.patchPrep ? 0.25 * w.h0 : 2.0 * w.h0;
     if (w.patchPrep)
@@ -2390,7 +2423,8 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
     }
     w.border.build(s, 0.5 * w.h0, true);
     const double curved = doublyCurvedShare(s);
-    w.organic = curved > organicCurved() && !std::getenv("LILA_QR_MODELLED");
+    // A small part of an assembly reads as curved all over once simplified for a few dozen faces: its creases decide.
+    w.organic = curved > organicCurved() && !(tInPart && w.modelled) && !std::getenv("LILA_QR_MODELLED");
     if (std::getenv("LILA_STAGE_LOG"))
         std::fprintf(stderr, "curved both ways: %.2f of the surface\n", curved);
     std::vector<double> target = sizeField(s, w, opts, faces, CurvatureSizing::Triangles);
@@ -2426,7 +2460,7 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
         if (w.iso.edgeFeature[e] && !w.iso.edgeBoundary[e])
             creased += glm::distance(w.iso.pos[w.iso.edges[e][0]], w.iso.pos[w.iso.edges[e][1]]);
     w.stockSizes = creased * w.h0 < (w.organic ? 0.002 : 0.02) * w.iso.totalArea() && !std::getenv("LILA_QR_OWN_SIZES");
-    w.hardSurface = w.closed && !w.organic && (curved < kHardSurfaceCurved || creased * w.h0 > kHardSurfaceCreased * w.iso.totalArea()) &&
+    w.hardSurface = w.closed && !w.organic && (w.modelled || curved < kHardSurfaceCurved || creased * w.h0 > kHardSurfaceCreased * w.iso.totalArea()) &&
                     !std::getenv("LILA_QR_NO_HARD_SURFACE");
     // Asked for by name, patches are laid on any closed shape.
     if (opts.method == RemeshMethod::Patches && patchPass(opts) && w.closed)
@@ -5325,7 +5359,6 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
  * keep its shape (a bolt gets its own few dozen faces however small).
  */
 double creaseHeld(const geo::Mesh& src, const geo::Mesh& result, double sharpAngle);
-geo::Mesh denserOver(const geo::Mesh& source, const std::vector<uint8_t>& region);
 
 QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadRemeshOptions& opts, QuadRemeshResult& result, Stopwatch& clock,
                              bool& inPart)
@@ -5333,36 +5366,48 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
     LILA_ZONE();
 
     constexpr int kFewestFaces = 24;
+    // A creased part needs quads about a fifth of its diagonal at most: larger, they swallow its creases and a bolt comes
+    // out as a box.
+    constexpr double kQuadsAcross = 5.0;
     // Faces shared by area plus a strip four quads wide along each part's creases: a bolt is mostly creases, and by
     // area alone it gets too few faces to hold any of them.
-    std::vector<double> area(parts.size(), 0.0), creaseLength(parts.size(), 0.0);
+    std::vector<double> area(parts.size(), 0.0), creaseLength(parts.size(), 0.0), fewest(parts.size(), kFewestFaces);
     double totalArea = 0.0;
-    const double sharp = std::cos(glm::radians(opts.sharpAngle > 0.0 ? opts.sharpAngle : 30.0));
     for (size_t i = 0; i < parts.size(); ++i)
     {
-        const geo::Mesh& m = parts[i];
-        for (Index f = 0; f < m.faceCapacity(); ++f)
-            if (m.faceValid(f))
-                area[i] += m.faceArea(f);
+        std::tie(area[i], creaseLength[i]) = areaAndCreases(parts[i], opts.sharpAngle);
         totalArea += area[i];
-        for (Index f = 0; f < m.faceCapacity(); ++f)
-        {
-            if (!m.faceValid(f))
-                continue;
-            for (Index c : m.faceCorners(f))
-            {
-                const Index e = m.cornerEdge(c), g = m.oppositeFace(e, f);
-                if (g != kInvalid && g > f && glm::dot(m.faceNormal(f), m.faceNormal(g)) < sharp)
-                    creaseLength[i] += m.edgeLength(e);
-            }
-        }
     }
     const double h0 = std::sqrt(totalArea / std::max(1, opts.targetFaces));
-    double total = 0.0;
     for (size_t i = 0; i < parts.size(); ++i)
     {
+        const geo::Bounds box = parts[i].bounds();
+        const double diagonal = glm::length(box.max - box.min);
+        if (creaseLength[i] > diagonal && diagonal > 0.0)
+            fewest[i] = std::max(fewest[i], area[i] * std::pow(kQuadsAcross / diagonal, 2.0));
         area[i] += 4.0 * h0 * creaseLength[i];
-        total += area[i];
+    }
+    // The faces asked for, shared by those areas once the parts too small for their share have the fewest they need.
+    std::vector<double> share(parts.size(), 0.0);
+    std::vector<uint8_t> atFewest(parts.size(), 0);
+    for (bool again = true; again;)
+    {
+        again = false;
+        double left = opts.targetFaces, total = 0.0;
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            left -= atFewest[i] ? fewest[i] : 0.0;
+            total += atFewest[i] ? 0.0 : area[i];
+        }
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            share[i] = atFewest[i] ? fewest[i] : std::max(left, 0.0) * area[i] / std::max(total, 1e-300);
+            if (!atFewest[i] && share[i] < fewest[i])
+            {
+                atFewest[i] = 1;
+                again = true;
+            }
+        }
     }
     std::vector<geo::Mesh> done;
     done.reserve(parts.size());
@@ -5373,17 +5418,18 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
     // inside an assembly.
     std::vector<QuadRemeshResult> results(parts.size());
     std::vector<int> asked(parts.size(), 0);
-    auto one = [&](size_t i) {
+    const Budget* budget = Budget::current();
+    auto one = [&, budget](size_t i) {
         // A part may run on a thread that is waiting inside another part's work: its flags are its own.
-        const bool was = tInPart, wasFlowOnly = tFlowOnly, wasDenser = tDenserPass;
+        const bool was = tInPart, wasFlowOnly = tFlowOnly;
+        const Budget onWorker(budget);
         tInPart = true;
         tFlowOnly = false;
-        tDenserPass = false;
         const auto partStarted = std::chrono::steady_clock::now();
         if (std::getenv("LILA_STAGE_LOG"))
             std::fprintf(stderr, "part %zu begins: %u source faces\n", i, unsigned(parts[i].numFaces()));
         QuadRemeshOptions part = opts;
-        part.targetFaces = std::max(kFewestFaces, int(std::lround(opts.targetFaces * area[i] / std::max(total, 1e-300))));
+        part.targetFaces = std::max(kFewestFaces, int(std::lround(share[i])));
         part.countTolerance = 0.0;
         QuadRemeshResult r = quadRemeshOnce(parts[i], part);
         if (r.ok() && r.mesh.numFaces() == 0)
@@ -5396,62 +5442,12 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
             if (r.ok() && r.mesh.numFaces() == 0)
                 r.error = "the part came out empty";
         }
-        // Patches folding over a fiftieth of their faces are laid again with the density doubled round the folds, kept
-        // when that scores better (creases held less five times the flawed share).
-        if (r.ok() && r.layout == "patches" && 50 * r.defects > int(r.mesh.numFaces()) && !std::getenv("LILA_QR_NO_FOLD_DENSER"))
-        {
-            const geo::MeshBvh partBvh(parts[i]);
-            const std::vector<Index> folds = foldedFaces(r.mesh, parts[i], partBvh);
-            double partArea = 0.0;
-            for (Index f = 0; f < parts[i].faceCapacity(); ++f)
-                if (parts[i].faceValid(f))
-                    partArea += parts[i].faceArea(f);
-            const double h = std::sqrt(partArea / std::max(1, part.targetFaces));
-            std::unordered_map<int64_t, std::vector<Index>> grid;
-            auto cellKey = [&](const glm::dvec3& q) {
-                const glm::ivec3 c(glm::floor(q / (2.0 * h)));
-                return (int64_t(c.x) * 73856093) ^ (int64_t(c.y) * 19349663) ^ (int64_t(c.z) * 83492791);
-            };
-            for (Index p = 0; p < parts[i].pointCapacity(); ++p)
-                if (parts[i].pointValid(p))
-                    grid[cellKey(parts[i].position(p))].push_back(p);
-            std::vector<uint8_t> near(parts[i].pointCapacity(), 0);
-            for (Index f : folds)
-            {
-                glm::dvec3 c(0.0);
-                const std::vector<Index> pts = r.mesh.facePoints(f);
-                for (Index q : pts)
-                    c += r.mesh.position(q);
-                c /= double(pts.size());
-                const glm::ivec3 cell(glm::floor(c / (2.0 * h)));
-                for (int x = -1; x <= 1; ++x)
-                    for (int y = -1; y <= 1; ++y)
-                        for (int z = -1; z <= 1; ++z)
-                        {
-                            const glm::dvec3 probe = (glm::dvec3(cell + glm::ivec3(x, y, z)) + 0.5) * (2.0 * h);
-                            if (const auto it = grid.find(cellKey(probe)); it != grid.end())
-                                for (Index p : it->second)
-                                    if (glm::distance(parts[i].position(p), c) < 2.0 * h)
-                                        near[p] = 1;
-                        }
-            }
-            const geo::Mesh dense = denserOver(parts[i], near);
-            tDenserPass = true;
-            QuadRemeshResult again = quadRemeshOnce(dense, part);
-            tDenserPass = false;
-            auto score = [&](const QuadRemeshResult& x) {
-                return creaseHeld(parts[i], x.mesh, opts.sharpAngle) - 5.0 * x.defects / std::max(1.0, double(x.mesh.numFaces()));
-            };
-            if (again.ok() && again.mesh.numFaces() > 0 && score(again) > score(r))
-                r = std::move(again);
-        }
         asked[i] = part.targetFaces;
         if (std::getenv("LILA_STAGE_LOG"))
             std::fprintf(stderr, "part %zu took %.1fs\n", i, std::chrono::duration<double>(std::chrono::steady_clock::now() - partStarted).count());
         results[i] = std::move(r);
         tInPart = was;
         tFlowOnly = wasFlowOnly;
-        tDenserPass = wasDenser;
     };
     if (std::getenv("LILA_QR_PARTS_SERIAL"))
         for (size_t i = 0; i < parts.size(); ++i)
@@ -5618,25 +5614,25 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
         // The flow layout to compare with is laid alongside the patches.
         QuadRemeshResult flow;
         tbb::task_group alongside;
-        const bool compare = opts.method != RemeshMethod::Patches && !std::getenv("LILA_QR_ONLY_PATCHES") && !tDenserPass;
+        const bool compare = opts.method != RemeshMethod::Patches && !std::getenv("LILA_QR_ONLY_PATCHES");
         if (compare)
         {
             const bool partOf = tInPart;
-            alongside.run([&, partOf]() {
+            alongside.run([&, partOf, budget = Budget::current()]() {
+                const Budget onWorker(budget);
                 // The task may run on any thread, this one included: its flags are put back as they were.
-                const bool wasFlowOnly = tFlowOnly, wasInPart = tInPart, wasDenser = tDenserPass;
+                const bool wasFlowOnly = tFlowOnly, wasInPart = tInPart;
                 tFlowOnly = true;
                 tInPart = partOf;
-                tDenserPass = false;
                 flow = quadRemeshOnce(source, opts, keepCaps);
                 tFlowOnly = wasFlowOnly;
                 tInPart = wasInPart;
-                tDenserPass = wasDenser;
             });
         }
-        auto layPatches = [&](double thinRatio, double corrugation, int& flaws) {
+        auto layPatches = [&](int& flaws) {
+            const bool byHand = !opts.densityHandles.empty() || std::any_of(w.iso.density.begin(), w.iso.density.end(), [](float d) { return d != 1.0f; });
             PatchRemeshResult laid = patchRemesh({&w.iso, &w.isoSize, &w.src, &*w.bvh, w.h0, opts.targetFaces,
-                                                  opts.sharpAngle > 0.0 ? opts.sharpAngle : 30.0, thinRatio, corrugation});
+                                                  opts.sharpAngle > 0.0 ? opts.sharpAngle : 30.0, byHand ? 4.0 : 1.0});
             if (!laid.ok())
                 return laid;
             // Sharp tips cut off before the working triangles were laid are built back onto their cut rims.
@@ -5657,46 +5653,7 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
             return laid;
         };
         int flaws = 0;
-        PatchRemeshResult p = layPatches(0.15, 0.0, flaws);
-        // Creases closer than a quad (a scalloped wall, a slit) fold the fills between them: laid again with those
-        // creases thinned harder, kept when it scores better.
-        // Each layout scored by the creases it holds less five times the share of its faces that are flaws.
-        auto score = [&](const PatchRemeshResult& laid, int laidFlaws) {
-            return creaseHeld(w.src, laid.mesh, opts.sharpAngle) - 5.0 * laidFlaws / std::max(1.0, double(laid.mesh.numFaces()));
-        };
-        const bool folded = p.ok() && 50 * flaws > int(p.mesh.numFaces()) && !tDenserPass && !std::getenv("LILA_QR_NO_THIN_RETRY");
-        double best = folded ? score(p, flaws) : 0.0;
-        // Retried side by side with creases thinned harder, and with fine corrugation flattened.
-        if (folded)
-        {
-            constexpr std::array<std::pair<double, double>, 3> kRetries{{{0.3, 0.0}, {0.6, 0.0}, {0.15, 0.5}}};
-            std::array<PatchRemeshResult, 3> retried;
-            std::array<int, 3> retriedFlaws{};
-            const bool partOf = tInPart;
-            tbb::parallel_for(size_t(0), kRetries.size(), [&](size_t i) {
-                const bool wasInPart = tInPart, wasFlowOnly = tFlowOnly, wasDenser = tDenserPass;
-                tInPart = partOf;
-                tFlowOnly = false;
-                tDenserPass = false;
-                retried[i] = layPatches(kRetries[i].first, kRetries[i].second, retriedFlaws[i]);
-                tInPart = wasInPart;
-                tFlowOnly = wasFlowOnly;
-                tDenserPass = wasDenser;
-            });
-            for (size_t i = 0; i < kRetries.size(); ++i)
-            {
-                const double thinScore = retried[i].ok() ? score(retried[i], retriedFlaws[i]) : -1e9;
-                if (std::getenv("LILA_STAGE_LOG"))
-                    std::fprintf(stderr, "patches folded at %d flaws; creases thinned at %.2f, corrugation %.1f: %d flaws, score %.3f against %.3f\n", flaws,
-                                 kRetries[i].first, kRetries[i].second, retriedFlaws[i], thinScore, best);
-                if (thinScore > best)
-                {
-                    p = std::move(retried[i]);
-                    flaws = retriedFlaws[i];
-                    best = thinScore;
-                }
-            }
-        }
+        PatchRemeshResult p = layPatches(flaws);
         clock.lap("patches");
         if (p.ok())
         {
@@ -5758,7 +5715,7 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
                 return flow;
             }
         }
-        else if (!tDenserPass)
+        else
         {
             flowOnly = true;
             flow = quadRemeshOnce(source, opts, keepCaps);
@@ -6063,13 +6020,16 @@ void fitCount(const geo::Mesh& source, const QuadRemeshOptions& opts, QuadRemesh
     const auto off = [&](const QuadRemeshResult& r) { return std::abs(double(r.mesh.numFaces()) / target - 1.0); };
     QuadRemeshOptions again = opts;
     double lastTook = 0.0;
+    // Asking an assembly for less only takes from its large parts, since the small ones already have the fewest they need.
+    const bool assembly = result.layout == "parts";
+    const double least = assembly ? 0.8 : 0.5;
     for (int attempt = 0; attempt < 3 && off(result) > opts.countTolerance; ++attempt)
     {
         if (lastTook > 0.0 && Budget::remaining() < 2.0 * lastTook)
             break;
         // Within reason: thin parts and gaps can need more than the target, and asking for far less to pay for them
         // starves the rest.
-        again.targetFaces = std::clamp(int(std::lround(asked * target / double(result.mesh.numFaces()))), std::max(8, int(target / 2)),
+        again.targetFaces = std::clamp(int(std::lround(asked * target / double(result.mesh.numFaces()))), std::max(8, int(least * target)),
                                        int(target * 4));
         if (again.targetFaces == asked)
             break;
@@ -6093,7 +6053,9 @@ void fitCount(const geo::Mesh& source, const QuadRemeshOptions& opts, QuadRemesh
             break;
     }
     if (off(result) > opts.countTolerance)
-        result.notes.push_back(std::to_string(result.mesh.numFaces()) + " faces, outside the count tolerance: no closer count came out as clean");
+        result.notes.push_back(std::to_string(result.mesh.numFaces()) +
+                               (assembly && result.mesh.numFaces() > target ? " faces, over the count asked for: its small parts need that many to keep their shape"
+                                                                             : " faces, outside the count tolerance: no closer count came out as clean"));
 }
 
 /** For each requested pole, the nearest irregular inner point within a few faces of it. */

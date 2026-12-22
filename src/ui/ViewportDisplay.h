@@ -54,6 +54,14 @@ inline constexpr const char* kThirds = "/viewport/thirds";
 /** The scene's post process grading, bloom and lens effects in viewports (its tonemapper and exposure always apply). */
 inline constexpr const char* kPostEffects = "/viewport/post/effects";
 inline constexpr const char* kGrid = "/viewport/grid";
+/** The grid's spacing, cm. */
+inline constexpr const char* kGridSpacing = "/grid/spacing";
+inline constexpr double kDefaultGridSpacing = 10.0;
+/** Which views draw the grid at a tenth, ten times and so on of its spacing as they zoom: "off", "ortho" or "all". */
+inline constexpr const char* kGridAdaptive = "/grid/adaptive";
+inline constexpr const char* kDefaultGridAdaptive = "ortho";
+/** Whether grid snapping uses the spacing the view draws, or always kGridSpacing. */
+inline constexpr const char* kGridSnapAdaptive = "/grid/snapAdaptive";
 inline constexpr const char* kBackfaceCulling = "/viewport/backfaceCulling";
 inline constexpr const char* kXray = "/viewport/xray";
 inline constexpr const char* kLighting = "/viewport/lighting"; // "environment", "studio", "sculpt" or "flat"
@@ -84,6 +92,8 @@ inline constexpr const char* kRandomColors = "/viewport/randomColors";
 inline constexpr const char* kRandomColorsPalette = "/viewport/randomColorsPalette";
 /** Reshuffles which colour each name gets. */
 inline constexpr const char* kRandomColorsSeed = "/viewport/randomColorsSeed";
+/** A mesh and its instances share one random colour, the one of the mesh they are instances of. */
+inline constexpr const char* kRandomColorsByInstance = "/viewport/randomColorsByInstance";
 inline constexpr const char* kExposure = "/viewport/exposure"; // stops
 inline constexpr const char* kGamma = "/viewport/gamma";
 inline constexpr const char* kToolbar = "/viewport/toolbar";
@@ -198,6 +208,17 @@ LILA_UI_API glm::vec3 axisColor(int axis);
 /** Key ticks on the time slider, the theme's keyTick (Monotone: Maya's red). sRGB 0..1. */
 LILA_UI_API glm::vec3 keyTickColor();
 
+/** kGridSpacing, cm. */
+LILA_UI_API double gridSpacing();
+struct GridSteps
+{
+    double drawn = kDefaultGridSpacing, snap = kDefaultGridSpacing;
+};
+/** The grid spacing a view that many cm wide draws, and the one grid snapping uses in it. */
+LILA_UI_API GridSteps gridSteps(bool ortho, double viewWidth);
+/** The spacing grid snapping uses in a view, cm. */
+LILA_UI_API double gridSnapStep(const ViewInfo& view);
+
 /** Copies the prefs above onto a frame. */
 LILA_UI_API void apply(render::FrameState& s);
 /** The viewports' MSAA sample count. The renderer holds one for every view, so offscreen renders use it too or each one rebuilds the pipelines. */
@@ -222,6 +243,9 @@ enum class RandomPalette
 LILA_UI_API RandomPalette randomPalette();
 LILA_UI_API void setRandomPalette(RandomPalette palette);
 LILA_UI_API int randomSeed();
+LILA_UI_API bool randomByInstance();
+/** The name a mesh's random colour comes from: its own, or with byInstance the name of the mesh it is an instance of. */
+LILA_UI_API std::string randomColorName(const scene::Graph& g, const scene::Node& mesh, bool byInstance);
 /** The bakeRandomColors command, and the seed saved with the scene (0 in a new one). */
 void registerRandomColors();
 /** A distinct linear colour for randomColors(), the same for the same name and seed in every session. */

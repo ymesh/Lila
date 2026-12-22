@@ -20,6 +20,14 @@ Budget::Budget(double seconds, progress::Scope* scope) : mSeconds(seconds), mSta
     tCurrent = this;
 }
 
+Budget::Budget(const Budget* from)
+    : mSeconds(from ? from->mSeconds : 0.0), mStart(from ? from->mStart : now()), mScope(from ? from->mScope : nullptr), mHandedOver(true), mPrev(tCurrent)
+{
+    tCurrent = this;
+}
+
+const Budget* Budget::current() { return tCurrent; }
+
 Budget::~Budget() { tCurrent = mPrev; }
 
 void Budget::check() const
@@ -39,7 +47,7 @@ void Budget::reached(const char* stage, double fraction)
     if (!tCurrent)
         return;
     tCurrent->mStage = stage;
-    if (tCurrent->mScope)
+    if (tCurrent->mScope && !tCurrent->mHandedOver)
     {
         tCurrent->mScope->set(fraction * tCurrent->mScope->total());
         tCurrent->mScope->setStatus(std::string("done: ") + stage);

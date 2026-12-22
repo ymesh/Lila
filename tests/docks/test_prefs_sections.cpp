@@ -8,7 +8,10 @@
 #include "ui/PreferencesDialog.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 
 #include <QFormLayout>
@@ -92,6 +95,45 @@ TEST_CASE("the Naming page edits the scope it shows")
     reset->click();
     CHECK(scene::naming::overrides(Scope::Scene).empty());
     CHECK(status->text().startsWith("None"));
+}
+
+TEST_CASE("searching the preferences leaves the Naming page's refresh working")
+{
+    if (!ops::find("namingConvention"))
+    {
+        scene::types::registerBuiltins();
+        scene::registerCommands();
+    }
+    ui::PreferencesDialog dialog;
+    dialog.show();
+    QLineEdit* search = nullptr;
+    for (QLineEdit* e : dialog.findChildren<QLineEdit*>())
+        if (e->placeholderText() == "Search preferences")
+            search = e;
+    REQUIRE(search);
+    auto* status = dialog.findChild<QLabel*>("namingStatus");
+    REQUIRE(status);
+    auto* form = qobject_cast<QFormLayout*>(status->parentWidget()->parentWidget()->layout());
+    REQUIRE(form);
+    const int rows = form->rowCount();
+
+    // Moves the page's own rows into the results, with the focus in the search as when typing.
+    dialog.activateWindow();
+    search->setFocus();
+    search->setText("settings for");
+    QCoreApplication::processEvents();
+    CHECK(form->rowCount() < rows);
+    // The page refreshes twice a second while its scope row shows.
+    QElapsedTimer waited;
+    waited.start();
+    while (waited.elapsed() < 1200)
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+    search->setText("s");
+    waited.restart();
+    while (waited.elapsed() < 1200)
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+    search->clear();
+    CHECK(form->rowCount() == rows);
 }
 
 TEST_CASE("the Interface page follows General and holds the window toggles")

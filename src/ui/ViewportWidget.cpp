@@ -23,6 +23,12 @@
 
 namespace lila::ui
 {
+/** The width of the view the grid adapts to, cm: at the center of interest in a perspective view. */
+static double gridViewWidth(const Camera& c)
+{
+    return c.ortho ? c.orthoWidth : 2.0 * c.filmExtents().x * c.distance;
+}
+
 namespace
 {
 scene::viewState::ActiveCamera activeCameraOf(const Camera& camera, double aspect)
@@ -853,30 +859,35 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
             log::warn("viewport: the overlay passed {} vertices in one frame. The rest is not drawn until there is less of it", OverlayPainter::kMaxVertices);
         painter.cappedNote(QPointF(12, height() - 16));
     }
+    s.gridSpacing = float(viewportDisplay::gridSteps(mCamera.ortho, gridViewWidth(mCamera)).drawn);
     // The ground grid is edge-on in side views, so they get a grid in the view plane through the origin instead.
     if (s.grid && mCamera.ortho && std::abs(glm::dot(mCamera.forward(), mCamera.up())) < 0.5)
     {
         glm::dvec3 r = mCamera.right(), u = glm::cross(r, mCamera.forward());
         glm::dvec2 ext = mCamera.viewExtents(aspect());
         double halfW = ext.x, halfH = ext.y;
-        double step = std::pow(10.0, std::floor(std::log10(std::max(1e-3, mCamera.orthoWidth / 20.0))));
+        double step = viewportDisplay::gridSteps(true, gridViewWidth(mCamera)).drawn;
+        // A fixed grid zoomed far out would be a solid fill of lines.
+        while (2.0 * std::max(halfW, halfH) / step > 1000.0)
+            step *= 10.0;
         glm::dvec3 centre = mCamera.target - mCamera.forward() * glm::dot(mCamera.target, mCamera.forward());
         double cx = glm::dot(centre, r), cy = glm::dot(centre, u);
+        const double ox = glm::dot(s.gridOrigin, r), oy = glm::dot(s.gridOrigin, u);
         auto lineColor = [](double v, double stepSize) {
             bool axis = std::abs(v) < stepSize * 0.5;
             bool major = std::abs(std::fmod(std::abs(v) + stepSize * 0.5, stepSize * 10.0)) < stepSize;
             float g = axis ? 0.0f : major ? 0.045f : 0.025f; // linear grays
             return glm::vec4(g, g, g, 1.0f);
         };
-        for (double x = std::floor((cx - halfW) / step) * step; x <= cx + halfW; x += step)
+        for (double x = ox + std::floor((cx - ox - halfW) / step) * step; x <= cx + halfW; x += step)
         {
-            glm::vec4 c = lineColor(x, step);
+            glm::vec4 c = lineColor(x - ox, step);
             s.lines.push_back({glm::dvec3(r * x + u * (cy - halfH)), c});
             s.lines.push_back({glm::dvec3(r * x + u * (cy + halfH)), c});
         }
-        for (double y = std::floor((cy - halfH) / step) * step; y <= cy + halfH; y += step)
+        for (double y = oy + std::floor((cy - oy - halfH) / step) * step; y <= cy + halfH; y += step)
         {
-            glm::vec4 c = lineColor(y, step);
+            glm::vec4 c = lineColor(y - oy, step);
             s.lines.push_back({glm::dvec3(r * (cx - halfW) + u * y), c});
             s.lines.push_back({glm::dvec3(r * (cx + halfW) + u * y), c});
         }
@@ -934,6 +945,7 @@ ViewInfo ViewportWidget::viewInfo() const
     v.camera = mViewName;
     v.ortho = mCamera.ortho;
     v.film = mCamera.filmExtents();
+    v.gridStep = viewportDisplay::gridSteps(mCamera.ortho, gridViewWidth(mCamera)).snap;
     v.isolation = &mIsolation;
     return v;
 }

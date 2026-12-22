@@ -23,7 +23,10 @@ lila_module(lila_retopo Scene
     LiveRelax.h
     Metrics.cpp
     Patch.cpp
+    PatchCounts.cpp
+    PatchLayout.cpp
     PatchRemesh.cpp
+    PatchSmooth.cpp
     Patch.h
     Poles.cpp
     QuadRemesh.cpp

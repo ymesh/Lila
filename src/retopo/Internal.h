@@ -48,10 +48,17 @@ class LILA_SCENE_API Budget
 public:
     /** seconds <= 0 is unlimited. scope may be null. */
     Budget(double seconds, progress::Scope* scope);
+    /**
+     * Another thread's budget on this one, for work it hands out: the same deadline and cancel, without moving its progress.
+     * Null opens an unlimited one.
+     */
+    explicit Budget(const Budget* from);
     ~Budget();
     Budget(const Budget&) = delete;
     Budget& operator=(const Budget&) = delete;
 
+    /** The one open on this thread, or null. */
+    static const Budget* current();
     static void reached(const char* stage, double fraction);
     static void checkpoint();
     /** Seconds left before the deadline; infinite with no Budget open or no limit. */
@@ -68,6 +75,7 @@ private:
     double mSeconds;
     double mStart;
     progress::Scope* mScope;
+    bool mHandedOver = false;
     std::string mStage;
     std::vector<std::string> mNotes;
     Budget* mPrev;
@@ -247,10 +255,8 @@ struct PatchRemeshInput
     int targetFaces = 0;
     /** Source edges bending more than this many degrees are creases. */
     double sharpAngle = 30.0;
-    /** Creases running alongside a stronger one closer than this many quads let go. */
-    double thinRatio = 0.15;
-    /** Corrugation finer than this many quads is flattened; 0 keeps it. */
-    double corrugation = 0.0;
+    /** How far sizes may lie from their median, as a factor; 1 lays every quad the same size. */
+    double sizeSpread = 1.0;
 };
 
 struct PatchRemeshResult

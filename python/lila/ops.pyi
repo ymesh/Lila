@@ -980,7 +980,7 @@ def bakePivot(*objects: Any) -> Any:
         objects: objects.
     """
 
-def bakeRandomColors(*objects: Any, to: str | None = None, palette: str | None = None, seed: int | None = None, materialPrefix: str | None = None, colorSet: str | None = None) -> Any:
+def bakeRandomColors(*objects: Any, to: str | None = None, palette: str | None = None, seed: int | None = None, byInstance: bool | None = None, materialPrefix: str | None = None, colorSet: str | None = None) -> Any:
     """Keeps the Random Colors display colours: a material per mesh with its colour, assigned to it, or a vertex color set filled with it. Works on the given meshes, else the selected ones, else every mesh. Returns the materials or color sets.
 
     Args:
@@ -988,6 +988,7 @@ def bakeRandomColors(*objects: Any, to: str | None = None, palette: str | None =
         to: materials or vertexColors. One of 'materials', 'vertexColors'. Default 'materials'.
         palette: viewport (the display's palette and seed), contrast or pastel. One of 'viewport', 'contrast', 'pastel'. Default 'viewport'.
         seed: Colour seed for the contrast and pastel palettes. Default 0.
+        byInstance: A mesh and its instances share one colour and material. Defaults to the display's setting with the viewport palette, else off.
         materialPrefix: Material names: the prefix, then the mesh name. A material of that name is reused. Default 'M_Random'.
         colorSet: Vertex color set to fill, made when missing. Default 'randomColor'.
     """

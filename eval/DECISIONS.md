@@ -325,3 +325,37 @@ Jared: the transmission's disc must keep its flows, loops and edges. The disc is
 - Transmission, default options at 28k: 29510 faces, 67.7% held (QuadWild 59.1% at 27942), 2979 irregular (2784), 338 turned (349), no part on paired quads, 352 s, deterministic. countTolerance 0: 37149 faces, 66.9% held, 2851 irregular (QuadWild 2797 at 35062), 217 turned (284).
 - countTolerance 0 at 28k: 37947 faces, 66.6% held, 3110 irregular (QuadWild 2797 at 35062), 311 turned (284), 142 s.
 - Left: at the default count the disc still has stretched strips and fans between its holes where QuadWild lays clean rows; flat faces come out coarser than QuadWild's even grid (sizes spread 1.5x); run time about 6 minutes for the transmission. The disc needs QuadWild-style global selection of the layout curves.
+
+# Quad Remesh: hard-surface patches by global selection (main, 2026-12-22)
+
+The greedy motorcycle layout and its repair rounds are gone. The disc's stretched strips and fans came from curves stopping at the first line they met, and from edge counts forced through the bad patches that left.
+
+## How it works now
+
+- `PatchLayout.cpp`. Every working point has slots, one per quarter turn (`Slots`). A curve takes the slots it enters and leaves by, so curves cross squarely or end on each other and never run into one another, and a patch's corners are counted instead of measured off zigzag angles. Curves run full length from every pole and concave crease corner, bent up to 20 degrees to end on a pole or corner they would pass within 0.7 quads.
+- Cells that aren't discs are cut along the field, and the cut carries on across each crease it reaches: without that, rows either side of a rim miss each other and rings spiral. Cells that are large or would stretch get extra lines, so there is something to choose from where the field has few poles (a cone).
+- `CellJoiner` chooses which cells to join. One cost per patch: poles for its corner count, stretch for unequal sides, 6 for a corner turning inwards. Greedy first, then the costly patches are taken apart with their neighbours and joined again in shuffled orders.
+- `PatchCounts.cpp` solves the edge counts by walks that change each line they cross by one. Within 5% of the exact integer optimum on the disc (checked with an MILP outside Lila). A line may shrink to a point, which snaps two T-ends either side of a crease into one crossing.
+- `PatchSmooth.cpp` evens the quads out: a corner cost that keeps rising through zero opens folds, points stay on their own piece of surface between creases, and crease points slide along their crease at a cost for cutting across its curve. Whole rims turn together, which straightens rows across a ring.
+- Eight layouts per part with different weighings are laid side by side and the best kept by measured quads (`PatchMesher::cost`). Which one wins can't be told beforehand.
+- Quads are all one size (was within 1.5x of the median), unless density was painted.
+- In an assembly each creased part gets at least enough faces for five quads across its diagonal, and the large parts give up the difference. At 6000 on the transmission every bolt got 25 faces and came out as a six-face box.
+
+## Dropped
+
+- The retries with creases thinned harder or corrugation flattened, and the denser relay round folds. They stopped winning.
+- Poles in strips narrower than 0.9 quads: noise that twisted an O-ring's rows.
+- A price above 3 for sides a quad apart: fewer poles, more stretch and folds.
+
+## Measured (Hard Surface, symmetry off)
+
+- Transmission at 28000: 27930 faces, 72.7% of creases held (QuadWild 59.1% at 27942), 1663 irregular (2784), 36 faces turned (349), 199 quads with a corner past flat (1397), 113 s (was 352). Byte-identical on a second run. From Rob's scene file itself: 29488 faces, 2164 irregular, 33 turned.
+- At 60000: 61770 faces, 2833 irregular, 202 s. At 6000: 8157 faces, 55% held (18.7% before). It goes over and says so: the small parts need that many.
+- Drilled plate with three holes: 32 irregular, the fewest it can have (8 box corners, 4 poles at each rim). O-ring thinner than a quad: none.
+- Suite retopo passes, with new tests for the plate, the O-ring and repeat runs.
+
+## Left
+
+- The scalloped ring holds 87 of the bad quads: its grooves fade out in the source and one gap is a tenth of a quad wide.
+- Two-cornered patches with sides under two quads still fill round a tight pair of poles. Making grids of them (0.5 instead of 2) was no better overall.
+- Mirrored results still follow the flow; patches can't mirror.

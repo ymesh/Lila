@@ -31,6 +31,7 @@
 #include "ui/ViewportToast.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCursor>
 #include <QDialog>
@@ -538,6 +539,15 @@ void openRandomColorsOptions()
             PrefStore::get().set("general", vd::kRandomColors, true);
         });
         form->addRow("Seed", seed);
+        auto* byInstance = new QCheckBox(dialog);
+        byInstance->setChecked(vd::randomByInstance());
+        byInstance->setToolTip("A mesh and its instances share one colour. Plain copies keep their own.");
+        setCheckDefault(byInstance, false);
+        QObject::connect(byInstance, &QCheckBox::toggled, dialog, [](bool on) {
+            PrefStore::get().set("general", vd::kRandomColorsByInstance, on);
+            PrefStore::get().set("general", vd::kRandomColors, true);
+        });
+        form->addRow("Group by instance", byInstance);
         auto* bake = new QPushButton("Bake...", dialog);
         bake->setToolTip("Keeps these colours as materials or vertex colours.");
         QObject::connect(bake, &QPushButton::clicked, dialog, [] { optionBox::open("viewport.bakeRandomColors"); });
