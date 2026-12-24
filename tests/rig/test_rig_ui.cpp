@@ -1,6 +1,7 @@
 #include "TestUtil.h"
 
 #include "core/PrefStore.h"
+#include "scene/Components.h"
 #include "scene/Isolation.h"
 #include "scene/ProxySet.h"
 #include "scene/Rig.h"
@@ -469,4 +470,55 @@ TEST_CASE("a Ctrl stroke with Replace at value 1 takes the painted joint toward 
     lila::PrefStore::get().set("general", skinpaint::kStrictPref, true);
     CHECK(total(mesh, "bone_b") < before - 1.0);
     lila::ui::viewportTools::set(nullptr);
+}
+
+TEST_CASE("weight paint selects vertices and floods joint after joint without leaving the tool")
+{
+    std::string mesh = skinnedCylinder(20);
+    run("select", {{"args", {mesh, "bone_a"}}});
+    lila::PrefStore::get().set("general", skinpaint::kStrictPref, false);
+    lila::ui::startWeightPaint();
+    lila::ui::ViewportTool* tool = lila::ui::viewportTools::active();
+    REQUIRE(tool);
+    CHECK_FALSE(lila::ui::viewportTools::leftSelects());
+
+    // A component mode switches to selecting, and clicks are left to the viewport.
+    components::setMode(ComponentMode::Vertex);
+    CHECK(lila::ui::viewportTools::leftSelects());
+    CHECK(tool->selectsLoops());
+    lila::ui::ViewInfo view = frontView();
+    QPointF at(200, 200);
+    QMouseEvent press(QEvent::MouseButtonPress, at, at, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    CHECK_FALSE(tool->mousePress(&press, view));
+
+    auto weight = [&](size_t p, const char* joint) { return run("skinPercent", {{"args", {mesh}}, {"vertices", {p}}})[0]["weights"].value(joint, 0.0); };
+    auto enter = [&] {
+        QKeyEvent e(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        CHECK(tool->keyPress(&e, view));
+        QCoreApplication::processEvents();
+    };
+    const double other = weight(5, "bone_a");
+    components::select(node(mesh).id(), ComponentMode::Vertex, {0, 1});
+    enter();
+    CHECK(weight(0, "bone_a") == doctest::Approx(1.0));
+    CHECK(weight(1, "bone_a") == doctest::Approx(1.0));
+    CHECK(weight(5, "bone_a") == doctest::Approx(other));
+
+    // The next piece and the next joint, still in the tool.
+    components::select(node(mesh).id(), ComponentMode::Vertex, {5});
+    CHECK(tool->pickObject(node("bone_c").id()));
+    CHECK_FALSE(tool->pickObject(node(mesh).id()));
+    enter();
+    CHECK(weight(5, "bone_c") == doctest::Approx(1.0));
+    CHECK(weight(0, "bone_a") == doctest::Approx(1.0));
+    CHECK(lila::ui::viewportTools::active() == tool);
+
+    // The Select Tool goes back to painting, where Enter does nothing.
+    CHECK(tool->selectTool());
+    CHECK_FALSE(lila::ui::viewportTools::leftSelects());
+    QKeyEvent e(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    CHECK_FALSE(tool->keyPress(&e, view));
+    lila::PrefStore::get().set("general", skinpaint::kStrictPref, true);
+    lila::ui::viewportTools::set(nullptr);
+    components::setMode(ComponentMode::Object);
 }

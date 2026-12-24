@@ -32,7 +32,7 @@ struct SeamView
 struct AutoSeamOptions
 {
     SeamMethod method = SeamMethod::Split;
-    /** Edges sharper than this (degrees) are always seams; islands never merge across them. */
+    /** Edges sharper than this (degrees) are always seams, except along one side of a thin strip, which folds into its neighbour (merge). */
     double hardAngle = 60.0;
     /** Edges marked "hard" are always seams too. */
     bool useHardEdges = false;
@@ -50,7 +50,7 @@ struct AutoSeamOptions
     bool darts = false;
     /** Prefer cuts where they are least visible: occluded, concave and downward facing. */
     bool visibility = true;
-    /** Merge neighbouring islands back together while the result stays below maxDistortion. */
+    /** Merge neighbouring islands back together, and thin strips into a neighbour, while the result stays below maxDistortion. */
     bool merge = true;
     /** OptCuts: symmetric Dirichlet excess over all the islands together to get under. */
     double distortionBound = 0.05;

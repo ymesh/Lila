@@ -62,7 +62,7 @@ private:
         int attrIndex = -1;
         int component = -1;
         scene::PlugType type = scene::PlugType::Float;
-        /** An INPUTS row edits this node (and its peers); kNoNode rows edit every selected node. */
+        /** An INPUTS row edits this node, its peers and the other selected objects' matching inputs; kNoNode rows edit every selected node. */
         scene::NodeId node = scene::kNoNode;
         bool header = false;
         /** Shown instead of the attr's nice name (a morph target's name for its weight). On a heading, what it deforms. */
@@ -78,6 +78,9 @@ private:
     };
     /** The paths of a row's own node and its peers. Only for rows with a node. */
     static std::vector<std::string> ownPaths(const Row& r);
+    /** The nodes an edit of a row goes to when it covers these objects: the objects themselves, or for an INPUTS row its
+     * own node, its peers and the matching input of each other object. */
+    std::vector<std::string> rowPaths(const Row& r, const std::vector<std::string>& objects) const;
     /** A row that is a node's plug: not a header and not the components' centre. */
     static bool isChannel(const Row& r) { return !r.header && r.point < 0; }
     /** The component centre rows, under a header naming the kind and count; none when nothing is selected in a component mode. */
@@ -167,6 +170,10 @@ private:
     std::map<std::string, int> mChips;
     QWidget* mChipRow = nullptr;
     QListWidget* mStrip = nullptr;
+    /** The lead the strip last scrolled to, so a refresh leaves the user's own scrolling alone. */
+    scene::NodeId mStripLead = scene::kNoNode;
+    /** The object just reordered in the strip, kept in view in place of the lead. */
+    scene::NodeId mStripMoved = scene::kNoNode;
     QToolButton* mNameMode = nullptr;
     QToolButton* mSync = nullptr;
     QWidget* mHint = nullptr;

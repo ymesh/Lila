@@ -130,6 +130,11 @@ LILA_SCENE_API std::string pieceName(const std::vector<PieceInfo>& t, int piece)
  * a Pieces modifier, where the pieces and caps exist.
  */
 LILA_SCENE_API std::vector<AttrDef> scopeAttrs();
+/**
+ * Whether an editor shows the attr: a modifier's or morph target's piece scope only on a mesh with a Pieces modifier, or
+ * while it is set, so it can be cleared. True for every other attr.
+ */
+LILA_SCENE_API bool showsAttr(Graph& g, const Node& n, const std::string& attr);
 /** fn on the part of in the modifier's piece scope picks, joined back to the rest; fn on all of in without a scope. */
 LILA_SCENE_API geo::Mesh scoped(const geo::Mesh& in, const Node& modifier, const std::function<geo::Mesh(const geo::Mesh&)>& fn);
 

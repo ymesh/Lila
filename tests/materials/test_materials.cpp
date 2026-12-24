@@ -10,6 +10,7 @@
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 
@@ -596,4 +597,43 @@ TEST_CASE("assigning to a generated mesh keeps its generator")
     run("undo");
     run("undo");
     CHECK(slots(sphere).count("M_C") == 1);
+}
+
+TEST_CASE("deleting unused materials keeps whatever is in use")
+{
+    run("newScene");
+    for (const char* m : {"M_On", "M_Replaced", "M_Parent", "M_Named", "M_Off", "M_Loose", "M_LooseParent"})
+        run("createMaterial", {{"args", {m}}});
+    run("createMaterialInstance", {{"args", {"M_Parent", "MI_On"}}});
+    run("createMaterialInstance", {{"args", {"M_LooseParent", "MI_Loose"}}});
+    const std::string a = run("polySphere")[0], b = run("polySphere")[0], c = run("polySphere")[0];
+    run("assignMaterial", {{"args", {"M_Replaced", a}}});
+    run("assignMaterial", {{"args", {"M_On", a}}});
+    run("assignMaterial", {{"args", {"MI_On", b}}});
+    run("assignMaterial", {{"args", {"M_Off", c}}});
+
+    scene::Graph& g = scene::Graph::current();
+    bool turnedOff = false;
+    for (scene::NodeId id : g.nodes())
+        if (scene::Node* n = g.node(id); n->type().name == "materialSlots" &&
+                                         n->as<std::string>(n->type().attrIndex("ops")).find("M_Off") != std::string::npos)
+        {
+            run("setAttr", {{"args", {n->path() + ".enabled", false}}});
+            turnedOff = true;
+        }
+    REQUIRE(turnedOff);
+    run("addAttr", {{"args", {c}}, {"longName", "slot"}, {"dataType", "string"}});
+    run("setAttr", {{"args", {c + ".slot", R"({"slot": "M_Named"})"}}});
+
+    // An instance that stays keeps its parent.
+    CHECK(run("deleteUnusedMaterials", {{"args", {"M_LooseParent", "M_On"}}}) == json::array());
+
+    json gone = run("deleteUnusedMaterials");
+    std::sort(gone.begin(), gone.end());
+    CHECK(gone == json::array({"MI_Loose", "M_Loose", "M_LooseParent", "M_Replaced"}));
+    for (const char* m : {"M_On", "M_Parent", "MI_On", "M_Named", "M_Off"})
+        CHECK(g.find(m) != nullptr);
+    run("undo");
+    CHECK(g.find("M_Loose") != nullptr);
+    CHECK(g.find("MI_Loose") != nullptr);
 }

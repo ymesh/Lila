@@ -191,7 +191,7 @@ QString styleSheet()
     return sheet;
 }
 
-QMainWindow* hostWindow(QWidget* from)
+QMainWindow* notesMainWindow(QWidget* from)
 {
     if (auto* w = qobject_cast<QMainWindow*>(from ? from->window() : nullptr))
         return w;
@@ -256,7 +256,7 @@ void showReleaseNotes(QWidget* parent)
         button->setObjectName("rnLink");
         button->setCursor(Qt::PointingHandCursor);
         QObject::connect(button, &QPushButton::clicked, dialog, [dialog, open] {
-            if (QMainWindow* main = hostWindow(dialog->parentWidget()))
+            if (QMainWindow* main = notesMainWindow(dialog->parentWidget()))
                 open(main);
         });
         links->addWidget(button);

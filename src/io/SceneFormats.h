@@ -55,6 +55,7 @@ LILA_SCENE_API nlohmann::json decodeBinaryHeader(std::string_view bytes);
  * decodeBinary straight from the file, reading only what it decodes. With page (and scene::paging::enabled()), meshes
  * from scene::paging::minBytes() up stay in the file: each becomes {"$paged": id}, a record stashed with
  * scene::paging::stash that reads it when its node needs it. encodeBinary copies such a mesh's chunks as they are.
+ * Meshes in reference edits always decode.
  */
 LILA_SCENE_API nlohmann::json decodeBinaryFile(const std::filesystem::path& path, std::vector<std::string>* warnings, bool page);
 /**

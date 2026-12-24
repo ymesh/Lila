@@ -204,7 +204,8 @@ bool walk(const Cutter& cut, const KnifePoint& a, const KnifePoint& b, double po
 
 /** Every face piece under the screen line from a to b: the plane, clipped to the wedge between the two view rays. */
 bool slice(const Cutter& cut, const KnifePoint& a, const KnifePoint& b, const glm::dvec3& o0, const glm::dvec3& n0,
-           const glm::dvec3& o1, const glm::dvec3& n1, double posEps, bool mirrored, std::vector<KnifeSegment>& out)
+           const glm::dvec3& o1, const glm::dvec3& n1, double posEps, bool mirrored,
+           std::span<const uint8_t> allowed, std::vector<KnifeSegment>& out)
 {
     const Mesh& m = cut.m;
     const size_t before = out.size();
@@ -216,7 +217,7 @@ bool slice(const Cutter& cut, const KnifePoint& a, const KnifePoint& b, const gl
     };
     for (Index f = 0; f < m.faceCapacity(); ++f)
     {
-        if (!m.faceValid(f))
+        if (!m.faceValid(f) || (!allowed.empty() && (f >= allowed.size() || !allowed[f])))
             continue;
         std::vector<KnifePoint> cr = cut.crossings(f);
         if (cr.size() < 2 || cr.size() % 2)
@@ -291,7 +292,7 @@ void planChain(const Mesh& m, const std::vector<KnifePoint>& pts, const KnifeOpt
                     n0 = -n0;
                 if (glm::dot(n1, a.position - o1) < 0.0)
                     n1 = -n1;
-                ok = slice(cut, a, b, o0, n0, o1, n1, posEps, mirrored, segs);
+                ok = slice(cut, a, b, o0, n0, o1, n1, posEps, mirrored, opts.throughFaces, segs);
             }
             else
                 ok = walk(cut, a, b, posEps, mirrored, segs);
@@ -471,7 +472,18 @@ KnifePlan knifePlan(const Mesh& mesh, std::span<const KnifePoint> points, const 
             std::optional<glm::dvec3> eye;
             if (opts.eye)
                 eye = sym.transform(g, *opts.eye);
-            planChain(mesh, mirrored, opts, eye, sym.transformVector(g, opts.viewDir), true, plan);
+            KnifeOptions imageOpts = opts;
+            std::vector<uint8_t> imageFaces;
+            if (opts.through && !opts.throughFaces.empty())
+            {
+                imageFaces.assign(mesh.faceCapacity(), 0);
+                for (Index f = 0; f < mesh.faceCapacity() && f < opts.throughFaces.size(); ++f)
+                    if (opts.throughFaces[f] && mesh.faceValid(f))
+                        if (const Index image = sym.imageFace(mesh, g, f); image != kInvalid)
+                            imageFaces[image] = 1;
+                imageOpts.throughFaces = imageFaces;
+            }
+            planChain(mesh, mirrored, imageOpts, eye, sym.transformVector(g, opts.viewDir), true, plan);
         }
     }
     return plan;

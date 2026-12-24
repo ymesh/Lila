@@ -60,4 +60,7 @@ LILA_SCENE_API std::function<std::optional<glm::dvec3>()>& projectionViewProvide
 
 /** World to clip (Vulkan) of the active view; uvProject type=camera uses it when given no camera or matrix. Set by the UI. */
 LILA_SCENE_API std::function<std::optional<glm::dmat4>()>& projectionCameraProvider();
+
+/** World position of the last perspective view's camera, for the persp seam view. Set by the UI. */
+LILA_SCENE_API std::function<std::optional<glm::dvec3>()>& perspectiveEyeProvider();
 } // namespace lila::uv

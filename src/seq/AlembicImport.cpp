@@ -1,9 +1,11 @@
+#include "seq/AlembicImport.h"
 #include "seq/Alembic.h"
 #include "seq/MeshSequence.h"
 
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
+#include "fbx/FbxAxes.h"
 #include "fbx/ImportCommon.h"
 #include "core/Paths.h"
 #include "gn/Geometry.h"
@@ -13,9 +15,13 @@
 #include "scene/Graph.h"
 #include "scene/MeshCache.h"
 #include "scene/MeshNodes.h"
+#include "scene/Transform.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
+#include <set>
+#include <stdexcept>
 
 namespace lila::seq
 {
@@ -28,6 +34,21 @@ struct Imported
     std::vector<std::string> warnings;
     double start = 1e300, end = -1e300;
 };
+
+/** A cache's points through toScene. */
+std::shared_ptr<scene::MeshCacheSamples> samplesOf(const abc::MeshCache& c, const glm::dmat4& toScene)
+{
+    auto samples = std::make_shared<scene::MeshCacheSamples>();
+    std::vector<glm::dvec3> pts;
+    for (size_t k = 0; k < c.points.size(); ++k)
+    {
+        pts = c.points[k];
+        for (glm::dvec3& p : pts)
+            p = glm::dvec3(toScene * glm::dvec4(p, 1.0));
+        samples->add(c.times[k], pts);
+    }
+    return samples;
+}
 
 /** A mesh per PolyMesh at its first sample, and a meshCache playing the rest when its topology holds. */
 Imported build(scene::Graph& g, std::vector<abc::MeshCache>& caches, const glm::dmat4& toScene, scene::NodeId parent)
@@ -51,13 +72,7 @@ Imported build(scene::Graph& g, std::vector<abc::MeshCache>& caches, const glm::
             r.warnings.push_back(std::format("{}: the topology changes over time, so it was imported at its first sample", c.path));
         if (c.points.size() < 2)
             continue;
-        auto samples = std::make_shared<scene::MeshCacheSamples>();
-        for (size_t k = 0; k < c.points.size(); ++k)
-        {
-            for (glm::dvec3& p : c.points[k])
-                p = glm::dvec3(toScene * glm::dvec4(p, 1.0));
-            samples->add(c.times[k], c.points[k]);
-        }
+        auto samples = samplesOf(c, toScene);
         r.start = std::min(r.start, samples->times.front());
         r.end = std::max(r.end, samples->times.back());
         r.caches.push_back(scene::meshCache::create(g, n->id(), std::move(samples)));
@@ -72,7 +87,155 @@ json names(scene::Graph& g, const std::vector<scene::NodeId>& ids)
         out.push_back(g.node(id)->name());
     return out;
 }
+
+/** Puts an Xform's channels, pivots and animation on a node. */
+void setTransform(scene::Graph& g, scene::NodeId id, const abc::SceneObject& o, const glm::dmat3& basis, double scale,
+                  std::vector<std::string>& warnings)
+{
+    using scene::Transform;
+    namespace anim = scene::anim;
+    const fbx::AxisMap axes = fbx::axisMap(basis);
+    const glm::dmat4 toScene(basis * scale), toFile = glm::inverse(toScene);
+    const auto order = axes.order(scene::RotateOrder(o.rotateOrder));
+    auto place = [&](const glm::dvec3& v) { return axes.translate(v) * scale; };
+    const glm::dvec3 rp = place(o.rotatePivot), rpt = place(o.rotatePivotTranslate), sp = place(o.scalePivot), spt = place(o.scalePivotTranslate);
+
+    std::array<anim::Curve, 3> t, r, s;
+    anim::RotationCurve rc;
+    rc.interp = anim::RotInterp::Slerp;
+    rc.order = order;
+    glm::dvec3 ref(0.0);
+    bool sheared = false;
+    for (size_t k = 0; k < o.matrices.size(); ++k)
+    {
+        const glm::dmat4 local = toScene * o.matrices[k] * toFile;
+        if (!o.angles.empty())
+            ref = axes.rotate(o.angles[k]);
+        fbx::Trs trs = fbx::decomposeWith(local, glm::dmat3(1.0), order, ref);
+        sheared |= trs.sheared;
+        ref = trs.r;
+        // The translate that puts the matrix's origin where it is once the pivots have had their say.
+        const glm::dmat3 R(scene::eulerToMatrix(trs.r, order));
+        const glm::dvec3 offset = rpt + rp + R * (-rp + spt + sp - trs.s * sp);
+        const glm::dvec3 translate = glm::dvec3(local[3]) - offset;
+        for (int a = 0; a < 3; ++a)
+        {
+            anim::Key key;
+            key.time = o.times[k];
+            key.in = key.out = anim::Tangent::Linear;
+            key.value = translate[a];
+            t[size_t(a)].keys.push_back(key);
+            key.value = trs.r[a];
+            r[size_t(a)].keys.push_back(key);
+            key.value = trs.s[a];
+            s[size_t(a)].keys.push_back(key);
+        }
+        anim::RotKey key = rc.makeKey(o.times[k], trs.r);
+        key.in = key.out = anim::Tangent::Linear;
+        rc.keys.push_back(key);
+    }
+    if (sheared)
+        warnings.push_back(std::format("{}: the transform is sheared, which was left out", o.path));
+
+    auto first = [](const std::array<anim::Curve, 3>& c) { return glm::dvec3(c[0].keys[0].value, c[1].keys[0].value, c[2].keys[0].value); };
+    g.setValue({id, Transform::kRotateOrder, -1}, int64_t(order));
+    g.setValue({id, Transform::kRotatePivot, -1}, rp);
+    g.setValue({id, Transform::kRotatePivotTranslate, -1}, rpt);
+    g.setValue({id, Transform::kScalePivot, -1}, sp);
+    g.setValue({id, Transform::kScalePivotTranslate, -1}, spt);
+    g.setValue({id, Transform::kTranslate, -1}, first(t));
+    g.setValue({id, Transform::kRotate, -1}, first(r));
+    g.setValue({id, Transform::kScale, -1}, first(s));
+
+    static constexpr const char* kAxis[3] = {"X", "Y", "Z"};
+    auto moves = [](const anim::Curve& c) {
+        return std::ranges::any_of(c.keys, [&](const anim::Key& k) { return std::abs(k.value - c.keys[0].value) > 1e-6; });
+    };
+    const std::string base = g.node(id)->name();
+    for (int a = 0; a < 3; ++a)
+    {
+        if (moves(t[size_t(a)]))
+            fbx::connectCurve(g, {id, Transform::kTranslate, a}, "animCurveTL", t[size_t(a)], base + "_translate" + kAxis[a]);
+        if (moves(s[size_t(a)]))
+            fbx::connectCurve(g, {id, Transform::kScale, a}, "animCurveTU", s[size_t(a)], base + "_scale" + kAxis[a]);
+    }
+    if (std::ranges::none_of(r, moves))
+        return;
+    if (anim::keysAsRotation(g, {id, Transform::kRotate, -1}))
+        fbx::connectRotationCurve(g, id, rc);
+    else
+        for (int a = 0; a < 3; ++a)
+            fbx::connectCurve(g, {id, Transform::kRotate, a}, "animCurveTA", r[size_t(a)], base + "_rotate" + kAxis[a]);
+}
+
+/** A PolyMesh's shape on a mesh node, with a meshCache when its points move. */
+void setMesh(scene::Graph& g, scene::NodeId id, abc::MeshCache& c, const glm::dmat4& toScene, std::vector<std::string>& warnings)
+{
+    if (c.topologyChanges)
+        warnings.push_back(std::format("{}: the topology changes over time, so it was read at its first sample", c.path));
+    const bool moves = std::ranges::any_of(c.points, [&](const auto& pts) { return pts != c.points.front(); });
+    gn::transformMesh(c.rest, toScene);
+    g.setValue({id, scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(c.rest))));
+    if (moves)
+        scene::meshCache::create(g, id, samplesOf(c, toScene));
+}
 } // namespace
+
+AlembicScene importAlembicScene(scene::Graph& g, const std::filesystem::path& path, const std::optional<glm::dmat3>& fileToScene)
+{
+    LILA_ZONE();
+
+    abc::Scene file;
+    std::string err;
+    progress::runOnWorker([&] { file = abc::readScene(path, &err); });
+    if (!err.empty())
+        throw std::runtime_error(err);
+    if (std::ranges::none_of(file.objects, [](const abc::SceneObject& o) { return o.mesh.has_value(); }))
+        throw std::runtime_error("the file has no PolyMeshes");
+
+    const glm::dmat3 basis = fileToScene ? *fileToScene : glm::transpose(fileBasis(file.profile.empty() ? "ue6" : file.profile));
+    const double scale = 1.0 / file.scale;
+    const glm::dmat4 toScene(basis * scale);
+
+    AlembicScene r;
+    for (const auto& [schema, count] : file.skipped)
+        r.warnings.push_back(std::format("{} {} object(s) not read", count, schema));
+
+    const std::vector<scene::NodeId> had = g.nodes();
+    const std::set<scene::NodeId> before(had.begin(), had.end());
+
+    // The one PolyMesh of an Xform shares its node.
+    std::vector<int> meshes(file.objects.size(), 0);
+    for (const abc::SceneObject& o : file.objects)
+        if (o.mesh && o.parent >= 0)
+            ++meshes[size_t(o.parent)];
+    std::vector<scene::NodeId> nodes(file.objects.size(), scene::kNoNode);
+    for (size_t i = 0; i < file.objects.size(); ++i)
+    {
+        abc::SceneObject& o = file.objects[i];
+        const scene::NodeId parent = o.parent >= 0 ? nodes[size_t(o.parent)] : scene::kNoNode;
+        if (o.mesh && o.parent >= 0 && meshes[size_t(o.parent)] == 1)
+            nodes[i] = parent;
+        else
+        {
+            const bool isMesh = o.mesh.has_value() || meshes[i] == 1;
+            nodes[i] = g.createNode(*scene::types::find(isMesh ? "mesh" : "transform"), fbx::safeName(o.name, "node"), parent, false)->id();
+        }
+        if (!o.matrices.empty())
+            setTransform(g, nodes[i], o, basis, scale, r.warnings);
+        if (o.mesh)
+            setMesh(g, nodes[i], *o.mesh, toScene, r.warnings);
+        if (o.hidden)
+            g.setValue({nodes[i], scene::Transform::kVisibility, -1}, false);
+        std::string dag = o.path;
+        std::ranges::replace(dag, '/', '|');
+        r.paths.emplace_back(std::move(dag), nodes[i]);
+    }
+    for (scene::NodeId id : g.nodes())
+        if (!before.contains(id))
+            r.nodes.push_back(id);
+    return r;
+}
 
 void registerAlembicImport()
 {
@@ -145,6 +308,10 @@ void registerAlembicImport()
                               .label = "Alembic",
                               .doc = "Alembic caches: PolyMeshes come in as meshes, animated points as a meshCache deformer.",
                               .extensions = {".abc"},
-                              .import = {.command = "importAlembic"}});
+                              .import = {.command = "importAlembic"},
+                              .readInto = [](scene::Graph& g, const std::filesystem::path& path, std::vector<std::string>& warnings) {
+                                  AlembicScene r = importAlembicScene(g, path);
+                                  warnings.insert(warnings.end(), r.warnings.begin(), r.warnings.end());
+                              }});
 }
 } // namespace lila::seq

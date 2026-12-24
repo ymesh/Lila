@@ -6,6 +6,7 @@
 #include "scene/Duplicate.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
+#include "scene/PerObject.h"
 #include "scene/Skin.h"
 #include "scene/Transform.h"
 
@@ -904,11 +905,11 @@ void registerCommands()
         .examples = {"refreshClay(\"Dog\")"},
     });
 
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "convertClayToMesh",
         .doc = "Bake a clay object into a plain mesh at the surface's finalVoxelSize, optionally quad remeshed. The clay object "
-               "stays, hidden, unless keepSource is off. Returns the new mesh.",
-        .positionalDoc = "clay object",
+               "stays, hidden, unless keepSource is off. Returns the new mesh, or a list for several objects.",
+        .positionalDoc = "clay objects",
         .flags = {{"voxelSize", "vs", T::Float, nullptr, "Lattice spacing, cm. Defaults to the surface's finalVoxelSize.", {}, {}, 0.01},
                   {"keepSource", "ks", T::Bool, true, "Keep the clay object, hidden, to edit and convert again. When off, it is deleted."},
                   {"remesh", "rm", T::Bool, false, "Quad remesh the result."},
@@ -957,7 +958,10 @@ void registerCommands()
             return out->path();
         },
         .examples = {"convertClayToMesh(\"Dog\")", "convertClayToMesh(\"Dog\", remesh=True, targetFaces=3000)"},
-    });
+    }, [](const Graph&, const Node& n, const Args&) {
+        const Node* object = objectOfNode(Graph::current(), n.id());
+        return object ? object->id() : kNoNode;
+    }, OneArg::First));
 
     using ops::options::Override;
     Override shape;

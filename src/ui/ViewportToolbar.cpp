@@ -63,11 +63,14 @@ QString labelOf(const std::string& id)
 std::optional<bool> toolActionState(const std::string& id)
 {
     const bool viewportTool = viewportTools::active() != nullptr;
-    for (Tool t : {Tool::Select, Tool::Move, Tool::Rotate, Tool::Scale})
+    const bool selecting = viewportTool ? viewportTools::active()->selects() : tools::current() == Tool::Select;
+    if (id == "tool.select")
+        return selecting;
+    for (Tool t : {Tool::Move, Tool::Rotate, Tool::Scale})
         if (id == std::string("tool.") + tools::name(t))
             return !viewportTool && tools::current() == t;
     if (id == "select.marqueeTool" || id == "select.lassoTool")
-        return !viewportTool && tools::current() == Tool::Select && generalPref(paintSelect::kLassoPref, false) == (id == "select.lassoTool");
+        return selecting && generalPref(paintSelect::kLassoPref, false) == (id == "select.lassoTool");
     if (id == "select.paintTool")
         return viewportTools::activeId() == paintSelect::kToolId;
     using scene::ComponentMode;

@@ -11,6 +11,7 @@
 #include "ui/CameraHistory.h"
 #include "ui/Gizmo.h"
 #include "ui/GizmoMath.h"
+#include "ui/HudIssues.h"
 #include "ui/NodeHandles.h"
 #include "ui/Overlay.h"
 #include "ui/PaintSelect.h"
@@ -23,6 +24,7 @@
 #include <QWidget>
 
 class QDragLeaveEvent;
+class QHelpEvent;
 class QMimeData;
 class QTimer;
 class QVariantAnimation;
@@ -329,6 +331,18 @@ private:
     void drawViewSwitcher(OverlayPainter& p);
     /** A click on a View Switcher segment switches to it (or flips it, see switchView); false when at is not on one. */
     bool viewSwitcherClick(QPointF at);
+    /** The HUD's Mesh Issues lines as last drawn, and the cursor while it can hover them. */
+    std::vector<hud::IssueRow> mIssueRows;
+    std::optional<QPointF> mIssueCursor;
+    const hud::IssueRow* issueRowAt(QPointF at) const;
+    const hud::IssueRow* hoveredIssueRow() const;
+    /** Tracks the cursor over the Mesh Issues lines; true while it is on one. */
+    bool hoverIssues(std::optional<QPointF> at);
+    /** A click on a Mesh Issues line selects what it counts; false when at is not on one. */
+    bool issueRowClick(QPointF at);
+    bool issueToolTip(const QHelpEvent* e);
+    /** Highlights what the hovered Mesh Issues line counts, through the mesh. */
+    void drawIssueHover(render::FrameState& s, OverlayPainter& p);
     /** The perspective view orbits to look at that side ("front", "top", ...); an orthographic view switches to it. */
     void lookFromSide(const std::string& side);
     /** Ends a view cube turn where it is heading, recording it as one camera step. */

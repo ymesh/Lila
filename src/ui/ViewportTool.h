@@ -71,7 +71,13 @@ public:
      */
     virtual bool editsWhileFlying() const { return false; }
     /** Left clicks it doesn't take select as usual, so a double-click selects a loop as it does with no tool. */
-    virtual bool selectsLoops() const { return false; }
+    virtual bool selectsLoops() const { return selects(); }
+    /** The left button selects as it does with no tool (clicks, marquee, Tab painting, preselection) while this is true. */
+    virtual bool selects() const { return false; }
+    /** While it selects(), a click in a component mode missed the components and hit another object. True keeps the selection as it is. */
+    virtual bool pickObject(scene::NodeId id) { (void)id; return false; }
+    /** The Select Tool was picked. True when the tool switched to or from its own selecting; false ends the tool. */
+    virtual bool selectTool() { return false; }
     /** Cancels a shape, drag or stroke in progress; true when there was one. Esc in a flight tries it before landing. */
     virtual bool cancelStep() { return false; }
     /** True while the tool waits for an object: a click on an Outliner row goes to pickNode, and selects nothing. */
@@ -202,6 +208,8 @@ LILA_UI_API const std::string& activeId();
 /** Replaces the active tool (deactivating the old one). nullptr goes back to select/move/rotate/scale. */
 LILA_UI_API void set(std::unique_ptr<ViewportTool> tool);
 LILA_UI_API ViewportTool* active();
+/** Whether the left button selects: no tool is active, or the active one selects(). */
+LILA_UI_API bool leftSelects();
 /** Asks every viewport to redraw, building what it keeps of the scene's display again (how selected meshes draw, their materials). */
 LILA_UI_API void requestRedraw();
 /** Asks every viewport for a frame when only the tool's own drawing moved: a brush cursor, a stroke's next dab. */

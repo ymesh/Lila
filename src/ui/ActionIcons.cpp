@@ -441,6 +441,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"bevel.measureThin", "ruler-measure"},
     {"bevel.clearOverrides", "eraser"},
     {"bevel.showEdges", "eye"},
+    {"bevel.showLimits", "eye-exclamation"},
     {"window.baker", "texture"},
     {"bake.forTarget", "target"},
     {"bake.bake", "flame"},

@@ -1,6 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
+#include "io/SceneFile.h"
 #include "ops/Command.h"
 #include "core/MainQueue.h"
 #include "scene/Node.h"
@@ -25,6 +26,7 @@ int main(int argc, char** argv)
     lila::scene::types::registerBuiltins();
     lila::scene::registerCommands();
     lila::uv::registerCommands();
+    lila::io::registerCommands();
     doctest::Context ctx(argc, argv);
     return ctx.run();
 }

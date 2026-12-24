@@ -181,6 +181,33 @@ TEST_CASE("a receiver past the influence limit is refused")
     CHECK(r["refused"]["influenceLimit"] == 1);
 }
 
+TEST_CASE("a full point moves from one joint to another at an influence limit of 1")
+{
+    run("newScene");
+    std::string mesh = run("polyCylinder", {{"name", "Tube"}, {"radius", 10}, {"height", 100}, {"subdivisionsHeight", 20}, {"caps", false}})[0];
+    run("select", {{"args", json::array()}});
+    run("joint", {{"position", v3(0, -50, 0)}, {"name", "bone_a"}});
+    run("joint", {{"position", v3(0, 0, 0)}, {"name", "bone_b"}});
+    run("joint", {{"position", v3(0, 50, 0)}, {"name", "bone_c"}});
+    run("skinCluster", {{"args", {"bone_a", mesh}}, {"maxInfluences", 1}});
+    int p = -1, i = 0;
+    for (const json& pt : run("skinPercent", {{"args", {mesh}}}))
+    {
+        if (pt["weights"].contains("bone_a"))
+            p = i;
+        ++i;
+    }
+    REQUIRE(p >= 0);
+    // Half the weight would need both joints.
+    json r = run("floodSkinWeights", {{"args", {mesh}}, {"influence", "bone_c"}, {"strength", 0.5}, {"strict", true}, {"vertices", {p}}});
+    CHECK(r["refused"]["influenceLimit"] == 1);
+    r = run("floodSkinWeights", {{"args", {mesh}}, {"influence", "bone_c"}, {"strict", true}, {"vertices", {p}}});
+    CHECK(r["painted"] == 1);
+    const json w = run("skinPercent", {{"args", {mesh}}})[size_t(p)]["weights"];
+    CHECK(w.size() == 1);
+    CHECK(w.value("bone_c", 0.0) == doctest::Approx(1.0));
+}
+
 TEST_CASE("brush samples keep sums and locks")
 {
     std::string mesh = skinnedCylinder(20);

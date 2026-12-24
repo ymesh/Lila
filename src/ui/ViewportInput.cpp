@@ -79,7 +79,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         return;
     }
     if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier) &&
-        (sceneLights::clickBadge(this, e->position()) || viewSwitcherClick(e->position())))
+        (sceneLights::clickBadge(this, e->position()) || viewSwitcherClick(e->position()) || issueRowClick(e->position())))
     {
         mSwallowRelease = true;
         return;
@@ -106,7 +106,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         requestFrame();
         return;
     }
-    if (mTabHeld && !viewportTools::active() && e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier))
+    if (mTabHeld && viewportTools::leftSelects() && e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier))
     {
         tabSelect::Mode m = tabSelect::modeAtPress(selectedUnder(e->position()), e->modifiers() & Qt::ShiftModifier,
                                                    e->modifiers() & Qt::ControlModifier);
@@ -301,6 +301,8 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
     }
     if (e->buttons() == Qt::NoButton && viewportHooks::hoverDrag(e->position(), viewInfo()))
         requestFrame();
+    if (e->buttons() == Qt::NoButton && hoverIssues(e->position()))
+        return;
     // Badges follow the cursor, which otherwise only redraws the view when the hover changes.
     if (e->buttons() == Qt::NoButton && !cursorBadges::active(state(e->position())).empty())
         requestFrame();
@@ -379,7 +381,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
         requestFrame();
         return;
     }
-    if (e->buttons() == Qt::NoButton && mTabHeld && !viewportTools::active())
+    if (e->buttons() == Qt::NoButton && mTabHeld && viewportTools::leftSelects())
         updateTabHover(e->position());
     if (e->buttons() == Qt::NoButton)
     {
@@ -400,7 +402,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* e)
             updateCursor();
             requestFrame();
         }
-        if (mNodeHandles.hovering() || (gz && gz->hovering()) || (e->modifiers() & Qt::AltModifier) || viewportTools::active())
+        if (mNodeHandles.hovering() || (gz && gz->hovering()) || (e->modifiers() & Qt::AltModifier) || !viewportTools::leftSelects())
             clearPreselect();
         else
             queuePreselect(e->position());

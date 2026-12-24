@@ -12,6 +12,7 @@
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Morphs.h"
+#include "scene/PerObject.h"
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
 #include "scene/RotationCurve.h"
@@ -603,13 +604,13 @@ void registerCommands()
         {"iterations", "", T::Int, 3, "Solver passes.", {}, {}, 1.0},
         {"keep", "", T::Bool, false, "Store the weights for export only and leave the scene as it is."},
     });
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "bakeSkinWeights",
         .doc = "Fit linear skin weights (SSDR, Dem Bones) to everything the mesh's stack does: centres of rotation and direct delta "
                "mush skinning, delta mush, wrap and other deformers after the skin. The skin goes linear and the deformers it replaces "
                "are turned off, so the viewport shows what Unreal will get. keep=true stores the weights for export instead. Returns "
-               "{rmse, maxError, linearRmse, frames, helpers, disabled}.",
-        .positionalDoc = "mesh",
+               "{rmse, maxError, linearRmse, frames, helpers, disabled}, or a list for several meshes.",
+        .positionalDoc = "meshes",
         .flags = fitFlags,
         .run = [](const Args& a) -> json {
             Graph& g = graph();
@@ -643,7 +644,7 @@ void registerCommands()
             out.update(applyFit(g, skin, r, true));
             return out;
         },
-    });
+    }, pickType("mesh"), OneArg::Last));
 
     std::vector<FlagDef> morphFlags = {
         {"angle", "", T::Float, 45.0, "Degrees each joint turns either way about its local axes. Each pose gets a corrective.", {}, {}, 0.0, 180.0},
@@ -651,13 +652,13 @@ void registerCommands()
         {"falloff", "", T::String, "smooth", "How each corrective's weight fades toward rest: linear | smooth | smoother", {"linear", "smooth", "smoother"}},
         {"tolerance", "", T::Float, 1e-4, "Point offsets smaller than this (cm) are left out. A pose with none gets no corrective.", {}, {}, 0.0},
     };
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "bakeCorrectiveMorphs",
         .doc = "Bake what the stack adds on top of linear skinning into corrective morph targets. Each joint is turned about each "
                "local axis both ways. The difference between the stack and linear skinning is taken back through the skin. A pose "
                "driver reading the joint drives the target (1 at the pose, 0 at rest). The skin goes linear and the deformers it "
-               "replaces are turned off. Returns {targets, drivers, disabled, residual}.",
-        .positionalDoc = "mesh",
+               "replaces are turned off. Returns {targets, drivers, disabled}, or a list for several meshes.",
+        .positionalDoc = "meshes",
         .flags = morphFlags,
         .run = [](const Args& a) -> json {
             LILA_ZONE();
@@ -749,7 +750,7 @@ void registerCommands()
             g.evaluate();
             return {{"targets", targets}, {"drivers", made}, {"disabled", disabled}};
         },
-    });
+    }, pickType("mesh"), OneArg::Last));
 
     ops::registerCommand({
         .name = "skinningMethod",

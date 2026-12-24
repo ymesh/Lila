@@ -61,6 +61,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
@@ -207,6 +208,8 @@ struct PaletteState
     std::unordered_set<uint32_t> underBrush;
     /** The render meshes when the painted mesh is a weight proxy. */
     QStringList proxyFor;
+    /** The left button selects components for Flood instead of painting. */
+    bool selecting = false;
 };
 PaletteState paletteState();
 
@@ -228,6 +231,12 @@ public:
         mTarget = new QLabel(this);
         controls::setRole(mTarget, "dim");
         v->addWidget(mTarget);
+        mLeftButton = new controls::Segmented(this);
+        mLeftButton->add("Paint", {}, "Paint: drag to paint weights", 0);
+        mLeftButton->add("Select", {}, "Select: pick vertices, edges or faces for Flood without leaving Paint Weights. Double-click selects the connected piece. "
+                                       "Enter floods.  (Select Tool)", 1);
+        connect(mLeftButton, &controls::Segmented::picked, this, [](int id) { setSelecting(id == 1); });
+        v->addWidget(mLeftButton);
 
         // Influences.
         auto* infBox = new QWidget(this);
@@ -265,6 +274,9 @@ public:
         connect(mTree, &QTreeWidget::itemPressed, this, [this](QTreeWidgetItem* item, int column) { pressed(item, column); });
         connect(mTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) { picked(item); });
         connect(mTree, &QTreeWidget::customContextMenuRequested, this, [this](QPoint at) { contextMenu(at); });
+        // A joint just clicked leaves the focus here, and Enter should still flood.
+        connect(new QShortcut(Qt::Key_Return, mTree, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, this, [] { floodSelecting(); });
+        connect(new QShortcut(Qt::Key_Enter, mTree, nullptr, nullptr, Qt::WidgetShortcut), &QShortcut::activated, this, [] { floodSelecting(); });
         infCol->addWidget(mTree);
         infCol->addWidget(controls::heightGrip(mTree, "/rig/weightPaintInfluencesHeight", 220, 80, infBox));
         mReceiverLabel = new QLabel(infBox);
@@ -327,6 +339,12 @@ public:
         brushCol->addLayout(form);
         mStrokeOptions = new brush::ui::StrokeOptions(brushBox, []() -> brush::BrushSettings& { return weightPaintSettings().stroke; }, [] { changed(); });
         brushCol->addWidget(mStrokeOptions);
+        auto* actionsRow = new QHBoxLayout;
+        actionsRow->addWidget(controls::push("rig.floodWeights", brushBox, "Flood"));
+        actionsRow->addWidget(controls::overflow({"rig.acceptWeights", "rig.selectAutomaticWeights", "rig.relaxWeights", "rig.settleWeights",
+                                                  "rig.settleWeightsSimulate", "rig.normalizeWeights", "rig.pruneWeights"},
+                                                 brushBox));
+        brushCol->addLayout(actionsRow);
         v->addWidget(controls::section("Brush", brushBox, this, kSections));
 
         // Options.
@@ -395,13 +413,6 @@ public:
         });
         wireRow->addWidget(mWireOpacity, 1);
         opt->addLayout(wireRow);
-        auto* actionsRow = new QHBoxLayout;
-        auto* flood = controls::push("rig.floodWeights", optBox, "Flood");
-        actionsRow->addWidget(flood);
-        actionsRow->addWidget(controls::overflow({"rig.acceptWeights", "rig.selectAutomaticWeights", "rig.relaxWeights", "rig.settleWeights",
-                                                  "rig.settleWeightsSimulate", "rig.normalizeWeights", "rig.pruneWeights"},
-                                                 optBox));
-        opt->addLayout(actionsRow);
         mProxyRow = new QWidget(optBox);
         auto* proxyRow = new QHBoxLayout(mProxyRow);
         proxyRow->setContentsMargins(0, 0, 0, 0);
@@ -485,6 +496,7 @@ public:
         mTarget->setText(st.target);
         {
             QSignalBlocker b1(mValue), b2(mStrength), b3(mRadius), b4(mMirror), b5(mStrict), b6(mShowAutomatic), b7(mWire), b8(mWireOpacity);
+            mLeftButton->setCurrent(st.selecting ? 1 : 0);
             mBrush->setCurrent(int(s.brush));
             mValue->setValue(s.value);
             mStrength->setValue(s.stroke.strength);
@@ -502,6 +514,8 @@ public:
             if (mStrokeOptions)
                 mStrokeOptions->sync();
         }
+        mRadius->setEnabled(!st.selecting);
+        mStrokeOptions->setEnabled(!st.selecting);
         // Value means nothing to Relax and Settle.
         mValue->setEnabled(s.brush != Brush::Relax && s.brush != Brush::Settle);
         rebuildTree(st);
@@ -537,6 +551,8 @@ private:
     }
 
     static void runOnTarget(const char* command, nlohmann::json call);
+    static void setSelecting(bool on);
+    static void floodSelecting();
 
     void editLayer(nlohmann::json call, int layer)
     {
@@ -788,7 +804,7 @@ private:
     QLineEdit* mFilter = nullptr;
     QToolButton* mUnderBrush = nullptr;
     QTreeWidget* mTree = nullptr;
-    controls::Segmented *mBrush = nullptr, *mAxis = nullptr, *mPaintOn = nullptr;
+    controls::Segmented *mLeftButton = nullptr, *mBrush = nullptr, *mAxis = nullptr, *mPaintOn = nullptr;
     controls::SliderField *mValue = nullptr, *mStrength = nullptr, *mOpacity = nullptr, *mWireOpacity = nullptr;
     QDoubleSpinBox* mRadius = nullptr;
     QCheckBox *mStrict = nullptr, *mMirror = nullptr, *mShowAutomatic = nullptr, *mWire = nullptr;
@@ -829,8 +845,47 @@ class WeightPaintTool final : public ViewportTool, public brush::DabSink
 {
 public:
     const char* name() const override { return "weightPaint"; }
-    // The brush ring and its centre dot are the cursor.
-    std::optional<QCursor> cursor() const override { return QCursor(Qt::BlankCursor); }
+    // While painting, the brush ring and its centre dot are the cursor.
+    std::optional<QCursor> cursor() const override { return mSelecting ? std::nullopt : std::optional(QCursor(Qt::BlankCursor)); }
+    bool selects() const override { return mSelecting; }
+    bool selectTool() override
+    {
+        setSelecting(!mSelecting);
+        return true;
+    }
+
+    /** A joint clicked while selecting becomes the painted one, and the vertices stay selected for it. */
+    bool pickObject(NodeId id) override
+    {
+        for (const auto& i : mInfluences)
+            if (i.joint == id)
+            {
+                paintInfluence(i.index);
+                return true;
+            }
+        return false;
+    }
+
+    /** Switches the left button between painting and selecting components for Flood. */
+    void setSelecting(bool on)
+    {
+        if (on == mSelecting)
+            return;
+        if (mStroking)
+            endStroke();
+        mSelecting = on;
+        mHoverRefusal = PaintOutcome::Painted;
+        scene::Graph& g = scene::Graph::current();
+        if (on && scene::components::mode() == scene::ComponentMode::Object && g.node(mMesh))
+        {
+            // Component modes work on the selected meshes, and the selection may have moved on to a joint.
+            if (std::find(g.selection().begin(), g.selection().end(), mMesh) == g.selection().end())
+                runCommand("select", {{"args", {nodeName(mMesh)}}, {"add", true}});
+            actions::run(nlohmann::json("select.vertexMode"));
+        }
+        syncPalette();
+        viewportTools::requestRedraw();
+    }
 
     void activate() override
     {
@@ -856,6 +911,13 @@ public:
                 retarget();
             });
         });
+        mComponentMode = scene::components::mode();
+        mComponentListener = scene::components::addListener([this] {
+            const scene::ComponentMode was = std::exchange(mComponentMode, scene::components::mode());
+            // Going into a component mode mid-paint is to pick what Flood covers.
+            if (was == scene::ComponentMode::Object && mComponentMode != was)
+                setSelecting(true);
+        });
         // A weight proxy sits inside its render meshes; they stay out of the view while it is painted.
         viewportHooks::setHideHook(kProxyTargetsHook, [this, alive](NodeId id) {
             return !alive.expired() && std::find(mProxyTargets.begin(), mProxyTargets.end(), id) != mProxyTargets.end();
@@ -874,6 +936,7 @@ public:
         viewportTools::requestRedraw();
         mControls.deactivate();
         scene::Graph::current().removeListener(mListener);
+        scene::components::removeListener(mComponentListener);
         mAlive.reset();
         gWeightTool = nullptr;
         delete gWeightPalette;
@@ -894,7 +957,7 @@ public:
     bool mousePress(QMouseEvent* e, const ViewInfo& view) override
     {
         mHover = e->position();
-        if (mControls.mousePress(e))
+        if (!mSelecting && mControls.mousePress(e))
             return true;
         if (e->button() != Qt::LeftButton)
             return false;
@@ -903,6 +966,8 @@ public:
             pickReceiver(e->position(), view);
             return true;
         }
+        if (mSelecting)
+            return false;
         if (!canPaint())
             return true;
         mMods = e->modifiers();
@@ -916,6 +981,8 @@ public:
     bool mouseMove(QMouseEvent* e, const ViewInfo& view) override
     {
         mHover = e->position();
+        if (mSelecting)
+            return false;
         if (mControls.mouseMove(e))
             return true;
         if (mStroking)
@@ -941,10 +1008,17 @@ public:
 
     bool keyPress(QKeyEvent* e, const ViewInfo&) override
     {
-        if (mControls.keyPress(e))
+        if (!mSelecting && mControls.keyPress(e))
             return true;
         switch (e->key())
         {
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            if (!mSelecting)
+                return false;
+            if (!e->isAutoRepeat())
+                flood();
+            return true;
         case Qt::Key_Escape:
             QTimer::singleShot(0, [] { viewportTools::set(nullptr); });
             return true;
@@ -980,7 +1054,7 @@ public:
         }
         const Qt::KeyboardModifiers mods = mStroking ? mMods : QApplication::keyboardModifiers();
         const Brush b = brushFor(mods);
-        ToolStatus st{.tool = "Weight Paint", .subject = QString::fromStdString(g.node(mMesh)->name()), .mode = kBrushNames[int(b)]};
+        ToolStatus st{.tool = "Weight Paint", .subject = QString::fromStdString(g.node(mMesh)->name()), .mode = mSelecting ? "Select" : kBrushNames[int(b)]};
         if (mapMode())
             st.fields = {{"map", QString::fromStdString(mMap.label)}};
         else if (maskMode())
@@ -997,7 +1071,15 @@ public:
                 st.fields.push_back({"proxy for", QString::fromStdString(g.node(targets.front())->name()) +
                                                       (targets.size() > 1 ? QString(" +%1").arg(targets.size() - 1) : QString())});
         }
-        st.keys = {{"Shift", "relax"}, {"Ctrl", "subtract"}, {"Alt+click", "joint"}, {"Ctrl+Alt+click", "receiver"}, {"Ctrl+Alt+Shift", "inspect"}};
+        const size_t picked = floodPoints().size();
+        if (mSelecting || picked)
+            st.fields.push_back({"flood", picked ? QString("%1 %2").arg(picked).arg(picked == 1 ? "vertex" : "vertices") : QString("whole mesh")});
+        if (mSelecting)
+            st.keys = {{"Double-click", "connected piece"}, {"Click joint", "influence"}, {"Enter", "flood"}};
+        else
+            st.keys = {{"Shift", "relax"}, {"Ctrl", "subtract"}};
+        st.keys.insert(st.keys.end(), {{"Alt+click", "joint"}, {"Ctrl+Alt+click", "receiver"}, {"Ctrl+Alt+Shift", "inspect"}});
+        viewportKeys::addAction(st.keys, "tool.select", mSelecting ? "paint" : "select vertices");
         st.symmetry = ToolSymmetry{ws.stroke.mirror, QString(QChar('X' + ws.mirrorAxis))};
         drawToolStatus(p, view, st);
         drawInspect(p, view);
@@ -1005,11 +1087,15 @@ public:
         // Refusals: the live stroke's, else what the brush would refuse where it hovers.
         const PaintOutcome refusal = mStroking ? mDabRefusal : mHoverRefusal;
         const bool painting = !mapMode() && !maskMode() && (b == Brush::Add || b == Brush::Replace || b == Brush::Scale);
-        if (painting && scene::skin::refused(refusal))
+        if (painting && !mSelecting && scene::skin::refused(refusal))
             drawToolMessage(p, view, "Refused: " + hintText(refusal), warningSrgb());
         if (!mapMode() && !maskMode() && !strict())
             drawToolMessage(p, view, "Strict off: split weight is marked automatic", warningSrgb());
 
+        if (!mFlash.empty() && mFlashClock.isValid() && mFlashClock.elapsed() < kFlashMs)
+            QTimer::singleShot(50, [] { viewportTools::requestFrame(); });
+        if (mSelecting)
+            return;
         const QPointF at = mControls.anchor(brush::ui::ringPosition(mStroke, mHover));
         std::optional<brush::ui::CursorSurface> surface;
         geo::BvhHit hit;
@@ -1023,8 +1109,6 @@ public:
         if (painting && scene::skin::refused(refusal))
             co.color = warningSrgb();
         brush::ui::drawCursor(p, view, ws.stroke, at, surface, co);
-        if (!mFlash.empty() && mFlashClock.isValid() && mFlashClock.elapsed() < kFlashMs)
-            QTimer::singleShot(50, [] { viewportTools::requestFrame(); });
     }
 
     // Read by the palette.
@@ -1038,6 +1122,7 @@ public:
         st.maps = mMaps;
         st.layers = mSkin != kNoNode && g.node(mSkin) ? scene::skin::layers(g, mSkin) : nullptr;
         st.underBrush = mUnderBrush;
+        st.selecting = mSelecting;
         if (mMesh != kNoNode && g.node(mMesh))
             for (NodeId m : scene::weightproxy::targetsOf(g, mMesh))
                 st.proxyFor << QString::fromStdString(g.node(m)->name());
@@ -1065,9 +1150,8 @@ public:
                 call["layer"] = mMap.layer;
                 call["mesh"] = nodeName(mMesh);
             }
-            if (scene::components::mode() != scene::ComponentMode::Object)
-                if (auto ids = scene::components::pointsOf(mMesh); !ids.empty())
-                    call["points"] = ids;
+            if (const auto& ids = floodPoints(); !ids.empty())
+                call["points"] = ids;
             actions::run({{"command", "floodDeformerWeights"}, {"args", call}});
             viewportTools::requestRedraw();
             return;
@@ -1075,9 +1159,8 @@ public:
         if (mSkin == kNoNode || !g.node(mSkin))
             return;
         nlohmann::json call = {{"args", {nodeName(mMesh)}}};
-        if (scene::components::mode() != scene::ComponentMode::Object)
-            if (auto ids = scene::components::pointsOf(mMesh); !ids.empty())
-                call["vertices"] = ids;
+        if (const auto& ids = floodPoints(); !ids.empty())
+            call["vertices"] = ids;
         if (maskMode())
         {
             call["value"] = s.value;
@@ -1140,6 +1223,18 @@ public:
 
 private:
     static constexpr qint64 kFlashMs = 900;
+
+    /** The points of the selected components, which Flood covers; empty floods the whole mesh. */
+    const scene::components::Ids& floodPoints()
+    {
+        const std::pair key{scene::components::serial(), mMesh};
+        if (key != mFloodKey)
+        {
+            mFloodKey = key;
+            mFloodPoints = scene::components::mode() != scene::ComponentMode::Object ? scene::components::pointsOf(mMesh) : scene::components::Ids{};
+        }
+        return mFloodPoints;
+    }
 
     static std::string nodeName(NodeId id) { return scene::Graph::current().node(id)->path(); }
 
@@ -1279,8 +1374,12 @@ private:
         mMaps = maps;
         mInfluences = skin != kNoNode ? scene::skin::influences(g, skin) : std::vector<scene::skin::Influence>{};
         WeightPaintSettings& s = weightPaintSettings();
-        // A selected joint that is an influence becomes the one painted, like Maya's paint tool.
+        // A newly selected joint that is an influence becomes the one painted, like Maya's paint tool. One selected earlier
+        // must not take over from a joint picked in the list since.
         [&] {
+            if (std::equal(sel.begin(), sel.end(), mSeenSelection.begin(), mSeenSelection.end()))
+                return;
+            mSeenSelection.assign(sel.begin(), sel.end());
             for (auto it = sel.rbegin(); it != sel.rend(); ++it)
                 for (const auto& i : mInfluences)
                     if (i.joint == *it)
@@ -1489,17 +1588,22 @@ private:
     /** Alt+click without a drag: the joint there becomes the painted one, and the influence list goes to it. */
     bool altClick(QPointF at, const ViewInfo& view) override
     {
-        WeightPaintSettings& s = weightPaintSettings();
         const int64_t pick = influenceAt(at, view, false);
         if (pick < 0)
             return false;
+        paintInfluence(pick);
+        return true;
+    }
+
+    void paintInfluence(int64_t index)
+    {
+        WeightPaintSettings& s = weightPaintSettings();
         s.mapNode = kNoNode;
-        s.influence = pick;
-        if (s.receiver == pick)
+        s.influence = index;
+        if (s.receiver == index)
             s.receiver = -1;
         syncPalette();
         viewportTools::requestRedraw();
-        return true;
     }
 
     /** What the brush would do under the cursor: its refusal and the joints with weight there. */
@@ -2358,8 +2462,14 @@ private:
     bool mask() const { return maskMode(); }
 
     std::shared_ptr<bool> mAlive;
-    int mListener = 0;
+    int mListener = 0, mComponentListener = 0;
     bool mRefreshQueued = false;
+    bool mSelecting = false;
+    scene::ComponentMode mComponentMode = scene::ComponentMode::Object;
+    /** The object selection as retarget last read it. */
+    std::vector<NodeId> mSeenSelection;
+    std::pair<uint64_t, NodeId> mFloodKey{~uint64_t(0), kNoNode};
+    scene::components::Ids mFloodPoints;
 
     NodeId mMesh = kNoNode;
     /** The painted mesh's render meshes when it is a weight proxy, hidden in the view meanwhile. */
@@ -2447,6 +2557,18 @@ void WeightPaintPalette::runOnTarget(const char* command, nlohmann::json call)
     gWeightTool->runCommand(command, call);
 }
 
+void WeightPaintPalette::setSelecting(bool on)
+{
+    if (gWeightTool)
+        gWeightTool->setSelecting(on);
+}
+
+void WeightPaintPalette::floodSelecting()
+{
+    if (gWeightTool && gWeightTool->selects())
+        gWeightTool->flood();
+}
+
 /** The mesh the weight actions work on: the paint tool's while it is up, else the selection's. */
 /** Whether the painted mesh is selected along with other meshes, which a whole-selection command then covers. */
 bool paintedAmongSelected()
@@ -2512,7 +2634,7 @@ void registerWeightPaint()
         if (gWeightTool)
             gWeightTool->flood();
     }, "floodSkinWeights(influence=\"joint\")",
-        "Applies the Paint Weights brush to the selected vertices, or the whole mesh, at once.");
+        "Applies the Paint Weights brush to the selected vertices, or the whole mesh, at once. Enter while selecting in Paint Weights.");
     add("rig.acceptWeights", "Accept Automatic Weights", [] { runWeightCommand("acceptSkinWeights"); }, "acceptSkinWeights()",
         "Marks the automatic weights on the selected vertices (or all) as yours, so they stop warning.");
     add("rig.selectAutomaticWeights", "Select Automatic Weights", [] { runWeightCommand("selectAutomaticWeights"); }, "selectAutomaticWeights()",

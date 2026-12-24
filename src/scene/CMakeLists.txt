@@ -107,6 +107,7 @@ lila_module(lila_scene Scene
     Relocate.cpp Relocate.h
     ProxySet.cpp ProxySet.h
     RenderSettings.cpp
+    PerObject.cpp
     Rig.cpp
     RigElements.cpp
     RigElementCommands.cpp

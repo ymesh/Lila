@@ -746,6 +746,7 @@ void installUvProjectTool()
             gViewEye = glm::dvec3(glm::inverse(glm::dmat4(view.view))[3]);
     });
     uv::projectionViewProvider() = [] { return gViewDir; };
+    uv::perspectiveEyeProvider() = [] { return gViewEye; };
     uv::projectionCameraProvider() = []() -> std::optional<glm::dmat4> {
         ViewportWidget* v = cameraBookmarks::activeView();
         if (!v)

@@ -149,13 +149,15 @@ LILA_FOUNDATION_API Field fieldFor(const FlagDef& flag);
 LILA_FOUNDATION_API std::vector<Field> fields(std::string_view command, const json& fixed = json::object());
 LILA_FOUNDATION_API bool hasOptions(std::string_view command, const json& fixed = json::object());
 
-/** The stored changes, {flag: value}. */
+/** The stored changes, {flag: value}. Flags naming scene nodes are kept for the open scene only, never in the prefs. */
 LILA_FOUNDATION_API json saved(std::string_view command);
 /** Every field's current value: the stored one, else its default. */
 LILA_FOUNDATION_API json values(std::string_view command, const json& fixed = json::object());
 
 /** Stores one value; setting it back to the default forgets it. */
 LILA_FOUNDATION_API void setValue(std::string_view command, const std::string& flag, const json& value);
+/** Drops every command's values that name scene nodes: another scene is open. */
+LILA_FOUNDATION_API void forgetNodeValues();
 /** Edit > Reset Settings. */
 LILA_FOUNDATION_API void reset(std::string_view command);
 

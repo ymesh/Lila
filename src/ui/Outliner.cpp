@@ -19,6 +19,7 @@
 #include "ui/Actions.h"
 #include "ui/BringBack.h"
 #include "ui/Deletion.h"
+#include "ui/DragWheel.h"
 #include "ui/GripSplitter.h"
 #include "ui/Hotkeys.h"
 #include "ui/IconBars.h"
@@ -55,6 +56,7 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <functional>
@@ -667,6 +669,7 @@ Outliner::~Outliner()
 }
 
 std::vector<scene::NodeId> Outliner::sMoving;
+QDrag* Outliner::sDrag = nullptr;
 
 void Outliner::dragEnterEvent(QDragEnterEvent* e)
 {
@@ -939,12 +942,46 @@ void Outliner::startMove()
     drag->setMimeData(mime);
     drag->setPixmap(movePixmap(names, font(), palette(), devicePixelRatioF()));
     drag->setHotSpot(QPoint(-12, -4));
-    const int scroll = verticalScrollBar()->value();
-    drag->exec(Qt::MoveAction | Qt::LinkAction, Qt::MoveAction);
+    mMoveScroll = verticalScrollBar()->value();
+    sDrag = drag;
+    {
+        DragWheel wheel([drag](int delta) {
+            QWidget* under = QApplication::widgetAt(QCursor::pos());
+            for (Outliner* o : gOutliners)
+                if (under && under == o->viewport())
+                    return o->wheelWhileMoving(under->mapFromGlobal(QCursor::pos()), delta, *drag);
+            return false;
+        });
+        drag->exec(Qt::MoveAction | Qt::LinkAction, Qt::MoveAction);
+    }
+    sDrag = nullptr;
     // Dragging out past an edge auto-scrolls the rows on the way.
     if (drag->target() != viewport())
-        verticalScrollBar()->setValue(scroll);
+        verticalScrollBar()->setValue(mMoveScroll);
     sMoving.clear();
+}
+
+bool Outliner::wheelWhileMoving(const QPoint& pos, int delta, const QDrag& drag)
+{
+    if (!PrefStore::get().value<bool>("general", kWheelWhileMovingPref, true))
+        return false;
+    const int before = verticalScrollBar()->value();
+    QWheelEvent wheel(pos, viewport()->mapToGlobal(QPointF(pos)), {}, {0, delta}, Qt::MiddleButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QTreeWidget::wheelEvent(&wheel);
+    mMoveScroll += verticalScrollBar()->value() - before;
+    // The drop lands by the last move's indicator, which still points at the row that scrolled away.
+    QDragMoveEvent move(pos, drag.supportedActions(), drag.mimeData(), Qt::MiddleButton, QApplication::keyboardModifiers());
+    dragMoveEvent(&move);
+    return true;
+}
+
+void Outliner::wheelEvent(QWheelEvent* e)
+{
+    if (!sDrag)
+        return QTreeWidget::wheelEvent(e);
+    wheelWhileMoving(e->position().toPoint(), e->angleDelta().y(), *sDrag);
+    e->accept();
 }
 
 void Outliner::scheduleRebuild()

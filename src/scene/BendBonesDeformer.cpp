@@ -18,6 +18,7 @@
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/PerObject.h"
 #include "scene/Poses.h"
 #include "scene/Relocate.h"
 #include "scene/Rig.h"
@@ -1107,14 +1108,14 @@ void registerCommands()
             return out;
         },
     });
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "bakeBendBones",
         .doc = "Bake a bendBones deformer to plain joints for Unreal. Each bone gets segment joints along its curve, keyed on "
                "every sampled frame. The mesh is skinned to them with weights fitted (SSDR) to the bend bones' result over "
                "the animation and random poses. The deformer is turned off so the viewport shows what Unreal gets. Returns "
                "{joints, skinCluster, rmse, maxError, frames, poses, unrealCheck}, with the fit error in cm and the Unreal round-trip "
-               "check. A mesh skinned to spline chain or hose joints is already joints, so it gets the Unreal check alone.",
-        .positionalDoc = "deformer or mesh",
+               "check. A mesh skinned to spline chain or hose joints is already joints, so it gets the Unreal check alone. Several return a list.",
+        .positionalDoc = "deformers or meshes",
         .flags = {
             {"segments", "sg", T::Int, 3, "Segment joints per bone.", {}, {}, 1.0, 16.0},
             {"start", "", T::Int, nullptr, "First frame (the playback start by default)."},
@@ -1157,7 +1158,9 @@ void registerCommands()
                 throw CommandError("bakeBendBones: give a bendBones deformer or a mesh it deforms");
             return bake(g, *d, a);
         },
-    });
+    }, [](const Graph&, const Node& n, const Args&) {
+        return n.type().name == kType || n.type().isA("mesh") ? n.id() : kNoNode;
+    }, OneArg::First));
 
     ops::registerCommand({
         .name = "unrealBendBones",

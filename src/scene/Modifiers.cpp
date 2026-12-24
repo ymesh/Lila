@@ -21,6 +21,7 @@
 #include "scene/Instancing.h"
 #include "scene/Lattice.h"
 #include "scene/MeshNodes.h"
+#include "scene/PerObject.h"
 #include "scene/Pieces.h"
 #include "scene/SplitRingsModifier.h"
 #include "scene/Transform.h"
@@ -857,11 +858,11 @@ void registerCommands()
     for (const std::string& kind : kinds())
         kindList += "\n- " + kind + ": " + kindDoc(kind);
 
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "addModifier",
-        .doc = "Add a modifier to the top of a mesh's stack. params sets its parameters. Returns its name. modifierKinds(docs=True) "
+        .doc = "Add a modifier to the top of each mesh's stack. params sets its parameters. Returns its name, or a list for several meshes. modifierKinds(docs=True) "
                "also lists kinds extensions add later.\n\nKinds:" + kindList,
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes",
         .flags = {{"kind", "", T::String, nullptr, "Modifier kind, such as bevel or mirror (see Kinds)."},
                   {"params", "", T::Any, nullptr, "{param: value} to set on the new modifier."}},
         .run = [](const Args& a) -> json {
@@ -872,7 +873,7 @@ void registerCommands()
             const NodeId mesh = modifierMesh(objs.back(), "addModifier").id();
             return g.node(add(g, mesh, a.get<std::string>("kind"), a.has("params") ? a.flags["params"] : json::object()))->path();
         },
-    });
+    }, pickType("mesh"), OneArg::Last));
 
     ops::registerCommand({
         .name = "arrayCenter",

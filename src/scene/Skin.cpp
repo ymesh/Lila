@@ -1038,11 +1038,11 @@ PaintOutcome paintPoint(WeightTable& t, size_t p, PaintMode mode, bool invert, f
     if (std::abs(delta) < 1e-7f)
         return want < old ? PaintOutcome::NowhereToGo : PaintOutcome::Unchanged;
 
-    // Slots: the painted influence may arrive or leave, the receiver may arrive or empty.
+    // Slots: the painted influence may arrive or leave, and so may the one joint it trades weight with.
     int slots = present + (old <= 0.0f && next > 0.0f) - (old > 0.0f && next <= 0.0f);
-    if (hasReceiver)
+    if (partners.size() == 1)
     {
-        const float rw = t.get(p, receiver), rNext = rw - delta;
+        const float rw = t.get(p, partners[0]), rNext = rw - delta;
         slots += (rw <= 0.0f && rNext > 1e-6f) - (rw > 0.0f && rNext <= 1e-6f);
     }
     if (o.maxInfluences > 0 && slots > o.maxInfluences && (o.strict || hasReceiver))
@@ -1494,6 +1494,8 @@ void smoothWeights(const geo::Mesh& m, WeightTable& t, int iterations, int maxIn
     for (int it = 0; it < iterations; ++it)
     {
         WeightTable next = t;
+        // Sized up front: prune can mark weights automatic, which would grow it from several threads at once.
+        next.automatic.resize(next.points.size());
         tbb::parallel_for(tbb::blocked_range<geo::Index>(0, m.pointCapacity(), 256), [&](const tbb::blocked_range<geo::Index>& r) {
             std::unordered_map<uint32_t, float> acc;
             for (geo::Index p = r.begin(); p != r.end(); ++p)
@@ -1819,17 +1821,89 @@ void removeInfluences(Graph& g, NodeId skin, const std::function<bool(const skin
     skin::setWeights(g, skin, t);
 }
 
+/** Binds one unskinned mesh to the joints with skinCluster's flags. Returns the new skinCluster. */
+NodeId bindMesh(Graph& g, NodeId mesh, const std::vector<NodeId>& joints, const Args& a)
+{
+    const int maxInf = influenceCap(a.get<int>("maxInfluences"));
+    const std::string method = a.get<std::string>("method");
+
+    // Insert at the top of the stack, after any modifiers, like a Maya deformer.
+    g.evaluate();
+    PlugRef top{mesh, MeshNode::kInMesh, -1};
+    auto src = g.source(top);
+    std::string name = a.has("name") ? a.get<std::string>("name") : "SkinCluster";
+    Node* s = guarded([&] { return g.createNode(*types::find("skinCluster"), name, kNoNode, true); });
+    NodeId skin = s->id();
+    if (src)
+    {
+        g.disconnect(top);
+        g.connect(*src, {skin, SkinClusterNode::kInMesh, -1});
+    }
+    else
+    {
+        Node* source = g.createNode(*types::find("meshSource"), "meshSource", kNoNode, true);
+        g.setValue({source->id(), MeshSourceNode::kMesh, -1}, g.storedValue(top));
+        g.setValue(top, MeshPtr());
+        g.connect({source->id(), MeshSourceNode::kOutMesh, -1}, {skin, SkinClusterNode::kInMesh, -1});
+    }
+    g.connect({skin, SkinClusterNode::kOutMesh, -1}, top);
+    g.setValue({skin, SkinClusterNode::kMaxInfluences}, int64_t(maxInf));
+    g.setValue({skin, SkinClusterNode::kSkinningMethod}, skin::methodOf(a.get<std::string>("skinningMethod"), "skinCluster"));
+    glm::dmat4 geom = worldOf(*g.node(mesh));
+    g.setValue({skin, SkinClusterNode::kGeomMatrix}, geom);
+    for (NodeId j : joints)
+        skin::addInfluence(g, skin, j);
+
+    MeshPtr input = skin::inputMesh(g, skin);
+    if (!input)
+        throw CommandError("skinCluster: the mesh has no geometry");
+    geo::Mesh world = worldCopy(*input, geom);
+    std::unique_ptr<geo::MeshBvh> bvh;
+    if (method == "heatmap")
+        bvh = std::make_unique<geo::MeshBvh>(world);
+    g.evaluate();
+    std::vector<skin::Influence> infs = skin::influences(g, skin);
+    WeightTable t = closestWeights(world, skinBones(g, infs), maxInf, a.get<double>("dropoffRate"), bvh.get());
+    if (method == "heatmap")
+        smoothWeights(world, t, 6, maxInf, {});
+    for (size_t p = 0; p < t.points.size(); ++p)
+        t.markPointAutomatic(p);
+    skin::setWeights(g, skin, t);
+    return skin;
+}
+
+/** Upgrades a saved skinCluster call from when only the last mesh named was bound. */
+json keepLastMesh(json call)
+{
+    const Graph& g = graph();
+    const std::vector<std::string> names = Args{.positional = call.value("args", json::array())}.objects();
+    if (!call.contains("args") || call["args"].empty())
+        return call;
+    auto isMesh = [&](const std::string& name) {
+        const Node* n = g.find(name);
+        return n && n->type().isA("mesh");
+    };
+    const auto last = std::find_if(names.rbegin(), names.rend(), isMesh);
+    json kept = json::array();
+    for (const std::string& name : names)
+        if (!isMesh(name) || name == *last)
+            kept.push_back(name);
+    call["args"] = kept;
+    return call;
+}
+
 void registerSkinCommandsImpl()
 {
     using T = ArgType;
 
     ops::registerCommand({
         .name = "skinCluster",
-        .doc = "Bind a mesh to joints. Give the joints and the mesh in any order (or select them). With "
+        .doc = "Bind meshes to joints. Give the joints and the meshes in any order (or select them); a group stands for the "
+               "meshes under it, and meshes already skinned are left as they are. With "
                "bindTo=\"hierarchy\" every joint below the given ones is an influence too. Weights start from "
                "closest-bone distance. method=\"heatmap\" also ignores bones hidden behind the surface and smooths. "
-               "Returns the skinCluster.",
-        .positionalDoc = "joints..., mesh",
+               "Returns the skinCluster, or a list for several meshes.",
+        .positionalDoc = "joints..., meshes...",
         .flags = {
             {"maxInfluences", "mi", T::Int, 4, "Influences per point (4 is mobile-safe, Unreal desktop takes 8+).", {}, {}, 1.0},
             {"method", "m", T::String, "closest", "closest | heatmap"},
@@ -1842,22 +1916,24 @@ void registerSkinCommandsImpl()
             LILA_ZONE();
 
             Graph& g = graph();
-            NodeId mesh = kNoNode;
-            std::vector<NodeId> joints;
-            for (const std::string& name : a.objects())
+            std::vector<NodeId> meshes, joints;
+            std::set<NodeId> roots;
+            for (const std::string& name : withGroupMeshes(a.objects()))
             {
-                Node& n = nodeNamed(name, "skinCluster");
+                const Node& n = nodeNamed(name, "skinCluster");
                 if (n.type().isA("mesh"))
-                    mesh = n.id();
+                {
+                    // Instances share one mesh, so binding one binds them all.
+                    if (roots.insert(instancing::root(g, n.id())).second)
+                        meshes.push_back(n.id());
+                }
                 else if (rig::isJoint(n))
                     joints.push_back(n.id());
                 else
                     throw CommandError("skinCluster: " + name + " is neither a joint nor a mesh");
             }
-            if (mesh == kNoNode || joints.empty())
+            if (meshes.empty() || joints.empty())
                 throw CommandError("skinCluster: give at least one joint and a mesh");
-            if (skin::find(g, mesh) != kNoNode)
-                throw CommandError("skinCluster: " + g.node(mesh)->path() + " is already skinned");
             if (a.get<std::string>("bindTo") == "hierarchy")
             {
                 size_t given = joints.size();
@@ -1866,56 +1942,32 @@ void registerSkinCommandsImpl()
                         if (rig::isJoint(*g.node(d)) && std::find(joints.begin(), joints.end(), d) == joints.end())
                             joints.push_back(d);
             }
-            int maxInf = influenceCap(a.get<int>("maxInfluences"));
-            std::string method = a.get<std::string>("method");
+            const std::string method = a.get<std::string>("method");
             if (method != "closest" && method != "heatmap")
                 throw CommandError("skinCluster: method must be closest or heatmap");
 
-            // Insert at the top of the stack, after any modifiers, like a Maya deformer.
-            g.evaluate();
-            PlugRef top{mesh, MeshNode::kInMesh, -1};
-            auto src = g.source(top);
-            std::string name = a.has("name") ? a.get<std::string>("name") : "SkinCluster";
-            Node* s = guarded([&] { return g.createNode(*types::find("skinCluster"), name, kNoNode, true); });
-            NodeId skin = s->id();
-            if (src)
+            std::vector<NodeId> unskinned;
+            std::string skinned;
+            for (NodeId mesh : meshes)
             {
-                g.disconnect(top);
-                g.connect(*src, {skin, SkinClusterNode::kInMesh, -1});
+                if (skin::find(g, mesh) == kNoNode)
+                    unskinned.push_back(mesh);
+                else
+                    skinned += (skinned.empty() ? "" : ", ") + g.path(mesh);
             }
-            else
-            {
-                Node* source = g.createNode(*types::find("meshSource"), "meshSource", kNoNode, true);
-                g.setValue({source->id(), MeshSourceNode::kMesh, -1}, g.storedValue(top));
-                g.setValue(top, MeshPtr());
-                g.connect({source->id(), MeshSourceNode::kOutMesh, -1}, {skin, SkinClusterNode::kInMesh, -1});
-            }
-            g.connect({skin, SkinClusterNode::kOutMesh, -1}, top);
-            g.setValue({skin, SkinClusterNode::kMaxInfluences}, int64_t(maxInf));
-            g.setValue({skin, SkinClusterNode::kSkinningMethod}, skin::methodOf(a.get<std::string>("skinningMethod"), "skinCluster"));
-            glm::dmat4 geom = worldOf(*g.node(mesh));
-            g.setValue({skin, SkinClusterNode::kGeomMatrix}, geom);
-            for (NodeId j : joints)
-                skin::addInfluence(g, skin, j);
+            if (unskinned.empty())
+                throw CommandError("skinCluster: already skinned: " + skinned);
+            if (!skinned.empty())
+                log::warn("skinCluster: already skinned, left as they are: {}", skinned);
 
-            MeshPtr input = skin::inputMesh(g, skin);
-            if (!input)
-                throw CommandError("skinCluster: the mesh has no geometry");
-            geo::Mesh world = worldCopy(*input, geom);
-            std::unique_ptr<geo::MeshBvh> bvh;
-            if (method == "heatmap")
-                bvh = std::make_unique<geo::MeshBvh>(world);
-            g.evaluate();
-            std::vector<skin::Influence> infs = skin::influences(g, skin);
-            WeightTable t = closestWeights(world, skinBones(g, infs), maxInf, a.get<double>("dropoffRate"), bvh.get());
-            if (method == "heatmap")
-                smoothWeights(world, t, 6, maxInf, {});
-            for (size_t p = 0; p < t.points.size(); ++p)
-                t.markPointAutomatic(p);
-            skin::setWeights(g, skin, t);
+            json out = json::array();
+            for (NodeId mesh : unskinned)
+                out.push_back(g.path(bindMesh(g, mesh, joints, a)));
             skin::reportAutomatic(g);
-            return g.node(skin)->path();
+            return meshes.size() == 1 ? out[0] : out;
         },
+        .version = 2,
+        .upgraders = {keepLastMesh},
     });
 
     ops::registerCommand({
@@ -2007,7 +2059,8 @@ void registerSkinCommandsImpl()
                "world or in each mesh's own space (space), the latter for a copy that was moved or rotated. Joints pair up "
                "by name (also without namespace or path) within each destination's skeleton, falling back to the nearest "
                "joint. In a component mode with no arguments, only the selected components' points receive weights, from the one "
-               "selected mesh with none picked. Returns, per mesh, the points written and how they matched.",
+               "selected mesh with none picked. Weights are automatic where the source's are, or where the influence limit re-splits "
+               "them. Returns, per mesh, the points written and how they matched.",
         .positionalDoc = "source, destinations...",
         .flags = {{"surfaceAssociation", "sa", T::String, "auto",
                    "How points pair up: auto (point id when the meshes match, else closest point), closest point, point id or UV.",
@@ -2022,10 +2075,12 @@ void registerSkinCommandsImpl()
             LILA_ZONE();
 
             Graph& g = graph();
-            auto objs = a.objects();
+            std::vector<std::string> objs;
             std::map<std::string, std::vector<uint32_t>> only;
             if (a.positional.empty())
                 only = copyOntoPicked(g, objs);
+            if (objs.empty())
+                objs = sourceAndTargets(a, "copySkinWeights");
             if (objs.size() < 2)
                 throw CommandError("copySkinWeights: select the mesh to copy from, then the meshes to copy to");
             const std::string uvSet = a.get<std::string>("uvSet", "uv0");

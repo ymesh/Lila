@@ -1389,6 +1389,8 @@ QWidget* ModifierStackWidget::buildParams(NodeId id, bool isModifier)
         const scene::AttrDef& def = attrs[i];
         if ((def.flags & (scene::AttrHidden | scene::AttrArray)) || !(def.flags & scene::AttrInput))
             continue;
+        if (!attributeEditor::showsAttr(*n, def.name))
+            continue;
         if (def.category != heading)
         {
             heading = def.category;

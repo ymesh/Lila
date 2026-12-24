@@ -2,6 +2,7 @@
 #include "core/Release.h"
 
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "ops/Undo.h"
 #include "core/Events.h"
 #include "core/ExtensionContext.h"
@@ -213,6 +214,7 @@ void ensureListener()
             state().origin = {};
             state().ui = json::object();
             refs::clear();
+            ops::options::forgetNodeValues();
             scene::renderSettings().fromJson({});
             scene::renderSettingsChanged();
             scene::scripts::clear();

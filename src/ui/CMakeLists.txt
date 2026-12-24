@@ -180,6 +180,7 @@ lila_module(lila_ui UI
     OutlinerStates.cpp OutlinerStates.h
     TokenCompleter.cpp TokenCompleter.h
     WheelGuard.cpp WheelGuard.h
+    DragWheel.cpp DragWheel.h
     SetsUi.cpp SetsUi.h
     NotesPanel.cpp NotesPanel.h
     Presenter.cpp Presenter.h
@@ -244,6 +245,7 @@ lila_module(lila_ui UI
     InkPanel.cpp InkPanel.h
     RandomColors.cpp
     ViewportHud.cpp ViewportHud.h
+    HudIssues.cpp HudIssues.h
     LodDisplay.cpp LodDisplay.h
     ViewportContext.cpp ViewportContext.h
     ViewportLayout.cpp ViewportLayout.h

@@ -49,6 +49,8 @@ struct KnifeOptions
     bool closed = false;
     /** Cut every face under each screen line, back faces too, instead of walking the surface between the points. */
     bool through = false;
+    /** With through: 1 per face it may cut; empty allows every face. Mirrored cuts keep to these faces' images. */
+    std::span<const uint8_t> throughFaces;
     /** Also make the mirror image of the cut. */
     const SymmetryMap* symmetry = nullptr;
 };

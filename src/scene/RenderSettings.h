@@ -59,6 +59,8 @@ struct LILA_SCENE_API RenderSettings
      * step, path, video, codec, quality. Written by the Render panel.
      */
     json output = json::object();
+    /** The built-in view set as the seam view override (uvSeamViewOverride), empty for none. A node set as it carries an attribute instead. */
+    std::string seamView;
 
     /** Width over height of the rendered image as displayed, pixel aspect included. */
     double deviceAspect() const { return double(width) / double(std::max(height, 1)) * pixelAspect; }

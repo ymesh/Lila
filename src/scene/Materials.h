@@ -344,8 +344,14 @@ LILA_SCENE_API bool reorderSlots(geo::Mesh& mesh, const std::vector<std::string>
 /** Faces per slot name, in slot order. */
 LILA_SCENE_API std::vector<std::pair<std::string, uint32_t>> slotUsage(const geo::Mesh& mesh);
 
+/**
+ * Which of these materials nothing uses. A material is in use when it is a slot on a mesh, a node names it (a Geometry
+ * Nodes group, a modifier that is off) or reads one of its plugs, or an instance of it is in use or not among these.
+ */
+LILA_SCENE_API std::vector<Node*> unused(Graph& g, const std::vector<Node*>& among);
+
 LILA_SCENE_API void registerTypes();
-/** createMaterial, assignMaterial, listMaterials, materialInfo, setMaterialTexture, renameMaterial. */
+/** createMaterial, assignMaterial, listMaterials, materialInfo, setMaterialTexture, renameMaterial, deleteUnusedMaterials. */
 LILA_SCENE_API void registerCommands();
 } // namespace materials
 } // namespace lila::scene

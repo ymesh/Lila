@@ -77,6 +77,10 @@ private:
     void buildMenus();
     /** Shows the menu bar menus of the active menu set and hides the rest. */
     void applyMenuSet();
+    /**
+     * Brings the tools column's tab for the set forward while a tool, editor or selection calls for one other than the
+     * layout's own. Back on the layout's set, the tab it covered returns; a tab the user picked is left alone.
+     */
     void raiseToolsFor(const std::string& set);
     void buildPanelMenus();
     void buildStatusBar();
@@ -151,6 +155,10 @@ private:
     DockSidebars* mSidebars = nullptr;
     LayoutController* mLayouts = nullptr;
     QPointer<QDockWidget> mTabBeforeChannelBox;
+    /** The tab raiseToolsFor brought forward, the one it covered, and the layout set that was in. */
+    QPointer<QDockWidget> mRaisedTools;
+    QPointer<QDockWidget> mCoveredTools;
+    std::string mRaisedToolsLayout;
     /** Docks Maximize Viewport hid, with whether each was the showing tab, for its second press to bring back. */
     std::vector<std::pair<QPointer<QDockWidget>, bool>> mMaximizeHidden;
     bool mShelfShown = true;

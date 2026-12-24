@@ -772,6 +772,82 @@ std::vector<uint8_t> faceMask(Graph& g, const Node& target, const geo::Mesh& mes
     return mask;
 }
 
+/** Same faces over the same points, stored alike, so component ids name the same place on both. */
+bool sameFaceVertices(const geo::Mesh& a, const geo::Mesh& b)
+{
+    if (a.hasDeleted() || b.hasDeleted() || a.numPoints() != b.numPoints() || a.numFaces() != b.numFaces() || a.cornerCapacity() != b.cornerCapacity())
+        return false;
+    for (Index c = 0; c < a.cornerCapacity(); ++c)
+        if (a.cornerFace(c) != b.cornerFace(c) || a.cornerPoint(c) != b.cornerPoint(c) || a.cornerNext(c) != b.cornerNext(c))
+            return false;
+    return true;
+}
+
+/** Whether the target lies too far from the source (on average, over 5% of its size) for closest points to mean anything. */
+bool liesApart(const geo::MeshBvh& source, const geo::Mesh& target, const glm::dmat4& toSource)
+{
+    const geo::Bounds b = source.bounds();
+    const Index step = std::max<Index>(1, target.pointCapacity() / 2000);
+    double sum = 0.0;
+    size_t count = 0;
+    for (Index p = 0; p < target.pointCapacity(); p += step)
+    {
+        geo::BvhClosest c;
+        if (!target.pointValid(p) || !source.closestPoint(glm::dvec3(toSource * glm::dvec4(target.position(p), 1.0)), c, std::numeric_limits<double>::max()))
+            continue;
+        sum += c.distance;
+        ++count;
+    }
+    return count > 0 && sum / double(count) > 0.05 * glm::length(b.max - b.min);
+}
+
+/** Whether these options sample by position with no limit or mirroring asked for, so a target lying apart gets nothing useful. */
+bool samplesByPosition(const Options& o)
+{
+    return (o.space == TransferSpace::World || o.space == TransferSpace::Object) && o.maxDistance <= 0.0 && o.flipAxis < 0;
+}
+
+/** Fits a rigid copy of the source back onto it, mirrored only when it fits no other way. */
+std::optional<glm::dmat4> fitCopy(const geo::Mesh& source, const geo::Mesh& target)
+{
+    for (bool mirror : {false, true})
+    {
+        const uv::AlignResult r = uv::alignShapes(target, source, glm::dmat4(1.0), {.fit = uv::AlignFit::Rigid, .mirror = mirror});
+        if (r.residual < 5e-3)
+            return r.transform;
+    }
+    return std::nullopt;
+}
+
+/**
+ * Transfers onto a target lying apart from the source, where closest points would collapse onto one spot: a copy of the
+ * source takes its values by component, or by fitting it onto the source when its components are ordered differently.
+ * Positions are still sampled where the target lies. False when the target is not a copy.
+ */
+bool transferOntoCopy(const geo::Mesh& source, const glm::dmat4& srcWorld, geo::Mesh& target, const glm::dmat4& dstWorld, const Options& o)
+{
+    Options copied = o, sampled = o;
+    copied.positions = false;
+    sampled.uvs = sampled.colors = false;
+    sampled.attributes.clear();
+    if (!o.normals && sameFaceVertices(source, target))
+    {
+        copied.space = TransferSpace::Component;
+        transfer(source, srcWorld, target, dstWorld, copied);
+    }
+    else if (const std::optional<glm::dmat4> fit = fitCopy(source, target))
+    {
+        copied.space = TransferSpace::World;
+        transfer(source, glm::dmat4(1.0), target, *fit, copied);
+        sampled.normals = false;
+    }
+    else
+        return false;
+    if (o.positions)
+        transfer(source, srcWorld, target, dstWorld, sampled);
+    return true;
+}
+
 /** Connects source's outMesh and worldMatrix into the modifier and stores the target's current world matrix. */
 void connectSource(Graph& g, Node& mod, Node& source)
 {
@@ -851,6 +927,7 @@ void registerTransferCommands()
         .name = "transferAttributes",
         .doc = "Copy UVs, normals, color sets, positions or named attributes from the first object to "
                "the others, sampling in world, object, component (same topology) or uv space, by closest point or along normals. "
+               "In world and object space, a copy of the source lying away from it is matched by shape instead of position. "
                "Guided is for similar but different pieces anywhere in the scene. Each target is fitted onto the source and its UVs are "
                "rebuilt from the source's islands (seams copied over, each island unwrapped and fitted onto its source island). "
                "Use live=True to add a transferAttributes modifier to each target instead of baking, so the targets follow the source.",
@@ -881,7 +958,7 @@ void registerTransferCommands()
              "edges, as the faces they touch) are used, else every face."},
         },
         .run = [](const Args& a) -> json {
-            auto objs = a.objects();
+            auto objs = sourceAndTargets(a, "transferAttributes");
             if (objs.size() < 2)
                 throw CommandError("transferAttributes: give a source and at least one target");
             Graph& g = Graph::current();
@@ -908,6 +985,24 @@ void registerTransferCommands()
             bool skinWeights = a.get<bool>("skinWeights");
 
             Node& src = meshNode(g, objs.front(), "transferAttributes");
+            MeshPtr srcMesh = src.as<MeshPtr>(MeshNode::kOutMesh);
+            if (!srcMesh)
+                throw CommandError("transferAttributes: source has no mesh");
+            geo::Mesh source = *srcMesh;
+            source.compact();
+            glm::dmat4 srcWorld = src.as<glm::dmat4>(Transform::kWorldMatrix);
+            std::optional<geo::MeshBvh> sourceBvh;
+            const bool copies = samplesByPosition(o) && (o.uvs || o.colors || o.normals || !o.attributes.empty());
+            auto apart = [&](const geo::Mesh& target, const glm::dmat4& dstWorld) {
+                if (!copies)
+                    return false;
+                if (!sourceBvh)
+                    sourceBvh.emplace(source);
+                return liesApart(*sourceBvh, target, o.space == TransferSpace::World ? glm::inverse(srcWorld) * dstWorld : glm::dmat4(1.0));
+            };
+            auto warnApart = [](const Node& n) {
+                log::warn("{}: lies away from the source and isn't a copy of it, so closest points give poor results. Use Guided.", n.name());
+            };
             if (a.get<bool>("live"))
             {
                 std::string attrs;
@@ -932,20 +1027,25 @@ void registerTransferCommands()
                 json out = json::array();
                 for (size_t i = 1; i < objs.size(); ++i)
                 {
-                    meshNode(g, objs[i], "transferAttributes");
+                    Node& dstNode = meshNode(g, objs[i], "transferAttributes");
+                    params["sampleSpace"] = int(o.space);
+                    MeshPtr target = dstNode.as<MeshPtr>(MeshNode::kOutMesh);
+                    if (target && apart(*target, dstNode.as<glm::dmat4>(Transform::kWorldMatrix)))
+                    {
+                        if (!o.normals && !o.positions && sameFaceVertices(source, *target))
+                        {
+                            params["sampleSpace"] = int(TransferSpace::Component);
+                            log::info("{}: a copy of the source lying away from it, so its Sample Space is Component.", dstNode.name());
+                        }
+                        else
+                            warnApart(dstNode);
+                    }
                     std::string mod = ops::execute("addModifier", {{"args", {objs[i]}}, {"kind", "transferAttributes"}, {"params", params}}).get<std::string>();
                     connectSource(g, *g.find(mod), src);
                     out.push_back(mod);
                 }
                 return out;
             }
-
-            MeshPtr srcMesh = src.as<MeshPtr>(MeshNode::kOutMesh);
-            if (!srcMesh)
-                throw CommandError("transferAttributes: source has no mesh");
-            geo::Mesh source = *srcMesh;
-            source.compact();
-            glm::dmat4 srcWorld = src.as<glm::dmat4>(Transform::kWorldMatrix);
 
             UndoChunk chunk("Transfer Attributes");
             json report = json::array();
@@ -968,7 +1068,16 @@ void registerTransferCommands()
                               "components. Use object or world space.",
                               dstNode.name(), target.numPoints(), target.numFaces(), source.numPoints(), source.numFaces());
                 GuidedStats stats;
-                transfer(source, srcWorld, target, dstNode.as<glm::dmat4>(Transform::kWorldMatrix), o, nullptr, &stats);
+                const glm::dmat4 dstWorld = dstNode.as<glm::dmat4>(Transform::kWorldMatrix);
+                const bool away = apart(target, dstWorld);
+                if (away && transferOntoCopy(source, srcWorld, target, dstWorld, o))
+                    log::info("{}: a copy of the source lying away from it, so it was matched by shape instead of position.", dstNode.name());
+                else
+                {
+                    if (away)
+                        warnApart(dstNode);
+                    transfer(source, srcWorld, target, dstWorld, o, nullptr, &stats);
+                }
                 if (o.space == TransferSpace::Guided)
                     report.push_back({{"target", dstNode.path()},
                                       {"fitError", stats.align.residual},

@@ -357,6 +357,16 @@ TEST_CASE("puppeteer: mirror joints by their side naming")
     CHECK(near(pos("arm_r"), glm::dvec3(-10, 100, 0), 1e-6));
     CHECK(near(pos("hand_r"), glm::dvec3(-40, 100, 0), 1e-6));
     run("joint", {{"position", v3(0, 0, 0)}, {"name", "spine"}, {"parent", ""}});
+    for (const char* name : {"toe_a_l", "toe_b_l"})
+        run("joint", {{"position", v3(5, 0, 0)}, {"name", name}, {"parent", "spine"}});
+    run("joint", {{"position", v3(5, 0, 5)}, {"name", "toe_tip_l"}, {"parent", "toe_a_l"}});
+    // The tip comes along with toe_a_l once.
+    run("select", {{"args", {"toe_a_l", "toe_tip_l", "toe_b_l"}}});
+    CHECK(run("puppeteerMirrorJoints").size() == 3);
+    // One looker per selected joint, all selected.
+    run("select", {{"args", {"toe_a_l", "toe_b_l"}}});
+    CHECK(run("puppeteerLooker").size() == 2);
+    CHECK(graph().selection().size() == 2);
     CHECK_THROWS_AS(run("puppeteerMirrorJoints", {{"args", {"spine"}}}), CommandError);
 }
 

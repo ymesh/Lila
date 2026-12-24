@@ -169,7 +169,7 @@ const std::vector<FlagDef>& importFlags()
         {"animation", "anim", T::Bool, true, "Import animation curves on translate, rotate and scale."},
         {"materials", "", T::Bool, true, "Create materials from shading groups and assign them per face."},
         {"references", "", T::Any, "reference",
-         "With reference, referenced Maya / FBX / OBJ files become Lila references (Maya and FBX ones converted to a .lila beside "
+         "With reference, referenced Maya / FBX / OBJ / Alembic files become Lila references (converted to a .lila beside "
          "them) with the scene's reference edits as overrides. import makes their nodes ordinary scene nodes. none skips them.",
          {"reference", "import", "none"}},
         {"history", "", T::Bool, true, "Keep a lone primitive creator (polyCube ...) as a live generator node."},

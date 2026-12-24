@@ -11,10 +11,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <map>
-#include <optional>
 #include <stdexcept>
 
 namespace lila::seq::abc
@@ -24,6 +25,9 @@ using geo::Index;
 
 namespace
 {
+constexpr const char* kProfileKey = "lilaProfile";
+constexpr const char* kScaleKey = "lilaScale";
+
 /** Alembic object names cannot hold '/'; namespaces' ':' are kept out too. */
 std::string objectName(const std::string& name)
 {
@@ -97,9 +101,15 @@ void Writer::open(const fs::path& path, const WriteOptions& opts)
     close();
     mImpl = std::make_unique<Impl>();
     mImpl->opts = opts;
+    Alembic::Abc::MetaData meta;
+    if (!opts.profile.empty())
+    {
+        meta.set(kProfileKey, opts.profile);
+        meta.set(kScaleKey, std::format("{}", opts.scale));
+    }
     try
     {
-        mImpl->archive = AbcG::OArchive(Alembic::AbcCoreOgawa::WriteArchive(), path.string(), Alembic::Abc::MetaData(),
+        mImpl->archive = AbcG::OArchive(Alembic::AbcCoreOgawa::WriteArchive(), path.string(), meta,
                                         Alembic::Abc::ErrorHandler::kThrowPolicy);
     }
     catch (const std::exception& e)
@@ -435,9 +445,10 @@ std::vector<G> cornerValues(const V& vals, AbcG::GeometryScope scope, size_t cor
     return out;
 }
 
-/** A PolyMesh sample through world, faces turned back to counter-clockwise, with uv0 and normals when the file has them. */
-std::optional<geo::Mesh> meshAt(AbcG::IPolyMeshSchema& s, const Alembic::Abc::ISampleSelector& sel, const glm::dmat4& world)
+/** A PolyMesh's sample as a mesh, its points through world; empty when the sample has no geometry. */
+std::optional<geo::Mesh> sampleMesh(AbcG::IPolyMesh& pm, const Alembic::Abc::ISampleSelector& sel, const glm::dmat4& world)
 {
+    AbcG::IPolyMeshSchema& s = pm.getSchema();
     AbcG::IPolyMeshSchema::Sample sample;
     s.get(sample, sel);
     if (!sample.getPositions() || !sample.getFaceCounts() || !sample.getFaceIndices())
@@ -464,7 +475,7 @@ std::optional<geo::Mesh> meshAt(AbcG::IPolyMeshSchema& s, const Alembic::Abc::IS
         }
         at += n;
     }
-    geo::Mesh mesh = geo::Mesh::fromPolygons(points, sizes, ccw);
+    geo::Mesh m = geo::Mesh::fromPolygons(points, sizes, ccw);
     std::vector<glm::vec2> uvs;
     std::vector<glm::vec3> normals;
     if (AbcG::IV2fGeomParam uvp = s.getUVsParam(); uvp.valid())
@@ -478,10 +489,10 @@ std::optional<geo::Mesh> meshAt(AbcG::IPolyMeshSchema& s, const Alembic::Abc::IS
         normals = cornerValues<glm::vec3>(ns.getVals(), np.getScope(), idx.size(), written, [](const Imath::V3f& v) { return glm::vec3(v.x, v.y, v.z); });
     }
     // Corners keep the order they were given in when no face was skipped.
-    if (mesh.numFaces() == counts.size() && mesh.cornerCapacity() == ccw.size() && (!uvs.empty() || !normals.empty()))
+    if (m.numFaces() == counts.size() && m.cornerCapacity() == ccw.size() && (!uvs.empty() || !normals.empty()))
     {
-        std::span<glm::vec2> uv = uvs.empty() ? std::span<glm::vec2>{} : mesh.cornerAttrs().getOrAdd<glm::vec2>("uv0");
-        std::span<glm::vec3> nn = normals.empty() ? std::span<glm::vec3>{} : mesh.cornerAttrs().getOrAdd<glm::vec3>(geo::attr::kNormal);
+        std::span<glm::vec2> uv = uvs.empty() ? std::span<glm::vec2>{} : m.cornerAttrs().getOrAdd<glm::vec2>("uv0");
+        std::span<glm::vec3> nn = normals.empty() ? std::span<glm::vec3>{} : m.cornerAttrs().getOrAdd<glm::vec3>(geo::attr::kNormal);
         const glm::dmat3 nm = glm::transpose(glm::inverse(glm::dmat3(world)));
         for (size_t c = 0; c < ccw.size(); ++c)
         {
@@ -491,7 +502,101 @@ std::optional<geo::Mesh> meshAt(AbcG::IPolyMeshSchema& s, const Alembic::Abc::IS
                 nn[c] = glm::vec3(glm::normalize(nm * glm::dvec3(normals[source[c]])));
         }
     }
-    return mesh;
+    return m;
+}
+
+/** Every sample of a PolyMesh, its points through worldAt(seconds). It must have a sample. */
+MeshCache cacheOf(AbcG::IPolyMesh& mesh, const std::function<glm::dmat4(double)>& worldAt)
+{
+    AbcG::IPolyMeshSchema& s = mesh.getSchema();
+    const size_t n = s.getNumSamples();
+    AbcG::TimeSamplingPtr ts = s.getTimeSampling();
+    MeshCache c;
+    c.path = mesh.getFullName();
+    c.name = mesh.getName();
+    const double start = ts->getSampleTime(0);
+    if (std::optional<geo::Mesh> m = sampleMesh(mesh, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(0)), worldAt(start)))
+        c.rest = std::move(*m);
+
+    AbcG::IPolyMeshSchema::Sample first;
+    s.get(first, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(0)));
+    for (size_t k = 0; k < n && !c.topologyChanges; ++k)
+    {
+        AbcG::IPolyMeshSchema::Sample sample;
+        s.get(sample, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(k)));
+        const double t = ts->getSampleTime(Alembic::Abc::index_t(k));
+        const auto& pos = sample.getPositions();
+        const auto& counts = sample.getFaceCounts();
+        const auto& idx = sample.getFaceIndices();
+        // Same counts and indices as the first sample, so its points line up with the rest mesh's.
+        auto same = [](const auto& a, const auto& b) {
+            return a && b && a->size() == b->size() && std::equal(a->get(), a->get() + a->size(), b->get());
+        };
+        if (!pos || pos->size() != c.rest.pointCapacity() || !same(counts, first.getFaceCounts()) || !same(idx, first.getFaceIndices()))
+        {
+            c.topologyChanges = true;
+            break;
+        }
+        const glm::dmat4 w = worldAt(t);
+        std::vector<glm::dvec3> pts(pos->size());
+        for (size_t p = 0; p < pos->size(); ++p)
+            pts[p] = glm::dvec3(w * glm::dvec4((*pos)[p].x, (*pos)[p].y, (*pos)[p].z, 1.0));
+        c.times.push_back(t);
+        c.points.push_back(std::move(pts));
+    }
+    if (c.topologyChanges)
+    {
+        c.times.assign(1, start);
+        c.points.clear();
+    }
+    return c;
+}
+
+/** The pivots, rotate order and angles Maya's exporter stores as separate ops; first says whether this is the first sample. */
+void readOps(const AbcG::XformSample& xs, SceneObject& o, bool first)
+{
+    glm::dvec3 angles(0.0);
+    std::string axes;
+    std::array<bool, 5> seen{};
+    for (size_t i = 0; i < xs.getNumOps(); ++i)
+    {
+        const AbcG::XformOp op = xs.getOp(i);
+        if (op.isTranslateOp() && first)
+        {
+            // A pivot comes twice, the second time to undo it.
+            const uint8_t hint = op.getHint();
+            if (hint >= seen.size() || seen[hint])
+                continue;
+            seen[hint] = true;
+            const Imath::V3d t = op.getTranslate();
+            const glm::dvec3 v(t.x, t.y, t.z);
+            if (hint == AbcG::kScalePivotPointHint)
+                o.scalePivot = v;
+            else if (hint == AbcG::kScalePivotTranslationHint)
+                o.scalePivotTranslate = v;
+            else if (hint == AbcG::kRotatePivotPointHint)
+                o.rotatePivot = v;
+            else if (hint == AbcG::kRotatePivotTranslationHint)
+                o.rotatePivotTranslate = v;
+        }
+        else if (op.isRotateOp() && op.getHint() == AbcG::kRotateHint)
+        {
+            const Imath::V3d a = op.getAxis();
+            const int axis = op.isRotateXOp() || a == Imath::V3d(1, 0, 0) ? 0 : op.isRotateYOp() || a == Imath::V3d(0, 1, 0) ? 1
+                             : op.isRotateZOp() || a == Imath::V3d(0, 0, 1) ? 2 : -1;
+            if (axis < 0)
+                return;
+            angles[axis] = op.getAngle();
+            axes.insert(axes.begin(), char('x' + axis));
+        }
+    }
+    static constexpr std::array<const char*, 6> kOrders = {"xyz", "yzx", "zxy", "xzy", "yxz", "zyx"};
+    const auto it = std::ranges::find(kOrders, axes);
+    if (it == kOrders.end())
+        return;
+    if (first)
+        o.rotateOrder = int(it - kOrders.begin());
+    o.angles.push_back(angles);
 }
 } // namespace
 
@@ -526,79 +631,13 @@ std::vector<MeshSample> readMeshes(const fs::path& path, double time, const std:
                 else if (AbcG::IPolyMesh::matches(child.getHeader()) && (filter.empty() || child.getFullName().find(filter) != std::string::npos))
                 {
                     AbcG::IPolyMesh pm(child, Alembic::Abc::kWrapExisting);
-                    if (std::optional<geo::Mesh> m = meshAt(pm.getSchema(), sel, world))
+                    if (std::optional<geo::Mesh> m = sampleMesh(pm, sel, world))
                         out.push_back({child.getFullName(), std::move(*m)});
                 }
                 walk(child, world);
             }
         };
         walk(archive.getTop(), glm::dmat4(1.0));
-    }
-    catch (const std::exception& e)
-    {
-        if (error)
-            *error = e.what();
-        out.clear();
-    }
-    return out;
-}
-
-std::vector<HierarchyNode> readHierarchy(const fs::path& path, std::string* error)
-{
-    LILA_ZONE();
-
-    std::vector<HierarchyNode> out;
-    try
-    {
-        Alembic::AbcCoreFactory::IFactory factory;
-        AbcG::IArchive archive = factory.getArchive(path.string());
-        if (!archive.valid())
-        {
-            if (error)
-                *error = "not an Alembic file: " + path.string();
-            return out;
-        }
-        const Alembic::Abc::ISampleSelector first{Alembic::Abc::index_t(0)};
-        std::function<void(const AbcG::IObject&, int)> walk = [&](const AbcG::IObject& obj, int parent) {
-            for (size_t i = 0; i < obj.getNumChildren(); ++i)
-            {
-                AbcG::IObject child = obj.getChild(i);
-                HierarchyNode h;
-                h.name = child.getName();
-                h.parent = parent;
-                if (AbcG::IXform::matches(child.getHeader()))
-                {
-                    AbcG::IXform x(child, Alembic::Abc::kWrapExisting);
-                    AbcG::IXformSchema& xs = x.getSchema();
-                    if (xs.getNumSamples() > 0)
-                    {
-                        AbcG::XformSample sample;
-                        xs.get(sample, first);
-                        h.local = toGlm(sample.getMatrix());
-                        h.inherits = sample.getInheritsXforms();
-                    }
-                    h.animated = !xs.isConstant();
-                }
-                else if (AbcG::IPolyMesh::matches(child.getHeader()))
-                {
-                    AbcG::IPolyMesh pm(child, Alembic::Abc::kWrapExisting);
-                    AbcG::IPolyMeshSchema& s = pm.getSchema();
-                    if (s.getNumSamples() == 0)
-                        continue;
-                    std::optional<geo::Mesh> m = meshAt(s, first, glm::dmat4(1.0));
-                    if (!m)
-                        continue;
-                    h.mesh = true;
-                    h.geometry = std::move(*m);
-                    h.animated = !s.isConstant();
-                }
-                else
-                    continue; // cameras, curves, points and the like: not read, nor anything under them
-                out.push_back(std::move(h));
-                walk(child, int(out.size()) - 1);
-            }
-        };
-        walk(archive.getTop(), -1);
     }
     catch (const std::exception& e)
     {
@@ -647,9 +686,7 @@ std::vector<MeshCache> readCaches(const fs::path& path, std::string* error)
 
         for (Found& f : found)
         {
-            AbcG::IPolyMeshSchema& s = f.mesh.getSchema();
-            const size_t n = s.getNumSamples();
-            if (n == 0)
+            if (f.mesh.getSchema().getNumSamples() == 0)
                 continue;
             auto world = [&](double t) {
                 const Alembic::Abc::ISampleSelector sel(t, Alembic::Abc::ISampleSelector::kNearIndex);
@@ -662,48 +699,9 @@ std::vector<MeshCache> readCaches(const fs::path& path, std::string* error)
                 }
                 return w;
             };
-            MeshCache c;
-            c.path = f.mesh.getFullName();
-            c.name = f.xforms.empty() ? f.mesh.getName() : f.xforms.back().getName();
-            AbcG::TimeSamplingPtr ts = s.getTimeSampling();
-            std::string err;
-            for (MeshSample& ms : readMeshes(path, ts->getSampleTime(0), c.path, &err))
-                if (ms.path == c.path)
-                    c.rest = std::move(ms.mesh);
-            if (!err.empty())
-                throw std::runtime_error(err);
-
-            AbcG::IPolyMeshSchema::Sample first;
-            s.get(first, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(0)));
-            for (size_t k = 0; k < n && !c.topologyChanges; ++k)
-            {
-                AbcG::IPolyMeshSchema::Sample sample;
-                s.get(sample, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(k)));
-                const double t = ts->getSampleTime(Alembic::Abc::index_t(k));
-                const auto& pos = sample.getPositions();
-                const auto& counts = sample.getFaceCounts();
-                const auto& idx = sample.getFaceIndices();
-                // Same counts and indices as the first sample, so its points line up with the rest mesh's.
-                auto same = [](const auto& a, const auto& b) {
-                    return a && b && a->size() == b->size() && std::equal(a->get(), a->get() + a->size(), b->get());
-                };
-                if (!pos || pos->size() != c.rest.pointCapacity() || !same(counts, first.getFaceCounts()) || !same(idx, first.getFaceIndices()))
-                {
-                    c.topologyChanges = true;
-                    break;
-                }
-                const glm::dmat4 w = world(t);
-                std::vector<glm::dvec3> pts(pos->size());
-                for (size_t p = 0; p < pos->size(); ++p)
-                    pts[p] = glm::dvec3(w * glm::dvec4((*pos)[p].x, (*pos)[p].y, (*pos)[p].z, 1.0));
-                c.times.push_back(t);
-                c.points.push_back(std::move(pts));
-            }
-            if (c.topologyChanges)
-            {
-                c.times.assign(1, ts->getSampleTime(0));
-                c.points.clear();
-            }
+            MeshCache c = cacheOf(f.mesh, world);
+            if (!f.xforms.empty())
+                c.name = f.xforms.back().getName();
             out.push_back(std::move(c));
         }
     }
@@ -712,6 +710,82 @@ std::vector<MeshCache> readCaches(const fs::path& path, std::string* error)
         if (error)
             *error = e.what();
         out.clear();
+    }
+    return out;
+}
+
+Scene readScene(const fs::path& path, std::string* error)
+{
+    LILA_ZONE();
+
+    Scene out;
+    try
+    {
+        Alembic::AbcCoreFactory::IFactory factory;
+        AbcG::IArchive archive = factory.getArchive(path.string());
+        if (!archive.valid())
+        {
+            if (error)
+                *error = "not an Alembic file: " + path.string();
+            return out;
+        }
+        const Alembic::Abc::MetaData& meta = archive.getPtr()->getMetaData();
+        out.profile = meta.get(kProfileKey);
+        if (const double s = std::atof(meta.get(kScaleKey).c_str()); s > 0.0)
+            out.scale = s;
+
+        std::function<void(const AbcG::IObject&, int)> walk = [&](const AbcG::IObject& obj, int parent) {
+            for (size_t i = 0; i < obj.getNumChildren(); ++i)
+            {
+                AbcG::IObject child = obj.getChild(i);
+                int under = parent;
+                SceneObject o;
+                o.path = child.getFullName();
+                o.name = child.getName();
+                o.parent = parent;
+                o.hidden = AbcG::GetVisibility(child, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(0))) == AbcG::kVisibilityHidden;
+                if (AbcG::IXform::matches(child.getHeader()))
+                {
+                    AbcG::IXform x(child, Alembic::Abc::kWrapExisting);
+                    AbcG::IXformSchema& s = x.getSchema();
+                    // An Xform that never set a sample still groups its children.
+                    const size_t n = std::max<size_t>(s.isConstant() ? 1 : s.getNumSamples(), 1);
+                    for (size_t k = 0; k < n; ++k)
+                    {
+                        AbcG::XformSample xs;
+                        s.get(xs, Alembic::Abc::ISampleSelector(Alembic::Abc::index_t(k)));
+                        if (k == 0 && !xs.getInheritsXforms())
+                            o.parent = -1;
+                        o.times.push_back(s.getTimeSampling()->getSampleTime(Alembic::Abc::index_t(k)));
+                        o.matrices.push_back(toGlm(xs.getMatrix()));
+                        readOps(xs, o, k == 0);
+                    }
+                    if (o.angles.size() != o.matrices.size())
+                        o.angles.clear();
+                    under = int(out.objects.size());
+                    out.objects.push_back(std::move(o));
+                }
+                else if (AbcG::IPolyMesh::matches(child.getHeader()))
+                {
+                    AbcG::IPolyMesh mesh(child, Alembic::Abc::kWrapExisting);
+                    if (mesh.getSchema().getNumSamples() > 0)
+                    {
+                        o.mesh = cacheOf(mesh, [](double) { return glm::dmat4(1.0); });
+                        out.objects.push_back(std::move(o));
+                    }
+                }
+                else if (!AbcG::IFaceSet::matches(child.getHeader()))
+                    ++out.skipped[child.getMetaData().get("schema")];
+                walk(child, under);
+            }
+        };
+        walk(archive.getTop(), -1);
+    }
+    catch (const std::exception& e)
+    {
+        if (error)
+            *error = e.what();
+        out = Scene();
     }
     return out;
 }

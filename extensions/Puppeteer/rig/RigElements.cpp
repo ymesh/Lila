@@ -8,6 +8,7 @@
 #include <lila/AnimCurve.h>
 #include <lila/Events.h>
 #include <lila/OptionBox.h>
+#include <lila/PerObject.h>
 #include <lila/Prefs.h>
 #include <lila/Relocate.h>
 #include <lila/Spaces.h>
@@ -680,10 +681,10 @@ bool registerRigElements(ext::Context& ctx)
     const std::vector<std::pair<std::string, std::string>> signedAxes = {{"x", "X"}, {"y", "Y"}, {"z", "Z"},
                                                                          {"-x", "-X"}, {"-y", "-Y"}, {"-z", "-Z"}};
     ops::options::setOverride("puppeteerLooker", {.choices = {{"aimAxis", signedAxes}, {"upAxis", signedAxes}}});
-    ctx.registerCommand({
+    ctx.registerCommand(perObject({
         .name = "puppeteerLooker",
-        .doc = "Make a looker (looker) under the joint's character: the joint aims at it, blended by its keyable weight.",
-        .positionalDoc = "joint (default the selection)",
+        .doc = "Make a looker (looker) under each joint's character: the joint aims at it, blended by its keyable weight.",
+        .positionalDoc = "joints (default the selection)",
         .flags = {
             {"aimAxis", "aa", T::String, "x", "Joint axis that aims."},
             {"upAxis", "ua", T::String, "y", "Joint axis leaned toward upVector."},
@@ -696,7 +697,7 @@ bool registerRigElements(ext::Context& ctx)
             const std::vector<std::string> objs = objectArgs(a);
             return ops::execute("looker", withCharacter(graph(), forwarded(a), objs.empty() ? "" : objs[0]));
         },
-    });
+    }, pickType("joint"), OneArg::First));
 
     ctx.registerCommand({
         .name = "puppeteerSpace",

@@ -85,7 +85,10 @@ json toJson(const Weights& w)
     json jp = json::array();
     for (const glm::dvec3& p : w.jointPositions)
         jp.insert(jp.end(), {p.x, p.y, p.z});
-    return {{"kind", kKind}, {"version", 1}, {"joints", w.joints}, {"jointPositions", jp}, {"positions", pos}, {"triangles", w.triangles}, {"triangleUvs", uv}, {"weights", pts}};
+    json out = {{"kind", kKind}, {"version", 1}, {"joints", w.joints}, {"jointPositions", jp}, {"positions", pos}, {"triangles", w.triangles}, {"triangleUvs", uv}, {"weights", pts}};
+    if (!w.automatic.empty())
+        out["automatic"] = w.automatic;
+    return out;
 }
 
 Weights fromJson(const json& j, const char* cmd)
@@ -112,6 +115,7 @@ Weights fromJson(const json& j, const char* cmd)
                 p.push_back({e[0].get<uint32_t>(), e[1].get<float>()});
         w.points.push_back(std::move(p));
     }
+    w.automatic = j.value("automatic", std::vector<std::vector<uint32_t>>{});
     if (w.points.size() != w.positions.size())
         throw CommandError(std::string(cmd) + ": the weights and positions disagree");
     return w;
@@ -281,7 +285,14 @@ Weights read(Graph& g, NodeId skin, const std::string& uvSet, Space space)
     for (size_t p = 0; p < std::min(t.points.size(), w.points.size()); ++p)
         for (auto [i, v] : t.points[p])
             if (auto it = slot.find(i); it != slot.end() && v > 0.0f)
+            {
                 w.points[p].push_back({it->second, v});
+                if (t.isAutomatic(p, i))
+                {
+                    w.automatic.resize(w.points.size());
+                    w.automatic[p].push_back(it->second);
+                }
+            }
     return w;
 }
 
@@ -304,14 +315,25 @@ Applied apply(Graph& g, const Weights& from, NodeId toSkin, Match match, Joints 
         match = from.points.size() == dstMesh->pointCapacity() && from.triangles.size() == tris ? Match::PointIndex : Match::ClosestPoint;
     }
     std::vector<std::vector<std::pair<uint32_t, float>>> out(dstMesh->pointCapacity());
+    std::vector<std::vector<uint32_t>> outAutomatic(out.size());
     std::vector<char> written(out.size(), 0);
+    auto fromAutomatic = [&](size_t p, uint32_t joint) {
+        return p < from.automatic.size() && std::find(from.automatic[p].begin(), from.automatic[p].end(), joint) != from.automatic[p].end();
+    };
     auto blend = [&](size_t p, const std::array<uint32_t, 3>& src, const glm::dvec3& bary) {
         std::unordered_map<uint32_t, float> acc;
         for (int k = 0; k < 3; ++k)
             if (src[size_t(k)] < from.points.size())
                 for (auto [j, v] : from.points[src[size_t(k)]])
                     if (j < remap.size() && remap[j] >= 0)
-                        acc[uint32_t(remap[j])] += v * float(bary[k]);
+                    {
+                        const uint32_t to = uint32_t(remap[j]);
+                        const float share = v * float(bary[k]);
+                        acc[to] += share;
+                        // A point sitting on a source vertex still gets rounding-sized shares of the triangle's others.
+                        if (share > 1e-4f && fromAutomatic(src[size_t(k)], j))
+                            outAutomatic[p].push_back(to);
+                    }
         out[p].assign(acc.begin(), acc.end());
         written[p] = 1;
     };
@@ -320,12 +342,8 @@ Applied apply(Graph& g, const Weights& from, NodeId toSkin, Match match, Joints 
     {
         for (size_t p = 0; p < std::min(out.size(), from.points.size()); ++p)
         {
-            if (!dstMesh->pointValid(Index(p)))
-                continue;
-            for (auto [j, v] : from.points[p])
-                if (j < remap.size() && remap[j] >= 0)
-                    out[p].push_back({uint32_t(remap[j]), v});
-            written[p] = 1;
+            if (dstMesh->pointValid(Index(p)))
+                blend(p, {uint32_t(p), uint32_t(p), uint32_t(p)}, {1.0, 0.0, 0.0});
         }
     }
     else if (match == Match::ClosestPoint)
@@ -394,9 +412,11 @@ Applied apply(Graph& g, const Weights& from, NodeId toSkin, Match match, Joints 
         if (!written[p])
             continue;
         t.points[p] = std::move(out[p]);
+        t.markPointAuthored(p);
+        for (uint32_t i : outAutomatic[p])
+            t.markAutomatic(p, i);
         t.prune(p, maxInf, 1e-4f, none);
         t.normalize(p, none);
-        t.markPointAutomatic(p);
         ++count;
     }
     edit.commit();

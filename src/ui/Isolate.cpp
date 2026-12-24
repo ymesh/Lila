@@ -78,4 +78,41 @@ std::optional<RayHit> raycast(const Set* set, scene::NodeId id, const scene::Mes
     auto m = masked(set, id, mesh, smooth);
     return ui::raycast(*rm, world, origin, dir, m ? &m->hiddenTriangles : nullptr);
 }
+
+const geo::MeshBvh& ShownBvh::get(const Set* set, scene::NodeId id, const scene::MeshPtr& cage, const glm::dmat4& world)
+{
+    static const geo::MeshBvh none;
+    if (!cage || !shows(set, id))
+        return none;
+    auto vis = visibility(set, id, cage);
+    if (cage == mCage && world == mWorld && vis == mVisibility)
+        return mBvh;
+    LILA_ZONE();
+    mCage = cage;
+    mWorld = world;
+    mVisibility = vis;
+    // Not compacted: hits must carry the cage's own face ids.
+    geo::Mesh w = *cage;
+    for (glm::dvec3& p : w.positions())
+        p = glm::dvec3(world * glm::dvec4(p, 1.0));
+    geo::Triangulation tris = geo::triangulate(w);
+    if (!vis->all())
+    {
+        geo::Triangulation shown;
+        shown.faceFirst.assign(tris.faceFirst.size(), geo::kInvalid);
+        for (size_t t = 0; t < tris.faces.size(); ++t)
+        {
+            const geo::Index f = tris.faces[t];
+            if (!vis->face(f))
+                continue;
+            if (shown.faceFirst[f] == geo::kInvalid)
+                shown.faceFirst[f] = geo::Index(shown.faces.size());
+            shown.faces.push_back(f);
+            shown.corners.insert(shown.corners.end(), tris.corners.begin() + ptrdiff_t(t * 3), tris.corners.begin() + ptrdiff_t(t * 3 + 3));
+        }
+        tris = std::move(shown);
+    }
+    mBvh.build(w, std::move(tris));
+    return mBvh;
+}
 } // namespace lila::ui::isolate

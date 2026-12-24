@@ -2,6 +2,8 @@
 
 #include "TestUtil.h"
 
+#include "core/PrefStore.h"
+#include "geo/Primitives.h"
 #include "ops/Command.h"
 
 #include <filesystem>
@@ -123,4 +125,56 @@ TEST_CASE("duplicating a referenced node leaves its namespace behind")
     CHECK(run("duplicate", {{"args", {"masc:Body"}}, {"name", "Hero"}}) == json::array({"Hero"}));
     run("removeReference", {{"args", {"masc"}}});
     CHECK(run("objExists", {{"args", {"Body1"}}}).get<bool>());
+}
+
+TEST_CASE("mesh edits on a reference survive binary saves, nested and unloaded")
+{
+    PrefStore::get().set("general", "/scene/pageMeshKB", 1.0);
+    const std::string asset = tempPath("refs", "dense.lila"), shot = tempPath("refs", "dense_shot.lila"),
+                      film = tempPath("refs", "dense_film.lila");
+    auto setMesh = [](const std::string& node, double height) {
+        geo::PlaneOptions o;
+        o.subdivX = o.subdivZ = 40;
+        geo::Mesh m = geo::makePlane(o);
+        for (glm::dvec3& p : m.positions())
+            p.y = height;
+        g().setValue({id(node), scene::MeshNode::kInMesh, -1}, scene::MeshPtr(std::make_shared<geo::Mesh>(std::move(m))));
+    };
+    auto height = [](const std::string& node) {
+        const geo::Mesh m = meshOf(node);
+        REQUIRE(m.numPoints() > 0);
+        return m.position(0).y;
+    };
+
+    run("newScene");
+    g().createNode(*scene::types::find("mesh"), "Slab", scene::kNoNode, false);
+    setMesh("Slab", 1.0);
+    run("saveScene", {{"args", {asset}}});
+
+    run("newScene");
+    run("createReference", {{"args", {asset}}, {"namespace", "a"}});
+    setMesh("a:Slab", 5.0);
+    run("saveScene", {{"args", {shot}}});
+    run("newScene");
+    run("openScene", {{"args", {shot}}});
+    CHECK(height("a:Slab") == doctest::Approx(5));
+
+    run("newScene");
+    run("createReference", {{"args", {shot}}, {"namespace", "s"}});
+    CHECK(height("s:a:Slab") == doctest::Approx(5));
+    run("saveScene", {{"args", {film}}});
+
+    // Saved unloaded, the edits are only in the reference record; they go out again with every save.
+    run("openScene", {{"args", {shot}}});
+    run("unloadReference", {{"args", {"a"}}});
+    run("saveScene", {{"args", {shot}}});
+    run("openScene", {{"args", {shot}}});
+    run("saveScene", {{"args", {shot}}});
+    run("saveScene", {{"args", {shot}}});
+    run("openScene", {{"args", {shot}}});
+    run("loadReference", {{"args", {"a"}}});
+    CHECK(height("a:Slab") == doctest::Approx(5));
+
+    run("newScene");
+    PrefStore::get().set("general", "/scene/pageMeshKB", 256.0);
 }

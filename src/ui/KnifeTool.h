@@ -2,10 +2,10 @@
 
 #include "core/Export.h"
 
-#include "geo/Bvh.h"
 #include "geo/Knife.h"
 #include "geo/Symmetry.h"
 #include "scene/Plug.h"
+#include "ui/Isolate.h"
 #include "ui/StepHistory.h"
 #include "ui/ViewportTool.h"
 
@@ -74,7 +74,7 @@ private:
     {
         scene::MeshPtr mesh; // the cage: the ids the command takes
         glm::dmat4 world{1.0};
-        geo::MeshBvh bvh; // world space
+        isolate::ShownBvh bvh;
         std::optional<geo::SymmetryMap> symmetry;
     };
 
@@ -90,8 +90,9 @@ private:
     /** edgeOnly: the nearest edge even beside a vertex, never snapped onto its ends. */
     std::optional<std::pair<scene::NodeId, Spot>> pick(QPointF px, const ViewInfo& view, bool snapStep, bool edgeOnly = false);
     QPointF constrained(QPointF px, const ViewInfo& view, size_t from) const;
-    bool visible(const Target& t, const glm::dvec3& world, const ViewInfo& view) const;
-    geo::KnifeOptions options(const Target& t, const ViewInfo& view) const;
+    bool visible(const geo::MeshBvh& bvh, const glm::dvec3& world, const ViewInfo& view) const;
+    /** shown: takes what the active view shows of the mesh, which has to outlive the options. */
+    geo::KnifeOptions options(scene::NodeId node, const Target& t, const ViewInfo& view, std::shared_ptr<const scene::isolation::Visibility>& shown) const;
     void finish(bool closed);
     void insertLoop(const Spot& spot);
     /** Loop mode: the loop a spot on an edge places. */

@@ -494,6 +494,8 @@ void set(std::unique_ptr<ViewportTool> tool) { install(std::move(tool), {}); }
 
 ViewportTool* active() { return gTool.get(); }
 
+bool leftSelects() { return !gTool || gTool->selects(); }
+
 namespace
 {
 scene::NodeId gHoverHighlight = scene::kNoNode;

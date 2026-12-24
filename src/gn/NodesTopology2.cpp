@@ -751,11 +751,11 @@ void autoSeamsNode()
                "would stretch. Writes the seam edge attribute that unwrapping reads.",
         .props = {prop("method", {"split", "optimise"}, "split", "Split cuts and merges islands. Optimise trades seam length against stretch over the whole mesh.")},
         .sockets = {.inputs = {geoIn("mesh"), fin("selection", T::Bool, true, Implicit::None, "Faces to cut."),
-                               bounded(in("hardAngle", T::Float, 60.0, "Edges sharper than this many degrees are always seams."), 0.0, 180.0),
+                               bounded(in("hardAngle", T::Float, 60.0, "Edges sharper than this many degrees are seams. With merge on, a thin strip such as a rim keeps one along one side only."), 0.0, 180.0),
                                in("useHardEdges", T::Bool, false, "Edges marked hard are seams too."), in("keepSeams", T::Bool, false, "Existing seams stay."),
                                bounded(in("maxDistortion", T::Float, 0.08, "Islands stretching more than this are split."), 0.0),
                                in("hideSeams", T::Bool, true, "Prefer occluded, concave and downward-facing edges."),
-                               in("merge", T::Bool, true, "Join neighbouring islands back while they stay under the distortion.")},
+                               in("merge", T::Bool, true, "Join neighbouring islands back while they stay under the distortion, and fold thin strips into the island beside them.")},
                     .outputs = {geoOut("mesh"), fout("seam", T::Bool), out("islands", T::Int)}},
         .exec =
             [](ExecContext& c) {

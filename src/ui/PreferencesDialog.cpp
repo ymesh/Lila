@@ -29,6 +29,7 @@
 #include "ui/CommandPreview.h"
 #include "ui/HotkeyChord.h"
 #include "ui/Icons.h"
+#include "ui/Outliner.h"
 #include "ui/OutlinerStates.h"
 #include "ui/Issues.h"
 #include "ui/LocateFlash.h"
@@ -1148,6 +1149,7 @@ void addBuiltIns(Registry<prefPages::Page>& r)
             const outlinerStates::Def& d = outlinerStates::def(outlinerStates::Id(i));
             toggleField(ui, d.label, outlinerStates::prefKey(d.id).c_str(), d.icon);
         }
+        toggleField(ui, "Scroll with the wheel while moving rows", kWheelWhileMovingPref, true);
         toggleField(ui, "Badge info issues", issues::kBadgeInfoPref, false);
         pageTip(ui, "Warnings and errors always get a badge.");
         choiceField(ui, "Color names by their issues", issues::kTintRowsPref,

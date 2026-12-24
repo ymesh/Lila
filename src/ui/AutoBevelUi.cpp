@@ -18,10 +18,12 @@
 #include "ui/ViewportTool.h"
 #include "scene/SceneIndex.h"
 
+#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -40,6 +42,11 @@ using scene::NodeId;
 const glm::vec4 kEdgeColor(0.8f, 0.8f, 0.8f, 1.0f);
 const glm::vec4 kLimitingColor(0.95f, 0.22f, 0.18f, 1.0f);
 const glm::vec4 kFreeColor(0.25f, 0.5f, 1.0f, 1.0f);
+
+bool boolAttr(const scene::Node& n, const char* attr)
+{
+    return n.as<bool>(n.type().attrIndex(attr));
+}
 
 /** Whether the clamp held the bevel's offset back. */
 bool clamped(const scene::BevelEdgeSet& set)
@@ -70,7 +77,7 @@ void drawBevelEdges(render::FrameState& s, OverlayPainter&, const ViewInfo& view
         const NodeId id = n->id();
         const bool editing = scene::autoBevel::editing(*n);
         bool picked = std::find(sel.begin(), sel.end(), id) != sel.end();
-        if (!editing && !picked && !n->as<bool>(n->type().attrIndex("showEdges")))
+        if (!editing && !picked && !boolAttr(*n, "showEdges"))
             continue;
         NodeId meshId = scene::autoBevel::meshOf(g, id);
         scene::Node* mesh = g.node(meshId);
@@ -82,7 +89,7 @@ void drawBevelEdges(render::FrameState& s, OverlayPainter&, const ViewInfo& view
         const geo::Mesh& m = *set->mesh;
         // A clamped bevel colours its edges from the ones holding the offset back (red, thick) to free ones (blue). While
         // editing, normal selection shows the edges, so only the ones holding it back are drawn.
-        const bool heat = clamped(*set);
+        const bool heat = clamped(*set) && boolAttr(*n, "showLimits");
         if (editing && !heat)
             continue;
         glm::dmat4 world = mesh->as<glm::dmat4>(scene::Transform::kWorldMatrix);
@@ -136,7 +143,7 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
     auto call = [name](const char* cmd) { return [name, cmd] { runUi(cmd, {{"args", {name()}}}); }; };
 
     auto* row1 = new QHBoxLayout;
-    auto* edit = pushButton("Edit Edges", "Show the input mesh with these edges selected. Change them with normal selection. Red edges hold a clamped offset back.", call("bevelEditEdges"));
+    auto* edit = pushButton("Edit Edges", "Show the input mesh with these edges selected. Change them with normal selection.", call("bevelEditEdges"));
     auto* apply = pushButton("Apply", "Store the selected edges and finish editing.", call("bevelApplyEdges"));
     auto* cancel = pushButton("Cancel", "Finish editing without changing the edges.", call("bevelCancelEdges"));
     row1->addWidget(edit);
@@ -152,9 +159,21 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
             runUi("select", {{"args", {name()}}});
         }));
     v->addLayout(row2);
+    // The modifier's own attribute rows already have it.
+    QCheckBox* limits = nullptr;
+    if (withSelect)
+    {
+        limits = new QCheckBox("Show Limits");
+        limits->setToolTip("Colour the picked edges by how much they hold a clamped offset back, red to blue.");
+        QObject::connect(limits, &QCheckBox::toggled, limits, [name](bool on) {
+            runUi("setAttr", {{"args", {name() + ".showLimits", on}}});
+            viewportTools::requestRedraw();
+        });
+        v->addWidget(limits);
+    }
 
     QPointer<QWidget> guard(w);
-    auto refresh = [guard, status, edit, apply, cancel, clear, mod] {
+    auto refresh = [guard, status, edit, apply, cancel, clear, limits, mod] {
         if (!guard)
             return;
         Graph& g = Graph::current();
@@ -171,6 +190,11 @@ QWidget* modifierPanel(NodeId mod, bool withSelect)
         if (editing)
             text += ", editing";
         status.show(text, set ? set->lost : 0, editing);
+        if (limits)
+        {
+            const QSignalBlocker block(limits);
+            limits->setChecked(boolAttr(*n, "showLimits"));
+        }
         edit->setEnabled(!editing);
         apply->setEnabled(editing);
         cancel->setEnabled(editing);
@@ -285,6 +309,36 @@ QWidget* meshPanel(NodeId mesh)
     return w;
 }
 
+/** Flips a bool attribute on the selected auto bevel modifiers, and on every auto bevel of the selected meshes. */
+void toggleOnSelected(const char* attr, const char* label)
+{
+    Graph& g = Graph::current();
+    std::vector<NodeId> mods;
+    auto take = [&](NodeId id) {
+        if (scene::autoBevel::isAutoBevel(*g.node(id)) && std::find(mods.begin(), mods.end(), id) == mods.end())
+            mods.push_back(id);
+    };
+    for (const std::string& name : Args{}.objects())
+    {
+        scene::Node* n = findNode(name);
+        if (!n)
+            continue;
+        take(n->id());
+        if (n->type().isA("mesh"))
+            for (NodeId id : scene::modifiers::stack(g, n->id()))
+                take(id);
+    }
+    if (mods.empty())
+    {
+        log::error("{}: select an autoBevel modifier or a mesh that has one", label);
+        return;
+    }
+    const bool on = !boolAttr(*g.node(mods.back()), attr);
+    for (NodeId id : mods)
+        runUi("setAttr", {{"args", {g.node(id)->path() + "." + attr, on}}});
+    viewportTools::requestRedraw();
+}
+
 void registerAutoBevelActions()
 {
     auto add = [](const char* id, const char* label, const char* cmd, const char* doc) {
@@ -312,29 +366,13 @@ void registerAutoBevelActions()
     actions::add({.id = "bevel.showEdges",
                   .label = "Show Bevel Edges",
                   .category = "Modifiers",
-                  .run =
-                      [] {
-                          json names = json::array();
-                          bool on = true;
-                          for (const std::string& name : Args{}.objects())
-                          {
-                              scene::Node* n = findNode(name);
-                              if (n && scene::autoBevel::isAutoBevel(*n))
-                              {
-                                  names.push_back(name);
-                                  on = !n->as<bool>(n->type().attrIndex("showEdges"));
-                              }
-                          }
-                          if (names.empty())
-                          {
-                              log::error("Show Bevel Edges: select an autoBevel modifier");
-                              return;
-                          }
-                          for (const json& name : names)
-                              runUi("setAttr", {{"args", {name.get<std::string>() + ".showEdges", on}}});
-                          viewportTools::requestRedraw();
-                      },
-                  .doc = "Toggle the viewport highlight of the selected auto bevel modifiers' edges."});
+                  .run = [] { toggleOnSelected("showEdges", "Show Bevel Edges"); },
+                  .doc = "Toggle the viewport highlight of the selected auto bevels' edges."});
+    actions::add({.id = "bevel.showLimits",
+                  .label = "Show Bevel Limits",
+                  .category = "Modifiers",
+                  .run = [] { toggleOnSelected("showLimits", "Show Bevel Limits"); },
+                  .doc = "Toggle the red to blue colouring of the edges that hold a clamped auto bevel back."});
 }
 } // namespace
 

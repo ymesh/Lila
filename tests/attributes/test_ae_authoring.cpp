@@ -392,6 +392,42 @@ TEST_CASE("Modifier stack: a real press and drag on a number field changes it, a
     CHECK(cmd("getAttr", {{"args", {mod + ".levels"}}}).get<int>() == 3);
 }
 
+TEST_CASE("Piece scope rows show only on a mesh with Pieces, or while set")
+{
+    cmd("newScene");
+    const std::string cube = cmd("polyCube")[0].get<std::string>();
+    const json added = cmd("addModifier", {{"args", {cube}}, {"kind", "subdivision"}});
+    const std::string mod = added.is_array() ? added[0].get<std::string>() : added.get<std::string>();
+    auto shown = [](QWidget& w, const char* text) {
+        for (QLabel* l : w.findChildren<QLabel*>())
+            if (l->isVisible() && l->text() == text)
+                return true;
+        return false;
+    };
+    cmd("select", {{"args", {cube}}});
+    ui::ModifierStackWidget stack;
+    stack.resize(400, 900);
+    stack.show();
+    settle();
+    CHECK(shown(stack, "Levels"));
+    CHECK_FALSE(shown(stack, "Piece"));
+    CHECK_FALSE(shown(stack, "Piece Faces"));
+
+    const NodeId id = idOf(mod.c_str());
+    Graph& g = Graph::current();
+    CHECK_FALSE(ui::attributeEditor::showsAttr(*g.node(id), "piece"));
+    cmd("setAttr", {{"args", {mod + ".piece", 0}}});
+    CHECK(ui::attributeEditor::showsAttr(*g.node(id), "piece"));
+    cmd("setAttr", {{"args", {mod + ".piece", -1}}});
+
+    cmd("splitPieces", {{"args", {cube}}, {"by", "height"}, {"height", 0.0}});
+    cmd("select", {{"args", {cube}}});
+    settle();
+    CHECK(ui::attributeEditor::showsAttr(*g.node(id), "piece"));
+    CHECK(shown(stack, "Piece"));
+    CHECK(shown(stack, "Piece Faces"));
+}
+
 TEST_CASE("Modifier stack: Delete All empties every selected mesh's stack, also when the last one has none")
 {
     cmd("newScene");

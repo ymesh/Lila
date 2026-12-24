@@ -871,6 +871,12 @@ MaterialEditor::MaterialEditor(QWidget* parent) : QWidget(parent)
         menu.addSeparator();
         menu.addAction(icon("pencil"), "Rename", [this, item] { mList->editItem(item); })->setEnabled(one);
         menu.addAction(icon("trash"), one ? QString("Delete") : QString("Delete (%1)").arg(picked.size()), deleteMaterial);
+        std::vector<scene::Node*> own = picked;
+        std::erase_if(own, [](const scene::Node* n) { return n->referenceId() != 0; });
+        const std::vector<scene::Node*> unused = scene::materials::unused(graph, own);
+        menu.addAction(icon("trash-x"), one ? QString("Delete If Unused") : QString("Delete If Unused (%1)").arg(unused.size()),
+                       [paths = materialPaths(unused)] { runUi("deleteUnusedMaterials", {{"args", paths}}); })
+            ->setEnabled(!unused.empty());
         menu.exec(mList->viewport()->mapToGlobal(at));
     });
     connect(mList, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item) { pickRow(item); });
@@ -1041,11 +1047,16 @@ void MaterialEditor::applyFilter()
     const bool hideReferenced = p.value<bool>("general", kHideReferenced, false);
     const int64_t models = p.value<int64_t>("general", kModelFilter, 0), blends = p.value<int64_t>("general", kBlendFilter, 0);
     std::optional<std::set<std::string>> used, onSelection;
+    std::set<const scene::Node*> unused;
     const bool usage = p.value<bool>("general", kHideUnused, false) || p.value<bool>("general", kSelectionOnly, false);
     if (usage)
         g.evaluate();
     if (p.value<bool>("general", kHideUnused, false))
+    {
         used = usedMaterials(g, g.nodes());
+        const std::vector<scene::Node*> nodes = scene::materials::unused(g, scene::materials::all(g));
+        unused.insert(nodes.begin(), nodes.end());
+    }
     if (p.value<bool>("general", kSelectionOnly, false))
         onSelection = usedMaterials(g, {g.selection().begin(), g.selection().end()});
     static const QRegularExpression separators(R"([\s,]+)");
@@ -1069,7 +1080,7 @@ void MaterialEditor::applyFilter()
         const int64_t model = n ? n->as<int64_t>(kShadingModel) : 0, blend = n ? n->as<int64_t>(kBlendMode) : 0;
         hide = hide || (hideReferenced && n && n->referenceId() != 0);
         hide = hide || (models && !(models & (int64_t(1) << model))) || (blends && !(blends & (int64_t(1) << blend)));
-        hide = hide || (used && !used->count(name)) || (onSelection && !onSelection->count(name));
+        hide = hide || (used && (n ? unused.contains(n) : !used->count(name))) || (onSelection && !onSelection->count(name));
         item->setHidden(hide);
     }
 }
@@ -2001,6 +2012,16 @@ void registerMaterialUi()
                   .python = "clearMaterialTextures('M_Material', 'M_Other')",
                   .icon = "photo-off",
                   .keywords = {"remove textures", "strip textures", "unassign textures"}});
+    actions::add({.id = "material.deleteUnused", .label = "Delete Unused Materials", .category = "Materials",
+                  .run =
+                      [] {
+                          if (const json names = runUi("deleteUnusedMaterials", json::object()); names.is_array())
+                              log::info("Delete Unused Materials: {} deleted", names.size());
+                      },
+                  .doc = "Delete every material in the scene that nothing uses.",
+                  .python = "deleteUnusedMaterials()",
+                  .icon = "trash-x",
+                  .keywords = {"remove unused materials", "clean up materials", "purge materials", "delete unused nodes"}});
     actions::add({.id = "material.assignDefault", .label = "Assign Default Material", .category = "Materials",
                   .run = [] { runUi("assignMaterial", {{"args", json::array({scene::materials::kDefaultSlot})}}); },
                   .enabled = actions::hasSelection,
@@ -2027,7 +2048,7 @@ void registerMaterialUi()
                   .run = [] { texturePicker::showFoldersDialog(QApplication::activeWindow()); },
                   .doc = "Choose which folders of the project the texture lists show, for the workspace and this scene.",
                   .python = "textureFolders(include=['Textures/**'], exclude=['**/*_old.*'])"});
-    menus::addActions("Texture", {"", "material.createInstance", "material.makeUnique"});
+    menus::addActions("Texture", {"", "material.createInstance", "material.makeUnique", "material.deleteUnused"});
     actions::add({.id = "viewport.textured", .label = "Textured", .category = "Display",
                   .run =
                       [] {

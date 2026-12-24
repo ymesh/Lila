@@ -2,6 +2,7 @@
 
 #include "core/Export.h"
 
+#include "geo/Bvh.h"
 #include "scene/Isolation.h"
 #include "ui/MeshCache.h"
 
@@ -29,4 +30,17 @@ LILA_UI_API std::shared_ptr<const scene::isolation::Visibility> visibility(const
 /** raycast against what shows of the node's mesh (smoothed by smooth levels of its outMesh); nullopt for a node the set hides. */
 LILA_UI_API std::optional<RayHit> raycast(const Set* set, scene::NodeId id, const scene::MeshPtr& mesh, const glm::dmat4& world, const glm::dvec3& origin,
                                           const glm::dvec3& dir, int smooth = 0);
+/** Keeps a tool's own BVH of a cage to what a view shows of it, rebuilding only when that changes. Hits carry the cage's face ids. */
+class LILA_UI_API ShownBvh
+{
+public:
+    /** The world-space tree over the faces of the node's cage that set shows; empty when the node is hidden. */
+    const geo::MeshBvh& get(const Set* set, scene::NodeId id, const scene::MeshPtr& cage, const glm::dmat4& world);
+
+private:
+    geo::MeshBvh mBvh;
+    scene::MeshPtr mCage;
+    glm::dmat4 mWorld{1.0};
+    std::shared_ptr<const scene::isolation::Visibility> mVisibility;
+};
 } // namespace lila::ui::isolate

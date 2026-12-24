@@ -5,6 +5,7 @@
 #include "ops/CommandOptions.h"
 #include "ops/OptionPresets.h"
 #include "scene/Graph.h"
+#include "scene/RenderSettings.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
 #include "core/Paths.h"
@@ -240,6 +241,8 @@ public:
                 }, body);
                 mSetters[flag] = w.set;
                 mDefaults[flag] = f.defaultValue;
+                if (!f.nodeType.empty())
+                    mNodeFlags.push_back(flag);
                 mFieldWidgets[flag] = {w.label, w.field};
                 if (w.label)
                 {
@@ -259,16 +262,16 @@ public:
         refreshLiveNotes();
         rebuildPresets();
         refreshWarning();
-        if (over && over->warning)
-            mGraphListener = scene::Graph::current().addListener([this](scene::Change c, scene::NodeId) {
-                if (c == scene::Change::Selection || mWarningQueued)
-                    return;
-                mWarningQueued = true;
-                QTimer::singleShot(0, this, [this] {
-                    mWarningQueued = false;
-                    refreshWarning();
-                });
+        const bool warns = over && over->warning;
+        if (warns || !mNodeFlags.empty())
+            mGraphListener = scene::Graph::current().addListener([this, warns](scene::Change c, scene::NodeId) {
+                if (c == scene::Change::Cleared)
+                    clearNodeFields();
+                if (warns && c != scene::Change::Selection)
+                    queueWarning();
             });
+        if (warns)
+            mSettingsListener = scene::addRenderSettingsListener([this] { queueWarning(); });
         refreshEnabled();
 
         if (embedded)
@@ -299,9 +302,32 @@ public:
     {
         if (mGraphListener >= 0)
             scene::Graph::current().removeListener(mGraphListener);
+        if (mSettingsListener >= 0)
+            scene::removeRenderSettingsListener(mSettingsListener);
     }
 
 private:
+    void queueWarning()
+    {
+        if (mWarningQueued)
+            return;
+        mWarningQueued = true;
+        QTimer::singleShot(0, this, [this] {
+            mWarningQueued = false;
+            refreshWarning();
+        });
+    }
+
+    /** Another scene is open: the nodes these fields name are gone. */
+    void clearNodeFields()
+    {
+        for (const std::string& flag : mNodeFlags)
+        {
+            mValues[flag] = mDefaults[flag];
+            mSetters[flag](mDefaults[flag]);
+        }
+    }
+
     /** Shows the override's warning, if any, and disables the fields it replaces. */
     void refreshWarning()
     {
@@ -679,6 +705,8 @@ private:
     std::map<std::string, std::pair<QWidget*, QWidget*>> mFieldWidgets; // flag -> label, field
     QWidget* mWarning = nullptr;
     int mGraphListener = -1;
+    int mSettingsListener = -1;
+    std::vector<std::string> mNodeFlags; // flags naming scene nodes
     bool mWarningQueued = false;
     std::map<std::string, QLabel*> mLiveNotes;
     bool mLiveQueued = false;

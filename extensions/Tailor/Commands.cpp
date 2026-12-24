@@ -14,6 +14,7 @@
 #include <lila/Graph.h>
 #include <lila/ImageIO.h>
 #include <lila/Paths.h>
+#include <lila/PerObject.h>
 #include <lila/Log.h>
 #include <lila/Mesh.h>
 #include <lila/Node.h>
@@ -69,6 +70,13 @@ Node& garmentArg(Graph& g, const Args& a, const char* cmd)
             if (Node* gn = garmentFeeding(g, *n))
                 return *gn;
     throw CommandError(std::string(cmd) + ": name a garment or select one");
+}
+
+/** The garment a selected node is, or is fed by. */
+NodeId pickGarment(const Graph&, const Node& n, const Args&)
+{
+    const Node* garment = garmentFeeding(Graph::current(), *Graph::current().node(n.id()));
+    return garment ? garment->id() : kNoNode;
 }
 
 Garment readGarment(const Node& n)
@@ -1239,11 +1247,11 @@ void registerCommands(ext::Context& ctx)
         .examples = {"tailorImportGarmentCode(file='C:/patterns/tee_spec.json', collider='Body')"},
     });
 
-    ctx.registerCommand({
+    ctx.registerCommand(perObject({
         .name = "tailorSimulate",
         .doc = "Drape a garment: run the solver for a number of frames from its placed panels and keep the result.\n\n"
                "Returns the draped mesh's vertex and triangle counts and any warning.",
-        .positionalDoc = "garment",
+        .positionalDoc = "garments",
         .flags = {{"frames", "fr", T::Int, json(), "Solver frames to run. Defaults to the garment's own setting.", {}, {}, 0.0, 10000.0},
                   {"simulate", "sim", T::Bool, true, "Off shows the panels undraped."},
                   {"wait", "w", T::Bool, false, "Drape before returning instead of in the background."}},
@@ -1262,7 +1270,7 @@ void registerCommands(ext::Context& ctx)
             return meshStats(g, op);
         },
         .examples = {"tailorSimulate('Garment', frames=200, wait=True)"},
-    });
+    }, pickGarment, OneArg::First));
 
     ctx.registerCommand({
         .name = "tailorExportSimData",
@@ -1386,11 +1394,11 @@ void registerCommands(ext::Context& ctx)
         .examples = {"tailorGrab('Garment', vertex=120, target=[0, 150, 40])", "tailorGrab('Garment', release=True)"},
     });
 
-    ctx.registerCommand({
+    ctx.registerCommand(perObject({
         .name = "tailorSetFabric",
         .doc = "Set the fabric of a garment, or of some of its panels.\n\n"
                "Without panels it sets the garment's fabric preset. With them, those panels get the preset as their own fabric.",
-        .positionalDoc = "garment",
+        .positionalDoc = "garments",
         .flags = {{"fabric", "fab", T::String, "Cotton", "Fabric preset.", presetChoices()},
                   {"panel", "p", T::List, json(), "Panels by name or index. Leave out for all panels' shared fabric."}},
         .run = [](const Args& a) -> json {
@@ -1423,7 +1431,7 @@ void registerCommands(ext::Context& ctx)
             return changed;
         },
         .examples = {"tailorSetFabric('Garment', fabric='Leather', panel=['Belt'])"},
-    });
+    }, pickGarment, OneArg::First));
 
     ctx.registerCommand({
         .name = "tailorSew",
@@ -1498,14 +1506,14 @@ void registerCommands(ext::Context& ctx)
         .examples = {"tailorMannequin()", "tailorCreateBlock(block='cloakTunicBelt', collider=tailorMannequin())"},
     });
 
-    ctx.registerCommand({
+    ctx.registerCommand(perObject({
         .name = "tailorBake",
         .doc = "Turn a draped garment into a plain mesh for the game. It is the drape as it stands, with seams welded and thickness "
                "applied as set on the garment. uv0 is packed and uv1 is the fabric pattern. Point attribute clothMaxDistance (cm from the body) is a "
                "runtime cloth mask. Turn clothMask off to leave it out, for garments that hold their shape with no cloth at runtime.\n\n"
                "When the collider is skinned, the new mesh is bound to the same joints and takes its weights by closest "
                "point, ready to export with the character. Returns the new mesh.",
-        .positionalDoc = "garment",
+        .positionalDoc = "garments",
         .flags = {{"name", "n", T::String, json(), "Name of the new mesh. Defaults to the garment mesh's name plus _baked."},
                   {"skin", "sk", T::Bool, true, "Bind to the collider's joints and copy its weights when it is skinned."},
                   {"clothMask", "cm", T::Bool, true, "Write clothMaxDistance for runtime cloth. Turn off for a mesh that only follows the skin."},
@@ -1616,7 +1624,7 @@ void registerCommands(ext::Context& ctx)
         },
         .examples = {"tailorBake('Outfit')", "tailorBake('Cloak', name='SM_Cloak', skin=False)", "tailorBake('Tunic', retopo=3000, lods=2)",
                      "tailorBake('Jacket', clothMask=False)"},
-    });
+    }, pickGarment, OneArg::First));
 
     ctx.registerCommand({
         .name = "tailorEditPanel",
@@ -1951,13 +1959,13 @@ void registerCommands(ext::Context& ctx)
         .examples = {"tailorUnlinkPanel('Jacket', panel='FrontLeft')"},
     });
 
-    ctx.registerCommand({
+    ctx.registerCommand(perObject({
         .name = "tailorAutoSew",
         .doc = "Sew the unsewn edges that meet. These are outline edges (corner to corner) whose lengths match within 15% and that "
                "face each other within maxGap as placed, closest first. With a collider, edges that both open upwards over the "
                "body (shoulders, a hood's crown) are sewn too. Hems, necklines and armholes stay open. Returns the seams as {a, b, reversed} "
                "in tailorSew's panel:from:to form, each with its index when applied.",
-        .positionalDoc = "garment",
+        .positionalDoc = "garments",
         .flags = {{"maxGap", "mg", T::Float, 8.0, "Furthest apart two edges may be placed, on average, cm.", {}, {}, 0.1, 100.0},
                   {"apply", "ap", T::Bool, true, "Sew them. When off, they are only listed."}},
         .run = [](const Args& a) -> json {
@@ -2002,7 +2010,7 @@ void registerCommands(ext::Context& ctx)
             return out;
         },
         .examples = {"tailorAutoSew('Garment')", "tailorAutoSew('Garment', maxGap=12, apply=False)"},
-    });
+    }, pickGarment, OneArg::First));
 
     ctx.registerCommand({
         .name = "tailorPin",
@@ -2921,11 +2929,11 @@ void registerCommands(ext::Context& ctx)
         .examples = {"tailorBakeWrinkleMaps(fabric='Wool', size=1024)", "tailorBakeWrinkleMaps('Coat', send=True)"},
     });
 
-    ctx.registerCommand({
+    ctx.registerCommand(perObject({
         .name = "tailorLive",
         .doc = "Keep a garment simulating in real time (on) or stop it where it got to (off). Live garments answer pattern "
                "edits as they happen and can be pulled with the Grab Cloth tool. Returns whether it is live.",
-        .positionalDoc = "garment",
+        .positionalDoc = "garments",
         .flags = {{"on", "o", T::Bool, true, "Live or not."}},
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
@@ -2934,7 +2942,7 @@ void registerCommands(ext::Context& ctx)
             return a.get<bool>("on");
         },
         .examples = {"tailorLive('Garment')", "tailorLive('Garment', on=False)"},
-    });
+    }, pickGarment, OneArg::First));
 
     ctx.registerCommand({
         .name = "tailorDrawPanel",

@@ -515,6 +515,42 @@ void renameSlots(Graph& g, const std::string& from, const std::string& to)
         editSlots(g, id, {{"rename", {from, to}}});
     }
 }
+
+/** Adds every name a node's string inputs hold: whole values, and quoted strings inside JSON. */
+void collectNames(const Node& n, std::set<std::string, std::less<>>& out)
+{
+    auto scan = [&](const PlugValue& v) {
+        const std::string* s = std::get_if<std::string>(&v);
+        if (!s || s->empty())
+            return;
+        size_t open = s->find('"');
+        if (open == std::string::npos)
+            out.insert(*s);
+        while (open != std::string::npos)
+        {
+            const size_t close = s->find('"', open + 1);
+            if (close == std::string::npos)
+                break;
+            std::string_view token(s->data() + open + 1, close - open - 1);
+            // JSON stored inside a JSON string escapes its quotes.
+            while (token.ends_with('\\'))
+                token.remove_suffix(1);
+            if (!token.empty() && !out.contains(token))
+                out.emplace(token);
+            open = close;
+        }
+    };
+    const std::vector<AttrDef>& attrs = n.type().attrs;
+    for (int i = 0; i < int(attrs.size()); ++i)
+    {
+        if (attrs[size_t(i)].type != PlugType::String || (attrs[size_t(i)].flags & AttrOutput))
+            continue;
+        scan(n.value(i));
+        for (const auto& [index, v] : n.elements(i))
+            scan(v);
+    }
+}
+
 /** Materials using the texture set from (whole or per map) use to instead. */
 void renameSetUsers(Graph& g, const std::string& from, const std::string& to)
 {
@@ -640,6 +676,48 @@ std::string rename(Graph& g, NodeId id, const std::string& name)
     if (to != from && n->type().name == "textureSet")
         renameSetUsers(g, from, to);
     return to;
+}
+
+std::vector<Node*> unused(Graph& g, const std::vector<Node*>& among)
+{
+    LILA_ZONE();
+
+    g.evaluate();
+    std::set<std::string, std::less<>> named;
+    std::set<NodeId> used;
+    for (NodeId id : g.nodes())
+    {
+        const Node* n = g.node(id);
+        if (n->type().isA("mesh"))
+            if (const MeshPtr& mesh = n->as<MeshPtr>(MeshNode::kOutMesh))
+                for (const auto& [slot, faces] : slotUsage(*mesh))
+                    named.insert(slot);
+        if (n->type().isA("material"))
+        {
+            for (const auto& [dst, src] : g.outgoing(id))
+                if (const Node* reader = g.node(dst.node); reader && !reader->type().isA("material"))
+                    used.insert(id);
+        }
+        // An enabled slots modifier also lists assignments that later ones replaced; the mesh has the ones that count.
+        else if (n->type().name != "textureSet" && !(n->type().name == kSlotsType && n->as<bool>(n->type().attrIndex("enabled"))))
+            collectNames(*n, named);
+    }
+    for (const std::string& name : named)
+        if (const Node* m = find(g, name))
+            used.insert(m->id());
+
+    std::set<NodeId> out;
+    for (const Node* m : among)
+        if (!used.contains(m->id()))
+            out.insert(m->id());
+    // Keeping an instance keeps its parent, and so on up.
+    for (bool changed = true; changed;)
+        changed = std::erase_if(out, [&](NodeId id) {
+                      return std::ranges::any_of(instancesOf(g, *g.node(id)), [&](const Node* i) { return !out.contains(i->id()); });
+                  }) > 0;
+    std::vector<Node*> result;
+    std::ranges::copy_if(among, std::back_inserter(result), [&](const Node* m) { return out.contains(m->id()); });
+    return result;
 }
 
 std::array<int, 3> packedChannels(PackedLayout layout)
@@ -1317,6 +1395,35 @@ void registerCommands()
                 throw CommandError("renameMaterial: give the material and its new name");
             Node& n = materialArg(g, a.positional[0].get<std::string>(), "renameMaterial");
             return rename(g, n.id(), a.positional[1].get<std::string>());
+        },
+    });
+
+    ops::registerCommand({
+        .name = "deleteUnusedMaterials",
+        .doc = "Delete the materials nothing in the scene uses, of those given or of all. Keeps materials on a mesh, named by "
+               "another node or with an instance that stays, and those from references. Returns the names deleted.",
+        .positionalDoc = "[material...]",
+        .run = [](const Args& a) -> json {
+            Graph& g = Graph::current();
+            std::vector<Node*> among;
+            for (const json& name : a.positional)
+            {
+                if (!name.is_string())
+                    throw CommandError("deleteUnusedMaterials: material names are strings");
+                among.push_back(&materialArg(g, name.get<std::string>(), "deleteUnusedMaterials"));
+            }
+            if (a.positional.empty())
+                among = materials::all(g);
+            std::erase_if(among, [](const Node* n) { return n->referenceId() != 0; });
+            json names = json::array(), paths = json::array();
+            for (const Node* n : materials::unused(g, among))
+            {
+                names.push_back(n->name());
+                paths.push_back(n->path());
+            }
+            if (!paths.empty())
+                ops::execute("delete", {{"args", paths}});
+            return names;
         },
     });
 }

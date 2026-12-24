@@ -13,6 +13,7 @@
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
+#include "scene/PerObject.h"
 
 #include <algorithm>
 #include <map>
@@ -415,11 +416,11 @@ void registerCommands()
         },
     });
 
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "groomGuides",
         .doc = "Grow guide curves out of a mesh along its normals, spread evenly by area (and a density map), as a new curve with the "
-               "mesh as its groom surface. Returns the curve.",
-        .positionalDoc = "mesh",
+               "mesh as its groom surface. Returns the curve, or a list for several meshes.",
+        .positionalDoc = "meshes",
         .flags = {{"count", "c", T::Int, 200, "How many curves.", {}, {}, 1.0, 1000000.0},
                   {"length", "l", T::Float, 10.0, "Length, cm.", {}, {}, 0.0},
                   {"lengthJitter", "", T::Float, 0.0, "Lengths vary by up to this fraction (0 to 1).", {}, {}, 0.0, 1.0},
@@ -466,7 +467,7 @@ void registerCommands()
             g.select({c->id()});
             return c->path();
         },
-    });
+    }, pickType("mesh"), OneArg::First));
 
     std::vector<FlagDef> flags = nodeFlags();
     for (FlagDef fd : std::vector<FlagDef>{nodeFlag({"guides", "", T::List, nullptr, "Guide curves (sets source = guides)."}, "curve"),

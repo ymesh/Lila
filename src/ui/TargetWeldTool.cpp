@@ -2,7 +2,6 @@
 
 #include "core/Log.h"
 #include "core/Profile.h"
-#include "geo/Bvh.h"
 #include "ops/Command.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
@@ -10,6 +9,7 @@
 #include "scene/Modifiers.h"
 #include "scene/Transform.h"
 #include "ui/Actions.h"
+#include "ui/Isolate.h"
 #include "ui/ToolColors.h"
 #include "ui/ViewportTool.h"
 #include "ui/ViewportToolMath.h"
@@ -166,7 +166,7 @@ private:
     {
         scene::MeshPtr mesh;
         glm::dmat4 matrix{1.0};
-        geo::MeshBvh bvh; // world space
+        isolate::ShownBvh bvh;
 
         glm::dvec3 world(const glm::dvec3& local) const { return glm::dvec3(matrix * glm::dvec4(local, 1.0)); }
     };
@@ -218,47 +218,42 @@ private:
             mHover.reset();
             t.mesh = cage;
             t.matrix = matrix;
-            t.bvh = geo::MeshBvh();
-            if (!cage)
-                continue;
-            geo::Mesh w = *cage;
-            for (glm::dvec3& p : w.positions())
-                p = t.world(p);
-            t.bvh.build(w);
         }
     }
 
-    bool visible(const Target& t, const glm::dvec3& world, const ViewInfo& view) const
+    static bool visible(const geo::MeshBvh& bvh, const glm::dvec3& world, const ViewInfo& view)
     {
-        if (t.bvh.empty())
+        if (bvh.empty())
             return true;
         const glm::dvec3 d = world - view.eye;
         const double len = glm::length(d);
         // A little slack so points lying on the surface aren't hidden by it.
         const double slack = view.unitsPerPixel(world) * 3.0;
-        return len <= slack || !t.bvh.occluded(view.eye, d / len, len - slack);
+        return len <= slack || !bvh.occluded(view.eye, d / len, len - slack);
     }
 
     /** The visible vertex (or edge) nearest px; with a source, only another of the source's mesh. */
-    std::optional<Pick> pick(QPointF px, const ViewInfo& view, const std::optional<Pick>& source) const
+    std::optional<Pick> pick(QPointF px, const ViewInfo& view, const std::optional<Pick>& source)
     {
         LILA_ZONE();
 
         std::optional<Pick> out;
         double best = kWeldPickRadius;
-        for (const auto& [id, t] : mTargets)
+        for (auto& [id, t] : mTargets)
         {
-            if (!t.mesh || (source && source->node != id))
+            if (!t.mesh || (source && source->node != id) || !isolate::shows(view.isolation, id))
                 continue;
+            const geo::MeshBvh& bvh = t.bvh.get(view.isolation, id, t.mesh, t.matrix);
+            const auto vis = isolate::visibility(view.isolation, id, t.mesh);
             const geo::Mesh& m = *t.mesh;
             if (!edgeMode())
             {
                 for (Index p = 0; p < m.pointCapacity(); ++p)
                 {
-                    if (!m.pointValid(p) || (source && source->id == p))
+                    if (!m.pointValid(p) || !vis->point(p) || (source && source->id == p))
                         continue;
                     const glm::dvec3 w = t.world(m.position(p));
-                    if (std::optional<QPointF> s = view.project(w); s && distPx(*s, px) < best && visible(t, w, view))
+                    if (std::optional<QPointF> s = view.project(w); s && distPx(*s, px) < best && visible(bvh, w, view))
                     {
                         best = distPx(*s, px);
                         out = Pick{id, p};
@@ -268,14 +263,14 @@ private:
             }
             for (Index e = 0; e < m.edgeCapacity(); ++e)
             {
-                if (!m.edgeValid(e) || (source && source->id == e))
+                if (!m.edgeValid(e) || !vis->edge(e) || (source && source->id == e))
                     continue;
                 const glm::dvec3 a = t.world(m.position(m.edgePoint(e, 0))), b = t.world(m.position(m.edgePoint(e, 1)));
                 std::optional<QPointF> sa = view.project(a), sb = view.project(b);
                 if (!sa || !sb)
                     continue;
                 const double d = segmentDistPx(px, *sa, *sb);
-                if (d < best && visible(t, (a + b) * 0.5, view))
+                if (d < best && visible(bvh, (a + b) * 0.5, view))
                 {
                     best = d;
                     out = Pick{id, e};

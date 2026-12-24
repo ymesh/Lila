@@ -26,6 +26,7 @@
 #include "scene/MeshNodes.h"
 #include "scene/NodeBounds.h"
 #include "scene/Modifiers.h"
+#include "scene/PerObject.h"
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <tbb/parallel_for.h>
@@ -922,7 +923,7 @@ void registerCommands()
         opt::setOverride("quadRemesh", o);
     }
 
-    ops::registerCommand({
+    ops::registerCommand(scene::perObject({
         .name = "quadRemesh",
         .doc = "Auto quad remesh. Makes a new all-quad mesh whose edge flow follows curvature, hard edges and guide curves, at about "
                "the target face count, optionally with UVs and normals transferred from the source. Open borders, sharp "
@@ -931,7 +932,7 @@ void registerCommands()
                "is hidden. Runs off the UI thread with a cancellable progress bar, and gives up after timeout= seconds with "
                "an error saying how far it got, changing nothing. Returns {name, metrics, layout, attempts: [{layout, faces, defects, irregular}] for every layout tried, notes: where the result departs from what was asked}. With poles= it also returns where each "
                "pole ended up, {point, position, valence, valenceMatched}, or null where none came out near it.",
-        .positionalDoc = "source",
+        .positionalDoc = "sources",
         .flags = flagsWith(remeshFlags("auto", "auto"), {{"relaxIterations", "", T::Int, 6, "Tangential relax passes on the surface.", {}, {}, 0.0, 100.0},
                   {"transferUvs", "", T::Bool, false, "Copy UV sets from the source."},
                   {"transferNormals", "", T::Bool, false, "Copy the source's normals as custom normals."},
@@ -1033,7 +1034,7 @@ void registerCommands()
                 call["method"] = "flow";
             return call;
         }},
-    });
+    }, scene::pickType("mesh"), scene::OneArg::First));
 
     {
         namespace opt = ops::options;

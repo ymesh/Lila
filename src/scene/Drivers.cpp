@@ -7,6 +7,7 @@
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
 #include "scene/Morphs.h"
+#include "scene/PerObject.h"
 #include "scene/RigUtil.h"
 #include "scene/Transform.h"
 
@@ -472,11 +473,11 @@ void registerCommands()
 {
     using T = ArgType;
 
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "poseDriver",
         .doc = "Make a pose driver reading a joint (or any transform) against its rest: output is 1 at the joint's pose now and "
-               "falls to 0 over radius degrees. Connect its output with connectAttr or driveChannel. Returns the driver.",
-        .positionalDoc = "joint",
+               "falls to 0 over radius degrees. Connect its output with connectAttr or driveChannel. Returns the driver, or a list for several joints.",
+        .positionalDoc = "joints",
         .flags = {{"axis", "", T::String, "x", "Twist axis, the joint's bone axis.", {"x", "y", "z"}},
                   {"radius", "", T::Float, 0.0, "Degrees from the pose where the output reaches 0; 0 uses the rest-to-pose angle.", {}, {}, 0.0, 180.0},
                   {"twistWeight", "", T::Float, 0.0, "How much twist counts, 0 ignoring it.", {}, {}, 0.0},
@@ -495,7 +496,7 @@ void registerCommands()
                                         a.get<double>("twistWeight"), f, vec3Of(a.flags["rest"]));
             return graph.node(d)->name();
         },
-    });
+    }, pickType("transform"), OneArg::Last));
 
     ops::registerCommand({
         .name = "setPoseDriverTarget",

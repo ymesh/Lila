@@ -4,6 +4,7 @@
 #include "ops/Command.h"
 #include "scene/Graph.h"
 #include "scene/Node.h"
+#include "scene/RenderSettings.h"
 #include "ui/Actions.h"
 #include "ui/Controls.h"
 #include "ui/Icons.h"
@@ -51,6 +52,29 @@ void runCommand(const char* command, const json& call)
 
 void setOverride(const std::string& path) { runCommand("uvSeamViewOverride", path.empty() ? json::object() : json{{"args", {path}}}); }
 
+void setBuiltIn(const char* view) { runCommand("uvSeamViewOverride", {{"view", view}}); }
+
+QString seamViewLabel(const std::string& view)
+{
+    if (view == "persp")
+        return "Perspective";
+    QString s = QString::fromStdString(view);
+    s[0] = s[0].toUpper();
+    return s;
+}
+
+bool isSeamView(const scene::Node& n) { return n.type().isA("transform") && n.type().attrIndex("seamView") >= 0; }
+
+/** What the seam commands hide from without an override. */
+QString noOverrideText()
+{
+    scene::Graph& g = currentGraph();
+    for (scene::NodeId id : g.nodes())
+        if (const scene::Node* n = g.node(id); n && isSeamView(*n))
+            return "All Seam Views";
+    return "None";
+}
+
 void newViewAtCamera(bool plane)
 {
     json call = seamViewAtCamera(plane);
@@ -59,8 +83,9 @@ void newViewAtCamera(bool plane)
 }
 } // namespace
 
-SeamOverrideRow::SeamOverrideRow(QWidget* parent)
+SeamOverrideRow::SeamOverrideRow(QWidget* parent, bool field)
     : QFrame(parent)
+    , mField(field)
 {
     setObjectName("seamOverride");
     setProperty("lilaRawColors", true);
@@ -68,6 +93,7 @@ SeamOverrideRow::SeamOverrideRow(QWidget* parent)
     h->setSpacing(6);
     mLabel = new QLabel(this);
     h->addWidget(mLabel);
+    mLabel->setVisible(!mField);
     mPick = new QToolButton(this);
     mPick->setObjectName("seamOverridePick");
     mPick->setPopupMode(QToolButton::InstantPopup);
@@ -84,48 +110,61 @@ SeamOverrideRow::SeamOverrideRow(QWidget* parent)
     mClear->setObjectName("seamOverrideClear");
     mClear->setIcon(icon("x"));
     mClear->setAccessibleName("Clear Seam View Override");
-    mClear->setToolTip("Clear the override: Auto UV, Auto Seams and Hose UVs use their options' seam views again");
+    mClear->setToolTip("Clear the override: Auto UV, Auto Seams and Hose UVs use every seam view in the scene again");
     controls::setRole(mClear, "push");
     connect(mClear, &QToolButton::clicked, this, [] { setOverride({}); });
     h->addWidget(mClear);
 
     mListener = currentGraph().addListener([this](scene::Change c, scene::NodeId) {
-        if (c == scene::Change::Selection || mQueued)
-            return;
-        mQueued = true;
-        QTimer::singleShot(0, this, [this] {
-            mQueued = false;
-            refresh();
-        });
+        if (c != scene::Change::Selection)
+            queueRefresh();
     });
+    mSettingsListener = scene::addRenderSettingsListener([this] { queueRefresh(); });
     refresh();
 }
 
-SeamOverrideRow::~SeamOverrideRow() { currentGraph().removeListener(mListener); }
+SeamOverrideRow::~SeamOverrideRow()
+{
+    currentGraph().removeListener(mListener);
+    scene::removeRenderSettingsListener(mSettingsListener);
+}
+
+void SeamOverrideRow::queueRefresh()
+{
+    if (mQueued)
+        return;
+    mQueued = true;
+    QTimer::singleShot(0, this, [this] {
+        mQueued = false;
+        refresh();
+    });
+}
 
 void SeamOverrideRow::refresh()
 {
     const scene::Node* n = overrideNode();
-    const bool on = n != nullptr;
+    const std::string& view = scene::renderSettings().seamView;
+    const bool on = n || !view.empty();
+    const bool plate = on && !mField;
     const QColor warn = themeColor("issueWarning");
-    setStyleSheet(on ? QString("QFrame#seamOverride { background: rgba(%1, %2, %3, 40); border-left: 3px solid %4; }"
+    setStyleSheet(plate ? QString("QFrame#seamOverride { background: rgba(%1, %2, %3, 40); border-left: 3px solid %4; }"
                                "QFrame#seamOverride > QLabel { color: %4; font-weight: 600; background: transparent; }")
                            .arg(warn.red())
                            .arg(warn.green())
                            .arg(warn.blue())
                            .arg(warn.name())
                      : QString());
-    layout()->setContentsMargins(on ? 8 : 0, on ? 4 : 2, on ? 4 : 0, on ? 4 : 2);
+    layout()->setContentsMargins(plate ? 8 : 0, plate ? 4 : mField ? 0 : 2, plate ? 4 : 0, plate ? 4 : mField ? 0 : 2);
     mLabel->setText(on ? "Override" : "Seam View");
-    const QString name = on ? QString::fromStdString(n->name()) : QString();
-    mPick->setText(on ? name : "None");
+    const QString name = !view.empty() ? seamViewLabel(view) : n ? QString::fromStdString(n->name()) : QString();
+    mPick->setText(on ? name : noOverrideText());
     mPick->setIcon(on ? controls::tintedIcon("alert-triangle", "issueWarning") : icon("eye"));
     mClear->setVisible(on);
     const QString tip = on ? QString("Seam view override: Auto UV, Auto Seams and Hose UVs hide seams from %1 alone, whatever their "
                                      "options say")
                                  .arg(name)
-                           : QString("Seam View: a camera, locator or plane that Auto UV, Auto Seams and Hose UVs hide seams from, "
-                                     "over their options");
+                           : QString("Seam View: a camera, built-in view, locator or plane that Auto UV, Auto Seams and Hose UVs hide "
+                                     "seams from. Without one they hide them from every seam view in the scene");
     mLabel->setToolTip(tip);
     mPick->setToolTip(tip);
 }
@@ -135,16 +174,17 @@ void SeamOverrideRow::fillMenu()
     QMenu* m = mPick->menu();
     m->clear();
     const scene::Node* current = overrideNode();
-    QAction* none = m->addAction("None", [] { setOverride({}); });
+    const std::string currentView = scene::renderSettings().seamView;
+    QAction* none = m->addAction(noOverrideText(), [] { setOverride({}); });
     none->setCheckable(true);
-    none->setChecked(!current);
+    none->setChecked(!current && currentView.empty());
 
     // Seam views and cameras, by name.
     scene::Graph& g = currentGraph();
     std::vector<const scene::Node*> views;
     for (scene::NodeId id : g.nodes())
         if (const scene::Node* n = g.node(id); n && n->type().isA("transform"))
-            if (n->type().isA("camera") || n->type().attrIndex("seamView") >= 0)
+            if (n->type().isA("camera") || isSeamView(*n))
                 views.push_back(n);
     std::sort(views.begin(), views.end(), [](const scene::Node* a, const scene::Node* b) { return a->name() < b->name(); });
     if (!views.empty())
@@ -156,6 +196,17 @@ void SeamOverrideRow::fillMenu()
                                   QString::fromStdString(n->name()), [path] { setOverride(path); });
         a->setCheckable(true);
         a->setChecked(n == current);
+    }
+
+    m->addSeparator();
+    for (const char* view : {"persp", "top", "bottom", "front", "back", "left", "right"})
+    {
+        const bool persp = std::string_view(view) == "persp";
+        QAction* a = m->addAction(icon(persp ? "camera" : "border-horizontal"), seamViewLabel(view), [view] { setBuiltIn(view); });
+        a->setCheckable(true);
+        a->setChecked(currentView == view);
+        a->setToolTip(persp ? QString("Where the viewport camera is each time the seams are made")
+                            : QString("The whole %1 side, as its orthographic view sees it").arg(QString(view)));
     }
 
     m->addSeparator();

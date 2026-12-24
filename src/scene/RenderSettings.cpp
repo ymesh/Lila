@@ -101,6 +101,8 @@ json RenderSettings::toJson() const
     json j = {{"width", width}, {"height", height}, {"pixelAspect", pixelAspect}, {"cameras", std::move(cams)}};
     if (output.is_object() && !output.empty())
         j["output"] = output;
+    if (!seamView.empty())
+        j["seamView"] = seamView;
     return j;
 }
 
@@ -117,6 +119,8 @@ void RenderSettings::fromJson(const json& j)
             cameras[name].fromJson(c);
     if (j.contains("output") && j["output"].is_object())
         output = j["output"];
+    if (j.contains("seamView") && j["seamView"].is_string() && isViewName(j["seamView"].get<std::string>()))
+        seamView = j["seamView"];
 }
 
 RenderSettings& renderSettings()

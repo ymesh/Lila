@@ -13,6 +13,7 @@
 #include "scene/Graph.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/PerObject.h"
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
 #include "scene/Skin.h"
@@ -2141,11 +2142,11 @@ void registerCommands()
         },
     });
 
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "sculptCorrective",
         .doc = "Start a corrective: pose the rig, then this copies the mesh as it looks now into <mesh>_corrective, in place, and "
                "hides the mesh. Sculpt the fix on the copy, then run addCorrective. Returns the sculpt mesh.",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes",
         .run = [](const Args& a) -> json {
             Graph& graph = Graph::current();
             auto objs = a.objects();
@@ -2161,7 +2162,7 @@ void registerCommands()
             graph.select({sculpt->id()});
             return sculpt->name();
         },
-    });
+    }, pickType("mesh"), OneArg::Last));
 
     ops::registerCommand({
         .name = "addCorrective",

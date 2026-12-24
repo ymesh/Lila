@@ -1437,6 +1437,22 @@ std::vector<AttrDef> scopeAttrs()
     return {piece, faces};
 }
 
+bool showsAttr(Graph& g, const Node& n, const std::string& attr)
+{
+    if (attr != "piece" && attr != "pieceFaces" && attr != "seamLock" && attr != "seamRings")
+        return true;
+    const NodeType& t = n.type();
+    const bool target = t.isA("morphTarget");
+    // Other nodes may have a piece attr of their own.
+    if (!target && t.attrIndex("pieceFaces") < 0)
+        return true;
+    const int piece = t.attrIndex("piece");
+    if (piece < 0 || n.as<int64_t>(piece) >= 0 || g.source({n.id(), piece, -1}))
+        return true;
+    const NodeId mesh = modifiers::meshOf(g, target ? morphs::morphOf(g, n.id()) : n.id());
+    return mesh != kNoNode && find(g, mesh) != kNoNode;
+}
+
 geo::Mesh scoped(const geo::Mesh& in, const Node& modifier, const std::function<geo::Mesh(const geo::Mesh&)>& fn)
 {
     const NodeType& t = modifier.type();

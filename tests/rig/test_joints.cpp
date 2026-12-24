@@ -100,3 +100,64 @@ TEST_CASE("mirrorJoints swaps names and sides and reflects positions")
     CHECK(rig::mirrorName("finger_l_01", "_l", "_r") == "finger_r_01");
     CHECK(rig::mirrorName("spine_01", "_l", "_r") == "spine_01");
 }
+
+TEST_CASE("mirrorJoints mirrors every selected joint")
+{
+    run("newScene");
+    run("joint", {{"position", v3(0, 0, 0)}, {"name", "root"}});
+    json picked = json::array();
+    for (int i = 1; i <= 3; ++i)
+        picked.push_back(run("joint", {{"position", v3(5.0 * i, 10, 0)}, {"name", "chain_0" + std::to_string(i) + "_l"}, {"parent", "root"}}));
+    const std::string tip = run("joint", {{"position", v3(5, 20, 0)}, {"name", "tip_l"}, {"parent", picked[0]}});
+    // A joint under another selected one comes along once.
+    picked.push_back(tip);
+    run("select", {{"args", picked}});
+
+    const json made = run("mirrorJoints");
+    REQUIRE(made.size() == 4);
+    for (int i = 1; i <= 3; ++i)
+    {
+        const std::string name = "chain_0" + std::to_string(i) + "_r";
+        checkNear(pos(name), {-5.0 * i, 10, 0});
+        CHECK(graph().parent(node(name).id()) == node("root").id());
+    }
+    checkNear(pos("tip_r"), {-5, 20, 0});
+    CHECK(graph().parent(node("tip_r").id()) == node("chain_01_r").id());
+
+    std::string name = "mirrorJoints";
+    CHECK(ops::upgradeCall(name, {{"args", {"a", "b"}}}, 1)["args"] == json::array({"a"}));
+}
+
+TEST_CASE("insertJoint splits the bone of every selected joint")
+{
+    run("newScene");
+    const std::string a = run("joint", {{"position", v3(0, 0, 0)}, {"name", "a"}});
+    const std::string b = run("joint", {{"position", v3(10, 0, 0)}, {"name", "b"}});
+    const std::string c = run("joint", {{"position", v3(30, 0, 0)}, {"name", "c"}});
+    run("select", {{"args", {a, b, c}}});
+    const json made = run("insertJoint");
+    REQUIRE(made.size() == 2);
+    checkNear(pos(made[0]), {5, 0, 0});
+    checkNear(pos(made[1]), {20, 0, 0});
+    checkNear(pos(c), {30, 0, 0});
+}
+
+TEST_CASE("looker and addModifier act on everything selected and select what they made")
+{
+    run("newScene");
+    run("joint", {{"position", v3(0, 0, 0)}, {"name", "root"}});
+    for (const char* eye : {"eye_l", "eye_r"})
+        run("joint", {{"position", v3(eye[4] == 'l' ? 3 : -3, 10, 0)}, {"name", eye}, {"parent", "root"}});
+    run("select", {{"args", {"eye_l", "eye_r"}}});
+    const json lookers = run("looker");
+    REQUIRE(lookers.size() == 2);
+    CHECK(graph().selection().size() == 2);
+
+    json cubes = json::array({run("polyCube")[0], run("polyCube")[0]});
+    // Selected things that can't take a modifier are passed over.
+    run("select", {{"args", {cubes[0], "eye_l", cubes[1]}}});
+    CHECK(run("addModifier", {{"kind", "bevel"}}).size() == 2);
+    for (const json& cube : cubes)
+        CHECK(run("modifiers", {{"args", {cube}}}).size() == 1);
+    CHECK(run("addModifier", {{"args", {cubes[0]}}, {"kind", "bevel"}}).is_string());
+}

@@ -119,7 +119,7 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
     add("Auto Bevel",
         modelingGroup({push("modifier.autoBevel", "Auto Bevel", body), push("select.foldEdges", "Fold Edges", body), push("bevel.showEdges", "Show Edges", body),
                        push("bevel.editEdges", "Edit Edges", body), push("bevel.applyEdges", "Apply", body), push("bevel.cancelEdges", "Cancel", body)},
-                      {"bevel.measureThin", "bevel.clearOverrides", "mesh.debevel"}, kModelingGroupColumns, body),
+                      {"bevel.measureThin", "bevel.clearOverrides", "bevel.showLimits", "mesh.debevel"}, kModelingGroupColumns, body),
         false);
     add("Curves to Mesh",
         modelingGroup({push("curve.extrude", "Sweep", body), push("curve.revolve", "Revolve", body), push("curve.loft", "Loft", body),

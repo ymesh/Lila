@@ -6,7 +6,7 @@
   "tailor": {"extensions": ["Tailor"]},
   "deformers": {"menus": ["Deform"], "actions": ["deform."]},
   "soft-net": {"actions": ["rig.softNet"]},
-  "weight-painting": {"menus": ["Rig/Weight Proxy", "Rig/Skinning Method"]},
+  "weight-painting": {"menus": ["Rig/Weight Proxy", "Rig/Skinning Method"], "actions": ["window.skinToolkit", "rig.paintWeights", "rig.weightPaint", "rig.mirrorSkinWeights", "rig.copySkinWeights", "rig.pasteSkinWeights", "rig.exportSkinWeights", "rig.importSkinWeights", "rig.normalizeWeights", "rig.pruneWeights", "rig.relaxWeights", "rig.settleWeights", "rig.selectAutomaticWeights", "rig.acceptWeights", "rig.createWeightProxy", "rig.pushProxyWeights", "rig.pullProxyWeights", "rig.skin"]},
   "rigging": {"extensions": ["RigTemplates"], "menus": ["Rig"], "actions": ["rig."]},
   "animation": {"menus": ["Animation"], "actions": ["anim.", "pose.", "picker."]},
   "sound-video": {"actions": ["create.audio", "anim.importFootage"]},

@@ -1052,7 +1052,7 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "createReference",
-        .doc = "Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .obj, .stl or .ply file. "
+        .doc = "Reference a file into this scene under a namespace: a Lila or Maya scene, or a .blend, .fbx, .gltf, .glb, .dae, .abc, .obj, .stl or .ply file. "
                "Reloading reads the file again and keeps local edits. Returns the namespace. Clears undo.",
         .positionalDoc = "path",
         .flags = {{"namespace", "", T::String, nullptr, "Namespace. Defaults to the file name."}},

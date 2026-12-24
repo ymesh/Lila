@@ -11,14 +11,20 @@
 
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QDrag>
+#include <QDragEnterEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QWheelEvent>
 #include <QWindow>
+#include <private/qdnd_p.h>
 #include <qpa/qwindowsysteminterface.h>
 
 using namespace lila;
@@ -57,6 +63,18 @@ void typeValue(QTableWidget* t, const QString& name, const QString& text)
     t->item(r, 1)->setText(text);
     cbSettle();
 }
+
+/** Reaches the drag manager's current drag: the offscreen platform runs no drags, and a drop reads its source from it. */
+struct HeldDrag
+{
+    friend QPointer<QDrag> QDragManager::*heldDrag(HeldDrag);
+};
+template <QPointer<QDrag> QDragManager::*Member>
+struct HeldDragAccess
+{
+    friend QPointer<QDrag> QDragManager::*heldDrag(HeldDrag) { return Member; }
+};
+template struct HeldDragAccess<&QDragManager::m_object>;
 } // namespace channelBoxTests
 using namespace channelBoxTests;
 
@@ -184,6 +202,87 @@ TEST_CASE("Channel Box: filter text and chips, state stripes, edits all selected
     av::setNameMode(av::NameMode::Nice);
     cbSettle();
     av::setLead(kNoNode);
+}
+
+TEST_CASE("Channel Box object strip: reorders by double-click, menu and a drag the wheel scrolls")
+{
+    cbCmd("newScene");
+    json all = json::array();
+    for (int i = 0; i < 60; ++i)
+    {
+        const std::string name = "Stud_" + std::to_string(i);
+        cbCmd("group", {{"empty", true}, {"name", name}});
+        all.push_back(name);
+    }
+    cbCmd("select", {{"args", all}});
+    CB box;
+    box.resize(420, 700);
+    box.show();
+    cbSettle();
+    auto* strip = box.findChild<QListWidget*>("cbObjects");
+    REQUIRE(strip->count() == 60);
+    auto selected = [](size_t i) { return Graph::current().node(Graph::current().selection()[i])->name(); };
+    QScrollBar* bar = strip->verticalScrollBar();
+    CHECK(bar->value() > 0);
+
+    Q_EMIT strip->itemDoubleClicked(strip->item(59));
+    cbSettle();
+    CHECK(selected(0) == "Stud_59");
+    CHECK(selected(1) == "Stud_0");
+    CHECK(bar->value() == 0);
+
+    auto pick = [&](int row, const char* text) {
+        strip->scrollToItem(strip->item(row));
+        Q_EMIT strip->customContextMenuRequested(strip->visualItemRect(strip->item(row)).center());
+        auto* menu = box.findChild<QMenu*>("cbObjectsMenu");
+        REQUIRE(menu);
+        for (QAction* a : menu->actions())
+            if (a->text() == text)
+                a->trigger();
+        delete menu;
+        cbSettle();
+    };
+    pick(0, "Move to Last");
+    CHECK(selected(59) == "Stud_59");
+    CHECK(selected(0) == "Stud_0");
+    pick(30, "Move to First");
+    CHECK(selected(0) == "Stud_30");
+
+    // A refresh leaves the strip where the user scrolled it.
+    bar->setValue(bar->maximum());
+    const int scrolled = bar->value();
+    cbCmd("setAttr", {{"args", {"Stud_3.tx", 2.0}}});
+    cbSettle();
+    CHECK(bar->value() == scrolled);
+
+    // Drag the last name, wheel to the top, and drop on the left half of the first name.
+    const std::string dragged = selected(59);
+    const QPoint from = strip->visualItemRect(strip->item(59)).center();
+    strip->setCurrentItem(strip->item(59));
+    auto* drag = new QDrag(strip);
+    drag->setMimeData(strip->model()->mimeData({strip->model()->index(59, 0)}));
+    QDragManager::self()->*heldDrag(HeldDrag()) = drag;
+    QDragEnterEvent enter(from, Qt::MoveAction, drag->mimeData(), Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(strip->viewport(), &enter);
+    QDragMoveEvent move(from, Qt::MoveAction, drag->mimeData(), Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(strip->viewport(), &move);
+    bar->setValue(0);
+    const QRect first = strip->visualItemRect(strip->item(0));
+    const QPoint to(first.left() + first.width() / 4, first.center().y());
+    bar->setValue(bar->maximum());
+    for (int i = 0; i < 60; ++i)
+    {
+        QWheelEvent wheel(QPointF(to), strip->viewport()->mapToGlobal(QPointF(to)), {}, {0, 120}, Qt::LeftButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(strip->viewport(), &wheel);
+    }
+    CHECK(bar->value() == 0);
+    QDropEvent drop(QPointF(to), Qt::MoveAction, drag->mimeData(), Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(strip->viewport(), &drop);
+    QDragManager::self()->*heldDrag(HeldDrag()) = nullptr;
+    delete drag;
+    cbSettle();
+    CHECK(selected(0) == dragged);
+    CHECK(Graph::current().selection().size() == 60);
 }
 
 TEST_CASE("Channel Box settings: scrub speed presets set the speed and show which one is current")
@@ -359,4 +458,49 @@ TEST_CASE("Channel Box: a deformer's handle and a lattice list the deformers the
     REQUIRE(ffd >= 0);
     CHECK(table->item(ffd, 1)->text() == "hat");
     CHECK(rowOf(table, "Interpolation") > ffd);
+}
+
+TEST_CASE("Channel Box: an input's channel edits the matching input of every selected object")
+{
+    cbCmd("newScene");
+    Graph& g = Graph::current();
+    const std::string root = cbCmd("joint", {{"name", "root"}}).get<std::string>();
+    std::vector<NodeId> skins;
+    for (const char* name : {"a", "b", "c"})
+    {
+        cbCmd("polyCube", {{"name", name}});
+        cbCmd("skinCluster", {{"args", {root, name}}});
+        skins.push_back(skin::find(g, g.find(name)->id()));
+        REQUIRE(skins.back() != kNoNode);
+    }
+    cbCmd("polyCube", {{"name", "unskinned"}});
+    av::setLead(kNoNode);
+    av::setChannelBoxEditsAll(true);
+    ui::ChannelBox box;
+    box.resize(300, 900);
+    box.show();
+    auto* table = box.findChild<QTableWidget*>();
+    auto method = [&](int i) { return cbCmd("getAttr", {{"args", {g.node(skins[size_t(i)])->path() + ".skinningMethod"}}}); };
+    const json linear = method(0);
+
+    cbCmd("select", {{"args", {"c", "unskinned", "b", "a"}}});
+    cbSettle();
+    typeValue(table, "Skinning Method", "1");
+    CHECK(method(0) != linear);
+    CHECK(method(1) == method(0));
+    CHECK(method(2) == method(0));
+    cbCmd("undo");
+    for (int i = 0; i < 3; ++i)
+        CHECK(method(i) == linear);
+
+    av::setChannelBoxEditsAll(false);
+    typeValue(table, "Skinning Method", "1");
+    CHECK(method(0) != linear);
+    CHECK(method(1) == linear);
+    av::setMultiEditForced(true);
+    typeValue(table, "Skinning Method", "1");
+    av::setMultiEditForced(false);
+    CHECK(method(1) != linear);
+    CHECK(method(2) != linear);
+    av::setChannelBoxEditsAll(true);
 }

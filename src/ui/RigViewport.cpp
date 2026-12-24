@@ -499,12 +499,12 @@ void registerRigActions()
     add("rig.orientJoint", "Orient Joint", [] { command("orientJoint"); }, "orientJoint()",
         "Aims each selected joint's primary axis at its child, with the secondary axis toward a world axis.");
     add("rig.mirrorJoints", "Mirror Joints", [] { command("mirrorJoints"); }, "mirrorJoints()",
-        "Copies the selected joint hierarchy to the other side of a plane through the world origin.");
-    add("rig.insertJoint", "Insert Joint", [] { command("insertJoint"); }, "insertJoint()", "Splits the bone below the selected joint with evenly spaced joints.");
+        "Copies the selected joints and everything under them to the other side of a plane through the world origin.");
+    add("rig.insertJoint", "Insert Joint", [] { command("insertJoint"); }, "insertJoint()", "Splits the bone below each selected joint with evenly spaced joints.");
     add("rig.rerootSkeleton", "Reroot Skeleton", [] { command("rerootSkeleton"); }, "rerootSkeleton()",
         "Makes the selected joint the root by reversing the chain above it, keeping every joint in place.");
     add("rig.bindSkin", "Bind Skin", [] { command("skinCluster"); }, "skinCluster()",
-        "Binds the selected mesh to the selected joints, weighting each point by its closest bone.");
+        "Binds the selected meshes to the selected joints, weighting each point by its closest bone.");
     add("rig.bindSkinHeatmap", "Bind Skin (Heat Map)", [] { command("skinCluster", {{"method", "heatmap"}}); },
         "skinCluster(method=\"heatmap\")", "Binds like Bind Skin, but ignores bones hidden behind the surface and smooths the weights.");
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",

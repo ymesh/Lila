@@ -416,6 +416,8 @@ std::vector<fs::path> exportSequence(scene::Graph& g, const std::vector<scene::N
         wo.uvs = o.uvs;
         wo.colors = o.colors;
         wo.triangulate = o.triangulate;
+        wo.profile = o.profile;
+        wo.scale = o.scale;
         std::error_code ec;
         if (files[0].has_parent_path())
             fs::create_directories(files[0].parent_path(), ec);

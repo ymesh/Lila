@@ -21,6 +21,7 @@
 #include "scene/Diagnostics.h"
 #include "scene/Graph.h"
 #include "scene/Light.h"
+#include "scene/Pieces.h"
 #include "ui/ColorPopup.h"
 #include "ui/Deletion.h"
 #include "ui/FlowLayout.h"
@@ -914,10 +915,18 @@ std::vector<attributeEditor::Section*> extraSections()
 }
 } // namespace
 
+namespace
+{
+bool filterApplies(const attributeEditor::AttrFilter& f, const scene::Node& n)
+{
+    return f.typeName.empty() || n.type().isA(f.typeName);
+}
+} // namespace
+
 bool attributeEditor::showsAttr(const scene::Node& node, const std::string& attr)
 {
     for (const AttrFilter* f : filters().all())
-        if (f->shows && node.type().isA(f->typeName) && !f->shows(node, attr))
+        if (f->shows && filterApplies(*f, node) && !f->shows(node, attr))
             return false;
     return true;
 }
@@ -1011,6 +1020,9 @@ Registry<attributeEditor::AttrFilter>& attributeEditor::filters()
                           return on("strokes") && number("dashLength") > 0.0;
                       return true;
                   }},
+                 kLilaOwner);
+        made.put("lila.pieceScope",
+                 {.shows = [](const scene::Node& n, const std::string& attr) { return scene::pieces::showsAttr(Graph::current(), n, attr); }},
                  kLilaOwner);
         return made;
     }();
@@ -1666,7 +1678,7 @@ void AttributeEditor::rebuild()
     std::vector<const attributeEditor::AttrFilter*> filters;
     mTriggers.clear();
     for (const attributeEditor::AttrFilter* f : attributeEditor::filters().all())
-        if (n->type().isA(f->typeName))
+        if (filterApplies(*f, *n))
         {
             filters.push_back(f);
             for (const std::string& t : f->triggers)

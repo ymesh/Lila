@@ -16,12 +16,14 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QScrollBar>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -387,6 +389,59 @@ TEST_CASE("outliner: a row dragged into a second outliner is parented there")
     run("parent", {{"args", {"filler0", "grp"}}});
     QApplication::processEvents();
     CHECK(outlinerRow(to, "grp")->isExpanded());
+}
+
+TEST_CASE("outliner: the wheel scrolls while rows are moved, and the drop lands on the row scrolled under the cursor")
+{
+    mainq::init();
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+
+    run("newScene");
+    for (int i = 0; i < 80; ++i)
+        run("group", {{"empty", true}, {"name", "row" + std::to_string(i)}});
+
+    ui::Outliner o;
+    o.resize(300, 300);
+    o.show();
+    QApplication::processEvents();
+
+    const QPoint press = o.visualItemRect(outlinerRow(o, "row1")).center();
+    const QPoint hover = o.visualItemRect(outlinerRow(o, "row4")).center();
+    QDrag drag(&o);
+    drag.setMimeData(o.model()->mimeData({o.model()->index(0, 0)}));
+    QMouseEvent down(QEvent::MouseButtonPress, QPointF(press), o.viewport()->mapToGlobal(QPointF(press)), Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(o.viewport(), &down);
+    QDragEnterEvent enter(hover, Qt::MoveAction, drag.mimeData(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(o.viewport(), &enter);
+    QDragMoveEvent move(hover, Qt::MoveAction, drag.mimeData(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(o.viewport(), &move);
+
+    PrefStore::get().set("general", ui::kWheelWhileMovingPref, false);
+    CHECK_FALSE(o.wheelWhileMoving(hover, -120, drag));
+    CHECK(o.verticalScrollBar()->value() == 0);
+    PrefStore::get().set("general", ui::kWheelWhileMovingPref, true);
+    CHECK(o.wheelWhileMoving(hover, -120, drag));
+    CHECK(o.verticalScrollBar()->value() > 0);
+
+    // Aim at the middle of a row, where a drop parents.
+    QTreeWidgetItem* under = o.itemAt(hover);
+    REQUIRE(under);
+    const QString target = under->text(0);
+    CHECK(target != "row4");
+    const QPoint aim = o.visualItemRect(under).center();
+    CHECK(o.wheelWhileMoving(aim, 0, drag));
+    QDropEvent dropped(QPointF(aim), Qt::MoveAction, drag.mimeData(), Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(o.viewport(), &dropped);
+    QMouseEvent up(QEvent::MouseButtonRelease, QPointF(aim), o.viewport()->mapToGlobal(QPointF(aim)), Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(o.viewport(), &up);
+    QApplication::processEvents();
+
+    QTreeWidgetItem* moved = outlinerRow(o, "row1");
+    REQUIRE(moved);
+    REQUIRE(moved->parent());
+    CHECK(moved->parent()->text(0) == target);
 }
 
 TEST_CASE("outliner: dropping rows one by one on a group in a second outliner leaves both views in place")

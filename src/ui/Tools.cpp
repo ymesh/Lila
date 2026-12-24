@@ -198,6 +198,8 @@ void registerActions()
         actions::add({.id = id, .label = label, .category = "Tools",
                       .run =
                           [t] {
+                              if (ViewportTool* active = viewportTools::active(); active && t == Tool::Select && active->selectTool())
+                                  return;
                               // Picking a transform tool leaves any viewport tool (retopo draw, sculpt...), as in Maya.
                               viewportTools::set(nullptr);
                               adjustLastOp::settle(t != Tool::Select);

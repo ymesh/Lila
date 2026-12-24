@@ -1,3 +1,5 @@
+#include "scene/RenderSettings.h"
+#include "core/PrefStore.h"
 #include "TestUtil.h"
 #include "GroovedPanel.h"
 #include "bake/BakeNodes.h"
@@ -553,6 +555,55 @@ TEST_CASE("a plane seam view and an orthographic camera see along their axis")
     run("select", {{"args", {tube}}});
     CHECK(run("uvAutoSeams")["seamViewOverride"].is_string());
     CHECK(seamX(tube) < -4.0);
+}
+
+TEST_CASE("a built-in view is a seam view, saved with the scene's settings and cleared with it")
+{
+    run("newScene");
+    std::string tube = run("polyCylinder", {{"radius", 5}, {"height", 40}, {"subdivisionsAxis", 24}, {"subdivisionsHeight", 4}, {"caps", false}})[0];
+    run("select", {{"args", {tube}}});
+    run("uvAutoSeams", {{"views", {"right"}}});
+    CHECK(seamX(tube) < -4.0);
+
+    CHECK(run("uvSeamViewOverride", {{"view", "left"}}) == "left");
+    run("select", {{"args", {tube}}});
+    CHECK(run("uvAutoSeams")["seamViewOverride"] == "left");
+    CHECK(seamX(tube) > 4.0);
+    CHECK(scene::renderSettings().toJson()["seamView"] == "left");
+    const ops::options::Override* box = ops::options::findOverride("uvHose");
+    REQUIRE(box);
+    CHECK(box->warning().find("left") != std::string::npos);
+
+    // A node takes over from the view, and undo gives the view back.
+    std::string west = run("uvSeamView", {{"position", {-200.0, 0.0, 0.0}}}).get<std::string>();
+    run("uvSeamViewOverride", {{"args", {west}}});
+    CHECK(scene::renderSettings().seamView.empty());
+    CHECK(box->warning().find(west) != std::string::npos);
+    run("undo");
+    CHECK(scene::renderSettings().seamView == "left");
+    CHECK(box->warning().find("left") != std::string::npos);
+
+    CHECK_THROWS(run("uvSeamViewOverride", {{"view", "sideways"}}));
+    run("newScene");
+    CHECK(box->warning().empty());
+}
+
+TEST_CASE("an option naming a scene node is forgotten with the scene and never reaches the prefs")
+{
+    run("newScene");
+    ops::options::setValue("uvHose", "views", json::array({"CameraCockpit"}));
+    ops::options::setValue("uvHose", "maxAspect", 12.0);
+    CHECK(ops::options::callWith("uvHose")["views"] == json::array({"CameraCockpit"}));
+    CHECK_FALSE(PrefStore::get().value(ops::options::kPrefFile, "/uvHose", json::object()).contains("views"));
+    run("polyCube");
+    run("newScene");
+    CHECK_FALSE(ops::options::callWith("uvHose").contains("views"));
+    CHECK(ops::options::callWith("uvHose")["maxAspect"] == 12.0);
+
+    // One an earlier version stored in the prefs is ignored.
+    PrefStore::get().set(ops::options::kPrefFile, "/uvHose", json{{"views", {"CameraCockpit"}}});
+    CHECK_FALSE(ops::options::callWith("uvHose").contains("views"));
+    ops::options::reset("uvHose");
 }
 
 TEST_CASE("uvHose straightens a tube and hides its rail from a camera or a plane")

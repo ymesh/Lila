@@ -91,7 +91,9 @@ void registerItems(std::function<ViewportWidget*()> active)
                   .python = "lila.prefs.set(\"general\", \"/ui/showToolBox\", not lila.prefs.get(\"general\", \"/ui/showToolBox\", True))"});
     auto selectTool = [](bool lasso) {
         PrefStore::get().set("general", paintSelect::kLassoPref, lasso);
-        actions::run(nlohmann::json("tool.select"));
+        // In a tool that is already selecting, the Select Tool would switch it back.
+        if (ViewportTool* tool = viewportTools::active(); !tool || !tool->selects())
+            actions::run(nlohmann::json("tool.select"));
     };
     actions::add({.id = "select.marqueeTool", .label = "Select Tool (Marquee)", .category = "Select",
                   .run = [selectTool] { selectTool(false); },

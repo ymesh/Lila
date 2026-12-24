@@ -28,6 +28,8 @@ struct Weights
     /** A UV per triangle corner, matching triangles; empty when the mesh has none. */
     std::vector<glm::vec2> triangleUvs;
     std::vector<std::vector<std::pair<uint32_t, float>>> points;
+    /** Per point, the joint slots whose weight is automatic (see SkinWeights::automatic). Empty: none. */
+    std::vector<std::vector<uint32_t>> automatic;
 };
 
 /** How joints pair up: by name (the name without namespace or path also counts) falling back to the nearest joint, or always the nearest. */
@@ -68,7 +70,8 @@ const char* matchName(Match m);
 /**
  * Writes weights onto a skin. Joints pair up within the destination's own skeleton (the hierarchies of its influences),
  * so weights carry across to a skeleton with other names or proportions; a joint the skin lacks is added. With only, just
- * those points are written. Undoable.
+ * those points are written. A weight is automatic where a source weight it came from is, or where dropping influences
+ * re-split it. Undoable.
  */
 Applied apply(Graph& g, const Weights& from, NodeId toSkin, Match match, Joints joints, const std::string& uvSet, Space space = Space::World,
               const std::vector<uint32_t>* only = nullptr);

@@ -7,6 +7,7 @@
 #include "core/Profile.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
+#include "scene/PerObject.h"
 #include "scene/Rig.h"
 #include "scene/RigUtil.h"
 #include "scene/Transform.h"
@@ -397,11 +398,11 @@ void registerCommands()
         .run = lockCmd,
     });
 
-    ops::registerCommand({
+    ops::registerCommand(perObject({
         .name = "looker",
         .doc = "Make a looker: the joint aims at it (aimAxis at the looker, upAxis toward upVector), blended by its keyable "
-               "weight. Returns it.",
-        .positionalDoc = "joint",
+               "weight. Returns it, or a list for several joints.",
+        .positionalDoc = "joints",
         .flags = {
             {"aimAxis", "aa", T::String, "x", "Joint axis that aims."},
             {"upAxis", "ua", T::String, "y", "Joint axis leaned toward upVector."},
@@ -426,7 +427,7 @@ void registerCommands()
             g.select({l});
             return g.node(l)->path();
         },
-    });
+    }, pickType("joint"), OneArg::First));
 
     ops::registerCommand({
         .name = "twistDriver",

@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QScrollBar>
+#include <QTabBar>
 #include <QTimer>
 #include <QWidget>
 
@@ -55,7 +56,7 @@ protected:
             auto* w = qobject_cast<QWidget*>(obj);
             if (focused && guarded(focused) && w && focused != w && !focused->isAncestorOf(w))
                 focused->clearFocus();
-            if (guarded(obj) && !static_cast<QWidget*>(obj)->hasFocus())
+            if (qobject_cast<QTabBar*>(obj) || (guarded(obj) && !static_cast<QWidget*>(obj)->hasFocus()))
             {
                 // Ignored and filtered, the event goes on up to the parent, the panel's scroll area.
                 e->ignore();

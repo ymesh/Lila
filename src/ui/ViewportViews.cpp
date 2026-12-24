@@ -611,6 +611,9 @@ void ViewportWidget::drawHud(OverlayPainter& p)
         ctx.fallbacks.emplace_back("Colour:", QString::fromStdString(note));
     std::vector<QRectF> drawn;
     ctx.drawn = &drawn;
+    mIssueRows.clear();
+    ctx.issueRows = &mIssueRows;
+    ctx.issueCursor = mIssueCursor;
     // A provisional uv count settles on the next frame once the mesh stops changing, which needs a frame to happen.
     if (hud::draw(p, ctx) && !mHudRefreshQueued)
     {

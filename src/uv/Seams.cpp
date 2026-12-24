@@ -14,7 +14,9 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -34,6 +36,27 @@ constexpr double kDartShare = 0.35;
 constexpr double kMinDartCurvature = 0.05;
 /** Cap points closer than this (times the square root of the island's area) share one dart. */
 constexpr double kDartSpacing = 0.15;
+/** Length over width from which an island counts as a strip, such as the rim round a sheet's thickness. */
+constexpr double kStripAspect = 10.0;
+/** Coverage a layout is expected to reach, for guessing the tile's side before packing. */
+constexpr double kExpectedCoverage = 0.6;
+/** Smallest share of a strip worth folding in, and worth leaving for another island. */
+constexpr double kMinStripShare = 0.1;
+/** Border a strip shares with a host, over its width, below which it only meets it end on. */
+constexpr double kMinSideContact = 1.5;
+/** Share of the host's area up to which a strip counts as trim, which may stretch more and be cut up to fit. */
+constexpr double kTrimShare = 0.25;
+/** Share of all the area up to which a strip counts as trim beside any host, such as one side of a cord. */
+constexpr double kTrimShareOfAll = 0.05;
+/** Faces flattened in folds that fail before no more are tried: this many, or this many times the mesh's own. */
+constexpr size_t kMinFoldWork = 30000;
+constexpr size_t kFoldWorkPerFace = 1;
+/** Widest mouth of a slit worth sewing shut, over its length. */
+constexpr double kMaxSlitMouth = 0.5;
+/** Times what is left of a strip is halved to find lengths that fit. */
+constexpr int kMaxStripSplits = 3;
+/** Largest island, in faces, that merging and folding try to flatten. */
+constexpr size_t kMaxMergeFaces = 20000;
 
 struct Context
 {
@@ -44,6 +67,7 @@ struct Context
     std::vector<uint8_t> cut;       // per edge: a seam inside or between islands
     std::vector<uint8_t> dart;      // per edge: cut as a dart, so its island doesn't dart again
     std::vector<uint8_t> mandatory; // per edge: islands never merge across it
+    std::vector<uint8_t> fixed;     // per edge: a seam asked for by a hard or kept edge, so strips don't fold across it either
     std::vector<double> cost;       // per edge: price of cutting it
     std::vector<double> sharp;      // per edge: 0 flat to 1 at a right angle or more
     std::vector<double> seen;       // per edge: how much the seam views see it, empty without views
@@ -120,6 +144,7 @@ void setup(Context& ctx, std::span<const Index> faces, const std::vector<float>&
     ctx.cut.assign(m.edgeCapacity(), 0);
     ctx.dart.assign(m.edgeCapacity(), 0);
     ctx.mandatory.assign(m.edgeCapacity(), 0);
+    ctx.fixed.assign(m.edgeCapacity(), 0);
     ctx.cost.assign(m.edgeCapacity(), 0.0);
     ctx.sharp.assign(m.edgeCapacity(), 0.0);
     tbb::parallel_for(Index(0), m.edgeCapacity(), [&](Index e) {
@@ -871,7 +896,7 @@ void mergeCharts(Context& ctx, std::vector<Chart>& charts)
         {
             if (taken[k.first] || taken[k.second])
                 continue;
-            if (charts[k.first].faces.size() + charts[k.second].faces.size() > 20000)
+            if (charts[k.first].faces.size() + charts[k.second].faces.size() > kMaxMergeFaces)
                 continue;
             taken[k.first] = taken[k.second] = 1;
             batch.push_back(k);
@@ -911,6 +936,617 @@ void mergeCharts(Context& ctx, std::vector<Chart>& charts)
         if (alive[i])
             out.push_back(std::move(charts[i]));
     charts = std::move(out);
+}
+
+/** What folding a strip in may cost. */
+struct FoldLimits
+{
+    double stretch; // of the strip alone, over maxDistortion
+    double growth;  // of the island's length and bounding rectangle, over the pieces apart
+    double tile = 0.0; // about the side of the tile everything packs into; curled strips may straighten up to it
+};
+constexpr FoldLimits kStrictFold{2.0, 1.05};
+/** For strips nothing takes strictly: a rim at an uneven density beats a hairline across the tile. */
+constexpr FoldLimits kLooseFold{12.0, 1.2};
+
+/** Length over width of a long thin island, from its area and border; about 1 for a compact one. */
+double stripAspect(const Chart& ch)
+{
+    double border = 0.0;
+    for (const std::vector<Index>& loop : ch.boundaryLoops())
+        for (size_t i = 0; i < loop.size(); ++i)
+            border += glm::distance(ch.pos[loop[i]], ch.pos[loop[(i + 1) % loop.size()]]);
+    return border * border / (4.0 * std::max(ch.area3d(), 1e-12));
+}
+
+/** A strip's length laid out straight, however much it curls; 0 for an island too compact to be one. */
+double unrolledLength(const Chart& ch)
+{
+    const double aspect = stripAspect(ch);
+    return aspect >= kStripAspect ? std::sqrt(ch.area3d() * aspect) : 0.0;
+}
+
+/** Symmetric Dirichlet excess of the chart's uvs over the given (sorted) faces alone. */
+double stretchOver(const Chart& ch, std::span<const Index> faces)
+{
+    double sum = 0.0, total = 0.0;
+    for (size_t t = 0; t < ch.tris.size(); ++t)
+    {
+        if (!std::binary_search(faces.begin(), faces.end(), ch.triFace[t]))
+            continue;
+        const auto& [a, b, c] = ch.tris[t];
+        const glm::dvec3 p = ch.pos[b] - ch.pos[a], q = ch.pos[c] - ch.pos[a];
+        const double len = glm::length(p), twice = glm::length(glm::cross(p, q));
+        if (len < 1e-12 || twice < 1e-12)
+            continue;
+        const double qx = glm::dot(p, q) / len, qy = twice / len;
+        const glm::dvec2 du = (ch.uv[b] - ch.uv[a]) / len;
+        const glm::dvec2 dv = (ch.uv[c] - ch.uv[a] - du * qx) / qy;
+        const double det = std::max(std::abs(du.x * dv.y - du.y * dv.x), 1e-9);
+        const double norm = glm::dot(du, du) + glm::dot(dv, dv);
+        sum += twice * (norm + norm / (det * det) - 4.0);
+        total += twice;
+    }
+    return total > 0.0 ? sum / total : 0.0;
+}
+
+/** Room some of a chart's faces take in a tile. */
+struct Footprint
+{
+    double length = 0.0; // widest extent in any direction
+    double rect = 0.0;   // area of the smallest bounding rectangle
+};
+
+/** Of the given (sorted) faces, or the whole chart when empty. */
+Footprint footprint(const Chart& ch, std::span<const Index> faces = {})
+{
+    constexpr int kTurns = 24;
+    std::array<double, kTurns> extent;
+    for (int i = 0; i < kTurns; ++i)
+    {
+        const double angle = glm::pi<double>() * i / kTurns;
+        const glm::dvec2 axis(std::cos(angle), std::sin(angle));
+        double lo = std::numeric_limits<double>::max(), hi = std::numeric_limits<double>::lowest();
+        for (size_t t = 0; t < ch.tris.size(); ++t)
+        {
+            if (!faces.empty() && !std::binary_search(faces.begin(), faces.end(), ch.triFace[t]))
+                continue;
+            for (Index v : ch.tris[t])
+            {
+                const double at = glm::dot(ch.uv[v], axis);
+                lo = std::min(lo, at);
+                hi = std::max(hi, at);
+            }
+        }
+        extent[i] = std::max(0.0, hi - lo);
+    }
+    Footprint out{*std::max_element(extent.begin(), extent.end()), std::numeric_limits<double>::max()};
+    for (int i = 0; i < kTurns / 2; ++i)
+        out.rect = std::min(out.rect, extent[i] * extent[i + kTurns / 2]);
+    return out;
+}
+
+/**
+ * One island of the host and the strip faces, cut open afresh; ctx keeps its new cuts only when it flattens well and
+ * takes no more room than the host and the strip (apart) did.
+ */
+std::optional<Chart> foldInto(Context& ctx, const Chart& host, std::span<const Index> strip, const Footprint& apart, const FoldLimits& limits)
+{
+    const geo::Mesh& m = ctx.mesh;
+    if (host.faces.size() + strip.size() > kMaxMergeFaces)
+        return {};
+    std::vector<Index> faces = host.faces;
+    faces.insert(faces.end(), strip.begin(), strip.end());
+    std::sort(faces.begin(), faces.end());
+    auto inUnion = [&](Index f) { return std::binary_search(faces.begin(), faces.end(), f); };
+    auto inStrip = [&](Index f) { return std::binary_search(strip.begin(), strip.end(), f); };
+
+    struct Saved
+    {
+        Index edge;
+        uint8_t cut, mandatory;
+    };
+    std::vector<Saved> saved;
+    for (Index f : faces)
+        for (Index c : m.faceCorners(f))
+        {
+            const Index e = m.cornerEdge(c);
+            const Index g = across(ctx, e, f);
+            if (g == kInvalid || !ctx.cut[e] || ctx.fixed[e] || !inUnion(g))
+                continue;
+            if (ctx.mandatory[e] && inStrip(f) == inStrip(g))
+                continue;
+            saved.push_back({e, ctx.cut[e], ctx.mandatory[e]});
+            ctx.cut[e] = ctx.mandatory[e] = 0;
+        }
+
+    std::vector<Index> opened;
+    auto flatten = [&]() -> std::optional<Chart> {
+        for (int round = 0; round < 8; ++round)
+        {
+            size_t count = 0;
+            Chart ch = islandChart(ctx, faces, &count);
+            const auto loops = ch.boundaryLoops();
+            if (count != 1 || loops.empty())
+                return {};
+            if (loops.size() > 1)
+            {
+                const std::vector<Index> path = cutPath(ctx, ch, loops);
+                if (path.empty())
+                    return {};
+                for (Index e : path)
+                    if (!ctx.cut[e])
+                    {
+                        ctx.cut[e] = 1;
+                        opened.push_back(e);
+                    }
+                continue;
+            }
+            if (ch.euler() != 1)
+                return {};
+            UnwrapOptions uo;
+            uo.iterations = 6;
+            uo.usePins = false;
+            const UnwrapResult r = unwrapChart(ch, uo);
+            if (!r.ok || r.distortion > ctx.opts.maxDistortion || stretchOver(ch, strip) > limits.stretch * ctx.opts.maxDistortion ||
+                chartOverlaps(ch))
+                return {};
+            const Footprint before = footprint(host), after = footprint(ch);
+            const double curled = std::max(before.length, apart.length);
+            const double length = after.length <= limits.tile ? std::max(curled, unrolledLength(host)) : curled;
+            if (after.length > limits.growth * length || after.rect > limits.growth * (before.rect + apart.rect))
+                return {};
+            return ch;
+        }
+        return {};
+    };
+    std::optional<Chart> out = flatten();
+    if (!out)
+    {
+        for (Index e : opened)
+            ctx.cut[e] = 0;
+        for (const Saved& s : saved)
+        {
+            ctx.cut[s.edge] = s.cut;
+            ctx.mandatory[s.edge] = s.mandatory;
+        }
+    }
+    return out;
+}
+
+/** A strip split by what lies alongside a host; both parts sorted. */
+struct StripParts
+{
+    std::vector<Index> beside, rest;
+};
+
+/** The strip's faces within its own width of the host, and those that run on past it, which would hang off as a tail. None beside when they only meet end on. */
+StripParts partsBeside(const Context& ctx, const Chart& strip, const Chart& host)
+{
+    const geo::Mesh& m = ctx.mesh;
+    const double area = strip.area3d();
+    const double width = std::sqrt(area / stripAspect(strip));
+    std::unordered_map<Index, Index> from; // face to the face on the shared border it was reached from
+    std::vector<Index> queue;
+    double contact = 0.0;
+    for (Index f : strip.faces)
+        for (Index c : m.faceCorners(f))
+        {
+            const Index e = m.cornerEdge(c);
+            const Index g = across(ctx, e, f);
+            if (g == kInvalid || ctx.fixed[e] || !std::binary_search(host.faces.begin(), host.faces.end(), g))
+                continue;
+            contact += m.edgeLength(e);
+            if (from.emplace(f, f).second)
+                queue.push_back(f);
+        }
+    if (contact < kMinSideContact * width)
+        return {{}, strip.faces};
+    for (size_t i = 0; i < queue.size(); ++i)
+        for (Index c : m.faceCorners(queue[i]))
+        {
+            const Index g = across(ctx, m.cornerEdge(c), queue[i]);
+            if (g == kInvalid || !std::binary_search(strip.faces.begin(), strip.faces.end(), g))
+                continue;
+            const Index source = from.at(queue[i]);
+            if (glm::distance(ctx.centroid[g], ctx.centroid[source]) <= width && from.emplace(g, source).second)
+                queue.push_back(g);
+        }
+    StripParts out;
+    double restArea = 0.0;
+    for (Index f : strip.faces)
+    {
+        const bool beside = from.contains(f);
+        (beside ? out.beside : out.rest).push_back(f);
+        restArea += beside ? 0.0 : ctx.area[f];
+    }
+    if (restArea < kMinStripShare * area)
+        return {strip.faces, {}};
+    if (restArea > (1.0 - kMinStripShare) * area)
+        out.beside.clear();
+    return out;
+}
+
+/**
+ * Folds long thin islands between two sharp borders (the rim round a sheet's thickness) into a neighbour across one of
+ * them, so they don't unroll into hairlines that shrink everything else in the tile. The border that costs most to cut
+ * is the one closed, which leaves the seam where it shows least. A strip that runs past an island is shared out between the islands along it.
+ */
+void foldStrips(Context& ctx, std::vector<Chart>& charts)
+{
+    LILA_ZONE();
+
+    const geo::Mesh& m = ctx.mesh;
+    std::vector<uint8_t> strip(charts.size(), 0);
+    tbb::parallel_for(size_t(0), charts.size(), [&](size_t i) { strip[i] = stripAspect(charts[i]) >= kStripAspect; });
+    if (std::none_of(strip.begin(), strip.end(), [](uint8_t s) { return s != 0; }))
+        return;
+
+    struct Host
+    {
+        size_t chart;
+        std::vector<size_t> strips;
+        std::vector<size_t> refused;
+        std::vector<std::pair<size_t, Chart>> rest; // what is left of strips taken in part, by strip
+    };
+    std::vector<Index> label(m.faceCapacity(), kInvalid);
+    std::map<std::pair<size_t, size_t>, bool> refused; // strip and host
+    std::vector<size_t> origin(charts.size()); // the strip a piece was cut from
+    std::iota(origin.begin(), origin.end(), size_t(0));
+    FoldLimits limits = kStrictFold;
+    bool loose = false;
+    int splits = 0;
+    double allArea = 0.0;
+    size_t work = 0, faceCount = 0;
+    for (const Chart& c : charts)
+    {
+        faceCount += c.faces.size();
+        allArea += c.area3d();
+    }
+    limits.tile = std::sqrt(allArea / kExpectedCoverage);
+    const size_t maxWork = std::max(kMinFoldWork, kFoldWorkPerFace * faceCount);
+    std::vector<double> besideArea(charts.size(), 0.0); // of the largest island beside each strip
+    auto trimBeside = [&](size_t i, double host) { return charts[i].area3d() <= std::max(kTrimShare * host, kTrimShareOfAll * allArea); };
+
+    // Halves the strips nobody took, so the lengths that do fit can go. False when there is nothing left to try.
+    auto relent = [&] {
+        refused.clear();
+        if (!loose)
+        {
+            loose = true;
+            limits.stretch = kLooseFold.stretch;
+            limits.growth = kLooseFold.growth;
+            return true;
+        }
+        if (splits++ >= kMaxStripSplits)
+            return false;
+        bool any = false;
+        const size_t count = charts.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (!strip[i] || charts[i].faces.size() < 2 || stripAspect(charts[i]) < kStripAspect || !trimBeside(i, besideArea[i]))
+                continue;
+            std::vector<std::vector<Index>> parts = splitTwo(ctx, charts[i].faces);
+            if (parts.size() < 2)
+                continue;
+            charts[i] = Chart{};
+            strip[i] = 0;
+            for (Chart& part : settle(ctx, std::move(parts)))
+            {
+                charts.push_back(std::move(part));
+                strip.push_back(1);
+                origin.push_back(origin[i]);
+            }
+            any = true;
+        }
+        return any;
+    };
+
+    for (int pass = 0; pass < 64; ++pass)
+    {
+        for (size_t i = 0; i < charts.size(); ++i)
+            for (Index f : charts[i].faces)
+                label[f] = Index(i);
+        besideArea.resize(charts.size(), 0.0);
+
+        struct Fold
+        {
+            bool toStrip;
+            double cost;
+            size_t strip, host;
+        };
+        std::vector<Fold> folds;
+        for (size_t i = 0; i < charts.size(); ++i)
+        {
+            if (!strip[i])
+                continue;
+            besideArea[i] = 0.0;
+            std::map<size_t, double> price;
+            for (Index f : charts[i].faces)
+                for (Index c : m.faceCorners(f))
+                {
+                    const Index e = m.cornerEdge(c);
+                    const Index g = across(ctx, e, f);
+                    if (g != kInvalid && label[g] != Index(i) && !ctx.fixed[e])
+                        price[size_t(label[g])] += ctx.cost[e];
+                }
+            std::optional<Fold> best;
+            for (const auto& [h, cost] : price)
+            {
+                besideArea[i] = std::max(besideArea[i], charts[h].area3d());
+                if (refused.contains({i, h}) || (loose && !trimBeside(i, charts[h].area3d())) ||
+                    (strip[h] && charts[h].area3d() <= charts[i].area3d()))
+                    continue;
+                const Fold fold{strip[h] != 0, cost, i, h};
+                if (!best || std::tuple(fold.toStrip, -fold.cost) < std::tuple(best->toStrip, -best->cost))
+                    best = fold;
+            }
+            if (best)
+                folds.push_back(*best);
+        }
+        if (work > maxWork)
+            break;
+        if (folds.empty())
+        {
+            if (!relent())
+                break;
+            continue;
+        }
+        std::stable_sort(folds.begin(), folds.end(),
+                         [](const Fold& a, const Fold& b) { return std::tuple(a.toStrip, -a.cost) < std::tuple(b.toStrip, -b.cost); });
+
+        // An island is folded away or folded into in one pass, never both, so hosts can run side by side.
+        std::vector<uint8_t> moving(charts.size(), 0), hosting(charts.size(), 0);
+        std::map<size_t, Host> byChart;
+        for (const Fold& f : folds)
+        {
+            if (hosting[f.strip] || moving[f.host])
+                continue;
+            moving[f.strip] = hosting[f.host] = 1;
+            Host& h = byChart[f.host];
+            h.chart = f.host;
+            h.strips.push_back(f.strip);
+        }
+        std::vector<Host> hosts;
+        for (auto& [id, h] : byChart)
+            hosts.push_back(std::move(h));
+
+        tbb::parallel_for(size_t(0), hosts.size(), size_t(1), [&](size_t i) {
+            Host& h = hosts[i];
+            Chart& host = charts[h.chart];
+            struct Piece
+            {
+                size_t strip;
+                StripParts parts;
+                Footprint room;
+            };
+            std::vector<Piece> pieces;
+            for (size_t s : h.strips)
+            {
+                StripParts parts = partsBeside(ctx, charts[s], host);
+                if (parts.beside.empty())
+                {
+                    h.refused.push_back(s);
+                    continue;
+                }
+                const Footprint room = footprint(charts[s], parts.beside);
+                pieces.push_back({s, std::move(parts), room});
+            }
+            auto fold = [&](std::span<const Piece> some) {
+                std::vector<Index> faces;
+                Footprint apart;
+                for (const Piece& p : some)
+                {
+                    faces.insert(faces.end(), p.parts.beside.begin(), p.parts.beside.end());
+                    apart.length = std::max(apart.length, p.room.length);
+                    apart.rect += p.room.rect;
+                }
+                std::sort(faces.begin(), faces.end());
+                std::optional<Chart> joined = foldInto(ctx, host, faces, apart, limits);
+                if (!joined)
+                    return false;
+                host = std::move(*joined);
+                for (const Piece& p : some)
+                {
+                    charts[p.strip] = Chart{};
+                    if (p.parts.rest.empty())
+                        continue;
+                    ChartOptions co;
+                    co.useSeamAttr = false;
+                    co.extraSeams = ctx.cut;
+                    for (Chart& part : settle(ctx, islandFaces(m, p.parts.rest, co)))
+                        h.rest.emplace_back(p.strip, std::move(part));
+                }
+                return true;
+            };
+            if (pieces.size() > 1 && fold(pieces))
+                return;
+            for (const Piece& p : pieces)
+                if (!fold({&p, 1}))
+                    h.refused.push_back(p.strip);
+        });
+        for (Host& h : hosts)
+        {
+            if (strip[h.chart])
+                strip[h.chart] = stripAspect(charts[h.chart]) >= kStripAspect;
+            for (size_t s : h.refused)
+            {
+                refused[{s, h.chart}] = true;
+                work += charts[h.chart].faces.size();
+            }
+            for (auto& [from, part] : h.rest)
+            {
+                charts.push_back(std::move(part));
+                strip.push_back(1);
+                origin.push_back(origin[from]);
+            }
+        }
+    }
+
+    // Pieces that found no taker go back together.
+    std::map<size_t, std::vector<size_t>> left;
+    for (size_t i = 0; i < charts.size(); ++i)
+        if (strip[i] && !charts[i].faces.empty())
+            left[origin[i]].push_back(i);
+    for (const auto& [from, pieces] : left)
+    {
+        if (pieces.size() < 2)
+            continue;
+        std::vector<Index> faces;
+        for (size_t i : pieces)
+        {
+            faces.insert(faces.end(), charts[i].faces.begin(), charts[i].faces.end());
+            charts[i] = Chart{};
+        }
+        std::sort(faces.begin(), faces.end());
+        ChartOptions co;
+        co.useSeamAttr = false;
+        co.extraSeams = ctx.cut;
+        for (Chart& whole : settle(ctx, islandFaces(m, faces, co)))
+            charts.push_back(std::move(whole));
+    }
+    std::erase_if(charts, [](const Chart& c) { return c.faces.empty(); });
+}
+
+/** A cut that runs into an island and stops there. */
+struct Slit
+{
+    std::vector<Index> edges; // from the dead end out
+    std::vector<Index> faces; // beside it, sorted
+};
+
+/** The chart's slits whose sides lie nearly together, darts and asked for seams aside. */
+std::vector<Slit> narrowSlits(const Context& ctx, const Chart& ch)
+{
+    const geo::Mesh& m = ctx.mesh;
+    std::vector<Slit> out;
+    for (const std::vector<Index>& loop : ch.boundaryLoops())
+    {
+        const size_t n = loop.size();
+        for (size_t tip = 0; tip < n; ++tip)
+        {
+            // Both sides of a slit pass the same mesh points on the way out from its end.
+            Slit slit;
+            double length = 0.0, mouth = 0.0;
+            bool enclosed = false;
+            for (size_t k = 1; 2 * k <= n; ++k)
+            {
+                const Index a = loop[(tip + n - k) % n], b = loop[(tip + k) % n], from = loop[(tip + k - 1) % n];
+                if (ch.vertexPoint[a] != ch.vertexPoint[b])
+                    break;
+                const Index e = m.findEdge(ch.vertexPoint[from], ch.vertexPoint[b]);
+                if (e == kInvalid || !ctx.cut[e] || ctx.fixed[e] || ctx.dart[e])
+                    break;
+                slit.edges.push_back(e);
+                m.forEachEdgeCorner(e, [&](Index c) { slit.faces.push_back(m.cornerFace(c)); });
+                length += glm::distance(ch.uv[from], ch.uv[b]);
+                mouth = std::max(mouth, glm::distance(ch.uv[a], ch.uv[b]));
+                enclosed = a == b;
+            }
+            if (slit.edges.empty() || mouth > kMaxSlitMouth * length)
+                continue;
+            std::sort(slit.faces.begin(), slit.faces.end());
+            slit.faces.erase(std::unique(slit.faces.begin(), slit.faces.end()), slit.faces.end());
+            out.push_back(std::move(slit));
+            // Dead at both ends, the slit is the whole loop.
+            if (enclosed)
+                break;
+        }
+    }
+    return out;
+}
+
+/** Drops the cuts one edge long inside an island: dead at both ends, they open nothing. */
+void dropLoneCuts(Context& ctx, const std::vector<Chart>& charts)
+{
+    const geo::Mesh& m = ctx.mesh;
+    std::vector<Index> label(m.faceCapacity(), kInvalid);
+    for (size_t i = 0; i < charts.size(); ++i)
+        for (Index f : charts[i].faces)
+            label[f] = Index(i);
+    std::vector<int> ends(m.pointCapacity(), 0);
+    std::vector<Index> inside;
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e) || m.edgeCorner(e) == kInvalid)
+            continue;
+        int count = 0;
+        Index first = kInvalid;
+        bool border = false;
+        m.forEachEdgeCorner(e, [&](Index c) {
+            const Index l = label[m.cornerFace(c)];
+            border |= l == kInvalid || (count > 0 && l != first);
+            first = l;
+            ++count;
+        });
+        border |= count != 2;
+        if (!border && !ctx.cut[e])
+            continue;
+        ++ends[m.edgePoint(e, 0)];
+        ++ends[m.edgePoint(e, 1)];
+        if (!border && !ctx.fixed[e] && !ctx.dart[e])
+            inside.push_back(e);
+    }
+    for (Index e : inside)
+        if (ends[m.edgePoint(e, 0)] == 1 && ends[m.edgePoint(e, 1)] == 1)
+            ctx.cut[e] = ctx.mandatory[e] = 0;
+}
+
+/** Sews shut the slits that close without stretching what is beside them: seams there that flatten nothing. */
+void closeSlits(Context& ctx, std::vector<Chart>& charts)
+{
+    LILA_ZONE();
+
+    tbb::parallel_for(size_t(0), charts.size(), size_t(1), [&](size_t i) {
+        Chart& chart = charts[i];
+        if (chart.faces.size() > kMaxMergeFaces)
+            return;
+        auto close = [&](std::span<const Slit> slits) {
+            std::vector<Index> beside;
+            std::vector<std::pair<Index, uint8_t>> saved;
+            for (const Slit& s : slits)
+            {
+                beside.insert(beside.end(), s.faces.begin(), s.faces.end());
+                for (Index e : s.edges)
+                {
+                    saved.emplace_back(e, ctx.mandatory[e]);
+                    ctx.cut[e] = ctx.mandatory[e] = 0;
+                }
+            }
+            std::sort(beside.begin(), beside.end());
+            size_t count = 0;
+            Chart ch = islandChart(ctx, chart.faces, &count);
+            if (count == 1 && ch.euler() >= chart.euler())
+            {
+                UnwrapOptions uo;
+                uo.iterations = 6;
+                uo.usePins = false;
+                const UnwrapResult r = unwrapChart(ch, uo);
+                const double limit = std::max(kStrictFold.stretch * ctx.opts.maxDistortion, stretchOver(chart, beside));
+                if (r.ok && r.distortion <= std::max(ctx.opts.maxDistortion, chartDistortion(chart)) && stretchOver(ch, beside) <= limit &&
+                    !chartOverlaps(ch))
+                {
+                    chart = std::move(ch);
+                    return true;
+                }
+            }
+            // Backwards: an edge two slits share was saved last with its flag already cleared.
+            for (auto it = saved.rbegin(); it != saved.rend(); ++it)
+            {
+                ctx.cut[it->first] = 1;
+                ctx.mandatory[it->first] = it->second;
+            }
+            return false;
+        };
+        const std::vector<Slit> slits = narrowSlits(ctx, chart);
+        if (slits.empty() || close(slits) || slits.size() == 1)
+            return;
+        size_t work = 0;
+        for (const Slit& s : slits)
+            if (work += chart.faces.size(); work <= kMinFoldWork)
+                close({&s, 1});
+    });
+    dropLoneCuts(ctx, charts);
 }
 
 /** Seams on the island borders and cuts; returns how many of the faces' edges are seams. */
@@ -1023,8 +1659,9 @@ AutoSeamResult autoSeams(geo::Mesh& mesh, std::span<const Index> faceIds, const 
             continue;
         // A sharp edge in plain view of a seam view is a choice, not a must.
         const bool inView = !ctx.seen.empty() && ctx.seen[e] > 0.5;
-        bool must = (dihedralAngle(mesh, e) > opts.hardAngle && !inView) || (opts.useHardEdges && !hard.empty() && hard[e]) ||
-                    (opts.keepSeams && !seam.empty() && seam[e]);
+        const bool fixed = (opts.useHardEdges && !hard.empty() && hard[e]) || (opts.keepSeams && !seam.empty() && seam[e]);
+        const bool must = fixed || (dihedralAngle(mesh, e) > opts.hardAngle && !inView);
+        ctx.fixed[e] = fixed ? 1 : 0;
         ctx.cut[e] = ctx.mandatory[e] = must ? 1 : 0;
     }
     ChartOptions co;
@@ -1032,7 +1669,11 @@ AutoSeamResult autoSeams(geo::Mesh& mesh, std::span<const Index> faceIds, const 
     co.extraSeams = ctx.cut;
     std::vector<Chart> charts = settle(ctx, islandFaces(mesh, faces, co));
     if (opts.merge)
+    {
         mergeCharts(ctx, charts);
+        foldStrips(ctx, charts);
+        closeSlits(ctx, charts);
+    }
     result.seamEdges = writeSeams(mesh, ctx, charts, opts.keepSeams);
     result.charts = std::move(charts);
     return result;

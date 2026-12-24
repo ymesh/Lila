@@ -1170,6 +1170,6 @@ void registerUvActions()
         "Project uvs through the active view, filling 0-1 with what it shows. Pick a camera in the options to use its resolution gate.");
     cmd("uv.hose", "Hose UVs", "uvHose", json::object(),
         "Pipes, hoses, cables and rings: one straight strip per tube with its seam on the least seen side, long runs cut where least "
-        "seen, round ends as circles. Seam views, cameras or planes in the options say where it is seen from.");
+        "seen, round ends as circles. Seam View in the options says where it is seen from.");
 }
 } // namespace lila::ui

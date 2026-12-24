@@ -677,6 +677,25 @@ std::vector<std::string> withGroupMeshes(const std::vector<std::string>& names)
     return out;
 }
 
+std::vector<std::string> sourceAndTargets(const Args& a, const char* cmd)
+{
+    const Graph& g = Graph::current();
+    std::vector<std::string> names = a.objects();
+    auto transformOnly = [&](const std::string& name) {
+        const Node* n = g.find(name);
+        return n && n->type().isA("transform") && !n->type().isA("mesh");
+    };
+    if (a.positional.empty())
+    {
+        std::erase_if(names, [&](const std::string& name) { return transformOnly(name) && withGroupMeshes({name}) == std::vector{name}; });
+        if (auto source = std::ranges::find_if_not(names, transformOnly); source != names.end())
+            std::rotate(names.begin(), source, source + 1);
+    }
+    if (!names.empty() && withGroupMeshes({names.front()}).size() > 1)
+        throw CommandError(std::string(cmd) + ": " + names.front() + " holds several meshes. Select the mesh to copy from first, then the group");
+    return withGroupMeshes(names);
+}
+
 std::vector<std::string> meshObjects(const Args& a, const char* cmd)
 {
     Graph& g = Graph::current();

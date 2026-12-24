@@ -921,7 +921,7 @@ void registerBuiltins()
          .doc = "Stores smooth normals that never split in the colour set outlineNormal, for engine-side outlines that stay closed.",
          .python = ops::toPython("outlineNormals", json::object()), .command = "outlineNormals", .call = json::object(),
          .keywords = {"outline", "smooth normals", "vertex color normals", "toon", "inverted hull"}});
-    cmd("mesh.quadRemesh", "Quad Remesh", "Mesh", "quadRemesh", json::object(), "Rebuilds the mesh as evenly sized, flowing quads.");
+    cmd("mesh.quadRemesh", "Quad Remesh", "Mesh", "quadRemesh", json::object(), "Rebuilds each selected mesh as evenly sized, flowing quads.");
     cmd("mesh.repair", "Repair Mesh", "Mesh", "meshRepair", json::object(),
         "Fixes coincident points, lamina and zero-area faces, non-manifold geometry and flipped faces. The option box picks the checks.");
     cmd("mesh.selectIssues", "Select Mesh Issues", "Mesh", "meshRepair", {{"mode", "select"}},

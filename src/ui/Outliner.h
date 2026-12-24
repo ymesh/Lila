@@ -18,12 +18,16 @@
 #include <unordered_set>
 #include <vector>
 
+class QDrag;
 class QMenu;
 
 namespace lila::ui
 {
 /** Mime format of an outliner MMB drag: the dragged nodes' names, one per line, so views can take the drop. */
 inline constexpr const char* kNodeNamesMime = "application/x-lila-node-names";
+
+/** General pref: the wheel scrolls an outliner while an MMB drag moves rows. On by default. */
+inline constexpr const char* kWheelWhileMovingPref = "/outliner/wheelWhileMoving";
 
 /**
  * Maya's outliner: the DAG hierarchy with a type icon per row, referenced rows badged and italic, hidden rows dimmed.
@@ -60,6 +64,11 @@ public:
      * objects it shows. Shift adds them to the selection and Ctrl toggles them.
      */
     void selectMatches(Qt::KeyboardModifiers mods = Qt::NoModifier);
+    /**
+     * Scrolls by a wheel step while drag moves rows with the cursor at pos (viewport coordinates), then re-aims the drop
+     * at the row now under it. False when the preference turns it off.
+     */
+    bool wheelWhileMoving(const QPoint& pos, int delta, const QDrag& drag);
 
 protected:
     void resizeEvent(QResizeEvent* e) override;
@@ -69,6 +78,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override;
+    void wheelEvent(QWheelEvent* e) override;
     /** The rename key pressed again while a name is being edited cancels the edit. */
     void keyPressEvent(QKeyEvent* e) override;
     void hideEvent(QHideEvent* e) override;
@@ -147,7 +157,11 @@ private:
     bool mSyncing = false;
     /** Rows being moved by an MMB drag, shared so they can drop in another outliner. */
     static std::vector<scene::NodeId> sMoving;
+    /** The running MMB drag, whichever outliner started it. */
+    static QDrag* sDrag;
     QPoint mMovePress;
+    /** Where the rows go back to when a move leaves this outliner: past edge auto-scrolling, not past the wheel's. */
+    int mMoveScroll = 0;
     /** The next rebuild follows a drop, so it leaves the moved rows where they are instead of revealing them. */
     bool mDropped = false;
     /** The row dropped on, which the next rebuild keeps under the cursor. */

@@ -7,6 +7,7 @@
 #include "scene/DominantInfluence.h"
 #include "scene/FullBodyIk.h"
 #include "scene/Grapple.h"
+#include "scene/PerObject.h"
 #include "scene/Pin.h"
 #include "scene/RigElements.h"
 #include "scene/SelectAs.h"
@@ -304,6 +305,55 @@ glm::dvec3 turnedJointOrient(Graph& g, NodeId joint, const glm::dmat3& worldRota
 
 namespace
 {
+/** The joints a call names, or the selected ones. Throws when there are none. */
+std::vector<NodeId> jointsOf(const Args& a, const char* cmd)
+{
+    std::vector<NodeId> joints = targetsOf(a, cmd, pickType("joint"));
+    if (joints.empty())
+        throw CommandError(std::string(cmd) + ": give a joint");
+    for (NodeId id : joints)
+        if (const Node& n = *graph().node(id); !rig::isJoint(n))
+            throw CommandError(std::string(cmd) + ": " + n.path() + " is not a joint");
+    return joints;
+}
+
+/** joints without the ones below another of them. */
+std::vector<NodeId> topJoints(const Graph& g, std::vector<NodeId> joints)
+{
+    const std::unordered_set<NodeId> all(joints.begin(), joints.end());
+    std::erase_if(joints, [&](NodeId id) {
+        for (NodeId p = g.parent(id); p != kNoNode; p = g.parent(p))
+            if (all.contains(p))
+                return true;
+        return false;
+    });
+    return joints;
+}
+
+/** Puts count joints evenly between id and child (its first child joint when kNoNode). Returns them, top down. */
+std::vector<NodeId> splitBone(Graph& g, NodeId id, NodeId child, int count)
+{
+    if (child == kNoNode)
+        if (const std::vector<NodeId> kids = jointChildren(g, id); !kids.empty())
+            child = kids[0];
+    if (child == kNoNode || g.parent(child) != id)
+        throw CommandError("insertJoint: " + g.path(id) + " has no such child joint");
+    g.evaluate();
+    const glm::dvec3 from = positionOf(*g.node(id)), to = positionOf(*g.node(child));
+    std::vector<NodeId> out;
+    NodeId parent = id;
+    for (int k = 1; k <= count; ++k)
+    {
+        const NodeId made = guarded([&] { return g.createNode(*types::find("joint"), duplicate::copyName(*g.node(id)), parent); })->id();
+        g.setValue({made, Joint::kRadius}, g.node(id)->value(Joint::kRadius));
+        placeAt(g, made, glm::mix(from, to, double(k) / double(count + 1)));
+        parent = made;
+        out.push_back(made);
+    }
+    guarded([&] { g.setParent(child, parent, true); return 0; });
+    return out;
+}
+
 void registerJointCommands()
 {
     using T = ArgType;
@@ -432,10 +482,10 @@ void registerJointCommands()
 
     ops::registerCommand({
         .name = "mirrorJoints",
-        .doc = "Mirror a joint hierarchy across a plane through the world origin. behavior=True mirrors the axes so "
+        .doc = "Mirror joint hierarchies across a plane through the world origin. behavior=True mirrors the axes so "
                "equal rotations make mirrored poses; False keeps world orientation. Names swap "
                "searchReplace, and side labels swap left/right. Returns the new joints.",
-        .positionalDoc = "root",
+        .positionalDoc = "roots",
         .flags = {
             {"axis", "ax", T::String, "x", "Mirror across this axis: x mirrors across the YZ plane."},
             {"behavior", "b", T::Bool, true, "Mirror behavior instead of orientation."},
@@ -445,10 +495,7 @@ void registerJointCommands()
             LILA_ZONE();
 
             Graph& g = graph();
-            auto objs = a.objects();
-            if (objs.empty())
-                throw CommandError("mirrorJoints: give a root joint");
-            NodeId root = jointNamed(objs.front(), "mirrorJoints").id();
+            const std::vector<NodeId> roots = topJoints(g, jointsOf(a, "mirrorJoints"));
             glm::dvec3 axis = axisArg(a.flags["axis"], "mirrorJoints");
             glm::dmat3 reflect = glm::dmat3(1.0) - 2.0 * glm::outerProduct(axis, axis);
             bool behavior = a.get<bool>("behavior");
@@ -457,7 +504,7 @@ void registerJointCommands()
             std::string replace = sr.size() > 1 ? sr[1].get<std::string>() : "";
 
             // Joints only, top-down, stopping at anything that isn't a joint.
-            std::vector<NodeId> order{root};
+            std::vector<NodeId> order = roots;
             for (size_t i = 0; i < order.size(); ++i)
                 for (NodeId c : jointChildren(g, order[i]))
                     order.push_back(c);
@@ -502,6 +549,8 @@ void registerJointCommands()
             }
             return out;
         },
+        .version = 2,
+        .upgraders = {keepOneArg(OneArg::First)},
     });
 
     ops::registerCommand({
@@ -536,41 +585,33 @@ void registerJointCommands()
 
     ops::registerCommand({
         .name = "insertJoint",
-        .doc = "Split a bone: insert count joints evenly between a joint and its child. Returns the new joints.",
-        .positionalDoc = "joint",
+        .doc = "Split bones: insert count joints evenly between each joint and its child. Returns the new joints.",
+        .positionalDoc = "joints",
         .flags = {
             {"count", "c", T::Int, 1, "Joints to insert.", {}, {}, 1.0},
-            nodeFlag({"child", "ch", T::String, nullptr, "Which child bone to split. Defaults to the first child joint."}, "joint"),
+            nodeFlag({"child", "ch", T::String, nullptr, "Which child bone to split, for a single joint. Defaults to the first child joint."}, "joint"),
         },
         .run = [](const Args& a) -> json {
             Graph& g = graph();
-            auto objs = a.objects();
-            if (objs.empty())
-                throw CommandError("insertJoint: give a joint");
-            NodeId id = jointNamed(objs.back(), "insertJoint").id();
-            NodeId child = kNoNode;
-            if (a.has("child"))
-                child = jointNamed(a.get<std::string>("child"), "insertJoint").id();
-            else if (auto kids = jointChildren(g, id); !kids.empty())
-                child = kids[0];
-            if (child == kNoNode || g.parent(child) != id)
-                throw CommandError("insertJoint: " + objs.back() + " has no such child joint");
-            int count = std::max(1, a.get<int>("count"));
-            g.evaluate();
-            glm::dvec3 from = positionOf(*g.node(id)), to = positionOf(*g.node(child));
-            json out = json::array();
-            NodeId parent = id;
-            for (int k = 1; k <= count; ++k)
+            const NodeId child = a.has("child") ? jointNamed(a.get<std::string>("child"), "insertJoint").id() : kNoNode;
+            // Selected leaf joints have no bone to split, so they only matter when there is nothing else.
+            std::vector<NodeId> joints = jointsOf(a, "insertJoint");
+            if (a.positional.empty())
             {
-                Node* j = guarded([&] { return g.createNode(*types::find("joint"), duplicate::copyName(*g.node(id)), parent); });
-                g.setValue({j->id(), Joint::kRadius}, g.node(id)->value(Joint::kRadius));
-                placeAt(g, j->id(), glm::mix(from, to, double(k) / double(count + 1)));
-                parent = j->id();
-                out.push_back(j->path());
+                std::vector<NodeId> split = joints;
+                std::erase_if(split, [&](NodeId id) { return child != kNoNode ? g.parent(child) != id : jointChildren(g, id).empty(); });
+                if (!split.empty())
+                    joints = std::move(split);
             }
-            guarded([&] { g.setParent(child, parent, true); return 0; });
+            const int count = std::max(1, a.get<int>("count"));
+            json out = json::array();
+            for (NodeId id : joints)
+                for (NodeId made : splitBone(g, id, child, count))
+                    out.push_back(g.path(made));
             return out;
         },
+        .version = 2,
+        .upgraders = {keepOneArg(OneArg::Last)},
     });
 
     ops::registerCommand({

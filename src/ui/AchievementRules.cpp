@@ -3,6 +3,7 @@
 #include "core/Achievements.h"
 #include "core/CrashHandler.h"
 #include "core/CrashUpload.h"
+#include "core/Log.h"
 #include "core/MainQueue.h"
 #include "core/Paths.h"
 #include "core/PrefStore.h"
@@ -11,6 +12,7 @@
 #include "scene/Graph.h"
 #include "scene/HudStats.h"
 #include "scene/Instancing.h"
+#include "scene/MeshNodes.h"
 #include "ui/AchievementBanner.h"
 
 #include <QTimer>
@@ -271,7 +273,7 @@ void afterCommand(std::string name, json call)
         return exported(name, callPath(call));
     if (name == "uvAuto")
     {
-        for (const std::string& o : callObjects(call))
+        for (const std::string& o : scene::withGroupMeshes(callObjects(call)))
             if (json info = ops::execute("meshInfo", {{"args", {o}}}); info.value("faces", 0) > 1000)
                 return A::unlock("UNWRAPPED");
         return;
@@ -337,7 +339,17 @@ void onCommand(const ExecuteEvent& e)
         A::unlock("NAME_AND_SHAME");
     else if (name == "uvAuto" || name == "measureSelection" || cuts(name) || name == "setTheme" ||
              name.starts_with("export") || name == "gameExport")
-        mainq::post([n = std::string(name), call = e.call] { afterCommand(n, call); });
+        mainq::post([n = std::string(name), call = e.call] {
+            // The selection may hold things the queries refuse, and nothing above the main queue catches.
+            try
+            {
+                afterCommand(n, call);
+            }
+            catch (const std::exception& ex)
+            {
+                log::debug("achievements: {} not checked: {}", n, ex.what());
+            }
+        });
 }
 
 /** Credits crash reports the watchdog sent since the last run: Snitch, and Frequent Flyer for distinct crashes. */

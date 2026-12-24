@@ -276,17 +276,7 @@ void KnifeTool::refresh()
         t.mesh = cage;
         t.world = world;
         t.symmetry.reset();
-        if (!cage)
-        {
-            t.bvh = geo::MeshBvh();
-            continue;
-        }
-        // Not compacted: hits must carry the cage's own face ids.
-        geo::Mesh w = *cage;
-        for (glm::dvec3& p : w.positions())
-            p = glm::dvec3(world * glm::dvec4(p, 1.0));
-        t.bvh.build(w);
-        if (scene::symmetrySpec(*n))
+        if (cage && scene::symmetrySpec(*n))
         {
             geo::Mesh copy = *cage;
             t.symmetry = scene::symmetryMapFor(*n, copy);
@@ -302,15 +292,15 @@ KnifeTool::Target* KnifeTool::target(scene::NodeId id)
     return it != mTargets.end() && it->second.mesh ? &it->second : nullptr;
 }
 
-bool KnifeTool::visible(const Target& t, const glm::dvec3& world, const ViewInfo& view) const
+bool KnifeTool::visible(const geo::MeshBvh& bvh, const glm::dvec3& world, const ViewInfo& view) const
 {
-    if (mThrough || t.bvh.empty())
+    if (mThrough || bvh.empty())
         return true;
     const glm::dvec3 d = world - view.eye;
     const double len = glm::length(d);
     // A little slack so points lying on the surface aren't hidden by it.
     const double slack = view.unitsPerPixel(world) * 3.0;
-    return len <= slack || !t.bvh.occluded(view.eye, d / len, len - slack);
+    return len <= slack || !bvh.occluded(view.eye, d / len, len - slack);
 }
 
 /** Constrains px to the angle steps around point from - 1 (none for 0). */
@@ -334,14 +324,17 @@ std::optional<std::pair<scene::NodeId, KnifeTool::Spot>> KnifeTool::pick(QPointF
     view.ray(px, o, d);
     scene::NodeId hitNode = scene::kNoNode;
     geo::BvhHit hit;
+    const geo::MeshBvh* surface = nullptr;
     for (auto& [id, t] : mTargets)
     {
-        if (!t.mesh || t.bvh.empty() || (mNode != scene::kNoNode && id != mNode))
+        if (!t.mesh || (mNode != scene::kNoNode && id != mNode))
             continue;
+        const geo::MeshBvh& bvh = t.bvh.get(view.isolation, id, t.mesh, t.world);
         geo::BvhHit h;
-        if (t.bvh.raycast(o, d, h) && h.t < hit.t)
+        if (!bvh.empty() && bvh.raycast(o, d, h) && h.t < hit.t)
         {
             hit = h;
+            surface = &bvh;
             hitNode = id;
         }
     }
@@ -353,19 +346,21 @@ std::optional<std::pair<scene::NodeId, KnifeTool::Spot>> KnifeTool::pick(QPointF
         return std::nullopt;
     auto world = [&](Index p) { return glm::dvec3(t.world * glm::dvec4(m.position(p), 1.0)); };
 
-    // Vertices and edges of the faces around the hit face.
+    // Vertices and edges of the shown faces around the hit face.
+    const auto vis = isolate::visibility(view.isolation, hitNode, t.mesh);
     std::set<Index> points, edges;
     for (Index p : m.facePoints(hit.face))
         for (Index f : m.pointFaces(p))
-            m.forEachFaceCorner(f, [&](Index c) {
-                points.insert(m.cornerPoint(c));
-                edges.insert(m.cornerEdge(c));
-            });
+            if (vis->face(f))
+                m.forEachFaceCorner(f, [&](Index c) {
+                    points.insert(m.cornerPoint(c));
+                    edges.insert(m.cornerEdge(c));
+                });
 
     Index bestPoint = kInvalid;
     double best = kVertexRadius;
     for (Index p : points)
-        if (std::optional<QPointF> s = view.project(world(p)); !edgeOnly && s && distPx(*s, px) < best && visible(t, world(p), view))
+        if (std::optional<QPointF> s = view.project(world(p)); !edgeOnly && s && distPx(*s, px) < best && visible(*surface, world(p), view))
         {
             best = distPx(*s, px);
             bestPoint = p;
@@ -386,7 +381,7 @@ std::optional<std::pair<scene::NodeId, KnifeTool::Spot>> KnifeTool::pick(QPointF
         if (dist >= best)
             continue;
         const double s = raySegmentParam(o, d, a, b);
-        if (!visible(t, glm::mix(a, b, s), view))
+        if (!visible(*surface, glm::mix(a, b, s), view))
             continue;
         best = dist;
         bestEdge = e;
@@ -411,7 +406,7 @@ std::optional<std::pair<scene::NodeId, KnifeTool::Spot>> KnifeTool::pick(QPointF
     return std::pair{hitNode, Spot{KnifePoint::face(hit.face, local), hit.point}};
 }
 
-geo::KnifeOptions KnifeTool::options(const Target& t, const ViewInfo& view) const
+geo::KnifeOptions KnifeTool::options(scene::NodeId node, const Target& t, const ViewInfo& view, std::shared_ptr<const scene::isolation::Visibility>& shown) const
 {
     geo::KnifeOptions o;
     const glm::dmat4 toLocal = glm::inverse(t.world);
@@ -420,6 +415,9 @@ geo::KnifeOptions KnifeTool::options(const Target& t, const ViewInfo& view) cons
     else
         o.eye = glm::dvec3(toLocal * glm::dvec4(view.eye, 1.0));
     o.through = mThrough;
+    // The active view's, as polyKnife takes it.
+    shown = isolate::visibility(scene::isolation::active(), node, t.mesh);
+    o.throughFaces = shown->faces;
     o.symmetry = t.symmetry ? &*t.symmetry : nullptr;
     return o;
 }
@@ -822,7 +820,8 @@ void KnifeTool::draw(render::FrameState&, OverlayPainter& p, const ViewInfo& vie
                 pts.push_back(s.point);
             if (hoverUsable && !mPoints.empty() && !samePoint(mPoints.back().point, mHover->second.point))
                 pts.push_back(mHover->second.point);
-            geo::KnifeOptions o = options(*t, view);
+            std::shared_ptr<const scene::isolation::Visibility> shown;
+            geo::KnifeOptions o = options(node, *t, view, shown);
             o.closed = mHoverFirst;
             plan = geo::knifePlan(m, pts, o);
             // Pairs with no path along the surface: a plain line, so the click still shows where it went.

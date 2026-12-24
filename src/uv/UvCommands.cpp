@@ -13,11 +13,13 @@
 #include "scene/ComponentPick.h"
 #include "scene/Components.h"
 #include "scene/DeformEval.h"
+#include "scene/Georef.h"
 #include "scene/Graph.h"
 #include "scene/Instancing.h"
 #include "scene/Materials.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/RenderSettings.h"
 #include "geo/Symmetry.h"
 #include "uv/Hotspot.h"
 #include "uv/SymmetryUv.h"
@@ -479,6 +481,60 @@ Node* seamViewOverride(Graph& g)
     return nullptr;
 }
 
+/** The seam view override's name, a node or a built-in view; empty when none is set. */
+std::string seamOverrideName()
+{
+    if (const std::string& view = scene::renderSettings().seamView; !view.empty())
+        return view;
+    const Node* n = seamViewOverride(graph());
+    return n ? n->name() : std::string();
+}
+
+struct SeamViewNameAction : UndoAction
+{
+    std::string before, after;
+    SeamViewNameAction(std::string b, std::string a) : before(std::move(b)), after(std::move(a)) {}
+    void undo() override { apply(before); }
+    void redo() override { apply(after); }
+    static void apply(const std::string& view)
+    {
+        scene::renderSettings().seamView = view;
+        scene::renderSettingsChanged();
+    }
+};
+
+void setSeamViewName(const std::string& view)
+{
+    const std::string before = scene::renderSettings().seamView;
+    if (before == view)
+        return;
+    SeamViewNameAction::apply(view);
+    UndoStack::get().record(std::make_unique<SeamViewNameAction>(before, view));
+}
+
+/** A built-in view as a seam view: persp sees from the viewport camera, the others along their axis from outside the scene. */
+SeamView builtInSeamView(const std::string& name)
+{
+    SeamView v;
+    if (name == "persp")
+    {
+        const std::optional<glm::dvec3> eye = perspectiveEyeProvider() ? perspectiveEyeProvider()() : std::nullopt;
+        if (!eye)
+            throw CommandError("persp: there is no perspective viewport to see from");
+        v.position = *eye;
+        return v;
+    }
+    const bool zUp = scene::georef::sceneZUp();
+    const glm::dvec3 up = zUp ? glm::dvec3(0, 0, 1) : glm::dvec3(0, 1, 0);
+    const glm::dvec3 front = zUp ? glm::dvec3(0, -1, 0) : glm::dvec3(0, 0, 1);
+    const glm::dvec3 right(1, 0, 0);
+    const glm::dvec3 towards = name == "top" ? up : name == "bottom" ? -up : name == "front" ? front : name == "back" ? -front : name == "right" ? right : -right;
+    constexpr double kOutside = 1e7;
+    v.position = towards * kOutside;
+    v.planeNormal = towards;
+    return v;
+}
+
 /**
  * Seam views in world space, for viewsIn to bring into each mesh's space. The seam view override, when one is set,
  * replaces whatever the flags say; overridden then gets its name.
@@ -488,6 +544,12 @@ std::vector<SeamView> seamViewArgs(const Args& a, std::string* overridden = null
     std::vector<SeamView> out;
     Graph& g = graph();
     g.evaluate();
+    if (const std::string& view = scene::renderSettings().seamView; !view.empty())
+    {
+        if (overridden)
+            *overridden = view;
+        return {builtInSeamView(view)};
+    }
     if (Node* o = seamViewOverride(g))
     {
         if (overridden)
@@ -501,6 +563,11 @@ std::vector<SeamView> seamViewArgs(const Args& a, std::string* overridden = null
         for (const json& name : a.flags["views"])
         {
             Node* n = g.find(name.get<std::string>());
+            if (!n && scene::isViewName(name.get<std::string>()))
+            {
+                out.push_back(builtInSeamView(name.get<std::string>()));
+                continue;
+            }
             if (!n || !n->type().isA("transform"))
                 throw CommandError("views: " + name.get<std::string>() + " is not a camera, locator or mesh");
             nodes.push_back(n);
@@ -599,19 +666,19 @@ FlagDef viewsFlag()
 {
     return nodeFlag({"views", "", ArgType::List, nullptr,
                      "Cameras, locators or planes seams hide from. Uses every seam view in the scene when not given. A plane (any mesh) "
-                     "sees along its normal, like an orthographic camera."},
+                     "sees along its normal, like an orthographic camera. The built-in views (persp, top, front, ...) work too, by name."},
                     "transform");
 }
 
 std::vector<FlagDef> seamFlagDefs()
 {
     using T = ArgType;
-    return {{"hardAngle", "", T::Float, 60.0, "Edges sharper than this always get a seam, degrees.", {}, {}, 0.0, 180.0},
+    return {{"hardAngle", "", T::Float, 60.0, "Edges sharper than this get a seam, degrees. With merge on, a thin strip such as a rim keeps one along one side only.", {}, {}, 0.0, 180.0},
             {"useHardEdges", "", T::Bool, false, "Edges marked hard always get a seam, unless a Weighted Normals modifier smooths them over."},
             {"keepSeams", "", T::Bool, false, "Keep the seams already there."},
             {"maxDistortion", "", T::Float, 0.08, "Split islands that stretch more than this when flattened.", {}, {}, 0.0},
             {"visibility", "", T::Bool, true, "Hide cuts where they are least visible."},
-            {"merge", "", T::Bool, true, "Merge islands back while they still flatten well."},
+            {"merge", "", T::Bool, true, "Merge islands back while they still flatten well, and fold thin strips into the island beside them."},
             {"darts", "", T::Bool, AutoSeamOptions{}.darts, "Before splitting an island that stretches, try short cuts in from where it caps over (fingertips, a nose)."},
             {"method", "", T::String, "split",
              "split (hard edges, open to disks, split where stretched) or optcuts (Auto Seams 2: seams and distortion optimised together).",
@@ -1186,6 +1253,12 @@ std::function<std::optional<glm::dvec3>()>& projectionViewProvider()
     return fn;
 }
 
+std::function<std::optional<glm::dvec3>()>& perspectiveEyeProvider()
+{
+    static std::function<std::optional<glm::dvec3>()> f;
+    return f;
+}
+
 std::function<std::optional<glm::dmat4>()>& projectionCameraProvider()
 {
     static std::function<std::optional<glm::dmat4>()> fn;
@@ -1648,27 +1721,34 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "uvSeamViewOverride",
-        .doc = "Make a camera, locator or plane the seam view override: uvAuto, uvAutoSeams and uvHose then hide seams from it alone, "
+        .doc = "Make a camera, locator, plane or built-in view the seam view override: uvAuto, uvAutoSeams and uvHose then hide seams from it alone, "
                "whatever seam views their options or flags name, and say so in their result and a toast. A perspective camera sees "
                "from its eye, an orthographic one along its axis. With no node, clears the override. Returns the override's name, or "
                "an empty string when cleared.",
         .positionalDoc = "node",
+        .flags = {{"view", "v", T::String, nullptr, "A built-in view instead of a node. persp is where the viewport camera is when a seam command runs.", {"persp", "top", "bottom", "front", "back", "left", "right"}}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
             Node* target = nullptr;
-            if (!a.positional.empty() && a.positional[0].is_string() && !a.positional[0].get<std::string>().empty())
+            std::string view = a.get<std::string>("view", "");
+            if (!view.empty() && !scene::isViewName(view))
+                throw CommandError("uvSeamViewOverride: " + view + " is not a built-in view");
+            if (view.empty() && !a.positional.empty() && a.positional[0].is_string() && !a.positional[0].get<std::string>().empty())
             {
                 const std::string name = a.positional[0].get<std::string>();
                 target = g.find(name);
-                if (!target || !target->type().isA("transform"))
+                if (!target && scene::isViewName(name))
+                    view = name;
+                else if (!target || !target->type().isA("transform"))
                     throw CommandError("uvSeamViewOverride: " + name + " is not a camera, locator or mesh");
             }
             for (NodeId id : g.nodes())
                 if (Node* n = g.node(id); n && n != target)
                     if (const bool* on = attrValue<bool>(*n, kSeamViewOverrideAttr); on && *on)
                         ops::execute("setAttr", {{"args", {n->path() + "." + kSeamViewOverrideAttr, false}}});
+            setSeamViewName(view);
             if (!target)
-                return "";
+                return view;
             const std::string path = target->path();
             if (target->type().attrIndex(kSeamViewAttr) < 0)
                 addSeamViewAttr(path, 1.0);
@@ -1680,7 +1760,7 @@ void registerCommands()
             ops::execute("setAttr", {{"args", {path + "." + kSeamViewOverrideAttr, true}}});
             return target->name();
         },
-        .examples = {"uvSeamViewOverride(\"camera1\")", "uvSeamViewOverride()"},
+        .examples = {"uvSeamViewOverride(\"camera1\")", "uvSeamViewOverride(view=\"top\")", "uvSeamViewOverride()"},
     });
 
     ops::registerCommand({
@@ -2258,12 +2338,12 @@ void registerCommands()
         if (const ops::options::Override* had = ops::options::findOverride(cmd))
             o = *had;
         o.warning = []() -> std::string {
-            const Node* n = seamViewOverride(graph());
-            return n ? "Seam view override: " + n->name() + ". Seams hide from it alone; Use Views and Views here are ignored. "
-                       "Clear it in the UV Toolkit."
-                     : std::string();
+            const std::string name = seamOverrideName();
+            return name.empty() ? name : "Seam view override: " + name + ". Seams hide from it alone, and Use Views is ignored.";
         };
-        o.warned = {"useViews", "views"};
+        o.warned = {"useViews"};
+        o.labels["views"] = "Seam View";
+        o.editors["views"] = "seamView";
         ops::options::setOverride(cmd, std::move(o));
     }
 }

@@ -4,6 +4,7 @@
 
 #include "render/FrameState.h"
 #include "scene/Graph.h"
+#include "ui/HudIssues.h"
 #include "ui/Manipulator.h"
 #include "ui/Overlay.h"
 
@@ -119,6 +120,9 @@ struct Context
     std::vector<std::pair<QString, QString>> fallbacks;
     /** Receives the rect of every readout drawn, so tool messages can avoid them. */
     std::vector<QRectF>* drawn = nullptr;
+    /** Receives the Mesh Issues lines drawn, and where the cursor is over them, which lights the line under it. */
+    std::vector<IssueRow>* issueRows = nullptr;
+    std::optional<QPointF> issueCursor;
 };
 
 /**

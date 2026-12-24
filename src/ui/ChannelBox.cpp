@@ -3,6 +3,7 @@
 #include "ui/AttrView.h"
 #include "ui/ChoiceTips.h"
 #include "ui/Controls.h"
+#include "ui/DragWheel.h"
 #include "ui/DrivePopover.h"
 #include "ui/Tools.h"
 #include "ui/AttributeEditor.h"
@@ -22,6 +23,8 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QResizeEvent>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QToolButton>
@@ -108,13 +111,69 @@ public:
         setFixedHeight(capped + 2 * frameWidth());
     }
 
+    /** Reorders an item to sit before row to; count() puts it last. */
+    void moveItem(QListWidgetItem* item, int to)
+    {
+        const int from = row(item);
+        if (from != to && from + 1 != to)
+            model()->moveRow({}, from, {}, to);
+    }
+
 protected:
+    void startDrag(Qt::DropActions actions) override
+    {
+        const Qt::MouseButton button = QApplication::mouseButtons() & Qt::MiddleButton ? Qt::MiddleButton : Qt::LeftButton;
+        DragWheel wheel(
+            [this](int delta) {
+                if (QApplication::widgetAt(QCursor::pos()) != viewport())
+                    return false;
+                const QPointF pos = viewport()->mapFromGlobal(QCursor::pos());
+                QWheelEvent e(pos, viewport()->mapToGlobal(pos), {}, {0, delta}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                wheelEvent(&e);
+                return true;
+            },
+            button);
+        QListWidget::startDrag(actions);
+    }
+
+    void dragMoveEvent(QDragMoveEvent* e) override
+    {
+        mDragData = e->mimeData();
+        QListWidget::dragMoveEvent(e);
+    }
+
+    void dragLeaveEvent(QDragLeaveEvent* e) override
+    {
+        mDragData = nullptr;
+        QListWidget::dragLeaveEvent(e);
+    }
+
+    void dropEvent(QDropEvent* e) override
+    {
+        mDragData = nullptr;
+        QListWidget::dropEvent(e);
+    }
+
+    void wheelEvent(QWheelEvent* e) override
+    {
+        QListWidget::wheelEvent(e);
+        if (!mDragData)
+            return;
+        // The drop indicator still points at the name that scrolled away.
+        QDragMoveEvent move(e->position().toPoint(), Qt::MoveAction, mDragData, Qt::LeftButton, Qt::NoModifier);
+        QListWidget::dragMoveEvent(&move);
+    }
+
     void resizeEvent(QResizeEvent* e) override
     {
         QListWidget::resizeEvent(e);
         if (e->size().width() != e->oldSize().width())
             QTimer::singleShot(0, this, [this] { fitHeight(); });
     }
+
+private:
+    /** The drag over the strip, null when there is none. */
+    const QMimeData* mDragData = nullptr;
 };
 
 /** The plug "Set as Driver" picked, for Drive From. */
@@ -428,13 +487,36 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
     mStrip = new SelectionStrip(this);
     mStrip->setObjectName("cbObjects");
     mStrip->setDragDropMode(QAbstractItemView::InternalMove);
-    mStrip->setToolTip("The selection in order: click to make one the lead, drag to reorder");
+    mStrip->setToolTip("The selection in order: click to make one the lead, drag to reorder, double-click to move it first");
     layout->addWidget(mStrip);
     connect(mStrip, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         attrView::setLead(scene::NodeId(item->data(Qt::UserRole).toULongLong()));
         scheduleRefresh();
     });
-    connect(mStrip->model(), &QAbstractItemModel::rowsMoved, this, [this] {
+    connect(mStrip, &QListWidget::itemDoubleClicked, this,
+            [this](QListWidgetItem* item) { static_cast<SelectionStrip*>(mStrip)->moveItem(item, 0); });
+    mStrip->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mStrip, &QListWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        QListWidgetItem* item = mStrip->itemAt(pos);
+        if (!item)
+            return;
+        const scene::NodeId id = item->data(Qt::UserRole).toULongLong();
+        const int row = mStrip->row(item);
+        auto* menu = new QMenu(this);
+        menu->setObjectName("cbObjectsMenu");
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        // A refresh while the menu is open can rebuild the items, so the pick finds its object again.
+        auto moveTo = [this, id](bool first) {
+            for (int i = 0; i < mStrip->count(); ++i)
+                if (scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()) == id)
+                    return static_cast<SelectionStrip*>(mStrip)->moveItem(mStrip->item(i), first ? 0 : mStrip->count());
+        };
+        menu->addAction("Move to First", this, [moveTo] { moveTo(true); })->setEnabled(row > 0);
+        menu->addAction("Move to Last", this, [moveTo] { moveTo(false); })->setEnabled(row + 1 < mStrip->count());
+        menu->popup(mStrip->viewport()->mapToGlobal(pos));
+    });
+    connect(mStrip->model(), &QAbstractItemModel::rowsMoved, this, [this](const QModelIndex&, int from, int, const QModelIndex&, int to) {
+        mStripMoved = mStrip->item(to > from ? to - 1 : to)->data(Qt::UserRole).toULongLong();
         json order = json::array();
         Graph& g = Graph::current();
         for (int i = 0; i < mStrip->count(); ++i)
@@ -729,7 +811,7 @@ ChannelBox::ChannelBox(QWidget* parent) : QWidget(parent)
             if (item->column() != 0 || item->row() >= int(mRows.size()) || !isChannel(mRows[item->row()]))
                 continue;
             const Row& row = mRows[item->row()];
-            for (const std::string& name : row.node ? ownPaths(row) : allTargets())
+            for (const std::string& name : rowPaths(row, allTargets()))
                 if (hasPlug(g, name + "." + row.attr))
                     plugs.push_back(name + "." + row.attr);
         }
@@ -1284,7 +1366,8 @@ void ChannelBox::refreshStrip()
     for (int i = 0; i < mStrip->count(); ++i)
         shown.push_back(scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()));
     const scene::NodeId lead = attrView::lead();
-    if (shown != sel)
+    const bool rebuild = shown != sel;
+    if (rebuild)
     {
         QSignalBlocker block(mStrip);
         mStrip->clear();
@@ -1293,6 +1376,8 @@ void ChannelBox::refreshStrip()
             {
                 auto* item = new QListWidgetItem(QString::fromStdString(attrView::showNamespaces() ? n->path() : n->name()), mStrip);
                 item->setData(Qt::UserRole, qulonglong(id));
+                // A drop on a name lands beside it, not on it.
+                item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
             }
     }
     for (int i = 0; i < mStrip->count(); ++i)
@@ -1301,7 +1386,7 @@ void ChannelBox::refreshStrip()
         QFont f = item->font();
         f.setBold(scene::NodeId(item->data(Qt::UserRole).toULongLong()) == lead);
         item->setFont(f);
-        item->setToolTip(!f.bold()                       ? "Click to make this the lead"
+        item->setToolTip(!f.bold()                       ? "Click to make this the lead, double-click to move it first"
                          : attrView::channelBoxEditsAll() ? "The lead object: its values are shown"
                                                           : "The lead object: edits go here (Alt edits all)");
     }
@@ -1309,10 +1394,14 @@ void ChannelBox::refreshStrip()
     if (!mStrip->isHidden())
     {
         static_cast<SelectionStrip*>(mStrip)->fitHeight();
-        for (int i = 0; i < mStrip->count(); ++i)
-            if (scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()) == lead)
-                mStrip->scrollToItem(mStrip->item(i));
+        const scene::NodeId reveal = mStripMoved != scene::kNoNode ? mStripMoved : lead;
+        if (rebuild || lead != mStripLead || mStripMoved != scene::kNoNode)
+            for (int i = 0; i < mStrip->count(); ++i)
+                if (scene::NodeId(mStrip->item(i)->data(Qt::UserRole).toULongLong()) == reveal)
+                    mStrip->scrollToItem(mStrip->item(i));
     }
+    mStripLead = lead;
+    mStripMoved = scene::kNoNode;
 }
 
 void ChannelBox::noteEdit(const Row& row)
@@ -1323,10 +1412,10 @@ void ChannelBox::noteEdit(const Row& row)
         return;
     }
     Graph& g = Graph::current();
-    if (row.node || g.selection().size() < 2 || attrView::channelBoxEditsAll() || !attrView::hintEnabled())
+    if (g.selection().size() < 2 || attrView::channelBoxEditsAll() || !attrView::hintEnabled())
         return;
     int holders = 0;
-    for (const std::string& path : allTargets())
+    for (const std::string& path : rowPaths(row, allTargets()))
         holders += hasPlug(g, path + "." + row.attr) ? 1 : 0;
     const scene::Node* n = g.node(mNode);
     if (holders < 2 || !n)
@@ -1499,6 +1588,85 @@ std::vector<std::string> ChannelBox::ownPaths(const Row& r)
     return out;
 }
 
+namespace
+{
+/** The nodes under INPUTS for a mesh: modifiers top first, then the generator. Empty for anything else. */
+std::vector<scene::NodeId> inputsOf(Graph& g, scene::NodeId lead)
+{
+    const scene::Node* n = g.node(lead);
+    if (!n || !n->type().isA("mesh"))
+        return {};
+    std::vector<scene::NodeId> inputs = scene::modifiers::stack(g, lead);
+    std::reverse(inputs.begin(), inputs.end());
+    // The node feeding the bottom of the stack (a generator such as polyCube) comes last, like Maya's INPUTS.
+    scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
+                                           : scene::PlugRef{inputs.back(), 0, -1};
+    if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
+    {
+        inputs.push_back(src->node);
+        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
+            if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
+                inputs.push_back(path->id());
+    }
+    return inputs;
+}
+
+/**
+ * The node on another mesh that stands for an input of lead: the same type at the same place among inputs of that type,
+ * and for a morph target the one with the same name. kNoNode when the mesh has none.
+ */
+scene::NodeId matchingInput(Graph& g, scene::NodeId lead, scene::NodeId input, scene::NodeId other)
+{
+    const std::vector<scene::NodeId> mine = inputsOf(g, lead);
+    const std::vector<scene::NodeId> theirs = inputsOf(g, other);
+    auto sameKind = [&](scene::NodeId like) {
+        const std::string& type = g.node(like)->type().name;
+        auto isType = [&](scene::NodeId id) { return g.node(id) && g.node(id)->type().name == type; };
+        auto skip = std::count_if(mine.begin(), std::find(mine.begin(), mine.end(), like), isType);
+        for (scene::NodeId id : theirs)
+            if (isType(id) && skip-- == 0)
+                return id;
+        return scene::kNoNode;
+    };
+    if (std::find(mine.begin(), mine.end(), input) != mine.end())
+        return sameKind(input);
+    for (scene::NodeId id : mine)
+    {
+        if (!g.node(id) || !g.node(id)->type().isA("morph"))
+            continue;
+        const std::vector<scene::NodeId> targets = scene::morphs::targetNodes(g, id);
+        if (std::find(targets.begin(), targets.end(), input) == targets.end())
+            continue;
+        const scene::NodeId morph = sameKind(id);
+        if (morph == scene::kNoNode)
+            return scene::kNoNode;
+        const auto name = g.node(input)->as<std::string>(scene::morphs::kMorphName);
+        for (scene::NodeId t : scene::morphs::targetNodes(g, morph))
+            if (g.node(t)->as<std::string>(scene::morphs::kMorphName) == name)
+                return t;
+    }
+    return scene::kNoNode;
+}
+} // namespace
+
+std::vector<std::string> ChannelBox::rowPaths(const Row& r, const std::vector<std::string>& objects) const
+{
+    if (!r.node)
+        return objects;
+    Graph& g = Graph::current();
+    std::vector<std::string> out = ownPaths(r);
+    for (const std::string& path : objects)
+    {
+        const scene::Node* object = findNode(path);
+        if (!object || object->id() == mNode)
+            continue;
+        const scene::Node* match = g.node(matchingInput(g, mNode, r.node, object->id()));
+        if (match && std::find(out.begin(), out.end(), match->path()) == out.end())
+            out.push_back(match->path());
+    }
+    return out;
+}
+
 std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
 {
     std::vector<Row> rows;
@@ -1563,22 +1731,7 @@ std::vector<ChannelBox::Row> ChannelBox::buildRows(scene::NodeId lead) const
         for (size_t i = first; i < rows.size(); ++i)
             rows[i].peers.assign(same.begin() + 1, same.end());
     }
-    if (!n->type().isA("mesh"))
-        return rows;
-
-    std::vector<scene::NodeId> inputs = scene::modifiers::stack(g, lead);
-    std::reverse(inputs.begin(), inputs.end());
-    // The node feeding the bottom of the stack (a generator such as polyCube) comes last, like Maya's INPUTS.
-    scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
-                                           : scene::PlugRef{inputs.back(), 0, -1};
-    if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
-    {
-        inputs.push_back(src->node);
-        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
-            if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
-                inputs.push_back(path->id());
-    }
-    for (scene::NodeId id : inputs)
+    for (scene::NodeId id : inputsOf(g, lead))
     {
         scene::Node* in = g.node(id);
         if (!in)
@@ -1945,7 +2098,7 @@ void ChannelBox::apply(const Row& row, const QString& text)
         return;
     }
     Graph& g = Graph::current();
-    std::vector<std::string> names = row.node ? ownPaths(row) : targets();
+    std::vector<std::string> names = rowPaths(row, targets());
     for (const std::string& name : names)
     {
         scene::Node* n = findNode(name);
@@ -2171,9 +2324,7 @@ void ChannelBox::beginScrub(QPoint pos)
         return;
     Graph& g = Graph::current();
     for (int r : s.rows)
-        for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{}
-                                       : mRows[r].node     ? ownPaths(mRows[r])
-                                                           : targets())
+        for (const std::string& name : mRows[r].point >= 0 ? std::vector<std::string>{} : rowPaths(mRows[r], targets()))
         {
             try
             {
@@ -2343,7 +2494,7 @@ void ChannelBox::resetRows(const std::vector<int>& rows)
                 continue;
             const Row& row = mRows[r];
             bool any = false;
-            for (const std::string& name : row.node ? ownPaths(row) : targets())
+            for (const std::string& name : rowPaths(row, targets()))
             {
                 try
                 {
@@ -2490,10 +2641,9 @@ void ChannelBox::pasteValues()
                         set(name + "." + c.attr, c.value);
                 continue;
             }
-            // Input nodes are per object: paste onto the matching input shown here.
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == c.attr && g.node(row.node) && g.node(row.node)->type().name == c.inputType)
-                    for (const std::string& name : ownPaths(row))
+                    for (const std::string& name : rowPaths(row, targets()))
                         set(name + "." + c.attr, c.value);
         }
     else
@@ -2511,7 +2661,7 @@ void ChannelBox::pasteValues()
                 continue;
             for (const Row& row : mRows)
                 if (row.node && !row.header && row.attr == attr && g.node(row.node))
-                    for (const std::string& name : ownPaths(row))
+                    for (const std::string& name : rowPaths(row, targets()))
                         if (auto v = parsed(name + "." + attr, value))
                             set(name + "." + attr, *v);
         }

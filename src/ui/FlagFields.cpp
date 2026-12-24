@@ -9,6 +9,7 @@
 #include "ui/CodeEdit.h"
 #include "ui/MultilineEdit.h"
 #include "ui/NodePicker.h"
+#include "ui/UvSeamOverride.h"
 #include "ui/SpinScrub.h"
 #include "ui/UvEditor.h"
 #include "uv/Uv.h"
@@ -288,6 +289,14 @@ FlagFieldWidgets makeFlagField(const opt::Field& f, const json& value, std::func
     {
         bool list = f.kind == opt::FieldKind::List;
         auto str = [](const json& v) { return v.is_string() ? v.get<std::string>() : std::string(); };
+        if (f.editor == "seamView")
+        {
+            // Edits the scene's seam view, which the command reads itself; the flag stays unset.
+            out.label = new QLabel(label, parent);
+            out.field = new SeamOverrideRow(parent, true);
+            out.set = [](const json&) {};
+            break;
+        }
         if (!f.nodeType.empty())
         {
             auto* picker = new NodePicker(f.nodeType, list, parent);

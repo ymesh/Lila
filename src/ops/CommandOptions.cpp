@@ -563,7 +563,7 @@ std::vector<Field> fields(std::string_view command, const json& fixed)
                 f.step = it->second.step;
                 f.suffix = it->second.suffix;
             }
-            if (auto it = o->editors.find(flag.name); it != o->editors.end() && (f.kind == FieldKind::Text || f.kind == FieldKind::Choice || f.kind == FieldKind::Vec3))
+            if (auto it = o->editors.find(flag.name); it != o->editors.end() && (f.kind == FieldKind::Text || f.kind == FieldKind::Choice || f.kind == FieldKind::Vec3 || f.kind == FieldKind::List))
                 f.editor = it->second;
             if (auto it = o->presets.find(flag.name); it != o->presets.end())
                 f.presets = it->second;
@@ -586,10 +586,38 @@ bool hasOptions(std::string_view command, const json& fixed)
     return !fields(command, fixed).empty();
 }
 
+namespace
+{
+/** Values of flags naming scene nodes, by command: they mean nothing in another scene, so prefs never hold them. */
+std::map<std::string, json, std::less<>>& nodeValues()
+{
+    static std::map<std::string, json, std::less<>> v;
+    return v;
+}
+
+bool namesNodes(const CommandDef* def, const std::string& flag)
+{
+    return def && std::ranges::any_of(def->flags, [&](const FlagDef& f) { return f.name == flag && !f.nodeType.empty(); });
+}
+} // namespace
+
+void forgetNodeValues()
+{
+    nodeValues().clear();
+}
+
 json saved(std::string_view command)
 {
-    json v = PrefStore::get().value(kPrefFile, prefKey(command), json::object());
-    return v.is_object() ? v : json::object();
+    const json stored = PrefStore::get().value(kPrefFile, prefKey(command), json::object());
+    const CommandDef* def = find(command);
+    json v = json::object();
+    if (stored.is_object())
+        for (const auto& [flag, value] : stored.items())
+            if (!namesNodes(def, flag))
+                v[flag] = value;
+    if (auto it = nodeValues().find(command); it != nodeValues().end())
+        v.update(it->second);
+    return v;
 }
 
 json values(std::string_view command, const json& fixed)
@@ -611,7 +639,19 @@ void setValue(std::string_view command, const std::string& flag, const json& val
     if (it == all.end())
         return;
     json v = normalize(*it, value);
+    if (!it->nodeType.empty())
+    {
+        json& nodes = nodeValues().try_emplace(std::string(command), json::object()).first->second;
+        if (v.is_null() || v == it->defaultValue)
+            nodes.erase(flag);
+        else
+            nodes[flag] = v;
+        return;
+    }
     json stored = saved(command);
+    if (auto nodes = nodeValues().find(command); nodes != nodeValues().end())
+        for (const auto& [name, node] : nodes->second.items())
+            stored.erase(name);
     if (v.is_null() || v == it->defaultValue)
         stored.erase(flag);
     else
@@ -626,6 +666,8 @@ void setValue(std::string_view command, const std::string& flag, const json& val
 void reset(std::string_view command)
 {
     PrefStore::get().remove(kPrefFile, prefKey(command));
+    if (auto it = nodeValues().find(command); it != nodeValues().end())
+        nodeValues().erase(it);
 }
 
 json callWith(std::string_view command, const json& call)

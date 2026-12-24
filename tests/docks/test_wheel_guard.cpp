@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QWheelEvent>
 
@@ -13,6 +14,13 @@ using namespace lila;
 
 namespace
 {
+void installGuard()
+{
+    static QObject owner;
+    static const bool installed = (ui::installWheelGuard(&owner), true);
+    (void)installed;
+}
+
 void wheel(QWidget* w)
 {
     QWidget* target = w;
@@ -24,9 +32,7 @@ void wheel(QWidget* w)
 
 TEST_CASE("preference fields ignore the wheel until clicked into")
 {
-    static QObject owner;
-    static const bool installed = (ui::installWheelGuard(&owner), true);
-    (void)installed;
+    installGuard();
     ui::PreferencesDialog dialog;
     dialog.show();
     auto* tabs = dialog.findChild<QTabWidget*>();
@@ -67,4 +73,21 @@ TEST_CASE("preference fields ignore the wheel until clicked into")
     CHECK_FALSE(spin->hasFocus());
     wheel(spin);
     CHECK(spin->value() == changed);
+}
+
+TEST_CASE("the wheel over a tab bar keeps the current tab")
+{
+    installGuard();
+    QTabWidget tabs;
+    for (const char* name : {"Channels", "Attributes", "Modifiers"})
+        tabs.addTab(new QWidget, name);
+    tabs.setCurrentIndex(1);
+    tabs.show();
+    QApplication::processEvents();
+
+    wheel(tabs.tabBar());
+    CHECK(tabs.currentIndex() == 1);
+    tabs.tabBar()->setFocus();
+    wheel(tabs.tabBar());
+    CHECK(tabs.currentIndex() == 1);
 }

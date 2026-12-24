@@ -56,12 +56,13 @@ LILA_UI_API std::vector<std::pair<std::string, QWidget*>> buildSections(scene::N
  */
 struct AttrFilter
 {
+    /** Empty for every type. */
     std::string typeName;
     std::vector<std::string> triggers;
     std::function<bool(const scene::Node& node, const std::string& attr)> shows;
     std::function<bool(const scene::Node& node, const std::string& attr)> enabled;
 };
-/** Holds "lila.light" and "lila.meshSymmetry" from first use. */
+/** Holds "lila.light", "lila.meshSymmetry", "lila.inkSet" and "lila.pieceScope" from first use. */
 LILA_UI_API Registry<AttrFilter>& filters();
 /** Every filter for the node shows the attr. */
 LILA_UI_API bool showsAttr(const scene::Node& node, const std::string& attr);

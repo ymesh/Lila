@@ -353,6 +353,197 @@ TEST_CASE("auto uv on curved shapes stays low distortion")
     }
 }
 
+namespace
+{
+/** A flared band with thickness, open at top and bottom: two walls joined by two thin rims. */
+geo::Mesh thickBand(int sides, double thickness)
+{
+    geo::Mesh m;
+    const std::array<glm::dvec2, 4> profile{{{20.0, 0.0}, {24.0, 14.0}, {24.0 - thickness, 14.0}, {20.0 - thickness, 0.0}}};
+    std::vector<geo::Index> p;
+    for (int i = 0; i < sides; ++i)
+        for (const glm::dvec2& at : profile)
+        {
+            const double a = 2.0 * 3.14159265358979 * i / sides;
+            p.push_back(m.addPoint({at.x * std::cos(a), at.y, at.x * std::sin(a)}));
+        }
+    for (int i = 0; i < sides; ++i)
+        for (int k = 0; k < 4; ++k)
+        {
+            const int j = (i + 1) % sides, l = (k + 1) % 4;
+            m.addFace(std::array<geo::Index, 4>{p[i * 4 + k], p[i * 4 + l], p[j * 4 + l], p[j * 4 + k]});
+        }
+    return m;
+}
+/** A thick hood with a square-cornered opening: two domes joined by one thin rim that turns tightly at the corners. */
+geo::Mesh thickHood(int sides, int rings, double thickness, double opening)
+{
+    geo::Mesh m;
+    std::array<std::vector<geo::Index>, 2> wall;
+    std::array<geo::Index, 2> pole{};
+    for (int w = 0; w < 2; ++w)
+    {
+        const double radius = 30.0 - w * thickness;
+        for (int r = 0; r < rings; ++r)
+            for (int i = 0; i < sides; ++i)
+            {
+                const double a = 2.0 * 3.14159265358979 * i / sides;
+                const double square = 1.0 / std::pow(std::pow(std::abs(std::cos(a)), 8.0) + std::pow(std::abs(std::sin(a)), 8.0), 0.125);
+                const double t = double(r) / rings;
+                const double polar = (opening * square) * (1.0 - t) + 3.14159265358979 * t;
+                wall[w].push_back(m.addPoint(radius * glm::dvec3(std::sin(polar) * std::cos(a), std::sin(polar) * std::sin(a), std::cos(polar))));
+            }
+        pole[w] = m.addPoint({0.0, 0.0, -radius});
+    }
+    auto at = [&](int w, int r, int i) { return wall[w][size_t(r * sides + i % sides)]; };
+    for (int i = 0; i < sides; ++i)
+    {
+        for (int r = 0; r + 1 < rings; ++r)
+        {
+            m.addFace({at(0, r, i), at(0, r + 1, i), at(0, r + 1, i + 1), at(0, r, i + 1)});
+            m.addFace({at(1, r, i), at(1, r, i + 1), at(1, r + 1, i + 1), at(1, r + 1, i)});
+        }
+        m.addFace({at(0, rings - 1, i), pole[0], at(0, rings - 1, i + 1)});
+        m.addFace({at(1, rings - 1, i), at(1, rings - 1, i + 1), pole[1]});
+        m.addFace({at(0, 0, i), at(0, 0, i + 1), at(1, 0, i + 1), at(1, 0, i)});
+    }
+    return m;
+}
+
+/** A square cord along most of a circle, with open ends. */
+geo::Mesh bentCord(int segments, double bend, double width)
+{
+    geo::Mesh m;
+    std::vector<geo::Index> p;
+    for (int i = 0; i <= segments; ++i)
+    {
+        const double a = 5.0 * i / segments;
+        for (const glm::dvec2& k : {glm::dvec2(-0.5, -0.5), glm::dvec2(0.5, -0.5), glm::dvec2(0.5, 0.5), glm::dvec2(-0.5, 0.5)})
+        {
+            const double r = bend + k.x * width;
+            p.push_back(m.addPoint({r * std::cos(a), k.y * width, r * std::sin(a)}));
+        }
+    }
+    for (int i = 0; i < segments; ++i)
+        for (int k = 0; k < 4; ++k)
+        {
+            const int l = (k + 1) % 4;
+            m.addFace({p[i * 4 + k], p[i * 4 + l], p[i * 4 + 4 + l], p[i * 4 + 4 + k]});
+        }
+    return m;
+}
+
+/** Length over width of the thinnest island. */
+double thinnestIsland(const geo::Mesh& m)
+{
+    double worst = 0.0;
+    for (const uv::Chart& ch : uv::buildCharts(m))
+    {
+        double border = 0.0;
+        for (const auto& loop : ch.boundaryLoops())
+            for (size_t i = 0; i < loop.size(); ++i)
+                border += glm::distance(ch.pos[loop[i]], ch.pos[loop[(i + 1) % loop.size()]]);
+        worst = std::max(worst, border * border / (4.0 * ch.area3d()));
+    }
+    return worst;
+}
+} // namespace
+
+TEST_CASE("auto uv leaves no hairline round an opening with tight corners")
+{
+    for (const double opening : {0.8, 1.4})
+    {
+        geo::Mesh m = thickHood(32, 12, 0.6, opening);
+        clearSeams(m);
+        auto r = uv::autoUv(m);
+        MESSAGE("hood islands " << r.islands << " coverage " << r.pack.coverage << " thinnest " << thinnestIsland(m));
+        CHECK(thinnestIsland(m) < 10.0);
+        CHECK(overlaps(m) == 0);
+        CHECK(uv::summarize(m, uv::faceDistortion(m, "uv0")).folded == 0);
+    }
+}
+
+TEST_CASE("auto uv leaves no slit along a sharp edge that fades out")
+{
+    // A sheet with a short ridge, sharp along its middle and flat past its ends: one edge inside it, or running off the border.
+    int from = 3;
+    const int to = 4;
+    SUBCASE("one edge") {}
+    SUBCASE("from the border") { from = 0; }
+    geo::Mesh m;
+    constexpr int n = 8;
+    std::vector<geo::Index> p;
+    for (int y = 0; y <= n; ++y)
+        for (int x = 0; x <= n; ++x)
+            p.push_back(m.addPoint({x * 4.0, x == 4 && y >= from && y <= to ? 3.0 : 0.0, y * 4.0}));
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x)
+            m.addFace({p[y * (n + 1) + x], p[(y + 1) * (n + 1) + x], p[(y + 1) * (n + 1) + x + 1], p[y * (n + 1) + x + 1]});
+    clearSeams(m);
+    REQUIRE(uv::dihedralAngle(m, m.findEdge(p[3 * (n + 1) + 4], p[4 * (n + 1) + 4])) > 60.0);
+
+    auto r = uv::autoUv(m);
+    auto seam = std::as_const(m).edgeAttrs().get<bool>(geo::attr::kSeam);
+    std::vector<int> cuts(m.pointCapacity(), 0);
+    for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+        if (m.edgeValid(e) && seam[e])
+            for (int side : {0, 1})
+                ++cuts[m.edgePoint(e, side)];
+    int deadEnds = 0;
+    for (int y = 1; y < n; ++y)
+        for (int x = 1; x < n; ++x)
+            deadEnds += cuts[p[y * (n + 1) + x]] == 1;
+    MESSAGE("ridge islands " << r.islands << " seams " << r.seams << " dead ends " << deadEnds);
+    CHECK(deadEnds == 0);
+    CHECK(overlaps(m) == 0);
+}
+
+TEST_CASE("auto uv lays a bent cord's sides out as one sleeve")
+{
+    // The big sheet beside it makes a tile the straightened cord fits.
+    geo::Mesh m = bentCord(30, 10.0, 1.0);
+    const std::array<geo::Index, 4> sheet{m.addPoint({0.0, 20.0, 0.0}), m.addPoint({60.0, 20.0, 0.0}), m.addPoint({60.0, 20.0, 60.0}), m.addPoint({0.0, 20.0, 60.0})};
+    m.addFace(sheet);
+    clearSeams(m);
+    auto r = uv::autoUv(m);
+    MESSAGE("cord islands " << r.islands << " coverage " << r.pack.coverage << " thinnest " << thinnestIsland(m));
+    CHECK(r.islands == 2);
+    CHECK(overlaps(m) == 0);
+    auto d = uv::summarize(m, uv::faceDistortion(m, "uv0"));
+    CHECK(d.folded == 0);
+    CHECK(d.meanArea < 0.15);
+}
+
+TEST_CASE("auto uv folds thin rims into the walls beside them")
+{
+    geo::Mesh m = thickBand(32, 0.4);
+    clearSeams(m);
+    geo::Mesh apart = m;
+    auto r = uv::autoUv(m);
+    MESSAGE("band islands " << r.islands << " coverage " << r.pack.coverage);
+    CHECK(r.islands == 2);
+    CHECK(overlaps(m) == 0);
+    auto d = uv::summarize(m, uv::faceDistortion(m, "uv0"));
+    CHECK(d.folded == 0);
+    CHECK(d.meanArea < 0.1);
+
+    uv::AutoUvOptions o;
+    o.seams.merge = false;
+    CHECK(uv::autoUv(apart, {}, "uv0", o).islands >= 4);
+}
+
+TEST_CASE("auto uv keeps strips apart along hard edges when those are seams")
+{
+    geo::Mesh m = thickBand(32, 0.4);
+    clearSeams(m);
+    auto hard = m.edgeAttrs().getOrAdd<bool>(geo::attr::kHard);
+    for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+        hard[e] = m.edgeValid(e) && uv::dihedralAngle(m, e) > 60.0;
+    uv::AutoUvOptions o;
+    o.seams.useHardEdges = true;
+    CHECK(uv::autoUv(m, {}, "uv0", o).islands >= 4);
+}
+
 TEST_CASE("projections")
 {
     geo::Mesh m = geo::makeCube({});

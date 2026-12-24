@@ -320,6 +320,8 @@ bool ViewportWidget::pickOtherObject(QPointF at)
         if (whole == n->id() || std::ranges::find(under, n->id()) != under.end())
             return false;
     }
+    if (ViewportTool* tool = viewportTools::active(); tool && tool->pickObject(n->id()))
+        return true;
     try
     {
         ops::execute("select", {{"args", {n->path()}}}, CallSource::UI);
@@ -661,8 +663,8 @@ void ViewportWidget::updatePreselect()
     scene::componentPick::Hover next{mode};
     QElapsedTimer timer;
     timer.start();
-    Gizmo* gz = currentGizmo();
-    bool busy = (gz && (gz->hovering() || gz->dragging())) || viewportTools::active() || mNav != Nav::None || mSelecting;
+    Gizmo* gz = drawnGizmo();
+    bool busy = (gz && (gz->hovering() || gz->dragging())) || !viewportTools::leftSelects() || mNav != Nav::None || mSelecting;
     const selectionHandlers::Handler* handler = mode == ComponentMode::Object && !busy ? selectionHandlers::active() : nullptr;
     std::optional<selectionHandlers::Highlight> highlight;
     if (handler && handler->hover)

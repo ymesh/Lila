@@ -4,7 +4,10 @@
 #include "Puppeteer.h"
 #include "rig/Rig.h"
 
+#include <lila/PerObject.h>
 #include <lila/UI.h>
+
+#include <set>
 
 using namespace lila;
 using namespace lila::scene;
@@ -39,10 +42,21 @@ void registerJointToolCommands(ext::Context& ctx)
         },
         .run = [](const Args& a) -> json {
             Graph& g = Graph::current();
+            const std::vector<NodeId> joints = targetsOf(a, "puppeteerMirrorJoints", pickType("joint"));
+            const std::set<NodeId> given(joints.begin(), joints.end());
+            auto underAnother = [&](NodeId id) {
+                for (NodeId p = g.parent(id); p != kNoNode; p = g.parent(p))
+                    if (given.contains(p))
+                        return true;
+                return false;
+            };
             json out = json::array();
-            for (const std::string& s : objectArgs(a))
+            for (NodeId id : joints)
             {
-                const Node& j = jointNamed(g, s, "puppeteerMirrorJoints");
+                // Mirroring takes the whole hierarchy, so the joint above brings this one along.
+                if (underAnother(id))
+                    continue;
+                const Node& j = jointNamed(g, g.path(id), "puppeteerMirrorJoints");
                 const auto pair = sidePair(j.name());
                 if (!pair)
                     throw CommandError("puppeteerMirrorJoints: " + j.path() + " has no side in its name");

@@ -4,10 +4,10 @@
 
 #include "geo/Mesh.h"
 
-#include <glm/mat4x4.hpp>
-
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +29,9 @@ struct WriteOptions
     bool uvs = true;
     bool colors = true;
     bool triangulate = true;
+    /** The fileBasis profile and scale the meshes are written in, stored in the file so a reference reads it back in place. */
+    std::string profile;
+    double scale = 1.0;
 };
 
 /** Writes samples as frames arrive. Meshes are in file space already. */
@@ -89,22 +92,6 @@ struct MeshSample
  */
 LILA_SCENE_API std::vector<MeshSample> readMeshes(const fs::path& path, double time, const std::string& filter = {}, std::string* error = nullptr);
 
-/** An Xform or PolyMesh of the file's hierarchy at its first sample. */
-struct HierarchyNode
-{
-    std::string name;
-    int parent = -1;        // index of its parent in the list (parents come first), -1 at the top
-    bool mesh = false;      // a PolyMesh; else an Xform
-    glm::dmat4 local{1.0};  // Xform: its matrix, column vectors
-    bool inherits = true;   // Xform: inherits its parent's
-    geo::Mesh geometry;     // PolyMesh: in its own space, built as readMeshes builds it
-    bool animated = false;  // more than one distinct sample
-};
-
-/** Every Xform and PolyMesh, parents before children; other objects and what sits under them are left out. Empty with
- * `error` set when the file cannot be read. */
-LILA_SCENE_API std::vector<HierarchyNode> readHierarchy(const fs::path& path, std::string* error = nullptr);
-
 /** A PolyMesh as a point cache: its first sample as a mesh, then every sample's points, all through its transforms. */
 struct MeshCache
 {
@@ -120,4 +107,37 @@ struct MeshCache
 
 /** Every PolyMesh in the file as a cache. Empty with `error` set when the file cannot be read. */
 LILA_SCENE_API std::vector<MeshCache> readCaches(const fs::path& path, std::string* error = nullptr);
+
+/** An Xform or PolyMesh with the file's hierarchy kept, everything local and in file space. */
+struct SceneObject
+{
+    std::string path; // full object path
+    std::string name;
+    /** Index of its parent Xform in Scene::objects, -1 at the top or when it does not inherit transforms. */
+    int parent = -1;
+    bool hidden = false;
+    /** An Xform's samples: seconds and local matrices. Empty for a PolyMesh. */
+    std::vector<double> times;
+    std::vector<glm::dmat4> matrices;
+    /** Euler degrees per sample in rotateOrder (0..5, xyz first, as Maya's), when the file stores separate rotations. */
+    std::vector<glm::dvec3> angles;
+    int rotateOrder = 0;
+    /** Maya's pivots, zero when the file has none. */
+    glm::dvec3 rotatePivot{0.0}, rotatePivotTranslate{0.0}, scalePivot{0.0}, scalePivotTranslate{0.0};
+    /** Set for a PolyMesh; its points are in the parent Xform's space. */
+    std::optional<MeshCache> mesh;
+};
+
+struct Scene
+{
+    std::vector<SceneObject> objects; // parents first
+    /** From WriteOptions; profile is empty for files Lila did not write. */
+    std::string profile;
+    double scale = 1.0;
+    /** Objects that aren't read, by schema name. */
+    std::map<std::string, int> skipped;
+};
+
+/** Every Xform and PolyMesh in the file. Empty with `error` set when the file cannot be read. */
+LILA_SCENE_API Scene readScene(const fs::path& path, std::string* error = nullptr);
 } // namespace lila::seq::abc

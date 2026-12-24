@@ -1206,7 +1206,7 @@ void registerCommands()
                   {"iterations", "", T::Int, 3, "Project-and-fit rounds.", {}, {}, 1.0, 20.0},
                   {"pinBoundary", "", T::Bool, false, "Keep border points where they are."}},
         .run = [](const Args& a) -> json {
-            auto objs = a.objects();
+            auto objs = scene::sourceAndTargets(a, "transferShape");
             if (objs.size() < 2)
                 throw CommandError("transferShape: give the high-poly source, then the low-poly targets");
             Graph& g = graph();

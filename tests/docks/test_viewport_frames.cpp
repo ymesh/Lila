@@ -4,9 +4,16 @@
 #include "gn/InstanceView.h"
 #include "ops/Command.h"
 #include "render/FrameState.h"
+#include "retopo/RetopoCommands.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/SceneCommands.h"
+#include "ui/HudIssues.h"
+#include "ui/ViewportHud.h"
 #include "ui/ViewportWidget.h"
+
+#include <QApplication>
+#include <QMouseEvent>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -135,4 +142,73 @@ TEST_CASE("viewport: object display states of a group reach the draws of the mes
     CHECK(frameFlags(true) == 0);
     set({{"renderable", true}});
     CHECK((frameFlags(true) & render::DrawShaded) != 0);
+}
+
+TEST_CASE("viewport: hovering a Mesh Issues line highlights what it counts, clicking selects it")
+{
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+    retopo::registerCommands();
+    ops::execute("newScene", json::object());
+    // A pentagon beside a quad: one n-gon.
+    const json points = {{0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}, {20, 0, 0}, {25, 5, 0}, {20, 10, 0}};
+    const std::string mesh = ops::execute("createMesh", {{"points", points}, {"faces", {{0, 1, 2, 3}, {1, 4, 5, 6, 2}}}, {"name", "Pent"}}).get<std::string>();
+    ops::execute("select", {{"args", {mesh}}});
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const scene::NodeId id = g.find(mesh)->id();
+
+    ui::ViewportWidget view;
+    view.resize(800, 600);
+    view.frameSelection(false);
+    const render::FrameState rest = view.liveFrame();
+
+    // The line sits somewhere down the left edge: walk the cursor down until the view answers.
+    auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button) {
+        QMouseEvent e(type, at, view.mapToGlobal(at), button, type == QEvent::MouseButtonPress ? Qt::MouseButtons(button) : Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(&view, &e);
+    };
+    std::optional<QPointF> line;
+    for (double y = 4.0; y < 400.0 && !line; y += 6.0)
+    {
+        send(QEvent::MouseMove, {30.0, y}, Qt::NoButton);
+        if (view.cursor().shape() == Qt::PointingHandCursor)
+            line = QPointF(30.0, y);
+    }
+    REQUIRE(line);
+    const render::FrameState hovered = view.liveFrame();
+    CHECK(hovered.linesXray.size() == rest.linesXray.size() + 10);
+    CHECK(hovered.tris3d.size() == rest.tris3d.size() + 9);
+
+    // Off the line the highlight goes.
+    send(QEvent::MouseMove, {400.0, 590.0}, Qt::NoButton);
+    CHECK(view.liveFrame().linesXray.size() == rest.linesXray.size());
+
+    send(QEvent::MouseButtonPress, *line, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, *line, Qt::LeftButton);
+    CHECK(scene::components::mode() == scene::ComponentMode::Face);
+    CHECK(scene::components::selected(id, scene::ComponentMode::Face) == scene::components::Ids{1});
+    CHECK(g.isSelected(id));
+    ops::execute("undo", json::object());
+    CHECK(scene::components::selected(id, scene::ComponentMode::Face).empty());
+}
+
+TEST_CASE("mesh issue hits: a changed mesh is searched again, a clean one has none")
+{
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+    ops::execute("newScene", json::object());
+    const std::string cube = ops::execute("polyCube", {{"name", "Clean"}})[0];
+    ops::execute("select", {{"args", {cube}}});
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    bool pending = false;
+    CHECK(ui::hud::findIssueHits(g, {retopo::MeshIssue::Ngon}, pending).empty());
+    CHECK_FALSE(pending);
+    const auto quads = ui::hud::findIssueHits(g, {retopo::MeshIssue::Hole, retopo::MeshIssue::Triangle}, pending);
+    CHECK(quads.empty());
+    ops::execute("select", {{"args", json::array()}});
+    CHECK(ui::hud::findIssueHits(g, {retopo::MeshIssue::Ngon}, pending).empty());
 }

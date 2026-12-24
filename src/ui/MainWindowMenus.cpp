@@ -239,7 +239,7 @@ void MainWindow::buildMenus()
     menu("Modifiers", "Modifiers", Area::MenuBar, [](QMenu* m) { fillAddModifierMenu(m, false); }, "", {"Model", "Level"});
     menus::addActions("Modifiers", {"#Stack", "window.modifierStack", "modifier.applyAll", "mesh.bakeModifierStack", "modifier.deleteAll", "modifier.showExportMesh", "#Auto Bevel",
                                     "select.foldEdges", "bevel.editEdges", "bevel.applyEdges", "bevel.cancelEdges", "bevel.measureThin",
-                                    "bevel.clearOverrides", "bevel.showEdges", "#Debevel", "mesh.debevel", "debevel.editStrips",
+                                    "bevel.clearOverrides", "bevel.showEdges", "bevel.showLimits", "#Debevel", "mesh.debevel", "debevel.editStrips",
                                     "debevel.applyStrips", "debevel.cancelStrips", "debevel.selectSkipped", "debevel.clearOverrides"});
 
     menu("UV", "UV", Area::MenuBar, {}, "", {"UV", "Texture"});
@@ -448,7 +448,18 @@ void MainWindow::buildMenus()
 
 void MainWindow::raiseToolsFor(const std::string& set)
 {
-    // The tools column follows the work too: its tab for the set comes forward when that panel is open.
+    const std::string layoutSet = menuContext::layoutSet();
+    if (mRaisedToolsLayout != layoutSet || (mRaisedTools && !dockShowing(mRaisedTools)))
+        mRaisedTools = mCoveredTools = nullptr;
+    mRaisedToolsLayout = layoutSet;
+    // The layout's set is only what is left when nothing else applies, such as focus leaving a panel for the viewport.
+    if (set == layoutSet)
+    {
+        if (mRaisedTools && mCoveredTools && !mCoveredTools->isHidden() && tabifiedDockWidgets(mRaisedTools).contains(mCoveredTools))
+            mCoveredTools->raise();
+        mRaisedTools = mCoveredTools = nullptr;
+        return;
+    }
     static const std::map<std::string, const char*> kTools = {{"Model", kModelingToolkitDock}, {"Level", kLevelToolkitDock}, {"Render", kRenderToolkitDock}, {"Texture", "textureSets"}, {"Cloth", "tailorToolkit"}};
     auto it = kTools.find(set);
     if (it == kTools.end())
@@ -457,9 +468,15 @@ void MainWindow::raiseToolsFor(const std::string& set)
     if (!d || d->isHidden() || d->isFloating() || dockShowing(d))
         return;
     // A tab of the same set already in front (Topology for Model) stays.
+    QDockWidget* front = nullptr;
     for (QDockWidget* t : tabifiedDockWidgets(d))
-        if (dockShowing(t) && menuContext::setForDock(t->objectName().toStdString()) == set)
-            return;
+        if (dockShowing(t))
+            front = t;
+    if (front && menuContext::setForDock(front->objectName().toStdString()) == set)
+        return;
+    if (!mRaisedTools || front != mRaisedTools)
+        mCoveredTools = front;
+    mRaisedTools = d;
     d->raise();
 }
 

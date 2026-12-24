@@ -133,6 +133,14 @@ LILA_SCENE_API std::vector<NodeId> selectedMeshes(const Graph& g);
 /** names with each group replaced by the meshes under it, as selectedMeshes does. Any other name stays as it is. */
 LILA_SCENE_API std::vector<std::string> withGroupMeshes(const std::vector<std::string>& names);
 
+/**
+ * The objects of a command copying from one mesh onto others: the source, then the targets, with groups standing for
+ * the meshes under them. From the selection the source is the first one selected that is not a group, since selecting
+ * meshes often selects their groups too, and transforms holding no meshes are skipped. Throws when only groups are given
+ * and the first holds several meshes, which leaves the source unclear.
+ */
+LILA_SCENE_API std::vector<std::string> sourceAndTargets(const Args& a, const char* cmd);
+
 /** Hands a point buffer (Python's numpy array) to the setMeshPoints call that passes the returned token. */
 LILA_SCENE_API uint64_t stashPoints(std::vector<glm::dvec3> points);
 

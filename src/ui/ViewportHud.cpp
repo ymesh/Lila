@@ -92,6 +92,8 @@ struct Row
     bool header = false;
     /** Draws the whole row in this colour instead of the usual greys: a problem the readout reports. */
     std::optional<glm::vec4> ink = {};
+    /** The checks behind a Mesh Issues line, which make it a control. */
+    std::vector<retopo::MeshIssue> issues = {};
 };
 using Block = std::vector<Row>;
 
@@ -128,7 +130,7 @@ QSizeF sizeOf(const Block& b)
     return {Columns(b).width(), kLine * double(b.size())};
 }
 
-void drawBlock(OverlayPainter& p, const Block& b, const QRectF& at)
+void drawBlock(OverlayPainter& p, const Block& b, const QRectF& at, const Context& ctx)
 {
     Columns cols(b);
     // A soft plate keeps the block legible over a mid-gray grid or a bright model, where neither light nor dark ink holds up.
@@ -137,6 +139,17 @@ void drawBlock(OverlayPainter& p, const Block& b, const QRectF& at)
     double y = at.top() + kAscent;
     for (const Row& r : b)
     {
+        if (!r.issues.empty() && ctx.issueRows)
+        {
+            const QRectF line(at.left() - 6.0, y - kAscent, at.width() + 12.0, kLine);
+            ctx.issueRows->push_back({r.issues, line});
+            if (ctx.issueCursor && line.contains(*ctx.issueCursor))
+            {
+                p.setShadow(false);
+                p.rect(line, {0.02f, 0.02f, 0.02f, 0.75f});
+                p.setShadow(true);
+            }
+        }
         p.text(QPointF(at.left(), y), r.label, r.ink.value_or(dim));
         double x = at.left() + cols.label;
         for (size_t i = 0; i < r.values.size(); ++i)
@@ -382,11 +395,8 @@ public:
     {
         std::map<scene::NodeId, Entry> kept;
         scene::hud::MeshFaults total;
-        for (scene::Node* n : selectedMeshes(g))
+        for (scene::Node* n : checkedMeshes(g))
         {
-            // A lattice's inner walls share edges by design. Counting must never read a paged-out mesh back in.
-            if (n->type().isA("lattice") || scene::paging::pagedOut(*n, scene::MeshNode::kOutMesh))
-                continue;
             const scene::MeshPtr mesh = scene::modifiers::cage(g, n->id());
             if (!mesh)
                 continue;
@@ -494,18 +504,20 @@ Block meshIssuesBlock(scene::Graph& g, int panel, const PartOn& on, bool& pendin
     }
     Block b;
     auto amount = [](uint64_t n, const char* one) { return count(n) + " " + one + (n == 1 ? "" : "s"); };
-    auto row = [&](const char* label, const QStringList& parts) {
+    using retopo::MeshIssue;
+    auto row = [&](const char* label, const QStringList& parts, std::vector<MeshIssue> issues) {
         if (!parts.isEmpty())
-            b.push_back({.label = label, .values = {parts.join(", ")}, .ink = ink});
+            b.push_back({.label = label, .values = {parts.join(", ")}, .ink = ink, .issues = std::move(issues)});
     };
     auto faces = [&](uint64_t n) { return n ? QStringList{amount(n, "face")} : QStringList{}; };
     auto edges = [&](uint64_t n) { return n ? QStringList{amount(n, "edge")} : QStringList{}; };
-    row("Non-Manifold:", edges(found.nonManifoldEdges) + (found.nonManifoldPoints ? QStringList{amount(found.nonManifoldPoints, "point")} : QStringList{}));
-    row("Lamina:", faces(found.lamina));
-    row("Zero-Area:", faces(found.zeroAreaFaces));
-    row("Zero-Length:", edges(found.zeroLengthEdges));
-    row("Flipped:", faces(found.flipped));
-    row("N-Gons:", faces(found.ngons));
+    row("Non-Manifold:", edges(found.nonManifoldEdges) + (found.nonManifoldPoints ? QStringList{amount(found.nonManifoldPoints, "point")} : QStringList{}),
+        {MeshIssue::NonManifoldEdge, MeshIssue::NonManifoldPoint});
+    row("Lamina:", faces(found.lamina), {MeshIssue::Lamina});
+    row("Zero-Area:", faces(found.zeroAreaFaces), {MeshIssue::ZeroAreaFace});
+    row("Zero-Length:", edges(found.zeroLengthEdges), {MeshIssue::ZeroLengthEdge});
+    row("Flipped:", faces(found.flipped), {MeshIssue::Flipped});
+    row("N-Gons:", faces(found.ngons), {MeshIssue::Ngon});
     return b;
 }
 
@@ -690,7 +702,7 @@ const std::vector<Item>& items()
         {"texelDensity", "Texel Density", "Texel density of the selected mesh, or of its selected faces, for the HUD's texture size.",
          {{"density", "Texel Density"}, {"size", "Texture Size"}}},
         {"meshIssues", "Mesh Issues", "Broken geometry on the selected meshes. Shows only when there is some. "
-                                      "Mesh > Select Mesh Issues selects it, with the same checks in its options.",
+                                      "Hover a line to see where they are in the view, and click it to select them.",
          {{"nonManifold", "Non-Manifold"}, {"lamina", "Lamina Faces"}, {"zeroArea", "Zero-Area Faces"}, {"zeroLength", "Zero-Length Edges"},
           {"flipped", "Flipped Faces"}, {"ngons", "N-Gons"}, {"red", "Show in Red"}}},
         {"objectDetails", "Object Details", "Name, type, visibility, smoothness and camera distance of the lead selected object.",
@@ -1036,7 +1048,7 @@ bool draw(OverlayPainter& p, const Context& ctx)
         for (const auto& [b, r] : s->placed)
             if (std::none_of(taken.begin(), taken.end(), [&](const QRectF& t) { return t.intersects(r); }))
             {
-                drawBlock(p, b, r);
+                drawBlock(p, b, r, ctx);
                 taken.push_back(r);
                 if (ctx.drawn)
                     ctx.drawn->push_back(r);

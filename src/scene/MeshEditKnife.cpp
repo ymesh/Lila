@@ -7,6 +7,7 @@
 #include "geo/Topology.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/Isolation.h"
 #include "scene/MeshEditInternal.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
@@ -92,7 +93,7 @@ void registerMeshEditKnifeCommands()
                    "Path points: {\"vertex\": id}, {\"edge\": id, \"t\": 0..1 from its first point}, or {\"face\": id, \"position\": "
                    "[x, y, z] world}."},
                   {"closed", "", T::Bool, false, "Also cut from the last point back to the first."},
-                  {"through", "", T::Bool, false, "Cut every face under the line, hidden faces too."},
+                  {"through", "", T::Bool, false, "Cut every face under the line, back faces too. Faces the active view isolates away are left alone."},
                   {"eye", "", T::Vec3, nullptr, "World eye of a perspective view."},
                   {"direction", "", T::Vec3, nullptr, "World view direction of an orthographic view."},
                   {"loopEdge", "", T::Int, -1, "Insert an edge loop across this edge's ring instead of cutting a path.", {}, {}, -1.0},
@@ -185,6 +186,8 @@ void registerMeshEditKnifeCommands()
                 geo::KnifeOptions o;
                 o.closed = a.get<bool>("closed");
                 o.through = a.get<bool>("through");
+                const isolation::Visibility shown = o.through ? isolation::activeVisibility(n.id(), mesh) : isolation::Visibility{};
+                o.throughFaces = shown.faces;
                 if (a.has("eye"))
                     o.eye = glm::dvec3(toLocal * glm::dvec4(vec(a.flags["eye"]), 1.0));
                 else if (a.has("direction"))
