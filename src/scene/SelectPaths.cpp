@@ -84,7 +84,7 @@ Ids neighbourLoop(const geo::Mesh& m, const isolation::Visibility& vis, Componen
             return {};
         bool facing = false;
         m.forEachEdgeCorner(a, [&](geo::Index c) { facing = facing || geo::quadOppositeEdge(m, a, m.cornerFace(c)) == b; });
-        return facing ? isolation::clipLoop(m, vis, geo::edgeRing(m, a), a, ComponentMode::Edge, true) : Ids{};
+        return facing ? isolation::clipLoop(m, vis, geo::edgeRingTurn(m, a), a, ComponentMode::Edge, true) : Ids{};
     }
     if (!m.faceValid(a) || !m.faceValid(b))
         return {};
@@ -112,7 +112,7 @@ void registerPathCommands()
 
     std::vector<FlagDef> loopFlags = {
         {"edge", "", T::Int, nullptr, "The edge the loop runs through.", {}, {}, 0.0},
-        {"ring", "", T::Bool, false, "The edge ring instead of the loop."},
+        {"ring", "", T::Bool, false, "The edge ring instead of the loop. A ring that spirals stops after one trip round the mesh."},
         {"faces", "", T::Bool, false, "The faces of the edge's ring: the face loop crossing the edge."},
     };
     loopFlags.insert(loopFlags.end(), std::begin(opFlags), std::end(opFlags));
@@ -131,7 +131,7 @@ void registerPathCommands()
                 throw CommandError("selectLoopThrough: no edge " + std::to_string(e));
             bool faces = a.get<bool>("faces");
             const bool ring = !faces && a.get<bool>("ring");
-            Ids ids = faces ? geo::faceLoop(*t.mesh, e) : ring ? geo::edgeRing(*t.mesh, e) : geo::edgeLoop(*t.mesh, e);
+            Ids ids = faces ? geo::faceLoop(*t.mesh, e) : ring ? geo::edgeRingTurn(*t.mesh, e) : geo::edgeLoop(*t.mesh, e);
             ids = isolation::clipLoop(*t.mesh, isolation::activeVisibility(t.node, *t.mesh), ids, e, faces ? ComponentMode::Face : ComponentMode::Edge, ring);
             UndoChunk chunk("Select Loop");
             selectAndShow(t.node, faces ? ComponentMode::Face : ComponentMode::Edge, ids, opArg(a, Op::Replace), a);

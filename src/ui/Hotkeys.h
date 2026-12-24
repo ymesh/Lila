@@ -69,6 +69,8 @@ public:
     QString keyFor(const std::string& actionId) const;
     /** True when e is a key bound to actionId (as its press target) in any context. */
     bool isKeyFor(QKeyEvent* e, const std::string& actionId) const;
+    /** True when the panel under the cursor (the outliner) binds e, so a tool holding the viewport's keys leaves it alone. */
+    bool hoverPanelTakes(QKeyEvent* e) const;
     /** Lets the viewport's hotkeys (Q/W/E/R, F, ...) through while view has focus, instead of keyboard search. */
     static void passThrough(QWidget* view, const char* context = "viewport");
 

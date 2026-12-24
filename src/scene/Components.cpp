@@ -983,7 +983,7 @@ void registerCommands()
         .name = "selectLoop",
         .doc = "Extend the selection to full loops (or rings with ring=True): edges along their own loops, vertices along "
                "the loops of the edges joining them, faces along the face loops crossing the edges they share.",
-        .flags = {{"ring", "", T::Bool, false, "Select rings instead of loops. Faces have no ring and take their loops."}},
+        .flags = {{"ring", "", T::Bool, false, "Select rings instead of loops. A ring that spirals stops after one trip round the mesh. Faces have no ring and take their loops."}},
         .run = [](const Args& a) -> json {
             ComponentMode k = mode();
             if (k == ComponentMode::Object)
@@ -1013,7 +1013,7 @@ void registerCommands()
                 {
                     Ids edges = k == ComponentMode::Vertex ? convert(*m, ComponentMode::Vertex, ids, ComponentMode::Edge) : ids;
                     for (uint32_t e : edges)
-                        for (geo::Index x : isolation::clipLoop(*m, vis, ring ? geo::edgeRing(*m, e) : geo::edgeLoop(*m, e), e, ComponentMode::Edge, ring))
+                        for (geo::Index x : isolation::clipLoop(*m, vis, ring ? geo::edgeRingTurn(*m, e) : geo::edgeLoop(*m, e), e, ComponentMode::Edge, ring))
                             out.push_back(x);
                     if (k == ComponentMode::Vertex)
                         out = convert(*m, ComponentMode::Edge, sortedUnique(out), ComponentMode::Vertex);

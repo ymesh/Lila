@@ -1,11 +1,13 @@
 #include <doctest/doctest.h>
 
+#include "brush/BrushUi.h"
 #include "ui/Actions.h"
 #include "ui/HotkeyBindings.h"
 #include "core/PrefStore.h"
 #include "ui/Hotkeys.h"
 #include "ui/HotkeyCheatSheet.h"
 #include "ui/Shelf.h"
+#include "ui/ViewportWidget.h"
 
 #include <QApplication>
 #include <QFrame>
@@ -415,4 +417,62 @@ TEST_CASE("a key landing just before Ctrl still runs its Ctrl shortcut, not its 
     w.releaseKeyboard();
     qApp->removeEventFilter(&Hotkeys::get());
     lila::PrefStore::get().removeDefaults("hotkeys", "test-rollover");
+}
+
+TEST_CASE("a brush tool's F reveals in the outliner under the cursor and frames the view everywhere else")
+{
+    const char* ids[] = {"outliner.revealSelected", "viewport.frameSelected"};
+    std::vector<std::pair<std::string, std::function<void()>>> real;
+    for (const char* id : ids)
+    {
+        const bool standIn = !actions::find(id);
+        if (standIn)
+            actions::add({.id = id, .label = id, .category = "Test", .run = [] {}, .doc = "Test stand-in."});
+        Action* a = actions::registry().find(id);
+        real.emplace_back(id, standIn ? nullptr : a->run);
+        a->run = [id] { ranActions().push_back(id); };
+    }
+
+    QWidget window;
+    window.setGeometry(0, 0, 400, 200);
+    ViewportWidget view(&window);
+    view.setGeometry(0, 0, 200, 200);
+    QWidget outliner(&window);
+    outliner.setGeometry(200, 0, 200, 200);
+    outliner.setProperty("hotkeyContext", "outliner");
+    outliner.setProperty("hotkeyHover", true);
+    window.show();
+    window.activateWindow();
+    view.setFocus();
+    QApplication::processEvents();
+    REQUIRE(QApplication::focusWidget() == &view);
+
+    Hotkeys::get().install();
+    lila::brush::BrushSettings settings;
+    lila::brush::ui::BrushControls controls([&]() -> lila::brush::BrushSettings& { return settings; }, [] {}, [] {});
+    controls.activate();
+
+    auto tapOver = [&](QWidget& w) {
+        QCursor::setPos(w.mapToGlobal(w.rect().center()));
+        REQUIRE(QApplication::widgetAt(QCursor::pos()) == &w);
+        ranActions().clear();
+        pressAndRelease(&view, Qt::Key_F, Qt::NoModifier, 0x21);
+        QApplication::processEvents();
+        return ranActions();
+    };
+    CHECK(tapOver(outliner) == std::vector<std::string>{"outliner.revealSelected"});
+    CHECK(tapOver(view) == std::vector<std::string>{"viewport.frameSelected"});
+
+    // B isn't the outliner's, so it stays the brush's.
+    QCursor::setPos(outliner.mapToGlobal(outliner.rect().center()));
+    QKeyEvent b(QEvent::KeyPress, Qt::Key_B, Qt::NoModifier, 0x30, 0, 0);
+    CHECK_FALSE(Hotkeys::get().hoverPanelTakes(&b));
+
+    controls.deactivate();
+    qApp->removeEventFilter(&Hotkeys::get());
+    for (auto& [id, run] : real)
+        if (run)
+            actions::registry().find(id)->run = run;
+        else
+            actions::remove(id);
 }

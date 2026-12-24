@@ -181,3 +181,48 @@ TEST_CASE("loop, path and contained face commands select as one undo step")
     CHECK(comp::selected(cid, ComponentMode::Face).empty());
     CHECK(comp::selected(cid, ComponentMode::Edge).size() == 8);
 }
+
+TEST_CASE("edge ring turn stops a spiralling ring after one trip and keeps other rings whole")
+{
+    // A torus of 12 x 5 quads. Shifting the closing row makes the long way round one spiral through every row.
+    auto torus = [](int shift) {
+        const int n = 12, k = 5;
+        std::vector<glm::dvec3> pts;
+        std::vector<Index> sizes, idx;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < k; ++j)
+            {
+                const double u = 6.283185307 * i / n, v = 6.283185307 * j / k;
+                pts.push_back({(3 + std::cos(v)) * std::cos(u), std::sin(v), (3 + std::cos(v)) * std::sin(u)});
+            }
+        auto at = [&](int i, int j) { return Index((i % n) * k + (j + (i == n ? shift : 0)) % k); };
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < k; ++j)
+            {
+                sizes.push_back(4);
+                for (Index p : {at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)})
+                    idx.push_back(p);
+            }
+        return geo::Mesh::fromPolygons(pts, sizes, idx);
+    };
+
+    geo::Mesh plain = torus(0), spiral = torus(1);
+    for (Index e = 0; e < plain.edgeCapacity(); ++e)
+        CHECK(geo::edgeRingTurn(plain, e) == geo::edgeRing(plain, e));
+
+    const Index across = spiral.findEdge(0, 1), along = spiral.findEdge(0, 5);
+    REQUIRE(geo::edgeRing(spiral, across).size() == 60);
+    std::vector<Index> turn = geo::edgeRingTurn(spiral, across);
+    CHECK(turn.size() == 12);
+    CHECK(has(turn, across));
+    // e sits in the middle, and each edge faces the next across a quad.
+    CHECK(std::abs(int(std::ranges::find(turn, across) - turn.begin()) - 6) <= 1);
+    for (size_t i = 0; i + 1 < turn.size(); ++i)
+    {
+        bool facing = false;
+        spiral.forEachEdgeCorner(turn[i], [&](Index c) { facing = facing || geo::quadOppositeEdge(spiral, turn[i], spiral.cornerFace(c)) == turn[i + 1]; });
+        CHECK(facing);
+    }
+    CHECK(geo::edgeRing(spiral, along).size() == 5);
+    CHECK(geo::edgeRingTurn(spiral, along).size() == 5);
+}

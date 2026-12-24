@@ -77,6 +77,8 @@ LILA_SCENE_API std::string displayName(const std::string& command);
 
 /** Modifier kind (as for addModifier) that does the op non-destructively, or empty. */
 LILA_SCENE_API std::string modifierEquivalent(const std::string& command);
+/** The same for an op as it ran: empty when its settings have no modifier, such as subdividing only some faces. */
+LILA_SCENE_API std::string modifierEquivalent(const Op& op);
 /** Undoes the op and adds its modifier equivalent, with matching parameters, to the meshes it worked on. */
 LILA_SCENE_API void makeNonDestructive();
 

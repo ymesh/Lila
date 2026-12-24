@@ -427,6 +427,8 @@ bool Hotkeys::hoverTakesKey(QWidget* focus, int mods, const QKeyEvent* k) const
     return panel && !panel->isAncestorOf(focus) && (!enclosingDock(panel) || enclosingDock(panel) != enclosingDock(focus));
 }
 
+bool Hotkeys::hoverPanelTakes(QKeyEvent* e) const { return hoverContextUnderCursor() && lookup(e, nullptr, true); }
+
 std::optional<Hotkeys::Binding> Hotkeys::lookup(QKeyEvent* e, QWidget* focus, bool hoverOnly) const
 {
     std::vector<std::string> chain;

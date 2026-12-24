@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 
@@ -561,6 +562,76 @@ TEST_CASE("ops: bridge pairs separate selections")
     CHECK(bridgeEdges(tube, loops).size() == 24);
     CHECK(isValid(tube));
     CHECK(boundaryEdgeCount(tube) == 24);
+}
+
+TEST_CASE("ops: subdividing selected faces")
+{
+    auto uvArea = [](const Mesh& m) {
+        const std::span<const glm::vec2> uv = m.cornerAttrs().get<glm::vec2>(attr::uvName(0));
+        double sum = 0.0;
+        for (Index f = 0; f < m.faceCapacity(); ++f)
+            if (m.faceValid(f))
+                m.forEachFaceCorner(f, [&](Index c) {
+                    const glm::dvec2 a = uv[c], b = uv[m.cornerNext(c)];
+                    sum += (a.x * b.y - a.y * b.x) * 0.5;
+                });
+        return sum;
+    };
+
+    Mesh cube = makeCube();
+    const double area = uvArea(cube);
+    std::vector<Index> made = subdivideFaces(cube, std::vector<Index>{faceFacing(cube, {0, 1, 0})}, 2);
+    CHECK(made.size() == 16);
+    CHECK(cube.numFaces() == 21);
+    checkClosed(cube);
+    CHECK(signedVolume(cube) == doctest::Approx(1e6));
+    CHECK(uvArea(cube) == doctest::Approx(area));
+
+    // Every face at once, smoothed, is the whole-mesh subdivision.
+    Mesh all = makeCube();
+    std::vector<Index> every(all.numFaces());
+    std::iota(every.begin(), every.end(), 0);
+    subdivideFaces(all, every, 2, true);
+    SubdivideOptions o;
+    o.levels = 2;
+    const Mesh whole = subdivide(makeCube(), o);
+    checkClosed(all);
+    CHECK(all.numPoints() == whole.numPoints());
+    CHECK(signedVolume(all) == doctest::Approx(signedVolume(whole)));
+
+    // A bump inside the selection is rounded; the selection's border and the faces beyond it stay put.
+    Mesh grid = makePlane({100, 100, 4, 4});
+    Index peak = kInvalid;
+    for (Index p = 0; p < grid.pointCapacity(); ++p)
+        if (glm::length(grid.position(p)) < 1e-6)
+            peak = p;
+    REQUIRE(peak != kInvalid);
+    grid.setPosition(peak, {0, 20, 0});
+    std::vector<Index> middle;
+    grid.forEachPointCorner(peak, [&](Index c) { middle.push_back(grid.cornerFace(c)); });
+    Mesh flat = grid;
+    subdivideFaces(flat, middle);
+    CHECK(flat.position(peak).y == doctest::Approx(20.0));
+    made = subdivideFaces(grid, middle, 1, true);
+    CHECK(made.size() == 16);
+    CHECK(grid.numFaces() == 28);
+    CHECK(isValid(grid));
+    CHECK(grid.position(peak).y > 1.0);
+    CHECK(grid.position(peak).y < 19.0);
+    for (Index p = 0; p < grid.pointCapacity(); ++p)
+        if (grid.pointValid(p) && std::max(std::abs(grid.position(p).x), std::abs(grid.position(p).z)) > 24.99)
+            CHECK(grid.position(p).y == doctest::Approx(0.0));
+
+    // Creases on the selection's border survive on both halves.
+    Mesh creased = makeCube();
+    const Index top = faceFacing(creased, {0, 1, 0});
+    std::span<float> crease = creased.edgeAttrs().getOrAdd<float>(attr::kCrease);
+    creased.forEachFaceCorner(top, [&](Index c) { crease[creased.cornerEdge(c)] = 1.0f; });
+    subdivideFaces(creased, std::vector<Index>{top}, 1, true);
+    int kept = 0;
+    for (Index e = 0; e < creased.edgeCapacity(); ++e)
+        kept += creased.edgeValid(e) && creased.edgeAttrs().get<float>(attr::kCrease)[e] == 1.0f;
+    CHECK(kept == 8);
 }
 
 TEST_CASE("ops: poke, spin, fill, flip, conform, triangulate, quadrangulate")

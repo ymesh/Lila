@@ -359,3 +359,35 @@ The greedy motorcycle layout and its repair rounds are gone. The disc's stretche
 - The scalloped ring holds 87 of the bad quads: its grooves fade out in the source and one gap is a tenth of a quad wide.
 - Two-cornered patches with sides under two quads still fill round a tight pair of poles. Making grids of them (0.5 instead of 2) was no better overall.
 - Mirrored results still follow the flow; patches can't mirror.
+
+# Quad Remesh: mirrored patches and two-cornered patches (main, 2026-12-23)
+
+## Mirrored hard surface
+
+- The positive half is laid out with the symmetry plane as a border, then mirrored and welded. The cut is closed with covers (a cone per border loop) so the rest of the layout still works on a closed surface. Curves meet the cut at right angles because its points count as straight for the surface side. Covers get no quads.
+- Lines that lie on the cut belong to one patch only, so the edge counts let a walk leave the surface there and come back (`outside()` in `PatchCounts.cpp`). A line from cut to cut gets at least two edges, because one edge would lie on its own mirror image.
+- Points on the cut are pinned to the plane, so the middle is one straight loop and the result is exactly symmetric.
+- In an assembly, parts clear of the plane are laid out once and mirrored. Parts that cross it are mirrored themselves.
+- Method Patches with Symmetry Auto mirrors a symmetric mesh. It used to turn symmetry off.
+
+## Tight pairs of poles
+
+- Each of the eight layouts with two corners on at least one patch in 40 is laid again with those patches as grids (`LayoutChoice::gridLenses`, `cornersOnLens`). The grid is taken only when it costs 15% less than the best plain layout and has no more poles.
+- Corners are placed half way along each side, or both on the longer side when it is much the longer. Lowering the length limit alone changed nothing on the bolts, because no node lies near the middle of such short sides.
+- At a 10% margin one bolt of the transmission switched and added poles overall. At 15% the transmission is unchanged.
+
+## Small parts (2026-12-24)
+
+- Parts under 1000 faces with a light surface (under 12000 working triangles) try 24 more layouts when none of the first eight is good (cost under 0.3).
+- On those parts the layout's cost also counts how far quads lie off the surface and how uneven their sizes are. Without the first, the cheapest layout of a 110-face bolt cut straight across its flange. Both made the disc and the housing worse (213 to 253 and 521 to 681 poles), so larger parts don't use them.
+- Quads whose poles cancel when two opposite corners join are collapsed (`joinPoles`). Bolt at 110 faces: 30 to 16 irregular points, no pole pair closer than half a quad. At 220: 27 to 16, but 178 faces.
+- Bolts at 300 and 440 faces still get squeezed rows round the socket. All the layouts tried there are poor, so it is the layout or the counts, not the choice.
+- Judge big quads with a depth-buffered render. Sorting whole quads by depth draws them wrong.
+
+## The scalloped ring (2026-12-24)
+
+- Its folds come from strips 0.15 to 0.25 of a quad wide between creases. Smoothing alone never cleared them: ten times the rounds, a softer edge per quad, slides limited along the crease and wide searches all left 80 to 110.
+- Parts where over 1% of quads fold are laid again with creases let go within 0.25 quads instead of 0.15. 0.35 and 0.5 lost more creases for few fewer folds.
+- Where a groove fades out, both sides of its crease are one sheet, and points slipped round its end. Points and quads there now use only their own patches' surface (`CreasedSheets::part`).
+- Quads still folded are relaid one at a time by a collapse or a turned edge, with the points three rings round evened (`openFolds`).
+- Ring at 4400 faces: 87 to 25 folded, 5 of them by more than 3 degrees. The rest are corners lying flat along a crease.

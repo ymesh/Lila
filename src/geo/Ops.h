@@ -219,6 +219,13 @@ LILA_SCENE_API std::vector<Index> dissolveEdges(Mesh& mesh, std::span<const Inde
 /** Removes points by merging the faces around them. Returns the merged faces. */
 LILA_SCENE_API std::vector<Index> dissolvePoints(Mesh& mesh, std::span<const Index> points);
 
+/**
+ * Splits each face into a quad per corner, levels times. Faces beside the selection gain the new points on the edges they
+ * share with it. smooth moves the points inside the selection as subdivide() does and leaves its border in place; off, the
+ * surface keeps its shape. Returns the new faces.
+ */
+LILA_SCENE_API std::vector<Index> subdivideFaces(Mesh& mesh, std::span<const Index> faces, int levels = 1, bool smooth = false);
+
 /** Splits each face into a fan of triangles around a new centre point. Returns the new faces. */
 LILA_SCENE_API std::vector<Index> pokeFaces(Mesh& mesh, std::span<const Index> faces);
 /** Turns each edge one step within its two faces. Returns the new edges. */

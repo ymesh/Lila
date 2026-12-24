@@ -11,6 +11,7 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <queue>
 #include <unordered_map>
 
@@ -61,7 +62,8 @@ struct Streamline
 class Overlay
 {
 public:
-    Overlay(const Surface& s, const std::vector<glm::dvec3>& q, const std::vector<double>& size) : mS(s), mQ(q), mSize(size)
+    Overlay(const Surface& s, const std::vector<glm::dvec3>& q, const std::vector<double>& size, const std::vector<uint8_t>& cover)
+        : mS(s), mQ(q), mSize(size), mCover(cover)
     {
         mAround.resize(s.vertexCount());
         for (Index t = 0; t < Index(s.tris.size()); ++t)
@@ -88,6 +90,10 @@ public:
         for (size_t e = 0; e < s.edges.size(); ++e)
             if (s.edgeFeature[e])
                 mCrease[s.edges[e][0]] = mCrease[s.edges[e][1]] = 1;
+        mRim.assign(s.vertexCount(), 0);
+        for (size_t e = 0; e < s.edges.size(); ++e)
+            if (onRim(Index(e)))
+                mRim[s.edges[e][0]] = mRim[s.edges[e][1]] = 1;
         for (Index v = 0; v < s.vertexCount(); ++v)
             buildSlots(v);
     }
@@ -98,6 +104,11 @@ public:
     const std::vector<Taken>& taken(Index v) const { return mTaken[v]; }
     const std::vector<int>& curveOfEdge() const { return mCurveOfEdge; }
     bool onCrease(Index v) const { return mCrease[v] != 0; }
+    bool covered(Index tri) const { return !mCover.empty() && mCover[tri]; }
+    /** Whether an edge lies between the surface and a cover. */
+    bool onRim(Index e) const { return !mCover.empty() && mS.edgeTriCount[e] == 2 && mCover[mS.edgeTris[e][0]] != mCover[mS.edgeTris[e][1]]; }
+    /** Whether a point is inside a cover. */
+    bool inCover(Index v) const { return !mCover.empty() && !mRim[v] && !mAround[v].empty() && mCover[mAround[v].front()]; }
     Index edgeBetween(Index a, Index b) const { return mEdgeOf.at(edgeKey(a, b)); }
 
     /** Makes v a pole with a slot along each direction. */
@@ -340,7 +351,7 @@ public:
         {
             const auto [v, in] = mLastEnd;
             const Slots& z = mSlots[v];
-            if (!mCrease[v] || z.angle.size() != 4 || mS.feature[v] == FeatureKind::Corner || !slotFree(v, (in + 2) % 4))
+            if (!mCrease[v] || mRim[v] || z.angle.size() != 4 || mS.feature[v] == FeatureKind::Corner || !slotFree(v, (in + 2) % 4))
                 break;
             const Streamline on = follow(v, z.angle[(in + 2) % 4], 0.0, left);
             if (!on.reachedCrease || !lay(v, (in + 2) % 4, on))
@@ -538,15 +549,33 @@ private:
         const size_t nc = creases.size();
         const bool line = nc == 2 && mS.feature[v] != FeatureKind::Corner;
         std::vector<double> span(nc);
-        std::vector<int> quarters(nc);
+        std::vector<int> quarters(nc), least(nc, 1);
+        // A cover counts as the half turn its mirror image would leave there, and the surface has a half turn at least: with
+        // less, a quad would meet its own mirror image along two edges.
+        std::vector<uint8_t> closedOver(nc, 0);
         int sum = 0;
+        if (mRim[v])
+        {
+            for (size_t k = 0; k < nc; ++k)
+                closedOver[k] = covered(triangleOf(v, z.ring[creases[k]], z.ring[(creases[k] + 1) % z.ring.size()]));
+            for (size_t k = 0; k < nc; ++k)
+                if (closedOver[k] || (closedOver[(k + 1) % nc] && closedOver[(k + nc - 1) % nc]))
+                    least[k] = 2;
+        }
         for (size_t k = 0; k < nc; ++k)
         {
             span[k] = k + 1 < nc ? z.ringAngle[creases[k + 1]] - z.ringAngle[creases[k]] : z.total - z.ringAngle[creases[k]] + z.ringAngle[creases[0]];
-            quarters[k] = line ? 2 : std::max(1, int(std::lround(span[k] / kQuarterTurn)));
+            quarters[k] = line || closedOver[k] ? 2 : std::max(least[k], int(std::lround(span[k] / kQuarterTurn)));
             sum += quarters[k];
         }
-        const int want = std::max(int(nc), int(std::lround(z.total / kQuarterTurn)));
+        int fewest = 0;
+        double whole = 0.0;
+        for (size_t k = 0; k < nc; ++k)
+        {
+            fewest += least[k];
+            whole += closedOver[k] ? 2.0 * kQuarterTurn : span[k];
+        }
+        const int want = std::max(fewest, int(std::lround((mRim[v] ? whole : z.total) / kQuarterTurn)));
         while (!line && sum != want)
         {
             int pick = -1;
@@ -554,7 +583,7 @@ private:
             for (size_t k = 0; k < nc; ++k)
             {
                 const double off = (quarters[k] - span[k] / kQuarterTurn) * (sum > want ? 1.0 : -1.0);
-                if ((sum < want || quarters[k] > 1) && off > worst)
+                if (!closedOver[k] && (sum < want || quarters[k] > least[k]) && off > worst)
                 {
                     worst = off;
                     pick = int(k);
@@ -659,6 +688,8 @@ private:
     const Surface& mS;
     const std::vector<glm::dvec3>& mQ;
     const std::vector<double>& mSize;
+    const std::vector<uint8_t>& mCover;
+    std::vector<uint8_t> mRim; // per point
     std::vector<std::vector<Index>> mAround;
     std::unordered_map<uint64_t, Index> mEdgeOf;
     std::vector<glm::dvec3> mTriDir;
@@ -678,6 +709,7 @@ struct CellGraph
     {
         std::vector<Index> points;
         bool crease = false;
+        bool rim = false; // along the cut of a half
         double quads = 0.0;
         std::array<int, 2> node{-1, -1};
         std::array<int, 2> cell{-1, -1}; // left of half-line 2i, and of 2i + 1
@@ -696,6 +728,7 @@ struct CellGraph
     std::vector<int> cellOfTri;
     std::vector<std::vector<int>> cellLines; // per cell, half-lines with it on their left
     std::vector<double> cellQuads;           // per cell, its area in quads
+    std::vector<uint8_t> cover;              // per cell, whether it is a cover: no patch
     int cells = 0;
 
     int from(int h) const { return lines[h >> 1].node[h & 1]; }
@@ -727,6 +760,7 @@ CellGraph buildCells(const Surface& s, const std::vector<double>& size, const Ov
             continue;
         std::vector<Index> stack{t0};
         g.cellOfTri[t0] = g.cells;
+        g.cover.push_back(o.covered(t0));
         while (!stack.empty())
         {
             const Index t = stack.back();
@@ -772,6 +806,7 @@ CellGraph buildCells(const Surface& s, const std::vector<double>& size, const Ov
         line.points = {v};
         const Index e0 = o.edgeBetween(v, u);
         line.crease = s.edgeFeature[e0] != 0;
+        line.rim = o.onRim(e0);
         for (Index at = v, next = u;;)
         {
             line.points.push_back(next);
@@ -887,7 +922,14 @@ public:
         Shape out;
         ++mStamp;
         for (int c : cells)
+        {
+            if (mG.cover[c])
+            {
+                out.cost = cells.size() == 1 ? 0.0 : kInf;
+                return out;
+            }
             mMark[c] = mStamp;
+        }
         auto in = [&](int c) { return mMark[c] == mStamp; };
         int inner = 0, border = 0, first = -1, innerNodes = 0;
         double joinedPoles = 0.0, area = 0.0;
@@ -924,12 +966,13 @@ public:
         if (first < 0 || int(cells.size()) - inner / 2 + innerNodes != 1)
             return out;
         // Once round the border, summing each side.
-        double run = 0.0, head = -1.0, around = 0.0;
+        double run = 0.0, head = -1.0, around = 0.0, offRim = 0.0;
         int h = first, steps = 0;
         do
         {
             run += mG.lines[h >> 1].quads;
             around += mG.lines[h >> 1].quads;
+            offRim += mG.lines[h >> 1].rim ? 0.0 : mG.lines[h >> 1].quads;
             const CellGraph::Node& node = mG.nodes[mG.to(h)];
             const int n = int(node.out.size()), start = mG.placeOut[h ^ 1];
             int place = start, turn = 0;
@@ -955,6 +998,9 @@ public:
             return out;
         if (head >= 0.0)
             out.sides.push_back(head + run);
+        // A round patch is given its corners off the cut, so it needs a side there.
+        if (out.sides.size() < 2 && offRim <= 0.0)
+            return out;
         out.cost = shapeCost(out.sides, area, around) + kInward * out.inward - joinedPoles;
         return out;
     }
@@ -1210,7 +1256,7 @@ std::vector<uint8_t> brokenCells(const Surface& s, const CellGraph& g, const Ove
     CellJoiner joiner(g, {});
     std::vector<uint8_t> bad(g.cells, 0);
     for (int c = 0; c < g.cells; ++c)
-        bad[c] = euler[c] != 1 || joiner.evaluate({c}).cost >= kInf;
+        bad[c] = !g.cover[c] && (euler[c] != 1 || joiner.evaluate({c}).cost >= kInf);
     return bad;
 }
 
@@ -1598,15 +1644,79 @@ int cutShortest(const Surface& s, const CellGraph& g, Overlay& o, int c, int rou
     return made;
 }
 
+/**
+ * Where a patch with two corners (the ones after border places `at`) takes two more: half way along each side, or both on
+ * the longer one when that is much the longer, as far from its ends as leaves it as long as the other. None when it is
+ * too small for any.
+ */
+std::vector<Index> cornersOnLens(const Surface& s, const CellGraph& g, const std::vector<std::pair<int, bool>>& border, const std::vector<size_t>& at)
+{
+    constexpr double kSmallest = 0.5;
+    std::array<std::vector<Index>, 2> side;
+    std::array<double, 2> length{0.0, 0.0}; // quads
+    std::array<double, 2> span{0.0, 0.0};
+    for (size_t k = 0; k < 2; ++k)
+    {
+        for (size_t i = (at[k] + 1) % border.size();; i = (i + 1) % border.size())
+        {
+            const int h = border[i].first;
+            std::vector<Index> p = g.lines[h >> 1].points;
+            if (h & 1)
+                std::reverse(p.begin(), p.end());
+            side[k].insert(side[k].end(), p.begin() + (side[k].empty() ? 0 : 1), p.end());
+            length[k] += g.lines[h >> 1].quads;
+            if (i == at[1 - k])
+                break;
+        }
+        for (size_t i = 0; i + 1 < side[k].size(); ++i)
+            span[k] += glm::distance(s.pos[side[k][i]], s.pos[side[k][i + 1]]);
+    }
+    // The inner point of side k nearest a share of the way along it.
+    auto pointAt = [&](size_t k, double share) {
+        double run = 0.0, off = kInf;
+        Index best = kInvalid;
+        for (size_t i = 1; i + 1 < side[k].size(); ++i)
+        {
+            run += glm::distance(s.pos[side[k][i - 1]], s.pos[side[k][i]]);
+            if (const double d = std::abs(run - share * span[k]); d < off)
+            {
+                off = d;
+                best = side[k][i];
+            }
+        }
+        return best;
+    };
+    std::vector<Index> out;
+    const size_t longer = length[1] > length[0] ? 1 : 0;
+    if (length[1 - longer] < kSmallest)
+        return out;
+    if (length[longer] > 1.6 * length[1 - longer] && length[longer] > length[1 - longer] + 1.0)
+    {
+        const double in = 0.5 * (1.0 - length[1 - longer] / length[longer]);
+        out = {pointAt(longer, in), pointAt(longer, 1.0 - in)};
+    }
+    else
+        out = {pointAt(0, 0.5), pointAt(1, 0.5)};
+    if (out[0] == kInvalid || out[1] == kInvalid || out[0] == out[1])
+        out.clear();
+    return out;
+}
+
 /** The chosen patches with the lines left between them run together, and corners given to round ones. */
-PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& joiner)
+/**
+ * lensCorners, when given, gets the points two-cornered patches should have their two further corners at, per patch; those
+ * already in it are used as corners where the graph has nodes there.
+ */
+PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& joiner, std::map<int, std::vector<Index>>* lensCorners = nullptr)
 {
     PatchLayout out;
     const std::vector<int>& patchOf = joiner.patchOf();
     std::unordered_map<int, int> number;
     std::vector<int> patches;
     for (int c = 0; c < g.cells; ++c)
-        if (number.emplace(patchOf[c], int(number.size())).second)
+        if (g.cover[c])
+            number[patchOf[c]] = -1;
+        else if (number.emplace(patchOf[c], int(patches.size())).second)
             patches.push_back(patchOf[c]);
     out.patchOf.resize(s.tris.size());
     for (size_t t = 0; t < s.tris.size(); ++t)
@@ -1638,6 +1748,55 @@ PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& j
             }
         stays[n] = live > 0 && (live != 2 || corner);
     }
+    // Corners for a patch on the cut of a half with two or fewer. None goes on the cut: a quad there would meet its own
+    // mirror image along two edges. They go at even places along what lies off it, a half one in from each end, so that
+    // half a disc and its mirror image get the four corners of a whole one.
+    std::vector<uint8_t> given(g.nodes.size(), 0);
+    auto cornersOffRim = [&](std::vector<std::pair<int, bool>>& border) {
+        const size_t n = border.size();
+        const auto rim = [&](size_t i) { return g.lines[border[i % n].first >> 1].rim; };
+        int have = 0;
+        double length = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            have += border[i].second;
+            length += rim(i) ? 0.0 : g.lines[border[i].first >> 1].quads;
+        }
+        const int more = 4 - have;
+        // Two corners stay two where a grid has no room.
+        if (have == 2 && length < 3.0)
+            return;
+        size_t start = 0;
+        while (!rim(start))
+            ++start;
+        std::vector<size_t> added;
+        for (int k = 0; k < more; ++k)
+        {
+            const double want = length * (k + 0.5) / more;
+            double run = 0.0, off = have == 2 ? 0.25 * length : kInf;
+            size_t best = n;
+            for (size_t j = 0; j < n; ++j)
+            {
+                const size_t i = (start + j) % n;
+                run += rim(i) ? 0.0 : g.lines[border[i].first >> 1].quads;
+                const double d = std::abs(run - want) + (given[g.to(border[i].first)] ? length : 0.0);
+                if (!rim(i) && !rim(i + 1) && !border[i].second && std::find(added.begin(), added.end(), i) == added.end() && d < off)
+                {
+                    off = d;
+                    best = i;
+                }
+            }
+            if (best < n)
+                added.push_back(best);
+        }
+        if (have == 2 && added.size() < 2)
+            return;
+        for (size_t i : added)
+        {
+            border[i].second = true;
+            stays[g.to(border[i].first)] = given[g.to(border[i].first)] = 1;
+        }
+    };
     std::vector<std::vector<std::pair<int, bool>>> borderOf(patches.size()); // per patch: half-line, and whether a corner follows
     for (size_t p = 0; p < patches.size(); ++p)
     {
@@ -1681,11 +1840,28 @@ PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& j
         const int corners = int(std::count_if(border.begin(), border.end(), [](const auto& b) { return b.second; }));
         if (corners > 2)
             continue;
+        if (std::any_of(border.begin(), border.end(), [&](const auto& b) { return g.lines[b.first >> 1].rim; }))
+        {
+            cornersOffRim(border);
+            continue;
+        }
         if (corners == 2)
         {
             // A lens: a corner half way along each side makes a grid of it, where a star would crowd its rows round two poles.
             const std::vector<size_t> at = cornerPlaces();
+            if (lensCorners)
+            {
+                const auto known = lensCorners->find(patches[p]);
+                if (known == lensCorners->end())
+                    (*lensCorners)[patches[p]] = cornersOnLens(s, g, border, at);
+                else
+                    for (auto& [line, corner] : border)
+                        if (const int n = g.to(line); !corner && std::find(known->second.begin(), known->second.end(), g.nodes[n].v) != known->second.end())
+                            corner = stays[n] = true;
+                continue;
+            }
             std::vector<size_t> middle;
+            double shorter = kInf;
             for (size_t k = 0; k < 2; ++k)
             {
                 std::vector<std::pair<double, size_t>> run; // along the side after corner k
@@ -1705,10 +1881,13 @@ PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& j
                         off = d;
                         best = i;
                     }
-                if (best < border.size() && length > 2.0)
+                shorter = std::min(shorter, length);
+                if (best < border.size())
                     middle.push_back(best);
             }
-            if (middle.size() == 2)
+            const bool grid = middle.size() == 2 && shorter > 2.0;
+            out.lenses += !grid && !cornersOnLens(s, g, border, at).empty();
+            if (grid)
                 for (size_t i : middle)
                 {
                     border[i].second = true;
@@ -1750,6 +1929,7 @@ PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& j
     auto walk = [&](int h) {
         PatchLayout::Line line;
         line.crease = g.lines[h >> 1].crease;
+        line.rim = g.lines[h >> 1].rim;
         while (h >= 0)
         {
             std::vector<Index> p = g.lines[h >> 1].points;
@@ -1800,7 +1980,8 @@ PatchLayout readLayout(const Surface& s, const CellGraph& g, const CellJoiner& j
 }
 } // namespace
 
-PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field, const std::vector<double>& size, const LayoutChoice& choice)
+PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field, const std::vector<double>& size, const std::vector<uint8_t>& cover,
+                          const LayoutChoice& choice)
 {
     LILA_ZONE();
 
@@ -1815,14 +1996,16 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
         out.error = "the working triangles aren't closed";
         return out;
     }
-    Overlay o(s, field, size);
+    Overlay o(s, field, size, cover);
     if (!o.closed())
     {
         out.error = "the working triangles pinch at a point";
         return out;
     }
     // Each pole on a point of its triangle no crease has. One with no such point is left to the patch it falls in.
-    const std::vector<FieldSingularity> poles = cancelClosePoles(s, fieldSingularities(s, field), size, 1.0);
+    std::vector<FieldSingularity> turns = fieldSingularities(s, field);
+    std::erase_if(turns, [&](const FieldSingularity& p) { return o.covered(p.tri); });
+    const std::vector<FieldSingularity> poles = cancelClosePoles(s, turns, size, 1.0);
     // Nor does one in a strip narrower than a quad mean anything: no row of quads there has room to turn.
     const std::vector<double> widths = sheetWidths(s, size);
     std::vector<Index> targetPoints;
@@ -1845,6 +2028,8 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
     std::vector<Seed> seeds;
     for (Index v = 0; v < s.vertexCount(); ++v)
     {
+        if (o.inCover(v))
+            continue;
         const Slots& z = o.slots(v);
         const int n = int(z.angle.size());
         if (z.pole && !o.onCrease(v))
@@ -1918,7 +2103,7 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
             CellJoiner alone(g, choice);
             int more = 0;
             for (int c = 0; c < g.cells; ++c)
-                if (g.cellQuads[c] > 4.0 && (alone.evaluate({c}).cost > 1.5 || g.cellQuads[c] > 60.0))
+                if (!g.cover[c] && g.cellQuads[c] > 4.0 && (alone.evaluate({c}).cost > 1.5 || g.cellQuads[c] > 60.0))
                     more += cutAlongField(g, o, c, enriched);
             enriching += more;
             if (more == 0)
@@ -1960,7 +2145,7 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
     {
         const size_t before = extra.size();
         for (int c = 0; c < g.cells; ++c)
-            if (g.cellLines[c].size() < 6)
+            if (g.cellLines[c].size() < 6 && !g.cover[c])
                 for (int h : g.cellLines[c])
                     if (const std::vector<Index>& p = g.lines[h >> 1].points; p.size() > 2)
                         extra.push_back(p[p.size() / 2]);
@@ -2033,6 +2218,16 @@ PatchLayout layOutPatches(const Surface& s, const std::vector<glm::dvec3>& field
             std::fprintf(stderr, " %d:%d", k, byCorners[k]);
         std::fprintf(stderr, "\n");
     }
-    return readLayout(s, g, joiner);
+    if (!choice.gridLenses)
+        return readLayout(s, g, joiner);
+    std::map<int, std::vector<Index>> lensCorners;
+    readLayout(s, g, joiner, &lensCorners);
+    for (const auto& [patch, points] : lensCorners)
+        extra.insert(extra.end(), points.begin(), points.end());
+    std::sort(extra.begin(), extra.end());
+    extra.erase(std::unique(extra.begin(), extra.end()), extra.end());
+    // More nodes leave the cells and their numbers as they are.
+    const CellGraph noded = buildCells(s, size, o, extra);
+    return readLayout(s, noded, joiner, &lensCorners);
 }
 } // namespace lila::retopo::detail

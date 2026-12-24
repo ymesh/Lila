@@ -503,14 +503,21 @@ std::string modifierEquivalent(const std::string& command)
     return it == kinds.end() ? std::string() : it->second;
 }
 
+std::string modifierEquivalent(const Op& op)
+{
+    if (op.command == "polySubdivide" && !op.call.value("wholeMesh", false))
+        return {};
+    return modifierEquivalent(op.command);
+}
+
 void makeNonDestructive()
 {
     if (!reachable())
         throw CommandError("makeNonDestructive: the last operation is no longer the latest undo step");
     Op op = *st().op;
-    std::string kind = modifierEquivalent(op.command);
+    std::string kind = modifierEquivalent(op);
     if (kind.empty())
-        throw CommandError("makeNonDestructive: " + op.command + " has no modifier equivalent");
+        throw CommandError("makeNonDestructive: " + op.command + " has no modifier equivalent with these settings");
     undoSelectionOnTop();
     const CommandDef* def = ops::find(op.command);
     auto value = [&](const char* flag) {

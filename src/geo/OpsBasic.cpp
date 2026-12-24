@@ -539,6 +539,130 @@ std::vector<Index> pokeFaces(Mesh& mesh, std::span<const Index> faces)
     return out;
 }
 
+namespace
+{
+/** Where one smooth level puts the points and edge middles inside a selection; its border has no entry. */
+struct SmoothedInside
+{
+    std::vector<std::pair<Index, glm::dvec3>> points;
+    /** Per mesh edge. */
+    std::unordered_map<Index, glm::dvec3> middles;
+};
+
+SmoothedInside smoothInside(const Mesh& mesh, std::span<const Index> faces)
+{
+    SmoothedInside out;
+    const std::vector<uint8_t> chosen = makeMask(mesh.faceCapacity(), faces);
+    auto inside = [&](Index e) {
+        bool all = mesh.isManifoldEdge(e);
+        mesh.forEachEdgeCorner(e, [&](Index c) { all &= chosen[mesh.cornerFace(c)] != 0; });
+        return all;
+    };
+    const Mesh region = extractFaces(mesh, faces);
+    SubdivideOptions o;
+    o.uvs = SubdivideUvs::Blend;
+    SubdivideMap map;
+    const Mesh fine = subdivide(region, o, &map);
+
+    // extractFaces adds the points in this order.
+    const std::vector<Index> points = pointsOfFaces(mesh, faces);
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        bool all = true;
+        mesh.forEachPointEdge(points[i], [&](Index e) { all &= inside(e); });
+        if (all)
+            out.points.push_back({points[i], fine.position(map.points[i])});
+    }
+    for (Index e = 0; e < map.edges.size(); ++e)
+    {
+        const Index cage = map.edges[e];
+        if (cage == kInvalid)
+            continue;
+        const Index a = region.edgePoint(cage, 0), b = region.edgePoint(cage, 1);
+        const Index source = mesh.findEdge(points[a], points[b]);
+        if (source == kInvalid || !inside(source))
+            continue;
+        const Index p = fine.edgePoint(e, 0);
+        const bool isEnd = p == map.points[a] || p == map.points[b];
+        out.middles[source] = fine.position(isEnd ? fine.edgePoint(e, 1) : p);
+    }
+    return out;
+}
+
+std::vector<Index> subdivideFacesOnce(Mesh& mesh, std::span<const Index> faces, bool smooth)
+{
+    const SmoothedInside smoothed = smooth ? smoothInside(mesh, faces) : SmoothedInside{};
+    std::vector<glm::dvec3> centers;
+    centers.reserve(faces.size());
+    for (Index f : faces)
+        centers.push_back(mesh.faceCentroid(f));
+
+    const Index firstMiddle = mesh.pointCapacity();
+    for (Index e : edgesOfFaces(mesh, faces))
+    {
+        const Index middle = mesh.splitEdge(e, 0.5);
+        const auto moved = smoothed.middles.find(e);
+        if (moved == smoothed.middles.end())
+            continue;
+        mesh.setPosition(middle, moved->second);
+        if (std::span<float> crease = mesh.edgeAttrs().get<float>(attr::kCrease); !crease.empty())
+            for (Index half : {e, mesh.lastSplitEdge()})
+                crease[half] = std::max(0.0f, crease[half] - 1.0f);
+    }
+    for (const auto& [p, position] : smoothed.points)
+        mesh.setPosition(p, position);
+
+    std::vector<Index> out;
+    for (size_t k = 0; k < faces.size(); ++k)
+    {
+        const FaceCopy fc = copyFace(mesh, faces[k]);
+        const size_t n = fc.points.size();
+        std::vector<Index> cagePoints, cageCorners;
+        for (size_t i = 0; i < n; ++i)
+            if (fc.points[i] < firstMiddle)
+            {
+                cagePoints.push_back(fc.points[i]);
+                cageCorners.push_back(fc.corners[i]);
+            }
+        const std::vector<float> w(cagePoints.size(), 1.0f / float(cagePoints.size()));
+        const Index center = mesh.addPoint(centers[k]);
+        mesh.pointAttrs().mix(center, cagePoints, w);
+        Index centerCorner = kInvalid;
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (fc.points[i] >= firstMiddle)
+                continue;
+            const size_t next = (i + 1) % n, prev = (i + n - 1) % n;
+            const Index pts[4] = {fc.points[i], fc.points[next], center, fc.points[prev]};
+            const Index src[4] = {fc.corners[i], fc.corners[next], centerCorner, fc.corners[prev]};
+            const Index quad = mesh.addFace(pts, faces[k], src);
+            if (quad == kInvalid)
+                continue;
+            if (centerCorner == kInvalid)
+            {
+                centerCorner = mesh.findCorner(quad, center);
+                mixCorners(mesh, centerCorner, cageCorners, w);
+            }
+            out.push_back(quad);
+        }
+        // Last, so the outer edges always have a face and keep their attributes.
+        mesh.removeFace(faces[k]);
+    }
+    return out;
+}
+} // namespace
+
+std::vector<Index> subdivideFaces(Mesh& mesh, std::span<const Index> faces, int levels, bool smooth)
+{
+    LILA_ZONE();
+
+    std::vector<Index> cur = uniqueSorted(faces);
+    std::erase_if(cur, [&](Index f) { return !mesh.faceValid(f); });
+    for (int i = 0; i < levels && !cur.empty(); ++i)
+        cur = subdivideFacesOnce(mesh, cur, smooth);
+    return cur;
+}
+
 std::vector<Index> spinEdges(Mesh& mesh, std::span<const Index> edges)
 {
     LILA_ZONE();

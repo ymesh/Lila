@@ -237,7 +237,6 @@ void LastOpEditor::rebuild()
     }
     mFieldsLayout->addLayout(grid);
     updateRows();
-    mNonDestructive->setVisible(!lo::modifierEquivalent(op->command).empty());
     mLiveCheck->start();
 }
 
@@ -249,6 +248,7 @@ void LastOpEditor::refresh()
         rebuild();
         return;
     }
+    updateRows();
     mLiveCheck->start();
 }
 
@@ -265,10 +265,14 @@ void LastOpEditor::updateRows()
 {
     const ops::options::Override* o = ops::options::findOverride(mCommand);
     const lo::Op* op = lo::current();
+    if (op)
+        mNonDestructive->setVisible(!lo::modifierEquivalent(*op).empty());
     if (!o || !op)
         return;
     const CommandDef* def = ops::find(mCommand);
-    for (const auto& [flag, when] : o->enabledWhen)
+    auto conditions = o->enabledWhen;
+    conditions.insert(o->popupWhen.begin(), o->popupWhen.end());
+    for (const auto& [flag, when] : conditions)
     {
         auto row = mRows.find(flag);
         if (row == mRows.end())

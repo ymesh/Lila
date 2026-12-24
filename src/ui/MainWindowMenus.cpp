@@ -259,7 +259,7 @@ void MainWindow::buildMenus()
     menu("Rig", "Rig", Area::MenuBar, {}, "", rigAnim);
     menus::addActions("Rig", {"#Skeleton", "rig.jointTool", "rig.orientJoint", "rig.mirrorJoints", "rig.insertJoint", "rig.rerootSkeleton", "rig.centerJoint",
                        "rig.snapToComponentCenter", "#Skin", "window.skinToolkit", "rig.bindSkin",
-                       "rig.bindSkinHeatmap", "rig.unbindSkin", "rig.goToBindPose", "rig.editSkeleton", "#Weights", "rig.paintWeights", "rig.mirrorSkinWeights",
+                       "rig.bindSkinHeatmap", "rig.unbindSkin", "rig.addInfluence", "rig.removeInfluence", "rig.goToBindPose", "rig.editSkeleton", "#Weights", "rig.paintWeights", "rig.mirrorSkinWeights",
                        "rig.copySkinWeights", "rig.copySkinWeightsClipboard", "rig.pasteSkinWeights", "rig.exportSkinWeights", "rig.importSkinWeights", "rig.normalizeWeights", "rig.pruneWeights", "rig.relaxWeights", "rig.settleWeights", "rig.settleWeightsSimulate", "rig.selectAutomaticWeights", "rig.acceptWeights", "#Constraints", "rig.parentConstraint", "rig.pointConstraint",
                        "rig.orientConstraint", "rig.aimConstraint", "rig.removeConstraint", "rig.pin", "rig.bakePin", "#Curve Controls", "curve.controls",
                        "curve.removeControls", "#IK", "rig.ikHandle", "#Bend Bones", "rig.bendBones", "rig.splineChain", "rig.hoseLimb", "rig.hoseFingers", "rig.bendBoneCV", "rig.mirrorBoneCVs", "rig.bakeBendBones", "#Soft Net", "rig.softNet", "rig.softNetLimbStations", "rig.softNetRebind", "rig.mirrorSoftNetKnots", "rig.softNetShowAllKnots", "rig.softNetUnreal", "#Display", "rig.xrayJoints", "rig.showIkLimits",

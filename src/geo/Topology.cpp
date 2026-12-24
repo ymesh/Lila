@@ -3,6 +3,7 @@
 #include "core/Profile.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 namespace lila::geo
 {
@@ -266,6 +267,83 @@ std::vector<Index> edgeRing(const Mesh& mesh, Index e)
     std::reverse(backward.begin(), backward.end());
     backward.insert(backward.end(), forward.begin(), forward.end());
     return backward;
+}
+
+namespace
+{
+bool quadHasEdge(const Mesh& mesh, Index f, Index e)
+{
+    bool has = false;
+    mesh.forEachFaceCorner(f, [&](Index c) { has = has || mesh.cornerEdge(c) == e; });
+    return has;
+}
+
+/** Where each edge of e's loop starts when the loop is walked the way e runs, from its point 0 to its point 1. */
+std::unordered_map<Index, Index> loopStarts(const Mesh& mesh, Index e)
+{
+    std::unordered_map<Index, Index> starts{{e, mesh.edgePoint(e, 0)}};
+    for (int end : {1, 0})
+    {
+        Index p = mesh.edgePoint(e, end);
+        for (Index x = edgeLoopNext(mesh, e, p); x != kInvalid && !starts.contains(x); x = edgeLoopNext(mesh, x, p))
+        {
+            const Index far = mesh.edgeOtherPoint(x, p);
+            starts[x] = end == 1 ? p : far;
+            p = far;
+        }
+    }
+    return starts;
+}
+} // namespace
+
+std::vector<Index> edgeRingTurn(const Mesh& mesh, Index e)
+{
+    LILA_ZONE();
+
+    std::vector<Index> ring = edgeRing(mesh, e);
+    if (ring.size() < 3)
+        return ring;
+    const std::unordered_map<Index, Index> starts = loopStarts(mesh, e);
+    // The loop measures the turn only when it is the short way round: it may be the one that spirals.
+    if (starts.size() >= ring.size())
+        return ring;
+
+    std::vector<Index> sides[2];
+    size_t turn = 0;
+    const Index c0 = mesh.edgeCorner(e);
+    const Index faces[2] = {mesh.cornerFace(c0), mesh.oppositeFace(e, mesh.cornerFace(c0))};
+    for (int s = 0; s < 2; ++s)
+    {
+        Index cur = e, from = mesh.edgePoint(e, 0), f = faces[s];
+        while (f != kInvalid)
+        {
+            const Index next = quadOppositeEdge(mesh, cur, f);
+            if (next == kInvalid || next == e || sides[s].size() >= ring.size())
+                break;
+            // The start point carried across the quad, so both edges run the same way.
+            const Index p = mesh.edgePoint(next, 0);
+            from = mesh.findEdge(from, p) != kInvalid && quadHasEdge(mesh, f, mesh.findEdge(from, p)) ? p : mesh.edgePoint(next, 1);
+            // Crossing the loop the other way is the far side of the mesh; crossing it like e does is a full turn.
+            if (auto it = starts.find(next); it != starts.end() && it->second == from)
+            {
+                turn = turn == 0 ? sides[s].size() : std::min(turn, sides[s].size());
+                break;
+            }
+            sides[s].push_back(next);
+            f = mesh.oppositeFace(next, f);
+            cur = next;
+        }
+    }
+    if (turn == 0)
+        return ring;
+    size_t ahead = std::min(sides[0].size(), turn / 2);
+    const size_t behind = std::min(sides[1].size(), turn - ahead);
+    ahead = std::min(sides[0].size(), turn - behind);
+    std::vector<Index> out(sides[1].begin(), sides[1].begin() + ptrdiff_t(behind));
+    std::ranges::reverse(out);
+    out.push_back(e);
+    out.insert(out.end(), sides[0].begin(), sides[0].begin() + ptrdiff_t(ahead));
+    return out;
 }
 
 std::vector<EdgePath> boundaryLoops(const Mesh& mesh)

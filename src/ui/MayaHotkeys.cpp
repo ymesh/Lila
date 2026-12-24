@@ -367,6 +367,8 @@ const std::unordered_map<std::string, std::string>& actionTable()
         {"RerootSkeleton", "rig.rerootSkeleton"},
         {"SmoothBindSkin", "rig.bindSkin"},
         {"DetachSkin", "rig.unbindSkin"},
+        {"AddInfluence", "rig.addInfluence"},
+        {"RemoveInfluence", "rig.removeInfluence"},
         {"GoToBindPose", "rig.goToBindPose"},
         {"ArtPaintSkinWeightsTool", "rig.paintWeights"},
         {"MirrorSkinWeights", "rig.mirrorSkinWeights"},

@@ -16,6 +16,7 @@
 #include "scene/Modifiers.h"
 #include "sculpt/SculptSession.h"
 #include "ui/Actions.h"
+#include "ui/Hotkeys.h"
 #include "ui/Isolate.h"
 #include "ui/MeshCache.h"
 #include "ui/ViewportDisplay.h"
@@ -340,6 +341,8 @@ public:
         viewportTools::requestRedraw();
     }
 
+    int armedKey() const { return mArmedKey; }
+
     /** Held-key state from the key filter. Returns true when the key is ours. */
     bool key(int k, Qt::KeyboardModifiers mods, bool down)
     {
@@ -357,8 +360,9 @@ public:
             mArmedUsed = false;
             return true;
         }
+        // A release we never saw pressed belongs to whoever took the press.
         if (k != mArmedKey)
-            return true;
+            return false;
         // A tapped F still frames the selection, as everywhere else.
         if (k == Qt::Key_F && !mArmedUsed && mAdjusting == Adjust::None)
             QTimer::singleShot(0, [] { actions::run("viewport.frameSelected"); });
@@ -627,6 +631,8 @@ bool KeyFilter::eventFilter(QObject* obj, QEvent* e)
     if (k->key() != Qt::Key_F && k->key() != Qt::Key_B && k->key() != Qt::Key_M)
         return false;
     if (k->modifiers() & (Qt::ControlModifier | Qt::AltModifier))
+        return false;
+    if (e->type() != QEvent::KeyRelease && k->key() != mTool->armedKey() && Hotkeys::get().hoverPanelTakes(k))
         return false;
     if (e->type() == QEvent::ShortcutOverride)
     {

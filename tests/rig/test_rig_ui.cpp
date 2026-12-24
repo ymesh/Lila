@@ -1,9 +1,12 @@
 #include "TestUtil.h"
 
 #include "core/PrefStore.h"
+#include "scene/Isolation.h"
 #include "scene/ProxySet.h"
+#include "scene/Rig.h"
 #include "scene/Skin.h"
 #include "scene/SkinPaint.h"
+#include "ui/Actions.h"
 #include "ui/AnimProxyUi.h"
 #include "ui/Camera.h"
 #include "ui/SelectionHandlers.h"
@@ -91,6 +94,77 @@ TEST_CASE("joints draw in grayscale under Monotone and pick by bone")
                 best = h.name;
             }
     CHECK(best == "bone_b");
+}
+
+TEST_CASE("joints and IK handles outside a view's isolation neither draw nor pick")
+{
+    run("newScene");
+    run("select", {{"args", json::array()}});
+    run("joint", {{"position", v3(0, 0, 0)}, {"name", "isoA"}});
+    run("joint", {{"position", v3(30, 10, 0)}, {"name", "isoB"}});
+    run("joint", {{"position", v3(60, 0, 0)}, {"name", "isoC"}});
+    run("ikHandle", {{"startJoint", "isoA"}, {"endEffector", "isoC"}});
+    run("polyCube", {{"name", "isoCube"}});
+    lila::ui::ViewInfo view = frontView();
+    auto lines = [&] {
+        lila::render::FrameState s;
+        lila::ui::OverlayPainter painter(s.overlayTris, 1.0);
+        for (const auto& d : lila::ui::viewportHooks::drawers())
+            d(s, painter, view);
+        return s.lines.size() + s.linesXray.size();
+    };
+    auto picked = [&] {
+        size_t hits = 0;
+        for (const auto& p : lila::ui::viewportHooks::pickers())
+            hits += p({0, 0}, {400, 400}, false, view).size();
+        return hits;
+    };
+    const size_t all = lines();
+    CHECK(all > 0);
+    CHECK(picked() == 4);
+
+    lila::scene::isolation::Set set;
+    view.isolation = &set;
+    CHECK(lines() == all);
+
+    lila::scene::isolation::showNodes(set, Graph::current(), {node("isoCube").id()}, true);
+    CHECK(lines() == 0);
+    CHECK(picked() == 0);
+
+    lila::scene::isolation::showNodes(set, Graph::current(), {node("isoB").id()}, true);
+    CHECK(lines() > 0);
+    CHECK(lines() < all);
+    CHECK(picked() == 2);
+}
+
+TEST_CASE("a joint placed in an isolated view joins what it shows")
+{
+    namespace iso = lila::scene::isolation;
+    run("newScene");
+    run("polyCube", {{"name", "isoCube"}});
+    run("select", {{"args", json::array()}});
+    iso::Set set;
+    iso::showNodes(set, Graph::current(), {node("isoCube").id()}, true);
+    iso::setActiveProvider([&] { return &set; });
+    iso::setActiveEditor([&](iso::Set s) { set = std::move(s); });
+    lila::ui::ViewInfo view = frontView();
+    view.isolation = &set;
+
+    REQUIRE(lila::ui::actions::run("rig.jointTool"));
+    mouse(lila::ui::viewportTools::active(), QEvent::MouseButtonPress, {150, 150}, view);
+    REQUIRE(Graph::current().selection().size() == 1);
+    const NodeId placed = Graph::current().selection().front();
+    CHECK(lila::scene::rig::isJoint(*Graph::current().node(placed)));
+    CHECK(set.shows(placed));
+    CHECK(set.shows(node("isoCube").id()));
+
+    set.clear();
+    mouse(lila::ui::viewportTools::active(), QEvent::MouseButtonPress, {250, 150}, view);
+    CHECK_FALSE(set.active());
+
+    lila::ui::viewportTools::set(nullptr);
+    iso::setActiveProvider(nullptr);
+    iso::setActiveEditor(nullptr);
 }
 
 TEST_CASE("a weight paint stroke paints the current influence as one undo step")

@@ -16,6 +16,7 @@
 #include "ui/AnimProxyUi.h"
 #include "ui/CursorBadges.h"
 #include "ui/DominantInfluenceUi.h"
+#include "ui/Isolate.h"
 #include "ui/RigHandles.h"
 #include "ui/SoftNetDraw.h"
 #include "ui/SpacesUi.h"
@@ -52,9 +53,9 @@ using scene::NodeId;
 
 double displayScale() { return PrefStore::get().value<double>("general", "/rig/jointDisplayScale", 1.0); }
 
-bool jointDrawn(const scene::Node& n)
+bool jointDrawn(const scene::Node& n, const ViewInfo& view)
 {
-    return scene::rig::isJoint(n) && scene::selectionMask::shown(n) && scene::effectivelyVisible(scene::Graph::current(), n.id()) &&
+    return scene::rig::isJoint(n) && isolate::shows(view.isolation, n.id()) && scene::selectionMask::shown(n) && scene::effectivelyVisible(scene::Graph::current(), n.id()) &&
            n.as<int64_t>(Joint::kDrawStyle) != Joint::kHidden;
 }
 
@@ -188,16 +189,16 @@ std::unordered_map<NodeId, int> selectedChainSteps(scene::Graph& g)
     return steps;
 }
 
-std::vector<NodeId> childJoints(scene::Graph& g, NodeId id)
+std::vector<NodeId> childJoints(scene::Graph& g, NodeId id, const ViewInfo& view)
 {
     std::vector<NodeId> out;
     for (NodeId c : g.children(id))
-        if (jointDrawn(*g.node(c)))
+        if (jointDrawn(*g.node(c), view))
             out.push_back(c);
     return out;
 }
 
-void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo&)
+void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
 {
     LILA_ZONE();
 
@@ -230,7 +231,7 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo&)
     for (scene::Node* jn : scene::sceneIndex::matching(g, "joint", scene::rig::isJoint))
     {
         const NodeId id = jn->id();
-        if (!jointDrawn(*jn))
+        if (!jointDrawn(*jn, view))
             continue;
         if (highlight && g.isSelected(id))
             styled.push_back({id, 1000, chainColor(0, chainLook)});
@@ -268,7 +269,7 @@ void drawJoints(render::FrameState& s, OverlayPainter&, const ViewInfo&)
             addCircle(out, p, axes[1], axes[2], r, color);
             addCircle(out, p, axes[2], axes[0], r, color);
         }
-        for (NodeId c : childJoints(g, st.id))
+        for (NodeId c : childJoints(g, st.id, view))
             addBone(out, p, glm::dvec3(g.node(c)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]), r, boneColor(st, c));
     }
 }
@@ -282,14 +283,14 @@ bool rigElementHandle(scene::Graph& g, NodeId id)
     return false;
 }
 
-bool isIkHandle(const scene::Node& n)
+bool ikHandleDrawn(const scene::Node& n, const ViewInfo& view)
 {
     scene::Graph& g = scene::Graph::current();
-    return n.type().isA("ikHandle") && scene::effectivelyVisible(g, n.id()) && !rigElementHandle(g, n.id());
+    return n.type().isA("ikHandle") && isolate::shows(view.isolation, n.id()) && scene::effectivelyVisible(g, n.id()) && !rigElementHandle(g, n.id());
 }
 
 /** IK handles: a cross at the target, a line from the chain's start to it, and the pole vector from the start. */
-void drawIkHandles(render::FrameState& s, OverlayPainter&, const ViewInfo&)
+void drawIkHandles(render::FrameState& s, OverlayPainter&, const ViewInfo& view)
 {
     LILA_ZONE();
 
@@ -300,7 +301,7 @@ void drawIkHandles(render::FrameState& s, OverlayPainter&, const ViewInfo&)
     for (scene::Node* n : scene::sceneIndex::ofType(g, "ikHandle"))
     {
         const NodeId id = n->id();
-        if (!isIkHandle(*n))
+        if (!ikHandleDrawn(*n, view))
             continue;
         const glm::vec4& color = viewportDisplay::highlightSelection() && g.isSelected(id) ? kSelectedJointColor : kChildOfSelectedJointColor;
         glm::dvec3 p(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
@@ -333,7 +334,7 @@ std::vector<viewportHooks::PickHit> pickIkHandles(QPointF a, QPointF b, bool cli
     for (NodeId id : g.nodes())
     {
         scene::Node* n = g.node(id);
-        if (!isIkHandle(*n))
+        if (!ikHandleDrawn(*n, view))
             continue;
         auto c = view.project(glm::dvec3(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]));
         if (!c)
@@ -371,7 +372,7 @@ std::vector<viewportHooks::PickHit> pickJoints(QPointF a, QPointF b, bool click,
     for (NodeId id : g.nodes())
     {
         scene::Node* n = g.node(id);
-        if (!jointDrawn(*n))
+        if (!jointDrawn(*n, view))
             continue;
         glm::dvec3 p(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3]);
         auto c = view.project(p);
@@ -386,7 +387,7 @@ std::vector<viewportHooks::PickHit> pickJoints(QPointF a, QPointF b, bool click,
         double rpx = n->as<double>(Joint::kRadius) * scale / view.unitsPerPixel(p);
         double best = std::max(0.0, std::hypot(c->x() - a.x(), c->y() - a.y()) - rpx);
         // A bone picks the joint it starts from, like Maya.
-        for (NodeId ch : childJoints(g, id))
+        for (NodeId ch : childJoints(g, id, view))
             if (auto cc = view.project(glm::dvec3(g.node(ch)->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3])))
                 best = std::min(best, segDistance(a, *c, *cc));
         if (best < 8.0)
@@ -425,6 +426,9 @@ public:
         double t = glm::dot(anchor - o, normal) / denom;
         glm::dvec3 hit = o + d * t;
         actions::run({{"command", "joint"}, {"args", {{"position", {hit.x, hit.y, hit.z}}}}});
+        // A joint placed in an isolated view joins its set, or it would vanish as it's made.
+        if (view.isolation && view.isolation->active())
+            scene::isolation::showInActive(g, g.selection(), true);
         return true;
     }
 
@@ -457,6 +461,34 @@ void command(const char* name, nlohmann::json args = nlohmann::json::object())
     actions::run({{"command", name}, {"args", std::move(args)}});
 }
 
+/** Runs addInfluence or removeInfluence on the selection and says what changed on each mesh. */
+void editInfluences(const char* name, const char* done, const char* nothing)
+{
+    try
+    {
+        const nlohmann::json r = ops::execute(name, ops::options::callWith(name));
+        QStringList lines;
+        for (const auto& [mesh, joints] : r.items())
+        {
+            const QString shortName = QString::fromStdString(mesh).section('|', -1);
+            lines << (joints.empty() ? QString("%1: %2").arg(shortName, nothing)
+                                     : QString("%1: %2 %3 %4").arg(shortName, done).arg(joints.size()).arg(joints.size() == 1 ? "influence" : "influences"));
+        }
+        constexpr int kMaxLines = 8;
+        if (lines.size() > kMaxLines)
+        {
+            const qsizetype more = lines.size() - kMaxLines;
+            lines = lines.first(kMaxLines);
+            lines << QString("and %1 more").arg(more);
+        }
+        viewportToast::showActive(lines.join('\n'), 3000);
+    }
+    catch (const std::exception& e)
+    {
+        viewportToast::showActive(QString::fromStdString(e.what()), 4000, viewportToast::Kind::Warning);
+    }
+}
+
 void registerRigActions()
 {
     auto add = [](const char* id, const char* label, std::function<void()> fn, const char* python, const char* doc) {
@@ -477,11 +509,19 @@ void registerRigActions()
         "skinCluster(method=\"heatmap\")", "Binds like Bind Skin, but ignores bones hidden behind the surface and smooths the weights.");
     add("rig.unbindSkin", "Unbind Skin", [] { command("unbindSkin"); }, "unbindSkin()",
         "Removes the selected mesh's skinning. The mesh returns to its bind shape.");
+    add("rig.addInfluence", "Add Influences", [] { editInfluences("addInfluence", "added", "already had these joints"); }, "addInfluence()",
+        "Adds the selected joints to the skin of every selected mesh. Go to the bind pose first: each joint binds where it is now. "
+        "The option box picks whether they start at zero weight or take some by distance.");
+    add("rig.removeInfluence", "Remove Influences", [] { editInfluences("removeInfluence", "removed", "didn't have these joints"); }, "removeInfluence()",
+        "Takes the selected joints out of the skin of every selected mesh. Their weight goes to the joints left.");
+    for (const char* id : {"rig.addInfluence", "rig.removeInfluence"})
+        if (Action* a = actions::registry().find(id))
+            a->keywords = {"influence", "joint", "bone", "skin cluster", "skinCluster"};
     add("rig.goToBindPose", "Go to Bind Pose", [] { command("goToBindPose"); }, "goToBindPose()",
         "Puts the selected skinned mesh's joints, or the selected joint's whole skeleton, back where they were when bound.");
     add("rig.paintWeights", "Paint Skin Weights", [] { startWeightPaint(); }, "", "Paint how strongly each joint moves the selected skinned mesh.");
     add("rig.mirrorSkinWeights", "Mirror Skin Weights", [] { command("mirrorSkinWeights"); }, "mirrorSkinWeights()",
-        "Copies weights from one side of the mesh to the matching joints on the other.");
+        "Copies weights from one side of each selected mesh to the matching joints on the other.");
     add("rig.copySkinWeights", "Copy Skin Weights", [] {
             try
             {
@@ -548,7 +588,8 @@ void registerRigActions()
             }
         },
         "importSkinWeights(data=...)", "Puts weights from the clipboard onto the selected skinned mesh, by point id, closest point or UV.");
-    for (auto [id, cmd] : {std::pair{"rig.copySkinWeights", "copySkinWeights"}, {"rig.pasteSkinWeights", "importSkinWeights"}})
+    for (auto [id, cmd] : {std::pair{"rig.copySkinWeights", "copySkinWeights"}, {"rig.pasteSkinWeights", "importSkinWeights"},
+                           {"rig.addInfluence", "addInfluence"}})
         if (Action* a = actions::registry().find(id))
             a->command = cmd;
     add("rig.normalizeWeights", "Normalize Weights", [] { command("normalizeWeights"); }, "normalizeWeights()",

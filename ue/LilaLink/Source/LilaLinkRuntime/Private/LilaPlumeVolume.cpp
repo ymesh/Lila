@@ -140,7 +140,8 @@ void ULilaPlumeLighting::Tick(float DeltaTime)
 			return;
 		}
 		NextLookup = Now + 2.0;
-		Collection = LoadObject<UMaterialParameterCollection>(nullptr, CollectionPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		// In a game it comes with the materials that read it, and looking on disk for one that isn't there makes a frame late
+		Collection = GIsEditor ? LoadObject<UMaterialParameterCollection>(nullptr, CollectionPath, nullptr, LOAD_NoWarn | LOAD_Quiet) : FindObject<UMaterialParameterCollection>(nullptr, CollectionPath);
 		if (!Collection.IsValid())
 		{
 			return;

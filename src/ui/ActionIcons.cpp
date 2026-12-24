@@ -482,6 +482,8 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"rig.bindSkin", "link"},
     {"rig.bindSkinHeatmap", "flame"},
     {"rig.unbindSkin", "unlink"},
+    {"rig.addInfluence", "square-plus"},
+    {"rig.removeInfluence", "square-minus"},
     {"rig.goToBindPose", "man"},
     {"rig.editSkeleton", "body-scan"},
     {"rig.paintWeights", "brush"},

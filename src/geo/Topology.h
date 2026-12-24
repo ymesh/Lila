@@ -20,6 +20,12 @@ LILA_SCENE_API std::vector<Index> edgeLoop(const Mesh& mesh, Index e);
 /** Edges opposite e across quads, in order, both directions. */
 LILA_SCENE_API std::vector<Index> edgeRing(const Mesh& mesh, Index e);
 
+/**
+ * edgeRing cut to one trip round the mesh. Where the quads spiral, a ring comes back beside e and goes on through
+ * column after column; this stops it there, with the ends half a turn away from e. Other rings return whole.
+ */
+LILA_SCENE_API std::vector<Index> edgeRingTurn(const Mesh& mesh, Index e);
+
 /** Next loop edge after e at point p, kInvalid where the loop stops. */
 LILA_SCENE_API Index edgeLoopNext(const Mesh& mesh, Index e, Index p);
 

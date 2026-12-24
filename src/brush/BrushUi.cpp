@@ -2,6 +2,7 @@
 
 #include "core/PrefStore.h"
 #include "ui/Actions.h"
+#include "ui/Hotkeys.h"
 #include "ui/Icons.h"
 #include "ui/Overlay.h"
 #include "ui/Tools.h"
@@ -114,6 +115,8 @@ public:
                           std::find(mControls->mExtraKeys.begin(), mControls->mExtraKeys.end(), key) != mControls->mExtraKeys.end();
         if (!ours || (k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)))
             return disarmOnRelease(e, k);
+        if (e->type() != QEvent::KeyRelease && key != mControls->mArmedKey && lila::ui::Hotkeys::get().hoverPanelTakes(k))
+            return false;
         if (e->type() == QEvent::ShortcutOverride)
         {
             e->accept();

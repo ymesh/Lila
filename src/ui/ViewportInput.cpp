@@ -42,6 +42,15 @@ std::string modeTarget(const std::vector<std::string>& hits)
     const std::vector<scene::NodeId> live = scene::components::hilitedMeshes();
     return std::ranges::find(live, n->id()) == live.end() ? n->path() : std::string();
 }
+
+/** The last selected mesh with a skin, groups standing for the meshes under them. Empty when there is none. */
+std::string selectedSkinnedMesh()
+{
+    scene::Graph& g = scene::Graph::current();
+    const std::vector<scene::NodeId> meshes = scene::selectedMeshes(g);
+    const auto it = std::find_if(meshes.rbegin(), meshes.rend(), [&](scene::NodeId id) { return scene::skin::find(g, id) != scene::kNoNode; });
+    return it == meshes.rend() ? std::string() : g.node(*it)->path();
+}
 } // namespace
 
 void ViewportWidget::mousePressEvent(QMouseEvent* e)
@@ -167,18 +176,6 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
                                                      Qt::RightButton, at))
                         return;
                 }
-        // Over a bound mesh, Maya offers Paint Skin Weights in the top left slot.
-        if (overObject && base == "viewport")
-            if (std::string mesh = skinnedMeshAt(e->position()); !mesh.empty())
-                if (json def = markingMenus::resolve(base + "Object"); def.is_object() && !def.contains("NW"))
-                {
-                    def["NW"] = {{"label", "Paint Skin Weights"},
-                                 {"action", {{"python", "lila.nodes.select(" + json(mesh).dump() + ")\nlila.ui.run_action(\"rig.paintWeights\")"}}}};
-                    if (!target.empty())
-                        aimModesAt(def, target);
-                    if (MarkingMenu::popupDefinition(def, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at))
-                        return;
-                }
         bool componentMode = scene::components::mode() != scene::ComponentMode::Object;
         std::string name = markingMenus::viewportMenuName(base, overObject || !scene::Graph::current().selection().empty(), componentMode);
         json def = markingMenus::resolve(name);
@@ -205,6 +202,16 @@ void ViewportWidget::mousePressEvent(QMouseEvent* e)
         for (const char* key : kModeKeys)
             def.erase(key);
         def.erase("curveSelected");
+        if (base == "viewport" && !def.empty() && !def.contains("NW"))
+        {
+            std::string mesh = skinnedMeshAt(e->position());
+            // With modes aimed at the object under the cursor, the selection is not what the menu is about.
+            if (mesh.empty() && target.empty())
+                mesh = selectedSkinnedMesh();
+            if (!mesh.empty())
+                def["NW"] = {{"label", "Paint Skin Weights"},
+                             {"action", {{"python", "lila.nodes.select(" + json(mesh).dump() + ")\nlila.ui.run_action(\"rig.paintWeights\")"}}}};
+        }
         if (base == "viewport" && !target.empty())
             aimModesAt(def, target);
         if (!MarkingMenu::popupDefinition(def, MarkingMenu::Trigger::MouseButton, Qt::RightButton, at))
@@ -631,6 +638,14 @@ bool ViewportWidget::selectLoopAt(QPointF at, Qt::KeyboardModifiers mods)
             const scene::componentPick::Hover& prev = mClicked[0] == h ? mClicked[1] : mClicked[0];
             std::optional<uint32_t> from;
             const auto selectedNow = scene::components::selected(h.node, mode);
+            // An anchor whose whole loop is selected was double-clicked, so the next edge adds another loop beside it.
+            auto ringFrom = [&](uint32_t anchor) {
+                if (std::ranges::count(geo::edgeRingTurn(*mesh, h.id), anchor) == 0)
+                    return false;
+                const auto loop = scene::isolation::clipLoop(*mesh, scene::isolation::activeVisibility(h.node, *mesh), geo::edgeLoop(*mesh, anchor),
+                                                             anchor, ComponentMode::Edge, false);
+                return loop.size() < 2 || !std::ranges::all_of(loop, [&](uint32_t e) { return std::ranges::binary_search(selectedNow, e); });
+            };
             // A click from before a marquee or deselect can be stale, so the anchor must still be selected.
             if (prev.node == h.node && prev.mode == mode && prev.id != h.id && std::ranges::binary_search(selectedNow, prev.id))
                 from = prev.id;
@@ -652,8 +667,9 @@ bool ViewportWidget::selectLoopAt(QPointF at, Qt::KeyboardModifiers mods)
                 addConnected();
                 return true;
             }
-            // Like Maya, a second edge adds its own loop unless it shares one with the first, then only the run between them.
-            if (mode == ComponentMode::Edge && std::ranges::count(geo::edgeLoop(*mesh, h.id), *from) == 0)
+            // A second edge on the loop or ring of the one clicked before it adds the run between them, any other edge its own loop.
+            if (mode == ComponentMode::Edge && std::ranges::count(geo::edgeLoop(*mesh, h.id), *from) == 0 &&
+                !(*from == prev.id && ringFrom(prev.id)))
             {
                 ops::execute("selectLoopThrough", {{"args", {n->path()}}, {"edge", h.id}, {"add", true}, {"symmetric", symmetric}}, CallSource::UI);
                 return true;

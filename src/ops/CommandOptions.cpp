@@ -162,7 +162,18 @@ void registerBuiltinOverrides(std::map<std::string, Override, std::less<>>& m)
     m["relaxMesh"] = std::move(relax);
 
     O subdivide;
-    subdivide.ranges["levels"] = {1.0, 6.0, 1.0, ""};
+    subdivide.ranges["levels"] = {1.0, 5.0, 1.0, ""};
+    subdivide.order = {"levels", "wholeMesh", "smooth", "keepHardEdges", "uvs", "uvCorners"};
+    subdivide.labels["uvs"] = "UVs";
+    subdivide.labels["uvCorners"] = "UV Corners";
+    subdivide.sections["smooth"] = "Selected Faces";
+    for (const char* f : {"keepHardEdges", "uvs", "uvCorners"})
+    {
+        subdivide.sections[f] = "Whole Mesh";
+        subdivide.popupWhen[f] = {"wholeMesh", {"true"}};
+    }
+    subdivide.popupWhen["smooth"] = {"wholeMesh", {"false"}};
+    subdivide.popupHidden = {"wholeMesh"};
     m["polySubdivide"] = std::move(subdivide);
 
     O repair;

@@ -30,7 +30,7 @@ public:
     {
         for (size_t a = 0; a < lines.size(); ++a)
         {
-            mCount[a] = std::max({1, lines[a].least, int(std::lround(lines[a].quads))});
+            mCount[a] = std::max({lines[a].fewest, lines[a].least, int(std::lround(lines[a].quads))});
             mUse[a] = {Use{-1, -1}, Use{-1, -1}};
         }
         mTotals.resize(patches.size());
@@ -41,6 +41,9 @@ public:
                     (mUse[a][0].patch < 0 ? mUse[a][0] : mUse[a][1]) = {int(p), int(k)};
             retotal(int(p));
         }
+        for (size_t a = 0; a < lines.size(); ++a)
+            if (mUse[a][0].patch >= 0 && mUse[a][1].patch < 0)
+                mOpen.push_back(int(a));
     }
 
     std::vector<int> run()
@@ -117,6 +120,8 @@ private:
         if (n < 0 || (n == 0 && !l.mayVanish))
             return kNever;
         double cost = n < l.least ? 10.0 * (l.least - n) * (l.least - n) : 0.0;
+        if (n > 0 && n < l.fewest)
+            cost += 500.0 * (l.fewest - n);
         if (n == 0)
             return cost + l.depth * l.quads * l.quads;
         const double q = std::max(l.quads, 0.05), r = std::log(n / q);
@@ -253,13 +258,30 @@ private:
     // A state is a line just changed by one up or down on the way into one of its two patches.
     int state(int line, int end, int up) const { return 4 * line + 2 * end + up; }
 
+    /**
+     * The state of a walk that has left over a line only one patch has: it may come back in over any other, as nothing
+     * there keeps count.
+     */
+    int outside() const { return 4 * int(mLines.size()); }
+
     template <class F>
     void eachStep(int st, F&& f) const
     {
+        if (st == outside())
+        {
+            for (int b : mOpen)
+                for (int up = 0; up < 2; ++up)
+                    if (const double change = lineCost(b, mCount[b] + (up ? 1 : -1)) - lineCost(b, mCount[b]); change < 1e6)
+                        f(state(b, 0, up), change);
+            return;
+        }
         const int a = st >> 2, end = (st >> 1) & 1, da = (st & 1) ? 1 : -1;
         const Use in = mUse[a][end];
         if (in.patch < 0)
+        {
+            f(outside(), 0.0);
             return;
+        }
         const auto& sides = mPatches[in.patch].sides;
         for (int k = 0; k < int(sides.size()); ++k)
             for (int up = 0; up < 2; ++up)
@@ -289,7 +311,7 @@ private:
 
     void pairOdd()
     {
-        const int states = 4 * int(mLines.size());
+        const int states = 4 * int(mLines.size()) + (mOpen.empty() ? 0 : 1);
         for (int p0 = 0; p0 < int(mPatches.size()); ++p0)
         {
             if (!odd(p0))
@@ -318,6 +340,11 @@ private:
                 heap.pop();
                 if (d > dist[st])
                     continue;
+                if (st == outside())
+                {
+                    found = st;
+                    break;
+                }
                 const int into = mUse[st >> 2][(st >> 1) & 1].patch;
                 if (into >= 0 && into != p0 && odd(into))
                 {
@@ -337,7 +364,7 @@ private:
             if (found < 0)
                 continue;
             std::vector<std::pair<int, int>> steps;
-            for (int st = found; st >= 0; st = parent[st])
+            for (int st = found == outside() ? parent[found] : found; st >= 0; st = parent[st])
                 steps.push_back({st >> 2, (st & 1) ? 1 : -1});
             if (!apply(steps, Take::IfFillable))
             {
@@ -352,7 +379,7 @@ private:
     /** Looks for closed walks that lower the cost and takes the ones that do; returns how many. */
     int improve(double shake)
     {
-        const int states = 4 * int(mLines.size());
+        const int states = 4 * int(mLines.size()) + (mOpen.empty() ? 0 : 1);
         std::vector<double> dist(states, 0.0);
         std::vector<int> parent(states, -1);
         std::vector<std::vector<std::pair<int, double>>> steps(states);
@@ -393,6 +420,11 @@ private:
                 int at = st;
                 do
                 {
+                    if (at == outside())
+                    {
+                        at = parent[at];
+                        continue;
+                    }
                     walk.push_back({at >> 2, (at & 1) ? 1 : -1});
                     for (const Use& u : mUse[at >> 2])
                         if (u.patch >= 0)
@@ -428,6 +460,7 @@ private:
     const std::vector<char>& mFixed;
     std::vector<int> mCount;
     std::vector<std::array<Use, 2>> mUse;
+    std::vector<int> mOpen; // lines only one patch has
     std::vector<std::vector<int>> mTotals;
     std::vector<std::vector<int>> mAtNode;
     mutable std::vector<int> mScratch;

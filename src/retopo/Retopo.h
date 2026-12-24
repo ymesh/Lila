@@ -143,7 +143,7 @@ enum class RemeshMethod
     Flow,
     /**
      * Patches bounded by the creases, each filled with its own rows, for closed hard-surface shapes. Flow where they can't
-     * be laid, and for open, mirrored or steered (guides, poles, pinned points) remeshes.
+     * be laid, and for open or steered (guides, poles, pinned points) remeshes.
      */
     Patches,
     /** A straight grid seen down the sheet's normal, for open sheets like terrain tiles and panels; Flow otherwise. */

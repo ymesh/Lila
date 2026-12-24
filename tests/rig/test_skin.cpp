@@ -412,3 +412,145 @@ TEST_CASE("the automatic weights warning goes with the skinCluster")
     graph().evaluate();
     CHECK(diagnostics::issuesOf(node(mesh).id()).empty());
 }
+
+TEST_CASE("addInfluence and removeInfluence act on every selected mesh, whatever the order")
+{
+    const std::string a = skinnedCylinder();
+    const std::string b = run("duplicate", {{"args", {a}}})[0];
+    const std::string x = run("duplicate", {{"args", {"bone_c"}}})[0];
+    const std::string y = run("duplicate", {{"args", {"bone_c"}}})[0];
+    auto count = [](const std::string& mesh) { return run("skinInfo", {{"args", {mesh}}})["influences"].size(); };
+    const std::vector<glm::dvec3> rest = points(a);
+
+    run("select", {{"args", {x, y, a, b}}});
+    const json added = run("addInfluence");
+    REQUIRE(added.size() == 2);
+    for (const auto& [mesh, joints] : added.items())
+        CHECK(joints.size() == 2);
+    CHECK(count(a) == 5);
+    CHECK(count(b) == 5);
+    const std::vector<glm::dvec3> after = points(a);
+    for (size_t i = 0; i < rest.size(); ++i)
+        CHECK(glm::length(after[i] - rest[i]) < 1e-9);
+    for (const auto& [mesh, joints] : run("addInfluence").items())
+        CHECK(joints.empty());
+    CHECK(count(a) == 5);
+
+    run("removeInfluence");
+    CHECK(count(a) == 3);
+    CHECK(count(b) == 3);
+    run("undo");
+    CHECK(count(a) == 5);
+    CHECK(count(b) == 5);
+}
+
+TEST_CASE("removeInfluence leaves no point without weight and never empties a skin")
+{
+    const std::string mesh = skinnedCylinder();
+    CHECK_THROWS(run("removeInfluence", {{"args", {mesh, "bone_a", "bone_b", "bone_c"}}}));
+    CHECK(run("skinInfo", {{"args", {mesh}}})["influences"].size() == 3);
+    run("removeInfluence", {{"args", {mesh, "bone_a", "bone_c"}}});
+    const json info = run("skinInfo", {{"args", {mesh}}});
+    CHECK(info["influences"] == json::array({"bone_b"}));
+    CHECK(info["unweighted"] == 0);
+    CHECK(info["unnormalized"] == 0);
+}
+
+TEST_CASE("weight only a removed joint had goes to its closest parent in the skin")
+{
+    const std::string mesh = skinnedCylinder();
+    const NodeId sk = skin::find(graph(), node(mesh).id());
+    const auto infs = skin::influences(graph(), sk);
+    auto indexOf = [&](const char* name) {
+        return std::find_if(infs.begin(), infs.end(), [&](const skin::Influence& i) { return i.name == name; })->index;
+    };
+    WeightTable t = skin::table(graph(), sk);
+    t.points[0] = {{indexOf("bone_c"), 1.0f}};
+    skin::setWeights(graph(), sk, t);
+    run("removeInfluence", {{"args", {"bone_c", mesh}}});
+    const WeightTable after = skin::table(graph(), sk);
+    REQUIRE(after.points[0].size() == 1);
+    CHECK(after.points[0][0].first == indexOf("bone_b"));
+    CHECK(after.points[0][0].second == doctest::Approx(1.0));
+}
+
+TEST_CASE("addInfluence weights=closest takes weight near the new joint and leaves locked and far weight alone")
+{
+    const std::string mesh = skinnedCylinder();
+    const std::string x = run("joint", {{"position", v3(0, -25, 0)}, {"name", "twist"}, {"parent", "bone_a"}});
+    const NodeId sk = skin::find(graph(), node(mesh).id());
+    const WeightTable before = skin::table(graph(), sk);
+    auto apply = [&](const std::string& weights) {
+        run("addInfluence", {{"args", {x, mesh}}, {"weights", weights}});
+        const WeightTable t = skin::table(graph(), sk);
+        const auto infs = skin::influences(graph(), sk);
+        const uint32_t index = std::find_if(infs.begin(), infs.end(), [](const skin::Influence& i) { return i.name == "twist"; })->index;
+        return std::pair{t, index};
+    };
+    {
+        auto [t, i] = apply("zero");
+        for (size_t p = 0; p < t.points.size(); ++p)
+            CHECK(t.get(p, i) == 0.0f);
+        run("undo");
+    }
+    auto check = [&](bool lockedA) {
+        auto [t, i] = apply("closest");
+        const std::vector<glm::dvec3> pts = points(mesh);
+        float near = 0.0f;
+        for (size_t p = 0; p < pts.size(); ++p)
+        {
+            float sum = 0.0f;
+            for (const auto& e : t.points[p])
+                sum += e.second;
+            CHECK(sum == doctest::Approx(1.0f));
+            CHECK(t.points[p].size() <= 4);
+            if (std::abs(pts[p].y + 25.0) < 6.0)
+                near = std::max(near, t.get(p, i));
+            if (pts[p].y > 49.0)
+                CHECK(t.get(p, i) < 0.01f);
+            if (lockedA)
+                CHECK(t.get(p, 0) == doctest::Approx(before.get(p, 0)));
+        }
+        return near;
+    };
+    CHECK(check(false) > 0.2f);
+    const WeightTable atRest = skin::table(graph(), sk);
+    run("undo");
+    CHECK(skin::influences(graph(), sk).size() == 3);
+
+    // Bending a joint above the new one doesn't change what it gets.
+    run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 90)}}});
+    const WeightTable posed = apply("closest").first;
+    for (size_t p = 0; p < posed.points.size(); ++p)
+        for (const auto& e : atRest.points[p])
+            CHECK(posed.get(p, e.first) == doctest::Approx(e.second).epsilon(1e-3));
+    run("undo");
+    run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 0)}}});
+
+    const auto infs = skin::influences(graph(), sk);
+    const auto a = std::find_if(infs.begin(), infs.end(), [](const skin::Influence& i) { return i.name == "bone_a"; });
+    REQUIRE(a->index == 0);
+    graph().setValue({a->link, SkinInfluenceNode::kLockWeights}, true);
+    check(true);
+}
+
+TEST_CASE("addInfluence weights=closest goes into the base of a layered skin")
+{
+    const std::string mesh = skinnedCylinder();
+    const std::string x = run("joint", {{"position", v3(0, -25, 0)}, {"name", "twist"}, {"parent", "bone_a"}});
+    run("addSkinLayer", {{"args", {mesh}}});
+    const NodeId sk = skin::find(graph(), node(mesh).id());
+    run("addInfluence", {{"args", {x, mesh}}, {"weights", "closest"}});
+    const auto infs = skin::influences(graph(), sk);
+    const uint32_t i = std::find_if(infs.begin(), infs.end(), [](const skin::Influence& f) { return f.name == "twist"; })->index;
+    const auto l = skin::layers(graph(), sk);
+    float base = 0.0f, shown = 0.0f;
+    const WeightTable t = skin::table(graph(), sk);
+    for (size_t p = 0; p < t.points.size(); ++p)
+    {
+        base = std::max(base, l->layers[0].weights.get(p, i));
+        shown = std::max(shown, t.get(p, i));
+    }
+    CHECK(base > 0.2f);
+    CHECK(shown > 0.2f);
+}

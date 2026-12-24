@@ -14,6 +14,7 @@
 #include "scene/Rig.h"
 #include "scene/SplineChain.h"
 #include "ui/Actions.h"
+#include "ui/Isolate.h"
 #include "ui/NodeHandles.h"
 #include "ui/ViewportHooks.h"
 #include "ui/ViewportTool.h"
@@ -422,7 +423,7 @@ void drawAllLimits(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
     {
         const Node* n = g.node(id);
         if (!n || !scene::rig::isJoint(*n) || (handled && g.isSelected(id)) || !scene::effectivelyVisible(g, id) ||
-            n->as<int64_t>(Joint::kDrawStyle) == Joint::kHidden || viewportHooks::hiddenInView(id))
+            n->as<int64_t>(Joint::kDrawStyle) == Joint::kHidden || viewportHooks::hiddenInView(id) || !isolate::shows(view.isolation, id))
             continue;
         if (const std::optional<Limit> l = limitOf(g, id))
             drawLimit(p, view, *l, -1, -1, false);
@@ -478,10 +479,10 @@ NodeId sourceNode(scene::Graph& g, const Node& n, const char* plug)
     return s ? s->node : scene::kNoNode;
 }
 
-bool shown(scene::Graph& g, NodeId id)
+bool shown(scene::Graph& g, NodeId id, const ViewInfo& view)
 {
     const Node* n = id ? g.node(id) : nullptr;
-    return n && scene::effectivelyVisible(g, id) && !viewportHooks::hiddenInView(id);
+    return n && scene::effectivelyVisible(g, id) && !viewportHooks::hiddenInView(id) && isolate::shows(view.isolation, id);
 }
 
 /** The hose limb's bow: the side its middle bends to, the same way the hose node picks it. */
@@ -505,7 +506,7 @@ D3 hoseAnchor(const Node& n)
     return 0.5 * (r + e) + hoseBow(n) * std::max(glm::length(e - r), 1.0) * 0.3;
 }
 
-std::vector<Item> items(scene::Graph& g)
+std::vector<Item> items(scene::Graph& g, const ViewInfo& view)
 {
     std::vector<Item> out;
     const auto rigNode = [](const Node& n) {
@@ -520,7 +521,7 @@ std::vector<Item> items(scene::Graph& g)
         {
             const std::vector<NodeId> joints = scene::spline::splineChainJoints(g, id);
             const curve::Splines* s = curveOf(*n, "inCurve");
-            if (joints.empty() || !shown(g, joints.front()) || !s || s->empty())
+            if (joints.empty() || !shown(g, joints.front(), view) || !s || s->empty())
                 continue;
             const curve::Polyline pl = polylineOf(s->front());
             if (pl.points.empty())
@@ -532,13 +533,13 @@ std::vector<Item> items(scene::Graph& g)
             if (n->as<int64_t>(attr(*n, "mode")) == 1)
             {
                 const curve::Splines* s = curveOf(*n, "outCurve");
-                if (!s || s->empty() || s->front().points.empty() || !shown(g, sourceNode(g, *n, "baseParentMatrix")))
+                if (!s || s->empty() || s->front().points.empty() || !shown(g, sourceNode(g, *n, "baseParentMatrix"), view))
                     continue;
                 // The curve runs past the fingertip by a quarter, so the tip is four fifths along.
                 const std::vector<D3>& pts = s->front().points;
                 out.push_back({id, Kind::Finger, pts[size_t(double(pts.size() - 1) * 0.8)], {10, -10}});
             }
-            else if (shown(g, sourceNode(g, *n, "rootMatrix")))
+            else if (shown(g, sourceNode(g, *n, "rootMatrix"), view))
                 out.push_back({id, Kind::Hose, hoseAnchor(*n)});
         }
         else if (type == scene::spline::kHandType)
@@ -553,7 +554,7 @@ std::vector<Item> items(scene::Graph& g)
                     ++count;
                     handJoint = handJoint ? handJoint : sourceNode(g, *f, "baseParentMatrix");
                 }
-            if (count && shown(g, handJoint))
+            if (count && shown(g, handJoint, view))
                 out.push_back({id, Kind::Hand, sum / double(count), {-18, -18}});
         }
     }
@@ -671,7 +672,7 @@ void drawRigNodes(render::FrameState&, OverlayPainter& p, const ViewInfo& view)
 
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
-    const std::vector<Item> all = items(g);
+    const std::vector<Item> all = items(g, view);
     for (const Item& it : all)
     {
         const Node* n = g.node(it.node);
@@ -716,7 +717,7 @@ std::vector<Glyph> glyphs(const ViewInfo& view)
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
     std::vector<Glyph> out;
-    for (const Item& it : items(g))
+    for (const Item& it : items(g, view))
         if (auto a = view.project(it.anchor))
             out.push_back({it.node, *a + it.offset});
     return out;

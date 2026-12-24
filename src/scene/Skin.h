@@ -2,6 +2,7 @@
 
 #include "core/Export.h"
 
+#include "ops/Command.h"
 #include "scene/Modifiers.h"
 
 #include <functional>
@@ -215,6 +216,15 @@ LILA_SCENE_API int maxInfluencesOf(Graph& g, NodeId skin);
 LILA_SCENE_API NodeId find(Graph& g, NodeId mesh);
 /** Mesh or skinCluster name to the skinCluster; throws CommandError. */
 LILA_SCENE_API NodeId resolve(Graph& g, const std::string& name, const char* cmd);
+/**
+ * Runs a one-mesh command body on every skinned mesh given or selected (groups count as the meshes under them), each time
+ * with that mesh as the only positional argument. Joints are ignored, and unskinned meshes are skipped with a warning
+ * unless there is nothing else. With byPoints, meshes with no selected components are left out when others have some, and a
+ * vertices flag takes one mesh only. Returns the body's results in order.
+ */
+LILA_SCENE_API std::vector<json> forEachSkinned(const Args& a, const char* cmd, bool byPoints, const std::function<json(const Args&)>& body);
+/** The sum of whole-number results. */
+LILA_SCENE_API int64_t sumOf(const std::vector<json>& results);
 /** The mesh node a skinCluster feeds, or kNoNode. */
 LILA_SCENE_API NodeId meshOf(Graph& g, NodeId skin);
 

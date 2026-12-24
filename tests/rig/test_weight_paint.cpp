@@ -1,6 +1,7 @@
 #include "TestUtil.h"
 
 #include "core/PrefStore.h"
+#include "scene/Components.h"
 #include "scene/Diagnostics.h"
 #include "scene/Skin.h"
 
@@ -398,4 +399,50 @@ TEST_CASE("with one other joint unlocked, removed weight goes to it even where i
     CHECK(weightsAt(mesh, p).value("bone_b", 0.0) == doctest::Approx(0.0));
     CHECK(weightsAt(mesh, p).value("bone_a", 0.0) == doctest::Approx(a));
     CHECK(weightsAt(mesh, p).value("bone_c", 0.0) > 0.1);
+}
+
+TEST_CASE("weight commands act on every selected skinned mesh")
+{
+    const std::string a = skinnedCylinder();
+    const std::string b = run("duplicate", {{"args", {a}}})[0];
+    const std::string plain = run("polyCube", {{"name", "Plain"}})[0];
+    auto automatic = [](const std::string& m) { return run("skinInfo", {{"args", {m}}})["automatic"].get<int>(); };
+    const int each = automatic(a);
+    REQUIRE(each > 0);
+    REQUIRE(automatic(b) == each);
+
+    // Unskinned meshes and joints in the selection are passed over.
+    run("select", {{"args", {a, b, "bone_a", plain}}});
+    CHECK(run("acceptSkinWeights").get<int>() == 2 * each);
+    CHECK(automatic(a) == 0);
+    CHECK(automatic(b) == 0);
+    run("undo");
+    CHECK(automatic(a) == each);
+    CHECK(automatic(b) == each);
+
+    CHECK(run("selectAutomaticWeights").get<int>() == 2 * each);
+    CHECK(int(components::pointsOf(id(a)).size()) == each);
+    CHECK(int(components::pointsOf(id(b)).size()) == each);
+
+    // Vertices picked on one mesh only leave the other alone.
+    components::select(id(a), ComponentMode::Vertex, {0, 1, 2});
+    run("acceptSkinWeights", {{"args", {a, b}}});
+    CHECK(automatic(a) == each - 3);
+    CHECK(automatic(b) == each);
+    run("selectMode", {{"args", {"object"}}});
+
+    CHECK_THROWS(run("acceptSkinWeights", {{"args", {a, b}}, {"vertices", {0}}}));
+    CHECK_THROWS(run("acceptSkinWeights", {{"args", {plain}}}));
+
+    run("pruneWeights", {{"args", {a, b}}, {"threshold", 0.2}});
+    run("relaxSkinWeights", {{"args", {a, b}}, {"keepAuthored", false}});
+    const WeightTable ta = skin::table(graph(), skin::find(graph(), id(a))), tb = skin::table(graph(), skin::find(graph(), id(b)));
+    for (size_t p = 0; p < ta.points.size(); ++p)
+        for (const auto& e : ta.points[p])
+            CHECK(tb.get(p, e.first) == doctest::Approx(e.second));
+    const int mirrored = run("mirrorSkinWeights", {{"args", {b}}}).get<int>();
+    CHECK(mirrored > 0);
+    CHECK(run("mirrorSkinWeights", {{"args", {a, b}}}).get<int>() == 2 * mirrored);
+    run("setAttr", {{"args", {"bone_b.rotate", v3(0, 0, 90)}}});
+    CHECK(run("settleSkinWeights", {{"args", {a, b}}})["points"].get<size_t>() == 2 * size_t(each));
 }

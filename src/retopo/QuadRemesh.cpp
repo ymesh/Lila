@@ -875,6 +875,9 @@ struct Work
     Surface iso;
     /** Quad edge length per vertex of iso. */
     std::vector<double> isoSize;
+    /** The positive half of a symmetric hard surface as it was before iso was made whole, open along the plane: patches are laid on it. */
+    Surface half;
+    std::vector<double> halfSize;
     std::string error;
 
     Work() = default;
@@ -2285,7 +2288,7 @@ thread_local bool tFlowOnly = false;
 /** The pass that tries patches first: they need no sharp tips cut off, their creases bound patches. */
 bool patchPass(const QuadRemeshOptions& opts)
 {
-    return !tFlowOnly && opts.method != RemeshMethod::Flow && !std::getenv("LILA_QR_NO_PATCHES") && !(opts.symmetryAxis >= 0 && opts.symmetryAxis < 3);
+    return !tFlowOnly && opts.method != RemeshMethod::Flow && !std::getenv("LILA_QR_NO_PATCHES");
 }
 
 void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts, Stopwatch& clock, bool keepCaps = true)
@@ -2365,7 +2368,7 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
     s.detectFeatures(opts.sharpAngle, 75.0, 2.0 * w.h0);
     // A shape that will likely take patches (the hard-surface test on the source) is prepared for them: tips stay and
     // short and shallow creases stay. Any other is prepared as always.
-    if (patchPass(opts) && w.closed && !w.symmetric)
+    if (patchPass(opts) && w.closed)
     {
         const double curvedHere = doublyCurvedShare(s);
         double creasedHere = 0.0;
@@ -2476,6 +2479,11 @@ void prepareWork(Work& w, const geo::Mesh& source, const QuadRemeshOptions& opts
     }
     if (w.organic && !w.stockSizes)
         sizeTrianglesByQuads(w, s);
+    if (w.symmetric && w.hardSurface && patchPass(opts))
+    {
+        w.half = w.iso;
+        w.halfSize = w.isoSize;
+    }
     if (w.symmetric && !std::getenv("LILA_QR_HALF"))
     {
         // Laid out whole like the stock path: the half joined to its mirror image, its cut an edge chain to hold.
@@ -5360,7 +5368,7 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
  */
 double creaseHeld(const geo::Mesh& src, const geo::Mesh& result, double sharpAngle);
 
-QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadRemeshOptions& opts, QuadRemeshResult& result, Stopwatch& clock,
+QuadRemeshResult remeshParts(std::vector<geo::Mesh> parts, const QuadRemeshOptions& opts, QuadRemeshResult& result, Stopwatch& clock,
                              bool& inPart)
 {
     LILA_ZONE();
@@ -5369,6 +5377,35 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
     // A creased part needs quads about a fifth of its diagonal at most: larger, they swallow its creases and a bolt comes
     // out as a box.
     constexpr double kQuadsAcross = 5.0;
+    // Mirrored, a part clear of the plane is laid out once and stands for two, one behind it is left out, and one across
+    // it is mirrored itself.
+    const int axis = opts.symmetryAxis >= 0 && opts.symmetryAxis < 3 ? opts.symmetryAxis : -1;
+    std::vector<double> copies;
+    if (axis >= 0)
+    {
+        std::vector<geo::Mesh> kept;
+        for (geo::Mesh& part : parts)
+        {
+            const geo::Bounds box = part.bounds();
+            const double tol = 1e-6 * glm::length(box.size());
+            if (box.max[axis] <= tol)
+                continue;
+            copies.push_back(box.min[axis] >= -tol ? 2.0 : 1.0);
+            kept.push_back(std::move(part));
+        }
+        parts = std::move(kept);
+    }
+    copies.resize(parts.size(), 1.0);
+    auto mirrored = [&](geo::Mesh m, bool across) {
+        geo::MirrorOptions mo;
+        mo.plane.normal = glm::dvec3(axis == 0, axis == 1, axis == 2);
+        mo.direction = across ? geo::MirrorDirection::Positive : geo::MirrorDirection::Both;
+        mo.weld = across;
+        mo.tolerance = 1e-6 * glm::length(m.bounds().size());
+        geo::mirrorMesh(m, mo);
+        m.compact();
+        return m;
+    };
     // Faces shared by area plus a strip four quads wide along each part's creases: a bolt is mostly creases, and by
     // area alone it gets too few faces to hold any of them.
     std::vector<double> area(parts.size(), 0.0), creaseLength(parts.size(), 0.0), fewest(parts.size(), kFewestFaces);
@@ -5376,7 +5413,7 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
     for (size_t i = 0; i < parts.size(); ++i)
     {
         std::tie(area[i], creaseLength[i]) = areaAndCreases(parts[i], opts.sharpAngle);
-        totalArea += area[i];
+        totalArea += copies[i] * area[i];
     }
     const double h0 = std::sqrt(totalArea / std::max(1, opts.targetFaces));
     for (size_t i = 0; i < parts.size(); ++i)
@@ -5396,8 +5433,8 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
         double left = opts.targetFaces, total = 0.0;
         for (size_t i = 0; i < parts.size(); ++i)
         {
-            left -= atFewest[i] ? fewest[i] : 0.0;
-            total += atFewest[i] ? 0.0 : area[i];
+            left -= atFewest[i] ? copies[i] * fewest[i] : 0.0;
+            total += atFewest[i] ? 0.0 : copies[i] * area[i];
         }
         for (size_t i = 0; i < parts.size(); ++i)
         {
@@ -5431,6 +5468,8 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
         QuadRemeshOptions part = opts;
         part.targetFaces = std::max(kFewestFaces, int(std::lround(share[i])));
         part.countTolerance = 0.0;
+        if (copies[i] > 1.0)
+            part.symmetryAxis = -1;
         QuadRemeshResult r = quadRemeshOnce(parts[i], part);
         if (r.ok() && r.mesh.numFaces() == 0)
             r.error = "the part came out empty";
@@ -5464,16 +5503,16 @@ QuadRemeshResult remeshParts(const std::vector<geo::Mesh>& parts, const QuadReme
             ++failed;
             if (firstError.empty())
                 firstError = r.error;
-            done.push_back(parts[i]);
+            done.push_back(axis >= 0 ? mirrored(parts[i], copies[i] == 1.0) : parts[i]);
             continue;
         }
         pairsUsed += r.layout == "pairs";
         unpatched += r.layout != "patches";
-        flaws += r.defects;
+        flaws += int(copies[i]) * r.defects;
         if (std::getenv("LILA_STAGE_LOG"))
             std::fprintf(stderr, "part %zu: %u source faces, %d asked, %u faces, layout %s, %d flaws\n", i, unsigned(parts[i].numFaces()), part.targetFaces,
                          unsigned(r.mesh.numFaces()), r.layout.c_str(), r.defects);
-        done.push_back(std::move(r.mesh));
+        done.push_back(copies[i] > 1.0 ? mirrored(std::move(r.mesh), false) : std::move(r.mesh));
     }
     inPart = false;
     std::vector<const geo::Mesh*> list;
@@ -5567,6 +5606,26 @@ double creaseHeld(const geo::Mesh& src, const geo::Mesh& result, double sharpAng
     return total > 0 ? double(held) / double(total) : 1.0;
 }
 
+/** Joins a half whose border lies on the plane to its mirror image, the points on the plane shared. */
+void mirrorHalf(geo::Mesh& m, const geo::SymmetryPlane& plane, const QuadRemeshOptions& opts, double h0)
+{
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p) && m.isBoundaryPoint(p))
+        {
+            glm::dvec3 at = m.position(p);
+            at[opts.symmetryAxis] = 0.0;
+            m.setPosition(p, at);
+        }
+    geo::MirrorOptions mo;
+    mo.plane = plane;
+    mo.weld = true;
+    mo.tolerance = std::max(1e-9, h0 * 1e-6);
+    geo::mirrorMesh(m, mo);
+    m.compact();
+    if (opts.middleSmoothing > 0.0)
+        smoothMiddle(m, opts.symmetryAxis, opts.middleSmoothing);
+}
+
 QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions& opts, bool keepCaps)
 {
     LILA_ZONE();
@@ -5589,9 +5648,9 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
     // A hard-surface assembly is remeshed part by part: laid out together, the working triangles of close or thin
     // parts land on each other's surfaces.
     bool& inPart = tInPart;
-    if (w.hardSurface && !w.symmetric && !inPart && !std::getenv("LILA_QR_WHOLE"))
+    if (w.hardSurface && (!w.symmetric || patchPass(opts)) && !inPart && !std::getenv("LILA_QR_WHOLE"))
         if (std::vector<geo::Mesh> parts = geo::separate(w.src); parts.size() > 1)
-            return remeshParts(parts, opts, result, clock, inPart);
+            return remeshParts(std::move(parts), opts, result, clock, inPart);
     if (std::getenv("LILA_QR_PAIRS") && !w.symmetric)
     {
         QuadRemeshResult p = quadPairRemesh(w, opts, clock);
@@ -5602,14 +5661,14 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
     }
     bool& flowOnly = tFlowOnly;
     // The patch pass left sharp tips on; a shape that won't take patches is laid out again as usual.
-    if (w.patchPrep && !(w.hardSurface && !w.symmetric))
+    if (w.patchPrep && !w.hardSurface)
     {
         flowOnly = true;
         QuadRemeshResult flow = quadRemeshOnce(source, opts, keepCaps);
         flowOnly = false;
         return flow;
     }
-    if (w.hardSurface && !w.symmetric && patchPass(opts))
+    if (w.hardSurface && patchPass(opts))
     {
         // The flow layout to compare with is laid alongside the patches.
         QuadRemeshResult flow;
@@ -5631,10 +5690,13 @@ QuadRemeshResult quadRemeshOnce(const geo::Mesh& source, const QuadRemeshOptions
         }
         auto layPatches = [&](int& flaws) {
             const bool byHand = !opts.densityHandles.empty() || std::any_of(w.iso.density.begin(), w.iso.density.end(), [](float d) { return d != 1.0f; });
-            PatchRemeshResult laid = patchRemesh({&w.iso, &w.isoSize, &w.src, &*w.bvh, w.h0, opts.targetFaces,
-                                                  opts.sharpAngle > 0.0 ? opts.sharpAngle : 30.0, byHand ? 4.0 : 1.0});
+            PatchRemeshResult laid = patchRemesh({w.symmetric ? &w.half : &w.iso, w.symmetric ? &w.halfSize : &w.isoSize, &w.src, &*w.bvh, w.h0,
+                                                  w.symmetric ? opts.targetFaces / 2 : opts.targetFaces,
+                                                  opts.sharpAngle > 0.0 ? opts.sharpAngle : 30.0, byHand ? 4.0 : 1.0, w.symmetric ? opts.symmetryAxis : -1});
             if (!laid.ok())
                 return laid;
+            if (w.symmetric)
+                mirrorHalf(laid.mesh, w.plane, opts, w.h0);
             // Sharp tips cut off before the working triangles were laid are built back onto their cut rims.
             if (!w.tips.empty())
             {
@@ -6304,16 +6366,10 @@ static QuadRemeshResult quadRemeshWithin(const geo::Mesh& source, const QuadReme
         bool open = false;
         for (Index e = 0; e < source.edgeCapacity() && !open; ++e)
             open = source.edgeValid(e) && source.isBoundaryEdge(e);
-        const char* why = open ? "needs a closed mesh" : steered ? "can't follow guides or poles" : opts.symmetryAxis >= 0 && !opts.autoSymmetry ? "can't mirror" : nullptr;
-        if (why)
+        if (const char* why = open ? "needs a closed mesh" : steered ? "can't follow guides or poles" : nullptr)
         {
             methodNote = std::string("Patches ") + why + ", so this follows the flow instead";
             laid.method = RemeshMethod::Flow;
-        }
-        else
-        {
-            laid.autoSymmetry = false;
-            laid.symmetryAxis = -1;
         }
     }
     std::string unmirrored;

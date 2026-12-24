@@ -10,10 +10,12 @@
 #include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/Isolation.h"
+#include "scene/LastOp.h"
 #include "scene/MeshEditInternal.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 
+#include <algorithm>
 #include <format>
 #include <map>
 
@@ -135,15 +137,28 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polySubdivide",
-        .doc = "Catmull-Clark subdivide whole meshes (crease-aware).",
+        .doc = "Split the selected faces into quads, or Catmull-Clark subdivide whole meshes (crease-aware) when objects are given "
+               "or no faces are selected. Selected faces keep the shape of the surface unless smooth is on, and the faces "
+               "beside them gain points along the shared edges.",
         .positionalDoc = "objects",
         .flags = {{"levels", "", T::Int, 1, "Subdivision levels.", {}, {}, 1.0, 5.0},
+                  {"smooth", "", T::Bool, false, "Selected faces: round the surface inside the selection. Its border stays in place."},
+                  {"wholeMesh", "", T::Bool, false, "Subdivide the whole mesh even when faces are selected."},
                   {"keepHardEdges", "", T::Bool, false, "Keep normals split along hard edges. Off smooths the shading across them."},
                   {"uvs", "", T::String, "fitSurface", "Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them "
                                                        "like the points.",
                    {"fitSurface", "blend"}},
                   {"uvCorners", "", T::String, "keep", "Island corner uvs: keep or smooth.", {"keep", "smooth"}}},
         .run = [](const Args& a) -> json {
+            const bool onFaces = a.positional.empty() && !a.get<bool>("wholeMesh", false) && components::mode() == K::Face
+                && std::ranges::any_of(components::selected(K::Face), [](const auto& s) { return !s.second.empty(); });
+            // The adjust popup shows the options for what was subdivided.
+            lastOp::limitFlag("wholeMesh", !onFaces);
+            if (onFaces)
+                return editSelected("Subdivide", K::Face, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
+                    return faces(geo::subdivideFaces(m, withMirror(m, s, sel, K::Face), std::clamp(a.get<int>("levels"), 1, 5),
+                                                     a.get<bool>("smooth", false)));
+                });
             Graph& g = graph();
             UndoChunk chunk("Subdivide");
             for (const std::string& name : meshObjects(a, "polySubdivide"))
@@ -160,6 +175,12 @@ void registerMeshEditMeshOpsCommands()
             components::clear();
             return nullptr;
         },
+        .version = 2,
+        // Version 1 always subdivided whole meshes.
+        .upgraders = {[](json call) {
+            call["wholeMesh"] = true;
+            return call;
+        }},
     });
 
     ops::registerCommand({

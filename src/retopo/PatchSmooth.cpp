@@ -53,9 +53,12 @@ CreasedSheets::CreasedSheets(const Surface& s)
             local[v] = -1;
         mMeshes.push_back(geo::Mesh::fromPolygons(pos, std::vector<Index>(tris.size(), 3), corners));
     }
-    mBvh.reserve(mMeshes.size());
     for (const geo::Mesh& m : mMeshes)
         mBvh.emplace_back(m);
+    mWraps.assign(mMeshes.size(), 0);
+    for (size_t e = 0; e < s.edges.size(); ++e)
+        if (s.edgeFeature[e] && s.edgeTriCount[e] == 2 && mSheetOfTri[s.edgeTris[e][0]] == mSheetOfTri[s.edgeTris[e][1]])
+            mWraps[mSheetOfTri[s.edgeTris[e][0]]] = 1;
     // Crease runs: from corner to corner through points where two creases meet, then loops.
     mPlace.assign(s.vertexCount(), {});
     std::vector<int> degree(s.vertexCount(), 0);
@@ -100,6 +103,28 @@ CreasedSheets::CreasedSheets(const Surface& s)
             for (Index v : s.edges[e])
                 if (s.edgeFeature[e] && !walked[e] && (loops || fixed(v)))
                     walk(v, Index(e));
+}
+
+int CreasedSheets::part(const Surface& s, const std::vector<int>& patches, const std::vector<std::vector<Index>>& trisOf)
+{
+    const auto [it, fresh] = mParts.try_emplace(patches, int(mMeshes.size()));
+    if (!fresh)
+        return it->second;
+    std::unordered_map<Index, Index> local;
+    std::vector<glm::dvec3> pos;
+    std::vector<Index> corners;
+    for (int r : patches)
+        for (Index t : trisOf[r])
+            for (Index v : s.tris[t])
+            {
+                const auto [at, first] = local.try_emplace(v, Index(pos.size()));
+                if (first)
+                    pos.push_back(s.pos[v]);
+                corners.push_back(at->second);
+            }
+    mMeshes.push_back(geo::Mesh::fromPolygons(pos, std::vector<Index>(corners.size() / 3, 3), corners));
+    mBvh.emplace_back(mMeshes.back());
+    return it->second;
 }
 
 CreasedSheets::Place CreasedSheets::along(Index a, Index b, double length) const
@@ -147,7 +172,8 @@ std::pair<glm::dvec3, glm::dvec3> CreasedSheets::nearest(int sheet, const glm::d
 }
 
 void evenQuads(std::vector<glm::dvec3>& points, const std::vector<std::vector<Index>>& faces, const std::vector<int>& sheetOfFace,
-               const std::vector<int>& sheetOfPoint, std::vector<CreasedSheets::Place>& places, const CreasedSheets& sheets, int rounds)
+               const std::vector<int>& sheetOfPoint, std::vector<CreasedSheets::Place>& places, const CreasedSheets& sheets, int rounds, double softest,
+               const std::vector<uint8_t>* held)
 {
     LILA_ZONE();
 
@@ -179,6 +205,10 @@ void evenQuads(std::vector<glm::dvec3>& points, const std::vector<std::vector<In
         std::sort(b.begin(), b.end());
         b.erase(std::unique(b.begin(), b.end()), b.end());
     }
+    // Filled patches are laid on the nearest surface, which beside a crease may be the far side of it.
+    for (Index v = 0; v < Index(n); ++v)
+        if (places[v].run < 0 && sheetOfPoint[v] >= 0 && sheets.isPart(sheetOfPoint[v]) && !(held && (*held)[v]))
+            points[v] = sheets.nearest(sheetOfPoint[v], points[v]).first;
     std::vector<glm::dvec3> normal(faces.size());
     double soft = 0.0;
     // A corner costs least square and with equal sides, more as it closes, and keeps rising through zero so folds open.
@@ -236,7 +266,7 @@ void evenQuads(std::vector<glm::dvec3>& points, const std::vector<std::vector<In
     // Points by the closed crease they lie on.
     std::vector<std::vector<Index>> onLoop(sheets.runs());
     for (Index v = 0; v < Index(n); ++v)
-        if (places[v].run >= 0 && sheets.closed(places[v].run))
+        if (!held && places[v].run >= 0 && sheets.closed(places[v].run))
             onLoop[places[v].run].push_back(v);
     // Turns a whole rim: rows leaning across a ring straighten only when all its points go round together.
     auto turnLoop = [&](const std::vector<Index>& loop) {
@@ -273,7 +303,7 @@ void evenQuads(std::vector<glm::dvec3>& points, const std::vector<std::vector<In
     for (int round = 0; round < rounds; ++round)
     {
         // Folds are opened with a wide soft edge first, which then sharpens.
-        soft = std::max(0.02, 0.5 * std::pow(0.8, round));
+        soft = std::max(0.02, softest * std::pow(0.8, round));
         for (size_t f = 0; f < faces.size(); ++f)
         {
             glm::dvec3 middle(0.0);
@@ -289,7 +319,7 @@ void evenQuads(std::vector<glm::dvec3>& points, const std::vector<std::vector<In
         for (Index v = 0; v < Index(n); ++v)
         {
             const bool slides = places[v].run >= 0, free = !slides && sheetOfPoint[v] >= 0;
-            if ((!slides && !free) || around[v].empty())
+            if ((!slides && !free) || around[v].empty() || (held && (*held)[v]))
                 continue;
             double nearest = 1e300, mean = 0.0;
             for (Index u : beside[v])

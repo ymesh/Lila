@@ -740,63 +740,75 @@ void registerCommands()
     ops::registerCommand({
         .name = "acceptSkinWeights",
         .doc = "Mark automatic weights as set by you, so they no longer warn. Returns how many vertices changed.",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes...",
         .flags = {{"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."}},
-        .run = [](const Args& a) -> json {
-            Graph& g = graph();
-            NodeId skin = skinOf(a, "acceptSkinWeights");
-            const std::vector<uint32_t> pts = pointsOf(a, g, skin);
-            WeightTable t = skin::table(g, skin);
-            int accepted = 0;
-            for (uint32_t p : pts)
-                if (t.pointAutomatic(p))
+        .run = [](const Args& given) -> json {
+            const int64_t accepted = skin::sumOf(skin::forEachSkinned(given, "acceptSkinWeights", true, [](const Args& a) -> json {
+                Graph& g = graph();
+                NodeId skin = skinOf(a, "acceptSkinWeights");
+                const std::vector<uint32_t> pts = pointsOf(a, g, skin);
+                WeightTable t = skin::table(g, skin);
+                int accepted = 0;
+                for (uint32_t p : pts)
+                    if (t.pointAutomatic(p))
+                    {
+                        t.markPointAuthored(p);
+                        ++accepted;
+                    }
+                if (!accepted)
+                    return 0;
+                // A layered skin's flags are the union of its layers', so every layer lets go of them at these points.
+                if (auto l = skin::layers(g, skin))
                 {
-                    t.markPointAuthored(p);
-                    ++accepted;
+                    auto next = std::make_shared<SkinLayers>(*l);
+                    for (SkinLayer& layer : next->layers)
+                        for (uint32_t p : pts)
+                            layer.weights.markPointAuthored(p);
+                    skin::setLayers(g, skin, next);
                 }
-            if (!accepted)
-            {
+                skin::setWeights(g, skin, t);
+                skin::reportAutomatic(g);
+                return accepted;
+            }));
+            if (accepted)
+                log::info("acceptSkinWeights: {} vertices accepted", accepted);
+            else
                 log::warn("acceptSkinWeights: no automatic weights to accept");
-                return 0;
-            }
-            // A layered skin's flags are the union of its layers', so every layer lets go of them at these points.
-            if (auto l = skin::layers(g, skin))
-            {
-                auto next = std::make_shared<SkinLayers>(*l);
-                for (SkinLayer& layer : next->layers)
-                    for (uint32_t p : pts)
-                        layer.weights.markPointAuthored(p);
-                skin::setLayers(g, skin, next);
-            }
-            skin::setWeights(g, skin, t);
-            skin::reportAutomatic(g);
-            log::info("acceptSkinWeights: {} vertices accepted", accepted);
             return accepted;
         },
     });
 
     ops::registerCommand({
         .name = "selectAutomaticWeights",
-        .doc = "Select the vertices of a skinned mesh whose weights are automatic. Returns how many.",
-        .positionalDoc = "mesh",
-        .run = [](const Args& a) -> json {
-            Graph& g = graph();
-            NodeId skin = skinOf(a, "selectAutomaticWeights");
-            const NodeId mesh = skin::meshOf(g, skin);
-            if (mesh == kNoNode)
-                throw CommandError("selectAutomaticWeights: the skin feeds no mesh");
-            std::vector<uint32_t> pts = skin::table(g, skin).automaticPoints();
-            if (pts.empty())
+        .doc = "Select the vertices of skinned meshes whose weights are automatic. Returns how many.",
+        .positionalDoc = "meshes...",
+        .run = [](const Args& given) -> json {
+            std::vector<std::pair<NodeId, std::vector<uint32_t>>> found;
+            int64_t count = 0;
+            skin::forEachSkinned(given, "selectAutomaticWeights", false, [&](const Args& a) -> json {
+                Graph& g = graph();
+                NodeId skin = skinOf(a, "selectAutomaticWeights");
+                const NodeId mesh = skin::meshOf(g, skin);
+                if (mesh == kNoNode)
+                    throw CommandError("selectAutomaticWeights: the skin feeds no mesh");
+                if (std::vector<uint32_t> pts = skin::table(g, skin).automaticPoints(); !pts.empty())
+                {
+                    count += int64_t(pts.size());
+                    found.push_back({mesh, std::move(pts)});
+                }
+                return nullptr;
+            });
+            if (found.empty())
             {
-                log::warn("selectAutomaticWeights: {} has no automatic weights. They appear where Lila splits weight for you, such as "
-                          "painting with Strict off; bound weights count as yours",
-                          g.node(mesh)->name());
+                log::warn("selectAutomaticWeights: no automatic weights. They appear where Lila splits weight for you, such as "
+                          "painting with Strict off");
                 return 0;
             }
-            log::info("selectAutomaticWeights: {} vertices selected", pts.size());
+            log::info("selectAutomaticWeights: {} vertices selected", count);
             components::setMode(ComponentMode::Vertex);
-            components::select(mesh, ComponentMode::Vertex, pts);
-            return pts.size();
+            for (size_t i = 0; i < found.size(); ++i)
+                components::select(found[i].first, ComponentMode::Vertex, found[i].second, i == 0 ? components::Op::Replace : components::Op::Add);
+            return count;
         },
     });
 
@@ -805,47 +817,49 @@ void registerCommands()
         .doc = "Relax weights over the surface, edge-length weighted so dense and sparse areas spread alike.\n\n"
                "With keepAuthored, vertices whose weights are all set by you hold still and the automatic ones settle between "
                "them: paint the key areas, then relax the rest into place. Locked joints keep their weights.",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes...",
         .flags = {
             {"iterations", "i", T::Int, 1, "Passes. More spreads further.", {}, {}, 1.0, 1000.0},
             {"strength", "st", T::Float, 1.0, "How far each pass moves toward the neighbours.", {}, {}, 0.0, 1.0},
             {"keepAuthored", "ka", T::Bool, true, "Hold vertices with no automatic weights still."},
             {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
-        .run = [](const Args& a) -> json {
-            LILA_ZONE();
+        .run = [](const Args& given) -> json {
+            return skin::sumOf(skin::forEachSkinned(given, "relaxSkinWeights", true, [](const Args& a) -> json {
+                LILA_ZONE();
 
-            Graph& g = graph();
-            NodeId skin = skinOf(a, "relaxSkinWeights");
-            MeshPtr rest = skin::inputMesh(g, skin);
-            if (!rest)
-                throw CommandError("relaxSkinWeights: the mesh has no geometry");
-            skin::WeightEdit edit(g, skin);
-            WeightTable& t = edit.table();
-            std::vector<std::pair<uint32_t, float>> pts;
-            for (uint32_t p : pointsOf(a, g, skin))
-                pts.push_back({p, a.get<float>("strength", 1.0f)});
-            std::vector<char> fixed;
-            // Holding the authored vertices only means something when automatic ones sit between them; with none, all relax.
-            const bool anyAutomatic = std::any_of(pts.begin(), pts.end(), [&](const auto& p) { return t.pointAutomatic(p.first); });
-            if (a.get<bool>("keepAuthored", true) && anyAutomatic)
-            {
-                fixed.assign(t.points.size(), 0);
-                for (size_t p = 0; p < t.points.size(); ++p)
-                    fixed[p] = !t.pointAutomatic(p);
-            }
-            const WeightTable before = t;
-            skin::relaxPoints(*rest, t, pts, edit.locked(), edit.maxInfluences(), a.get<int>("iterations", 1), fixed.empty() ? nullptr : &fixed);
-            const size_t changed = t.changedPoints(before);
-            edit.commit();
-            skin::reportAutomatic(g);
-            if (!changed)
-                log::warn("relaxSkinWeights: no weights changed. The vertices are locked or already smooth");
-            else if (a.get<bool>("keepAuthored", true) && !anyAutomatic)
-                log::info("relaxSkinWeights: {} vertices relaxed. None had automatic weights, so Keep Authored held none", changed);
-            else
-                log::info("relaxSkinWeights: {} vertices relaxed", changed);
-            return changed;
+                Graph& g = graph();
+                NodeId skin = skinOf(a, "relaxSkinWeights");
+                MeshPtr rest = skin::inputMesh(g, skin);
+                if (!rest)
+                    throw CommandError("relaxSkinWeights: the mesh has no geometry");
+                skin::WeightEdit edit(g, skin);
+                WeightTable& t = edit.table();
+                std::vector<std::pair<uint32_t, float>> pts;
+                for (uint32_t p : pointsOf(a, g, skin))
+                    pts.push_back({p, a.get<float>("strength", 1.0f)});
+                std::vector<char> fixed;
+                // Holding the authored vertices only means something when automatic ones sit between them; with none, all relax.
+                const bool anyAutomatic = std::any_of(pts.begin(), pts.end(), [&](const auto& p) { return t.pointAutomatic(p.first); });
+                if (a.get<bool>("keepAuthored", true) && anyAutomatic)
+                {
+                    fixed.assign(t.points.size(), 0);
+                    for (size_t p = 0; p < t.points.size(); ++p)
+                        fixed[p] = !t.pointAutomatic(p);
+                }
+                const WeightTable before = t;
+                skin::relaxPoints(*rest, t, pts, edit.locked(), edit.maxInfluences(), a.get<int>("iterations", 1), fixed.empty() ? nullptr : &fixed);
+                const size_t changed = t.changedPoints(before);
+                edit.commit();
+                skin::reportAutomatic(g);
+                if (!changed)
+                    log::warn("relaxSkinWeights: no weights changed. The vertices are locked or already smooth");
+                else if (a.get<bool>("keepAuthored", true) && !anyAutomatic)
+                    log::info("relaxSkinWeights: {} vertices relaxed. None had automatic weights, so Keep Authored held none", changed);
+                else
+                    log::info("relaxSkinWeights: {} vertices relaxed", changed);
+                return changed;
+            }));
         },
     });
 
@@ -856,7 +870,7 @@ void registerCommands()
                "target=simulate relaxes the posed mesh toward its rest edge lengths, keeping folds from passing through "
                "themselves. Give start and end to fit over that frame range instead of the current pose. Locked joints keep "
                "their weights, and the fit stays within maxInfluences.",
-        .positionalDoc = "mesh",
+        .positionalDoc = "meshes...",
         .flags = {
             {"target", "t", T::String, "pose", "pose | simulate", {"pose", "simulate"}},
             {"start", "s", T::Int, nullptr, "First frame to fit over."},
@@ -869,67 +883,74 @@ void registerCommands()
             {"contact", "ct", T::Bool, true, "simulate: keep folds from passing through themselves."},
             {"vertices", "v", T::List, nullptr, "Point ids. Defaults to the selected vertices, else all."},
         },
-        .run = [](const Args& a) -> json {
-            LILA_ZONE();
+        .run = [](const Args& given) -> json {
+            const std::vector<json> results = skin::forEachSkinned(given, "settleSkinWeights", true, [](const Args& a) -> json {
+                LILA_ZONE();
 
-            Graph& g = graph();
-            NodeId skin = skinOf(a, "settleSkinWeights");
-            MeshPtr rest = skin::inputMesh(g, skin);
-            if (!rest)
-                throw CommandError("settleSkinWeights: the mesh has no geometry");
-            const SettleOptions o = settleOptions(a);
-            skin::WeightEdit edit(g, skin);
-            WeightTable& t = edit.table();
-            std::vector<std::pair<uint32_t, float>> pts;
-            std::vector<uint32_t> region;
-            for (uint32_t p : pointsOf(a, g, skin))
-            {
-                pts.push_back({p, a.get<float>("strength", 1.0f)});
-                region.push_back(p);
-            }
-            const std::vector<uint32_t> reach = grow(*rest, region, settleRings(o));
-            WeightFit fit(*rest, t, pts, edit.locked(), edit.maxInfluences());
-            int samples = 0;
-            auto sample = [&] {
-                const std::vector<glm::dmat4> mats = skin::objectMatrices(g, skin);
-                fit.addSample(mats, settleTargets(*rest, skinPoints(*rest, t, mats, reach), region, o));
-                ++samples;
-            };
-            if (a.has("start") || a.has("end"))
-            {
-                const double fps = std::max(anim::playback().fps, 1e-6);
-                const int64_t start = a.has("start") ? a.get<int64_t>("start") : int64_t(std::llround(anim::playback().minTime * fps));
-                const int64_t end = a.has("end") ? a.get<int64_t>("end") : int64_t(std::llround(anim::playback().maxTime * fps));
-                if (end < start)
-                    throw CommandError("settleSkinWeights: end is before start");
-                const double saved = g.time();
+                Graph& g = graph();
+                NodeId skin = skinOf(a, "settleSkinWeights");
+                MeshPtr rest = skin::inputMesh(g, skin);
+                if (!rest)
+                    throw CommandError("settleSkinWeights: the mesh has no geometry");
+                const SettleOptions o = settleOptions(a);
+                skin::WeightEdit edit(g, skin);
+                WeightTable& t = edit.table();
+                std::vector<std::pair<uint32_t, float>> pts;
+                std::vector<uint32_t> region;
+                for (uint32_t p : pointsOf(a, g, skin))
                 {
-                    UndoStack& u = UndoStack::get();
-                    const bool was = u.enabled();
-                    u.setEnabled(false);
-                    for (int64_t f = start; f <= end; f += std::max(1, a.get<int>("step", 1)))
-                    {
-                        g.setTime(double(f) / fps);
-                        sample();
-                    }
-                    g.setTime(saved);
-                    g.evaluate();
-                    u.setEnabled(was);
+                    pts.push_back({p, a.get<float>("strength", 1.0f)});
+                    region.push_back(p);
                 }
-            }
-            else
-                sample();
-            const WeightTable before = t;
-            fit.solve(t, o.regularize);
-            const size_t changed = t.changedPoints(before, 1e-3f);
-            edit.commit();
-            skin::reportAutomatic(g);
-            if (changed)
-                log::info("settleSkinWeights: {} vertices changed", changed);
-            else
-                log::warn("settleSkinWeights: no weights changed. The mesh already bends cleanly in this pose; pose the joints "
-                          "where it pinches (or give a frame range) and settle again");
-            return {{"samples", samples}, {"points", pts.size()}, {"changed", changed}};
+                const std::vector<uint32_t> reach = grow(*rest, region, settleRings(o));
+                WeightFit fit(*rest, t, pts, edit.locked(), edit.maxInfluences());
+                int samples = 0;
+                auto sample = [&] {
+                    const std::vector<glm::dmat4> mats = skin::objectMatrices(g, skin);
+                    fit.addSample(mats, settleTargets(*rest, skinPoints(*rest, t, mats, reach), region, o));
+                    ++samples;
+                };
+                if (a.has("start") || a.has("end"))
+                {
+                    const double fps = std::max(anim::playback().fps, 1e-6);
+                    const int64_t start = a.has("start") ? a.get<int64_t>("start") : int64_t(std::llround(anim::playback().minTime * fps));
+                    const int64_t end = a.has("end") ? a.get<int64_t>("end") : int64_t(std::llround(anim::playback().maxTime * fps));
+                    if (end < start)
+                        throw CommandError("settleSkinWeights: end is before start");
+                    const double saved = g.time();
+                    {
+                        UndoStack& u = UndoStack::get();
+                        const bool was = u.enabled();
+                        u.setEnabled(false);
+                        for (int64_t f = start; f <= end; f += std::max(1, a.get<int>("step", 1)))
+                        {
+                            g.setTime(double(f) / fps);
+                            sample();
+                        }
+                        g.setTime(saved);
+                        g.evaluate();
+                        u.setEnabled(was);
+                    }
+                }
+                else
+                    sample();
+                const WeightTable before = t;
+                fit.solve(t, o.regularize);
+                const size_t changed = t.changedPoints(before, 1e-3f);
+                edit.commit();
+                skin::reportAutomatic(g);
+                if (changed)
+                    log::info("settleSkinWeights: {} vertices changed", changed);
+                else
+                    log::warn("settleSkinWeights: no weights changed. The mesh already bends cleanly in this pose; pose the joints "
+                              "where it pinches (or give a frame range) and settle again");
+                return {{"samples", samples}, {"points", pts.size()}, {"changed", changed}};
+            });
+            json total = results.front();
+            for (size_t i = 1; i < results.size(); ++i)
+                for (const char* key : {"points", "changed"})
+                    total[key] = total[key].get<int64_t>() + results[i][key].get<int64_t>();
+            return total;
         },
     });
 

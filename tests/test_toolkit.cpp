@@ -296,6 +296,17 @@ TEST_CASE("adjusting the last operation re-runs it as one undo step")
     run("undo");
     CHECK(run("modifiers", {{"args", {cube}}}).empty());
     CHECK(faces(cube) == 6);
+
+    // Subdividing only some faces has no modifier, and adjusting it keeps to those faces.
+    run("newScene");
+    cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    runUi("polySubdivide");
+    CHECK(faces(cube) == 9);
+    CHECK(lo::modifierEquivalent(*lo::current()).empty());
+    CHECK_THROWS_AS(lo::makeNonDestructive(), CommandError);
+    lo::rerun({{"levels", 2}, {"smooth", true}});
+    CHECK(faces(cube) == 21);
 }
 
 TEST_CASE("adjust-last-op edits are undo steps of their own")

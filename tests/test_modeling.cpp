@@ -94,6 +94,35 @@ TEST_CASE("whole-mesh commands take groups")
     CHECK_THROWS(run("polySubdivide", {{"args", {empty}}}));
 }
 
+TEST_CASE("subdivide splits only the selected faces")
+{
+    run("newScene");
+    const std::string cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    run("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    run("polySubdivide");
+    CHECK(faces(cube) == 9);
+    CHECK(scene::components::mode() == scene::ComponentMode::Face);
+    CHECK(scene::components::selected(scene::ComponentMode::Face).begin()->second.size() == 4);
+    run("undo");
+    CHECK(faces(cube) == 6);
+
+    run("polySubdivide", {{"wholeMesh", true}});
+    CHECK(faces(cube) == 24);
+    run("undo");
+    run("polySubdivide", {{"args", {cube}}});
+    CHECK(faces(cube) == 24);
+    run("undo");
+
+    // A call saved before faces could be subdivided still means the whole mesh.
+    std::string name = "polySubdivide";
+    CHECK(ops::upgradeCall(name, json::object(), 1)["wholeMesh"] == true);
+
+    run("selectMode", {{"args", {"object"}}});
+    run("select", {{"args", {cube}}});
+    run("polySubdivide");
+    CHECK(faces(cube) == 24);
+}
+
 TEST_CASE("combine carries stored normals into world space")
 {
     run("newScene");

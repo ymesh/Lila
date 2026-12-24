@@ -2448,6 +2448,13 @@ void WeightPaintPalette::runOnTarget(const char* command, nlohmann::json call)
 }
 
 /** The mesh the weight actions work on: the paint tool's while it is up, else the selection's. */
+/** Whether the painted mesh is selected along with other meshes, which a whole-selection command then covers. */
+bool paintedAmongSelected()
+{
+    const std::vector<scene::NodeId> meshes = scene::selectedMeshes(scene::Graph::current());
+    return gWeightTool && meshes.size() > 1 && std::find(meshes.begin(), meshes.end(), gWeightTool->mesh()) != meshes.end();
+}
+
 nlohmann::json targetArgs()
 {
     if (gWeightTool && gWeightTool->mesh() != kNoNode && scene::Graph::current().node(gWeightTool->mesh()))
@@ -2457,7 +2464,9 @@ nlohmann::json targetArgs()
 
 void runWeightCommand(const char* command, nlohmann::json extra = nlohmann::json::object())
 {
-    nlohmann::json call = targetArgs();
+    static constexpr std::string_view kWholeSelection[] = {"acceptSkinWeights", "selectAutomaticWeights", "relaxSkinWeights", "settleSkinWeights"};
+    const bool whole = std::find(std::begin(kWholeSelection), std::end(kWholeSelection), command) != std::end(kWholeSelection);
+    nlohmann::json call = whole && paintedAmongSelected() ? nlohmann::json::object() : targetArgs();
     for (auto& [k, v] : extra.items())
         call[k] = v;
     // With the option box's remembered values, so its settings apply from the menu and the palette alike.

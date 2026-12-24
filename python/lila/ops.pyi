@@ -5,7 +5,7 @@ def acceptSkinWeights(*objects: Any, vertices: Sequence[Any] | None = None, v: S
     """Mark automatic weights as set by you, so they no longer warn. Returns how many vertices changed.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
 
@@ -167,11 +167,15 @@ def addInBetween(*objects: Any, weight: float | None = None, w: float | None = N
         weight: Where the in-between is reached. Can't be 0 or 1. Short form w. Default 0.5.
     """
 
-def addInfluence(*objects: Any) -> Any:
-    """Add joints to a skinCluster with zero weight. Their current pose becomes their bind pose.
+def addInfluence(*objects: Any, weights: str | None = None, w: str | None = None) -> Any:
+    """Add joints to skinned meshes. Give the joints and the meshes in any order (or select them). Their current pose becomes their bind pose. Returns the joints added to each mesh, without those it already had.
 
     Args:
-        objects: mesh, joints...
+        objects: meshes..., joints...
+        weights: zero | closest. zero leaves the mesh's weights as they are. closest gives the new joints weight by distance, taken from unlocked joints. Short form w. One of 'zero', 'closest'. Default 'zero'.
+
+    Examples:
+        addInfluence("Body", "upperarm_twist_l", weights="closest")
     """
 
 def addModifier(*objects: Any, kind: str | None = None, params: Any | None = None) -> Any:
@@ -980,19 +984,6 @@ def bakePivot(*objects: Any) -> Any:
         objects: objects.
     """
 
-def bakeRandomColors(*objects: Any, to: str | None = None, palette: str | None = None, seed: int | None = None, byInstance: bool | None = None, materialPrefix: str | None = None, colorSet: str | None = None) -> Any:
-    """Keeps the Random Colors display colours: a material per mesh with its colour, assigned to it, or a vertex color set filled with it. Works on the given meshes, else the selected ones, else every mesh. Returns the materials or color sets.
-
-    Args:
-        objects: meshes.
-        to: materials or vertexColors. One of 'materials', 'vertexColors'. Default 'materials'.
-        palette: viewport (the display's palette and seed), contrast or pastel. One of 'viewport', 'contrast', 'pastel'. Default 'viewport'.
-        seed: Colour seed for the contrast and pastel palettes. Default 0.
-        byInstance: A mesh and its instances share one colour and material. Defaults to the display's setting with the viewport palette, else off.
-        materialPrefix: Material names: the prefix, then the mesh name. A material of that name is reused. Default 'M_Random'.
-        colorSet: Vertex color set to fill, made when missing. Default 'randomColor'.
-    """
-
 def bakeSkinWeights(*objects: Any, angle: float | None = None, axes: str | None = None, sweep: bool | None = None, randomPoses: int | None = None, seed: int | None = None, source: str | None = None, start: int | None = None, end: int | None = None, step: int | None = None, helpers: int | None = None, maxInfluences: int | None = None, iterations: int | None = None, keep: bool | None = None, mi: int | None = None) -> Any:
     """Fit linear skin weights (SSDR, Dem Bones) to everything the mesh's stack does: centres of rotation and direct delta mush skinning, delta mush, wrap and other deformers after the skin. The skin goes linear and the deformers it replaces are turned off, so the viewport shows what Unreal will get. keep=true stores the weights for export instead. Returns {rmse, maxError, linearRmse, frames, helpers, disabled}.
 
@@ -1583,24 +1574,6 @@ def cage(*objects: Any, coordinates: str | None = None, name: str | None = None)
         name: Name for the deformer.
     """
 
-def cameraBookmark(*objects: Any, set: bool | None = None, clear: bool | None = None, query: bool | None = None, s: bool | None = None, c: bool | None = None, q: bool | None = None) -> Any:
-    """Jump the active view to a camera bookmark, or set, clear or list them.
-
-    Each camera has its own slots 1 to 9: every camera node, and each built-in view (persp, top, front ...). Bookmarks act on the camera the active view shows. Jumping is a camera undo step, not a scene one. Setting and clearing are scene undo steps. Returns whether it jumped, the slot set, or with query the slots in use.
-
-    Args:
-        objects: slot.
-        set: Save the view's camera in the slot instead of jumping to it. Short form s.
-        clear: Remove the slot's bookmark, or with no slot, every one on the camera. Short form c.
-        query: Return the slots holding a bookmark. Short form q.
-
-    Examples:
-        cameraBookmark(1, set=True)
-        cameraBookmark(1)
-
-        cameraBookmark(query=True)
-    """
-
 def cameraSettings(*objects: Any, filmFit: str | None = None, overscan: float | None = None, gate: bool | None = None, filmGate: bool | None = None, gateMask: bool | None = None, maskOpacity: float | None = None, nearClip: float | None = None, query: bool | None = None, ff: str | None = None, os: float | None = None, g: bool | None = None, fg: bool | None = None, gm: bool | None = None, mo: float | None = None, nc: float | None = None, q: bool | None = None) -> Any:
     """Query or set a camera's gate display, film fit and near clip. The camera is a view name ('persp', 'top', 'front', .... Default 'persp') or a camera node, which keeps them as its own attributes. filmFit is 'fill', 'horizontal', 'vertical' or 'overscan'. Returns the settings.
 
@@ -1867,9 +1840,6 @@ def clearSimCache(*objects: Any) -> Any:
     Args:
         objects: simulation nodes (default all).
     """
-
-def clearSnapSurface() -> Any:
-    """Clear the snap surface, so surface snapping hits every visible mesh again and moves stop conforming."""
 
 def clearTargets(*objects: Any) -> Any:
     """Remove the named targets, or all of them.
@@ -2841,13 +2811,6 @@ def deleteDisplayLayer(*objects: Any) -> Any:
         objects: layers.
     """
 
-def deleteKeymap(*objects: Any) -> Any:
-    """Delete a keymap. Deleting the current one switches to Default.
-
-    Args:
-        objects: name.
-    """
-
 def deleteLayout(*objects: Any, name: str | None = None, n: str | None = None) -> Any:
     """Delete a saved layout (the workspace copy first, when both exist). Built-ins can't be deleted. Deleting a saved layout that shadows one brings the built-in back.
 
@@ -2902,16 +2865,6 @@ def deleteTheme(*objects: Any, name: str | None = None, n: str | None = None) ->
         name: Theme name. Short form n.
     """
 
-def deleteUserMenu(title: str | None = None, *, t: str | None = None) -> Any:
-    """Removes the user menu with this title. Returns whether there was one.
-
-    Args:
-        title: The menu's title. Short form t.
-
-    Examples:
-        deleteUserMenu(title="Kit")
-    """
-
 def deltaMush(*objects: Any, iterations: int | None = None, smoothStep: float | None = None, name: str | None = None) -> Any:
     """Add a delta mush to the meshes: smooths out deformation artefacts (from skinning or other deformers) while keeping the rest shape's detail. Above a skinCluster the rest shape is the bind shape. Returns the deformers.
 
@@ -2944,27 +2897,6 @@ def disconnectField(*objects: Any) -> Any:
         objects: deformers.
     """
 
-def displacementHeatmap(on: bool | None = None) -> Any:
-    """Show how far deformation moves each point as a grayscale overlay (white the most moved point) on the selected meshes, or on every deformed mesh when none is selected. A display setting, so not undoable.
-
-    Args:
-        on: Default: toggle.
-    """
-
-def displacementPreview(*objects: Any, enable: bool | None = None, detail: float | None = None, e: bool | None = None, d: float | None = None) -> Any:
-    """Turn displacement preview on or off for meshes: in the viewport they subdivide and move by their texture sets' height channel (Height Depth from each set's settings), updating live as height is painted. With no flags, reports each mesh's state. Returns [{object, enabled, detail, status}].
-
-    Args:
-        objects: objects.
-        enable: On or off. Short form e.
-        detail: Target edge length in screen pixels: smaller subdivides more. Short form d.
-
-    Examples:
-        displacementPreview("rock", enable=True)
-
-        displacementPreview("rock", detail=3)
-    """
-
 def displayLayer(*objects: Any, visibility: bool | None = None, hideOnPlayback: bool | None = None, displayType: str | None = None, color: Sequence[float] | None = None, useColor: bool | None = None, name: str | None = None, v: bool | None = None, hpb: bool | None = None, dt: str | None = None, c: Sequence[float] | None = None, uc: bool | None = None, n: str | None = None) -> Any:
     """Edit a display layer's switches (V, P, display type, colour, name). With no flags, query it. Returns its info: name, visibility, hideOnPlayback, displayType, color (null for none), order and members.
 
@@ -2994,12 +2926,6 @@ def distanceMeasure(*objects: Any, start: Any | None = None, end: Any | None = N
         name: Name for the measure node. Short form n.
         skipSelect: Don't select the new node. Short form ss. Default False.
     """
-
-def docsInfo() -> Any:
-    """Where the docs are read from: {root, source (override | cache | bundled), ref, sha, refs, cacheRoot, autoUpdate}. root is null when there are none yet."""
-
-def docsUpdate() -> Any:
-    """Download the latest docs for this version in the background. The result shows in the status line."""
 
 def dominantInfluence(*objects: Any, face: int | None = None, joint: str | None = None, f: int | None = None, j: str | None = None) -> Any:
     """Query a skinned mesh's dominant influences. With face, returns the joint owning that face (null when unweighted). With joint, returns the faces it owns.
@@ -3174,13 +3100,6 @@ def editDrivenChannel(*objects: Any, keys: Sequence[Any] | None = None, interpol
         postInfinity: After the last key. One of 'constant', 'linear', 'cycle', 'cycleRelative', 'oscillate'.
         curveName: Unreal curve to bake into. Leave empty for none.
         driver: A new driving plug. Empty disconnects it. Short form d.
-    """
-
-def editMaterial(*objects: Any) -> Any:
-    """Show a material in the Material Editor, without assigning it.
-
-    Args:
-        objects: material.
     """
 
 def editMorphTarget(*objects: Any, on: bool | None = None, inBetween: float | None = None) -> Any:
@@ -3546,15 +3465,6 @@ def exportGltf(*objects: Any, binary: bool | None = None, embedImages: bool | No
         unrealCheck: Skeletal and animation kinds: refuse when a skeleton fails unrealCheck over the range (sampled). False exports anyway. Short form uc. Default True.
     """
 
-def exportGradeLut(*objects: Any, size: int | None = None, includeView: bool | None = None, sz: int | None = None, iv: bool | None = None) -> Any:
-    """Bake the active post process's grade into a LUT file for Resolve, Nuke or Unreal. A .cube (Resolve, Nuke) takes display code values in and out, for after the view. With includeView it takes scene-linear light in through a log2 shaper, with the tonemapper or OCIO view and the grade out. A .png is a 256 by 16 strip in Unreal's colour grading LUT layout (display in and out). Lens effects, bloom, grain and vignette are not in a LUT. Returns the path.
-
-    Args:
-        objects: path: where to write, .cube or .png.
-        size: Points per axis of a .cube (17 to 129). Short form sz. Default 33.
-        includeView: Also bake exposure and the tonemapper or OCIO view (.cube only). Short form iv. Default False.
-    """
-
 def exportGroom(*objects: Any, path: str | None = None, engine: str | None = None, start: float | None = None, end: float | None = None, step: float | None = None, guides: bool | None = None, groups: bool | None = None, p: str | None = None, e: str | None = None, s: float | None = None) -> Any:
     """Writes a groom's strands to a file by its extension. .abc is for Unreal (groom_* attributes, its primary guides to simulate) or Unity, and .usd/.usda/.usdc are curves. .groom is GroomLab's file, with guides, graph and parts. It also has flow, maps and the scalp. Frames start to end (scene frames, the current one by default). Returns {file, frames, strands}.
 
@@ -3567,14 +3477,6 @@ def exportGroom(*objects: Any, path: str | None = None, engine: str | None = Non
         step: Frames between written frames. Default 1.0.
         guides: Unreal: write the primary guides it simulates. Default True.
         groups: One groom group per groupId (the Attribute node's groups). Default False.
-    """
-
-def exportKeymap(*objects: Any, name: str | None = None, n: str | None = None) -> Any:
-    """Write a keymap to a .lilakeys file to share. Returns the file.
-
-    Args:
-        objects: file.
-        name: The keymap. Default is the current one. Short form n.
     """
 
 def exportMLDeformer(*objects: Any, take: str | None = None, poses: int | None = None, angle: float | None = None, sweep: bool | None = None, seed: int | None = None, folder: str | None = None, contentPath: str | None = None, send: bool | None = None, save: bool | None = None, simulate: str | None = None, stiffness: float | None = None, depth: float | None = None, settle: int | None = None, cell: float | None = None, skip: Sequence[Any] | None = None, fo: str | None = None, cp: str | None = None, sim: str | None = None) -> Any:
@@ -4696,15 +4598,6 @@ def goToBindPose(*objects: Any) -> Any:
         objects: objects...
     """
 
-def gradePreset(*objects: Any, node: str | None = None, save: bool | None = None, n: str | None = None, s: bool | None = None) -> Any:
-    """Put a look on a post process (the active one by default): its grade attrs (white balance, contrast, saturation, wheels, tonal balance, curves) take the look's values, the rest of the grade goes back to neutral. With save, store the post process's grade as a look under that name instead. With no name, list the looks. Returns the look names.
-
-    Args:
-        objects: look: the look's name.
-        node: The post process. Defaults to the active one (created if needed). Short form n.
-        save: Store the post process's grade as this look, in the user's looks. Short form s. Default False.
-    """
-
 def grappleAim(*objects: Any, axis: str | None = None, pivot: str | None = None, style: str | None = None, anchor: str | None = None, reach: float | None = None, drop: float | None = None, grapple: str | None = None, time: float | None = None, blend: float | None = None, name: str | None = None, ax: str | None = None, pv: str | None = None, s: str | None = None, an: str | None = None, r: float | None = None, d: float | None = None, g: str | None = None, t: float | None = None, b: float | None = None, n: str | None = None) -> Any:
     """Aim what a joint holds at a target. The axis (the +X of a muzzle or a blade's tip) is turned onto the target about the pivot. This moves the joint and, through the grapple's solve, the arms and body with it. The style places the pivot first. shoulder puts it on the anchor (rifles, launchers), extend out toward the target (pistols) and guard below that line (blades). Key weight to blend it. Returns the aim.
 
@@ -5446,24 +5339,6 @@ def importIfc(*objects: Any, georeference: bool | None = None, properties: bool 
         importIfc("D:/bim/school.ifc")
     """
 
-def importKeymap(*objects: Any, name: str | None = None, use: bool | None = None, n: str | None = None) -> Any:
-    """Add the keymap in a .lilakeys file (or a hotkeys.json). Returns its name.
-
-    Args:
-        objects: file.
-        name: Name it this rather than the name in the file. Short form n.
-        use: Switch to it. Default False.
-    """
-
-def importMayaHotkeys(*objects: Any, file: str | None = None, keymap: str | None = None, f: str | None = None, k: str | None = None) -> Any:
-    """Imports a Maya hotkey set (.mhk) or userHotkeys.mel into a new keymap on Lila's defaults and switches to it. Returns {keymap, imported, skipped: [{key, command, reason}]}.
-
-    Args:
-        objects: file.
-        file: Maya hotkey file. Short form f.
-        keymap: Name for the new keymap. A number is added when it's taken. Short form k. Default 'Maya'.
-    """
-
 def importObj(*objects: Any, georeference: bool | None = None) -> Any:
     """Import an OBJ file, one mesh per object. Returns the new mesh names.
 
@@ -5773,9 +5648,6 @@ def keyframe(*objects: Any, attribute: Any | None = None, time: Any | None = Non
         timeChange: Time to set (or offset), or True with query. Short form tc.
         relative: Offset instead of set. Short form r. Default False.
     """
-
-def keymaps() -> Any:
-    """The hotkey keymaps: {active, keymaps: [{name, studio}]}."""
 
 def laplacianDeform(*objects: Any, handles: Sequence[Any] | None = None, points: Sequence[Any] | None = None, anchors: Sequence[Any] | None = None, name: str | None = None) -> Any:
     """Add a Laplacian handle deformer to a mesh: each handle region gets a locator that drags it, anchors stay, and the surface between follows smoothly with its detail. Returns [deformer, handles...].
@@ -6194,13 +6066,6 @@ def loft(*objects: Any, samples: int | None = None, spansBetween: int | None = N
         name: Mesh name; made unique. Short form n.
     """
 
-def lookThru(*objects: Any) -> Any:
-    """Make the active view look through a camera node, or switch it to a view (persp, top, front, side, ...). Returns the name of what the active view looks through. With no argument it only returns it.
-
-    Args:
-        objects: camera.
-    """
-
 def looker(*objects: Any, aimAxis: str | None = None, upAxis: str | None = None, upVector: Sequence[float] | None = None, distance: float | None = None, weight: float | None = None, name: str | None = None, parent: str | None = None, aa: str | None = None, ua: str | None = None, uv: Sequence[float] | None = None, d: float | None = None, w: float | None = None, n: str | None = None, p: str | None = None) -> Any:
     """Make a looker: the joint aims at it (aimAxis at the looker, upAxis toward upVector), blended by its keyable weight. Returns it.
 
@@ -6454,21 +6319,6 @@ def mediaInfo(*objects: Any) -> Any:
         mediaInfo('ref/shot010.mov')
     """
 
-def memoryReport(heaps: bool | None = None, drain: bool | None = None, types: int | None = None, holders: str | None = None, samples: int | None = None, depth: int | None = None, *, h: bool | None = None, d: bool | None = None, t: int | None = None, ho: str | None = None, sa: int | None = None, de: int | None = None) -> Any:
-    """This process's memory in MB: commitMB (private commit), workingSetMB, releasePending (pieces the background releaser still has to free). Use heaps= to walk the process heaps (seconds on a big scene). It adds busyMB (allocated), freeMB (committed but free), segmentsMB, block counts and busyBySizeMB (allocated MB by block size). Use drain= to wait for the releaser to finish first. Use types=N to list the N most numerous live objects with virtual functions by class (shared objects as std::_Ref_count_obj2<T>), to find what holds memory after a scene is replaced. Use holders=<class text> to follow references back from samples= such objects depth= levels. It names each holder (class, static variable or block size), and it stops the whole process while it scans. gpu lists the GPU memory heaps: deviceLocal, allocatedMB (Lila's allocations), blocksMB (the memory blocks holding them) and usageMB and budgetMB (the driver's count for this process, when it reports one). Memory of heaps that aren't device local is in commitMB.
-
-    Args:
-        heaps: Walk the process heaps. Short form h. Default False.
-        drain: Wait for the background releaser first. Short form d. Default False.
-        types: List the most numerous live object types. Short form t. Default 0.
-        holders: Trace what holds live objects whose class name contains this text. Short form ho.
-        samples: Objects holders= follows. Short form sa. Default 16.
-        depth: Levels of holders to follow. Short form de. Default 3.
-
-    Examples:
-        lila.ops.memoryReport(heaps=True, drain=True)
-    """
-
 def mergeAnimLayers(*objects: Any) -> Any:
     """Bake layers (and any between them) down into the layer under the lowest, or the base animation: the result is sampled every frame across their keys, so it evaluates the same. Returns the layer merged into.
 
@@ -6601,7 +6451,7 @@ def mirrorSkinWeights(*objects: Any, axis: str | None = None, searchReplace: Seq
     """Mirror weights across a world plane through the origin: points on the source side copy to their mirror partners, with influences swapped by searchReplace (an influence with no partner maps to itself).
 
     Args:
-        objects: mesh.
+        objects: meshes...
         axis: Plane normal: x mirrors across YZ. Short form ax. Default 'x'.
         searchReplace: [search, replace] pairing left and right joints. Short form sr. Default ['_l', '_r'].
         positiveToNegative: Copy from the + side to the - side. Short form ptn. Default True.
@@ -6910,14 +6760,6 @@ def namingCultures() -> Any:
         namingCultures()['cultures']
     """
 
-def newKeymap(*objects: Any, empty: bool | None = None) -> Any:
-    """Make a keymap, a copy of the current one, and switch to it.
-
-    Args:
-        objects: name.
-        empty: Start from Lila's defaults instead of a copy. Default False.
-    """
-
 def newScene() -> Any:
     """Clear the scene. Not undoable."""
 
@@ -6957,7 +6799,7 @@ def normalizeWeights(*objects: Any, vertices: Sequence[Any] | None = None, v: Se
     """Make each point's weights sum to 1 (locked influences keep their values). Defaults to every point.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
 
@@ -7034,15 +6876,6 @@ def openCurve(*objects: Any, parameter: float | None = None, p: float | None = N
     Args:
         objects: curves.
         parameter: Where to open, in spans from the start. Short form p. Default 0.0.
-    """
-
-def openDocs(*objects: Any, page: str | None = None, api: str | None = None, p: str | None = None, a: str | None = None) -> Any:
-    """Show the Docs panel at a page: "essentials", "curves?id=pipe", "python/". Empty for the docs home. UI only.
-
-    Args:
-        objects: page.
-        page: Page id as in the docs site's URL after #/, optionally with ?id=<heading>. Short form p.
-        api: A Python symbol (lila.ops.polyCube) whose API page to open instead. Short form a.
     """
 
 def openExample(*objects: Any, force: bool | None = None, f: bool | None = None) -> Any:
@@ -7422,37 +7255,6 @@ def patchFill(*objects: Any, spansU: int | None = None, spansV: int | None = Non
         name: Mesh name; made unique. Short form n.
     """
 
-def pathTracedView(enable: bool | None = None, bounces: int | None = None, samples: int | None = None, denoise: bool | None = None, *, e: bool | None = None, b: int | None = None, s: int | None = None, d: bool | None = None) -> Any:
-    """Show every viewport path traced. Light bounces through the scene (environment, lights, materials and texture sets) and the image refines until a camera, scene or paint change starts it over. Needs a GPU with ray tracing. Without one the views stay shaded and say so. With no flags, reports the settings. Returns {enabled, bounces, samples, denoise, supported}.
-
-    Args:
-        enable: On or off. Short form e.
-        bounces: Most surfaces a path bounces off. Short form b.
-        samples: Samples per pixel the image refines to, then stops. Short form s.
-        denoise: Smooth the noise of the first samples, guided by the surfaces' colours, normals and depth. Short form d.
-
-    Examples:
-        pathTracedView(enable=True)
-
-        pathTracedView(bounces=8, samples=4096)
-    """
-
-def perfTraceDialog() -> Any:
-    """Open Help > Record Performance Trace."""
-
-def perfTraceRecord(seconds: int | None = None, *, s: int | None = None) -> Any:
-    """Start recording a performance trace (Help > Record Performance Trace) for `seconds` once the recorder connects. Returns the zip it will write. perfTraceStatus says when it is done.
-
-    Args:
-        seconds: How long to record. Short form s. Default 10.
-
-    Examples:
-        lila.ops.perfTraceRecord(seconds=10)
-    """
-
-def perfTraceStatus() -> Any:
-    """The performance trace recording: state (idle, connecting, recording, saving, done, failed), secondsLeft, path (the zip), error, elevated and systemTracing (call-stack sampling and context switches, only when running as administrator)."""
-
 def pickWalk(direction: str | None = None) -> Any:
     """Walk the selection through the hierarchy like the arrow keys: up to the parent, down to the first child, left/right to the previous/next sibling (wrapping). Right after a delete, until you select something, it walks from where the deleted objects were.
 
@@ -7527,9 +7329,6 @@ def pin(*objects: Any, source: str | None = None, follow: str | None = None, mai
 
         pin("Bead", "Wire", curveMode="fraction", along=0.25)
     """
-
-def pinComponentPivot() -> Any:
-    """Pin the component manipulator where it is and how it is turned, so it stays through selection and component mode changes until resetComponentPivot. It follows the selection's centre unless moved with Edit Pivot."""
 
 def pipe(*objects: Any, radius: float | None = None, radiusRamp: str | None = None, sides: int | None = None, wallThickness: float | None = None, startCap: str | None = None, endCap: str | None = None, roundSegments: int | None = None, autoFillet: bool | None = None, bendRadius: float | None = None, minBendRadius: float | None = None, tessellation: str | None = None, segments: int | None = None, maxAngle: float | None = None, flip: bool | None = None, splitEvery: float | None = None, splitAtBends: bool | None = None, splitAt: str | None = None, partAtStart: bool | None = None, partAtEnd: bool | None = None, segmentMaterials: bool | None = None, coupling: str | None = None, couplingScale: float | None = None, couplingLength: float | None = None, couplingSides: int | None = None, scaleToRadius: bool | None = None, meshAxis: str | None = None, meshScale: float | None = None, fasteners: str | None = None, boltCount: int | None = None, boltCircle: float | None = None, boltPhase: float | None = None, boltSize: float | None = None, corrugationDepth: float | None = None, corrugationPeriod: float | None = None, corrugationRings: int | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, innerUMin: float | None = None, innerVMin: float | None = None, innerUMax: float | None = None, innerVMax: float | None = None, preset: str | None = None, points: Sequence[Any] | None = None, splines: Sequence[Any] | None = None, symmetry: str | None = None, fromLoop: bool | None = None, loopMesh: str | None = None, loopFaces: Sequence[Any] | None = None, loopEdges: Sequence[Any] | None = None, attach: bool | None = None, couplingMeshNode: str | None = None, boltMeshNode: str | None = None, constructionHistory: bool | None = None, name: str | None = None, p: Sequence[Any] | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Build a pipe or hose mesh along path curves with live history. You can set radius (and a ramp), sides, wall thickness, rounded bends and caps. Segments can have couplings (flange, collar, clamp, elbow collar or any mesh), bolt rings and hose corrugation. fromLoop starts it on a selected face's border, and attach builds it into that mesh. Returns [mesh, curvePipe].
@@ -8289,12 +8088,14 @@ def polyStraighten(spacing: str | None = None, fitLine: bool | None = None, stre
         strength: How far toward the shape, 0 to 1. Soft selection fades it further. Default 1.0.
     """
 
-def polySubdivide(*objects: Any, levels: int | None = None, keepHardEdges: bool | None = None, uvs: str | None = None, uvCorners: str | None = None) -> Any:
-    """Catmull-Clark subdivide whole meshes (crease-aware).
+def polySubdivide(*objects: Any, levels: int | None = None, smooth: bool | None = None, wholeMesh: bool | None = None, keepHardEdges: bool | None = None, uvs: str | None = None, uvCorners: str | None = None) -> Any:
+    """Split the selected faces into quads, or Catmull-Clark subdivide whole meshes (crease-aware) when objects are given or no faces are selected. Selected faces keep the shape of the surface unless smooth is on, and the faces beside them gain points along the shared edges.
 
     Args:
         objects: objects.
         levels: Subdivision levels. Default 1.
+        smooth: Selected faces: round the surface inside the selection. Its border stays in place. Default False.
+        wholeMesh: Subdivide the whole mesh even when faces are selected. Default False.
         keepHardEdges: Keep normals split along hard edges. Off smooths the shading across them. Default False.
         uvs: Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them like the points. One of 'fitSurface', 'blend'. Default 'fitSurface'.
         uvCorners: Island corner uvs: keep or smooth. One of 'keep', 'smooth'. Default 'keep'.
@@ -8443,7 +8244,7 @@ def pruneWeights(*objects: Any, threshold: float | None = None, vertices: Sequen
     """Drop weights below a threshold and beyond the skin's maxInfluences, then renormalize.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         threshold: Smallest weight kept. Short form t. Default 0.01.
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
@@ -8625,97 +8426,6 @@ def recoveredScenes() -> Any:
 def redo() -> Any:
     """Redo the last undone command."""
 
-def referenceImage(*objects: Any, edit: str | None = None, replace: str | None = None, remove: Sequence[Any] | None = None, query: bool | None = None, name: str | None = None, window: str | None = None, index: int | None = None, current: bool | None = None, flipH: bool | None = None, flipV: bool | None = None, grayscale: bool | None = None, quarterTurns: int | None = None, brightness: float | None = None, contrast: float | None = None, embed: bool | None = None, videoOffset: int | None = None, videoFps: float | None = None, paused: bool | None = None, pausedFrame: int | None = None, e: str | None = None, rp: str | None = None, rm: Sequence[Any] | None = None, q: bool | None = None, n: str | None = None, w: str | None = None, i: int | None = None, c: bool | None = None, fh: bool | None = None, fv: bool | None = None, g: bool | None = None, qt: int | None = None, b: float | None = None, ct: float | None = None, em: bool | None = None, vo: int | None = None, vf: float | None = None, pa: bool | None = None, pf: int | None = None) -> Any:
-    """Add, replace, edit, remove or list reference images.
-
-    Reference images show as tabs in the Reference windows and as overlays in the viewports (referenceOverlay). Files given are added as tabs of a window (the first one unless window is set) and their ids returned. With edit, the flags change one image. replace swaps its file and keeps every other setting.
-
-    Args:
-        objects: files.
-        edit: Id of the image the flags change. Short form e.
-        replace: Id of an image whose file becomes the one given. Short form rp.
-        remove: Ids of images to remove, with their overlays. Short form rm.
-        query: Return the images (or the one named by edit) as dicts. Short form q.
-        name: Tab label. Short form n.
-        window: Reference window id the images are tabs of ("main" is the first). Empty takes them out of every window. Short form w.
-        index: Tab position for added images. Defaults to the end. Short form i.
-        current: Make the (first) image its window's shown tab. Short form c.
-        flipH: Mirror left to right. Short form fh.
-        flipV: Mirror top to bottom. Short form fv.
-        grayscale: Show without color, to judge values. Short form g.
-        quarterTurns: Clockwise quarter turns, 0 to 3. Short form qt.
-        brightness: Added in display space, -1 to 1. Short form b.
-        contrast: Around mid gray, 0 to 4. Short form ct.
-        embed: Keep the file's bytes in the set, so it travels without the file; False links to the file again. Videos always stay linked. Short form em.
-        videoOffset: Video: frames added to the frame shown. Short form vo.
-        videoFps: Video: playback rate; 0 for the file's own. Short form vf.
-        paused: Video: hold the frame showing now instead of following the time. Short form pa.
-        pausedFrame: Video: the frame a paused video holds. Short form pf.
-
-    Examples:
-        referenceImage("refs/front.jpg", "refs/side.jpg")
-
-        referenceImage("refs/front_v2.jpg", replace="ref1")
-
-        referenceImage(edit="ref2", flipH=True, grayscale=True)
-    """
-
-def referenceOverlay(*objects: Any, view: str | None = None, edit: str | None = None, remove: Sequence[Any] | None = None, query: bool | None = None, opacity: float | None = None, depth: str | None = None, mode: str | None = None, anchor: str | None = None, offset: Sequence[Any] | None = None, scale: float | None = None, rotation: float | None = None, crop: Sequence[Any] | None = None, visible: bool | None = None, ghost: bool | None = None, outlineColor: Sequence[float] | None = None, fadeAngle: float | None = None, focalLength: float | None = None, bind: bool | None = None, matchLens: bool | None = None, goTo: bool | None = None, park: bool | None = None, active: bool | None = None, v: str | None = None, e: str | None = None, rm: Sequence[Any] | None = None, q: bool | None = None, o: float | None = None, d: str | None = None, m: str | None = None, an: str | None = None, of: Sequence[Any] | None = None, s: float | None = None, r: float | None = None, cr: Sequence[Any] | None = None, vis: bool | None = None, gh: bool | None = None, oc: Sequence[float] | None = None, fa: float | None = None, fl: float | None = None, b: bool | None = None, ml: bool | None = None, g: bool | None = None, p: bool | None = None, a: bool | None = None) -> Any:
-    """Show a reference image glued to a view's screen, or edit, remove or list overlays.
-
-    The positional argument is a reference image id or an image file (added to the set without a tab). The overlay draws in front of the model at low opacity by default. depth behind puts it under the model. Placement is in view heights from the anchor, so a parked overlay stays parked when the view resizes. bind saves the view's camera. goTo returns to it, and the overlay fades as the view turns away.
-
-    Args:
-        objects: image.
-        view: View name the overlay shows in. Default: the active view. Short form v.
-        edit: Id of the overlay the flags change. Short form e.
-        remove: Ids of overlays to remove. Short form rm.
-        query: Return the overlays (of view, when given) as dicts. Short form q.
-        opacity: 0 to 1. Short form o.
-        depth: Over the model or under it. Short form d. One of 'front', 'behind'.
-        mode: outline draws only the image's edges, leaving the model visible. Short form m. One of 'normal', 'grayscale', 'outline'.
-        anchor: The view point offset is measured from. Short form an. One of 'center', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'.
-        offset: [x, y] from the anchor to the image centre, in view heights, y down. Short form of.
-        scale: Shown height in view heights. Short form s.
-        rotation: Degrees clockwise. Short form r.
-        crop: [u0, v0, u1, v1]: the part of the image shown, 0 to 1 from its top left. The image stays where it is on screen. Short form cr.
-        visible: Shown or hidden. Short form vis.
-        ghost: Draw the meshes see-through while the overlay shows. Short form gh.
-        outlineColor: Line color of outline mode, display RGB 0 to 1. Short form oc.
-        fadeAngle: Degrees from the bound view at which it has faded out. Short form fa.
-        focalLength: The lens the photo was taken with, in mm. Short form fl.
-        bind: Remember the view's camera now; False forgets it. Short form b.
-        matchLens: With bind, set the view's lens to focalLength first. Short form ml.
-        goTo: Move the view back to the bound camera. Short form g.
-        park: Lay the view's overlays out opaque down its right edge. Short form p.
-        active: Make it the overlay the O keys and handles act on. Short form a.
-
-    Examples:
-        referenceOverlay("refs/front.jpg", view="persp", opacity=0.25)
-
-        referenceOverlay(edit="overlay1", mode="outline", bind=True, matchLens=True)
-
-        referenceOverlay(edit="overlay2", goTo=True)
-    """
-
-def referenceSet(save: str | None = None, load: str | None = None, clear: bool | None = None, storage: str | None = None, query: bool | None = None, *, s: str | None = None, l: str | None = None, c: bool | None = None, st: str | None = None, q: bool | None = None) -> Any:
-    """Save, load, clear the reference image set, or say where it is kept.
-
-    The storage scene keeps the set in the scene file. project keeps it in references.lilaref in the project folder. user keeps it in Lila's config folder, shared by every scene. Changing storage copies the current set to the new place.
-
-    Args:
-        save: Write the set to a .lilaref file. Short form s.
-        load: Replace the set with a .lilaref file's. Short form l.
-        clear: Remove every image and overlay. Short form c.
-        storage: Where the set is kept. Short form st. One of 'scene', 'project', 'user'.
-        query: Return the storage and the whole set. Short form q.
-
-    Examples:
-        referenceSet(save="refs/hero.lilaref")
-
-        referenceSet(storage="project")
-    """
-
 def references() -> Any:
     """Every reference: namespace, path, loaded, and its local edits."""
 
@@ -8768,7 +8478,7 @@ def relaxSkinWeights(*objects: Any, iterations: int | None = None, strength: flo
     With keepAuthored, vertices whose weights are all set by you hold still and the automatic ones settle between them: paint the key areas, then relax the rest into place. Locked joints keep their weights.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         iterations: Passes. More spreads further. Short form i. Default 1.
         strength: How far each pass moves toward the neighbours. Short form st. Default 1.0.
         keepAuthored: Hold vertices with no automatic weights still. Short form ka. Default True.
@@ -8902,10 +8612,10 @@ def removeInBetween(*objects: Any, weight: float | None = None, w: float | None 
     """
 
 def removeInfluence(*objects: Any) -> Any:
-    """Remove joints from a skinCluster. Their weight goes to the remaining influences.
+    """Remove joints from skinned meshes. Give the joints and the meshes in any order (or select them). Their weight goes to each point's other influences, or to the closest parent joint left in the skin where a point has no others. Returns the joints removed from each mesh.
 
     Args:
-        objects: mesh, joints...
+        objects: meshes..., joints...
     """
 
 def removeModifier(*objects: Any) -> Any:
@@ -8971,13 +8681,6 @@ def renameAttr(*objects: Any) -> Any:
 
     Args:
         objects: plug newName.
-    """
-
-def renameKeymap(*objects: Any) -> Any:
-    """Rename a keymap.
-
-    Args:
-        objects: name, new name.
     """
 
 def renameLayout(*objects: Any, name: str | None = None, to: str | None = None, n: str | None = None) -> Any:
@@ -9211,22 +8914,12 @@ def rerootSkeleton(*objects: Any) -> Any:
         objects: joint.
     """
 
-def resetComponentPivot() -> Any:
-    """Put the component manipulator back on the selection's centre and the tool's own axes, ending a pinned pivot."""
-
 def resetCorrection(*objects: Any, points: Sequence[Any] | None = None) -> Any:
     """Clear a correction's offsets: all of them, or just points=.
 
     Args:
         objects: correction.
         points: Point ids to clear.
-    """
-
-def resetKeymap(*objects: Any) -> Any:
-    """Drop every change a keymap makes, back to Lila's default hotkeys.
-
-    Args:
-        objects: name (the current keymap when not given).
     """
 
 def resetPivot(*objects: Any) -> Any:
@@ -10041,14 +9734,6 @@ def screenshot(path: str | None = None, target: str | None = None, *, p: str | N
 def sculptAddLevel() -> Any:
     """Subdivide the sculpt once more and sculpt the new level (from a lower level, the finest is subdivided). Returns {level, levels, points, faces}."""
 
-def sculptBrush(brush: str | None = None, preset: str | None = None) -> Any:
-    """Pick the sculpt tool's brush: a built-in or registered brush by name, or a brush preset by id (see brushPresets). Returns {brush, preset}.
-
-    Args:
-        brush: A brush name: draw, clayStrips, damStandard, ... or a registered brush's.
-        preset: A brush preset id, such as user/Skin Pores.
-    """
-
 def sculptColor(op: str | None = None, color: Sequence[Any] | None = None) -> Any:
     """Fill the sculpt's polypaint with a color (masked points keep theirs) or clear it back to white.
 
@@ -10185,10 +9870,10 @@ def selectAs(*objects: Any, target: str | None = None, clear: bool | None = None
     """
 
 def selectAutomaticWeights(*objects: Any) -> Any:
-    """Select the vertices of a skinned mesh whose weights are automatic. Returns how many.
+    """Select the vertices of skinned meshes whose weights are automatic. Returns how many.
 
     Args:
-        objects: mesh.
+        objects: meshes...
     """
 
 def selectBorder() -> Any:
@@ -10321,7 +10006,7 @@ def selectLoop(ring: bool | None = None) -> Any:
     """Extend the selection to full loops (or rings with ring=True): edges along their own loops, vertices along the loops of the edges joining them, faces along the face loops crossing the edges they share.
 
     Args:
-        ring: Select rings instead of loops. Faces have no ring and take their loops. Default False.
+        ring: Select rings instead of loops. A ring that spirals stops after one trip round the mesh. Faces have no ring and take their loops. Default False.
     """
 
 def selectLoopThrough(*objects: Any, edge: int | None = None, ring: bool | None = None, faces: bool | None = None, add: bool | None = None, deselect: bool | None = None, toggle: bool | None = None, symmetric: bool | None = None) -> Any:
@@ -10330,7 +10015,7 @@ def selectLoopThrough(*objects: Any, edge: int | None = None, ring: bool | None 
     Args:
         objects: mesh.
         edge: The edge the loop runs through.
-        ring: The edge ring instead of the loop. Default False.
+        ring: The edge ring instead of the loop. A ring that spirals stops after one trip round the mesh. Default False.
         faces: The faces of the edge's ring: the face loop crossing the edge. Default False.
         add: Add to the selection. Default False.
         deselect: Remove from the selection. Default False.
@@ -10727,13 +10412,6 @@ def setSkinLayerMask(*objects: Any, layer: Any | None = None, values: Sequence[A
         vertices: Point ids. Defaults to the selected vertices, else all. Short form v.
     """
 
-def setSnapSurface(*objects: Any) -> Any:
-    """Make meshes the snap surface for this session: surface snapping hits only them, and the move tool keeps moved objects and components on them. Returns the snap surface.
-
-    Args:
-        objects: meshes (default: the selection).
-    """
-
 def setSymmetry(*objects: Any, axis: str | None = None, count: int | None = None, radialAxis: str | None = None, direction: Sequence[float] | None = None, mirror: bool | None = None, phase: float | None = None) -> Any:
     """Object-space symmetry for component edits on meshes. It is 'off', a mirror plane 'x', 'y' or 'z', or 'radial'. Radial has count wedges repeated round radialAxis (with mirror=True also mirrored within each wedge). Edits apply to all of them.
 
@@ -10774,16 +10452,6 @@ def setThemeColor(*objects: Any, name: str | None = None, token: str | None = No
         color: #rrggbb. Short form c.
     """
 
-def setUserMenu(menu: Any | None = None, *, m: Any | None = None) -> Any:
-    """Adds a user menu, or replaces the one with the same title. An empty parent puts it on the menu bar. A menu path such as "Mesh" puts it in that menu, as a submenu or, with as="section", as a titled section. Items take an action id, {"python": code} or {"command": name, "args": {}} as their action, or separator, section or submenu. Returns the stored menu.
-
-    Args:
-        menu: The menu: {title, parent, as, before, after, sets, items}. Short form m.
-
-    Examples:
-        setUserMenu(menu={"title": "Kit", "parent": "Mesh", "items": [{"action": "mesh.bevel"}]})
-    """
-
 def setVertexColorData(*objects: Any, colorSet: str | None = None, values: Sequence[Any] | None = None, buffer: int | None = None) -> Any:
     """Set a color set from a flat [r, g, b, a, ...] list per face-vertex, in getVertexColorData's order. Creates the set when missing. One undo step.
 
@@ -10800,7 +10468,7 @@ def settleSkinWeights(*objects: Any, target: str | None = None, start: int | Non
     target=pose aims each vertex at a delta mush of the posed mesh (smoothed, with the rest detail put back). target=simulate relaxes the posed mesh toward its rest edge lengths, keeping folds from passing through themselves. Give start and end to fit over that frame range instead of the current pose. Locked joints keep their weights, and the fit stays within maxInfluences.
 
     Args:
-        objects: mesh.
+        objects: meshes...
         target: pose | simulate. Short form t. One of 'pose', 'simulate'. Default 'pose'.
         start: First frame to fit over. Short form s.
         end: Last frame to fit over. Short form e.
@@ -10840,14 +10508,6 @@ def showExportMesh(*objects: Any) -> Any:
 
 def showLastHidden() -> Any:
     """Show the objects the last hide (or hiding toggle) hid. Returns them."""
-
-def showPanel(*objects: Any, hide: bool | None = None, h: bool | None = None) -> Any:
-    """Show a panel by its id, or hide it with hide. With no id, returns every panel id.
-
-    Args:
-        objects: panel.
-        hide: Hide the panel instead. Short form h.
-    """
 
 def shrinkSelection() -> Any:
     """Shrink the component selection by dropping what lies on its border."""
@@ -11301,9 +10961,6 @@ def snapReverseFoot(*objects: Any, align: bool | None = None, key: bool | None =
         align: Level the control instead. Short form al. Default False.
         key: Key the control's channels at the current time. Short form k. Default True.
     """
-
-def snapSurface() -> Any:
-    """The meshes set as the snap surface. Empty when none is set."""
 
 def snapToComponentCenter(*objects: Any, center: str | None = None, keepChildren: bool | None = None, c: str | None = None, kc: bool | None = None) -> Any:
     """Move transforms, joints or markers to the centre of the current component selection. Targets are the given nodes, else the selected transforms that aren't meshes holding the components.
@@ -12169,21 +11826,6 @@ def texClearLayer(*objects: Any, layer: str | None = None) -> Any:
         layer: The paint layer.
     """
 
-def texCompare(*objects: Any, enable: bool | None = None, snapshot: str | None = None, against: str | None = None, wipe: float | None = None, e: bool | None = None, s: str | None = None, a: str | None = None, w: float | None = None) -> Any:
-    """Wipe-compare a texture set snapshot (texSnapshot) against the live set or another snapshot, in the 3D viewports and the 2D View: the snapshot shows left of the wipe line, drag the line to move it. With no flags, reports the state. Returns {enabled, set, snapshot, against, wipe}.
-
-    Args:
-        objects: texture set.
-        enable: On or off. Short form e.
-        snapshot: The snapshot on the left. Defaults to the newest. Short form s.
-        against: live, or another snapshot's name, on the right. Short form a.
-        wipe: Where the line sits across the view, 0 (all live) to 1 (all snapshot). Short form w.
-
-    Examples:
-        texSnapshot("RockTex", name="before")
-        texCompare("RockTex", enable=True, snapshot="before", wipe=0.5)
-    """
-
 def texCompileStats(clear: bool | None = None) -> Any:
     """CPU kernel cache counters: compiles, cache hits and failures since start (or the last clear).
 
@@ -12222,12 +11864,6 @@ def texCreateSet(*objects: Any, settings: Any | None = None, resolution: int | N
         resolution: Width and height of every tile.
         materials: Materials that use the set (their Texture Set), created when missing.
     """
-
-def texCreateSetForSelection() -> Any:
-    """Make a texture set with a paint layer and pick it in the materials of the selected meshes (and the meshes under selected groups) that use no set yet. Meshes only on Default first share a new material. Returns the set."""
-
-def texCreateSetPerMaterial() -> Any:
-    """Make a texture set, with a paint layer, for each material of the selected meshes (every mesh when nothing is selected) that uses no set yet, and pick it in that material. Meshes only on Default first share a new material. Returns the sets made."""
 
 def texDeleteGroup(*objects: Any) -> Any:
     """Delete a node group ("Set/Group") and the Group nodes running it, with their links.
@@ -12542,9 +12178,6 @@ def texLayerStack(*objects: Any) -> Any:
         objects: set.
     """
 
-def texLiveStatus() -> Any:
-    """The viewport's live texture sets. Each gives its material, warm-ups compiled ahead, tiles, the last error and evaluation levels (size, idle, plans, passes, compiles, GPU milliseconds, arenaBytes: the GPU buffer holding its passes' images). The idle value is whether every set has finished its latest edit. The stroke value is how long the last live paint stroke's dabs took to reach the screen: batches, medianMs, p95Ms, maxMs."""
-
 def texMaterialFromMaps(*objects: Any, folder: str | None = None, recursive: bool | None = None, tier: str | None = None, category: str | None = None, path: str | None = None, set: str | None = None) -> Any:
     """Make materials from texture maps. Each file's channel comes from its name (BaseColor, albedo, diff, rough, gloss, metal, nrm or normal with dx or gl, height or disp, ao, emissive, opacity, and packed ORM, ARM, RMA, MRA). Files differing only by that token make one material, and a size in the name (200cm, 2m) sets its scale. Packed maps are split, DirectX normals are flipped and gloss is inverted. Writes a .lilamat per material to the library (tier, category, or path), or with set= adds each as a material layer. Returns one entry per material with its maps and warnings.
 
@@ -12627,19 +12260,6 @@ def texPaintPath(*objects: Any, points: Sequence[Any] | None = None, curve: str 
         stencil: A stencil, as texPaintStroke takes it (needs view).
         particles: Particle brush.
         view: The stroke view record {objectToClip, eye, direction, width, height}.
-    """
-
-def texPaintStencil(*objects: Any, mode: str | None = None, invert: bool | None = None, tile: bool | None = None, offset: Sequence[Any] | None = None, scale: float | None = None, rotation: float | None = None) -> Any:
-    """The texture paint tool's stencil: a picture pinned to the screen that strokes and the projection buffer paint through. A file sets it (an empty one clears it). The flags change it. mode mask scales each stroke by the picture's brightness, color paints its colours into Base Color. Returns {file, mode, invert, tile, offset, scale, rotation}.
-
-    Args:
-        objects: [file].
-        mode: mask or color. One of 'mask', 'color'.
-        invert: Paint where the picture is dark.
-        tile: Repeat the picture past its edges.
-        offset: [x, y] screen pixels from the view's centre.
-        scale: 1 spans the view's height.
-        rotation: Degrees.
     """
 
 def texPaintStroke(*objects: Any, stroke: Any | None = None, layer: str | None = None, mesh: str | None = None, payload: Any | None = None, brush: Any | None = None, points: Sequence[Any] | None = None, view: Any | None = None, space: str | None = None, particles: Any | None = None, stencil: Any | None = None, id: int | None = None) -> Any:
@@ -12727,13 +12347,6 @@ def texProjectionView(*objects: Any, view: Any | None = None, remove: bool | Non
         objects: set name.
         view: The view to save.
         remove: Remove it. Default False.
-    """
-
-def texQuickMaskOverlay(show: bool | None = None, *, s: bool | None = None) -> Any:
-    """Show or hide the Quick Mask overlay, the tint over what the quick mask leaves out (show=). Returns {shown, set (the set the quick mask limits, empty when it holds nothing), tint {width, height, version, tinted (the share of its texels tinted)} or None, draws (tinted mesh draws in the last viewport frame)}. Colour and opacity are the general prefs /texture/quickMaskColor and /texture/quickMaskOpacity.
-
-    Args:
-        show: Show the overlay, or hide it. Short form s.
     """
 
 def texRasterize(*objects: Any, layer: str | None = None, resolution: int | None = None, r: int | None = None) -> Any:
@@ -13960,20 +13573,6 @@ def unrealUnmap(*objects: Any) -> Any:
 def unregisterFileTypes() -> Any:
     """Stop Explorer opening any file type with Lila, for the current user, restoring the previous handlers. Saved in the prefs, so later starts don't register them again."""
 
-def useKeymap(*objects: Any) -> Any:
-    """Switch to a keymap. The current one keeps the edits made to it.
-
-    Args:
-        objects: name.
-    """
-
-def userMenus() -> Any:
-    """The user menus, as stored: a list of {title, parent, as, before, after, sets, items}.
-
-    Examples:
-        userMenus()
-    """
-
 def uvAlignToEdge(uvSet: str | None = None, axis: str | None = None) -> Any:
     """Rotate each island with selected edges so their direction lies along U or V: axis=u or v aligns an island side, nearest orients the island by the edge.
 
@@ -14617,14 +14216,6 @@ def vertexColorStroke(*objects: Any, colorSet: str | None = None, blend: str | N
         live: Internal: adopts the stroke the viewport tool already applied. Default 0.
     """
 
-def viewCamera(eye: Sequence[float] | None = None, lookAt: Sequence[float] | None = None, *, la: Sequence[float] | None = None) -> Any:
-    """The active view's camera: with eye and lookAt, put its perspective camera there (scenes save it, so a scene opens on that view). Returns the view's state {view, persp: {target, distance, yaw, pitch, orthoWidth, focalLength}}.
-
-    Args:
-        eye: Where the camera stands, cm.
-        lookAt: The point it looks at, cm. Short form la.
-    """
-
 def viewPlace(*objects: Any, eye: Sequence[float] | None = None, lookAt: Sequence[float] | None = None, up: Sequence[float] | None = None, orthographicWidth: float | None = None, la: Sequence[float] | None = None, ow: float | None = None) -> Any:
     """Place a camera node. eye is its world position, lookAt the point it aims at, up the world direction its top leans to. Flags left out keep the camera's current value. With eye alone it moves without turning. Fails on a locked camera.
 
@@ -14643,33 +14234,6 @@ def viewportInspect(pick: Sequence[Any] | None = None, path: str | None = None, 
         pick: Widget pixels: [x, y] for a click, or [x0, y0, x1, y1] for a marquee.
         path: Also render the view's live frame (tools and their drawing included) offscreen to this PNG. Short form p.
     """
-
-def viewportRenderer(*objects: Any, panel: int | None = None, p: int | None = None) -> Any:
-    """Pick the renderer a viewport draws with: "lila" for Lila's own, or one an extension registered (viewportRenderers lists them). Lila still draws selection, gizmos and the HUD over another renderer's image. With no renderer, only returns the viewport's current one.
-
-    Args:
-        objects: renderer id.
-        panel: The viewport, numbered in the order they were made. Defaults to the active one. Short form p. Example: `viewportRenderer("lila", panel=1)`
-
-    Examples:
-        viewportRenderer("cpuShaded")  # the active view draws with the example renderer
-        viewportRenderer("lila")
-    """
-
-def viewportRendererSetting(*objects: Any, panel: int | None = None, p: int | None = None) -> Any:
-    """Read or change a setting of the renderer a viewport draws with (a Hydra delegate's render settings). With no key, returns them all as [{key, name, value}]. With a key, returns its value. With a key and a value, sets it. A set value is saved and given to every viewport using that renderer, now and whenever it starts.
-
-    Args:
-        objects: key, value.
-        panel: The viewport. Defaults to the active one. Short form p.
-
-    Examples:
-        viewportRendererSetting()  # [{key, name, value}, ...]
-        viewportRendererSetting("myEngine:metersPerUnit", 0.01)
-    """
-
-def viewportRenderers() -> Any:
-    """The renderers a viewport can draw with, Lila's own first: [{id, name, doc}]."""
 
 def viewportStats() -> Any:
     """The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws the view, rendererStats holds what it reports."""

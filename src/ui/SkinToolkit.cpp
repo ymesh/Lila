@@ -111,7 +111,9 @@ SkinToolkit::SkinToolkit(QWidget* parent) : QWidget(parent)
     add("Skeleton", skinGroup({row("rig.jointTool", "Joint Tool", body), row("window.rigTemplatesPanel", "Templates", body),
                            row("rigTemplates.orient", "Match Axes", body), row("rigTemplates.rig", "Add IK", body)},
                           {"rig.orientJoint", "rig.mirrorJoints", "rigTemplates.fromSkeleton"}, body));
+    QToolButton* influences = controls::splitRow("rig.addInfluence", {"rig.addInfluence", "rig.removeInfluence"}, "square-plus", body, "Influences");
     add("Bind", skinGroup({row("rig.bindSkin", "Bind", body), row("rig.bindSkinHeatmap", "Heatmap Bind", body), row("rig.unbindSkin", "Unbind", body),
+                       influences,
                        row("rig.goToBindPose", "Bind Pose", body), row("rig.editSkeleton", "Edit Skeleton", body)},
                       {"deform.rigidBindToSkin"}, body));
     add("Weights", skinGroup({row("rig.paintWeights", "Paint", body), row("rig.mirrorSkinWeights", "Mirror", body), row("rig.copySkinWeights", "Copy", body),

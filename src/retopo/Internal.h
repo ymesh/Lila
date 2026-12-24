@@ -257,6 +257,11 @@ struct PatchRemeshInput
     double sharpAngle = 30.0;
     /** How far sizes may lie from their median, as a factor; 1 lays every quad the same size. */
     double sizeSpread = 1.0;
+    /**
+     * iso is the positive half of a shape across this axis (0 to 2), open where the plane cuts it: rows of quads meet the
+     * cut squarely, and the result's border lies on the plane. -1 for a whole shape.
+     */
+    int halfAxis = -1;
 };
 
 struct PatchRemeshResult
