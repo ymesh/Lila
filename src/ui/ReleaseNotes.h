@@ -2,6 +2,9 @@
 
 #include "core/Export.h"
 
+class QPainter;
+class QPointF;
+class QString;
 class QWidget;
 
 namespace lila::ui
@@ -12,4 +15,10 @@ namespace lila::ui
  * no local changelog.
  */
 LILA_UI_API void showReleaseNotes(QWidget* parent);
+
+/** A change's bullet: a solid dot for an update, a ring for a fix, so the two also read apart with no hue. */
+void paintChangeMark(QPainter& p, const QPointF& center, bool fix);
+
+/** Fills $update, $fix and their $updateSoft and $fixSoft backgrounds in a style sheet. The hues stay in Monotone. */
+void replaceChangeColors(QString& sheet);
 } // namespace lila::ui

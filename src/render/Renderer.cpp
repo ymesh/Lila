@@ -1031,6 +1031,9 @@ struct Renderer::Impl
     VkPipeline wireCoverPipeline = VK_NULL_HANDLE;
     /** wirePipeline and wireXrayPipeline in the frame pass, for wires drawn after temporal AA (wiresAfterTaa). */
     VkPipeline wireFramePipeline = VK_NULL_HANDLE, wireXrayFramePipeline = VK_NULL_HANDLE;
+    /** Depth alone at the viewport's sample count, for recordSteadyDepth. */
+    VkPipeline meshDepthPipeline = VK_NULL_HANDLE, heightfieldDepthPipeline = VK_NULL_HANDLE, strandsDepthPipeline = VK_NULL_HANDLE,
+               cloudDepthPipeline = VK_NULL_HANDLE, splatSteadyPipeline = VK_NULL_HANDLE;
     std::unordered_map<uint64_t, GpuMesh> meshCache; // render thread only
     std::unordered_map<uint64_t, GpuPoints> pointCache; // render thread only
     std::unordered_map<uint64_t, GpuStrands> strandCache; // render thread only
@@ -4251,11 +4254,12 @@ struct Renderer::Impl
         Scene,
         Prepass,
         Shadow,
+        Depth, // recordSteadyDepth
     };
 
     /**
-     * The prepared heightfields, opaque and depth tested like meshes: shaded (or wire alone), into the AO prepass, or
-     * into shadow tile shadowView's depth.
+     * The prepared heightfields, opaque and depth tested like meshes: shaded (or wire alone), into the AO prepass, into
+     * shadow tile shadowView's depth, or into the steady depth.
      */
     void drawHeightfields(VkCommandBuffer cmd, const FrameState& s, const glm::mat4& viewProj, VkDescriptorSet aoSet,
                           HeightfieldPass pass = HeightfieldPass::Scene, int shadowView = -1)
@@ -4272,6 +4276,7 @@ struct Renderer::Impl
             const HeightfieldDraw& d = heightfields.draw(i);
             const bool shaded = (d.flags & DrawShaded) != 0;
             const VkPipeline want = pass == HeightfieldPass::Prepass ? (shaded ? heightfields.prepass : VK_NULL_HANDLE)
+                                    : pass == HeightfieldPass::Depth  ? (shaded ? heightfieldDepthPipeline : VK_NULL_HANDLE)
                                     : pass == HeightfieldPass::Shadow ? (shaded && !(d.flags & DrawNoCast) ? heightfields.shadow : VK_NULL_HANDLE)
                                     : shaded                          ? heightfields.shaded
                                                                       : heightfields.wire;
@@ -6579,6 +6584,8 @@ struct Renderer::Impl
             // No vertex input: the shader reads the points, segments and strands through the push constants' header.
             VkPipelineVertexInputStateCreateInfo svin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
             strandsPipeline = buildPipeline(strandsLayout, strands, "strandsVS", "strandsPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, svin, true, false);
+            strandsDepthPipeline = buildPipeline(strandsLayout, strands, "strandsVS", "strandsPS", VK_FORMAT_UNDEFINED, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, svin,
+                                                 true, false, true, 0.0f, false, false, false, nullptr, true, false);
             vkDestroyShaderModule(vk.device, strands, nullptr);
         }
         cloudLayout = layoutFor(sizeof(CloudPush), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -6589,6 +6596,8 @@ struct Renderer::Impl
             cloudPipeline = buildPipeline(cloudLayout, cloud, "cloudVS", "cloudPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, cvin, true, false);
             cloudTargetPipeline = buildPipeline(cloudLayout, cloud, "cloudVS", "cloudEdlTargetPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, cvin,
                                                 true, false, true, 0.0f, false, true);
+            cloudDepthPipeline = buildPipeline(cloudLayout, cloud, "cloudVS", "cloudPS", VK_FORMAT_UNDEFINED, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, cvin, true,
+                                               false, true, 0.0f, false, false, false, nullptr, true, false);
             vkDestroyShaderModule(vk.device, cloud, nullptr);
         }
         splatLayout = layoutFor(sizeof(SplatPush), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -6600,6 +6609,8 @@ struct Renderer::Impl
             VkPipelineColorBlendAttachmentState noColor{};
             splatDepthPipeline = buildPipeline(splatLayout, splat, "splatVS", "splatDepthPS", sceneFormat, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, svin, true,
                                                false, true, 0.0f, false, false, false, &noColor);
+            splatSteadyPipeline = buildPipeline(splatLayout, splat, "splatVS", "splatDepthPS", VK_FORMAT_UNDEFINED, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, svin,
+                                                true, false, true, 0.0f, false, false, false, nullptr, true, false);
             vkDestroyShaderModule(vk.device, splat, nullptr);
         }
         edlLayout = layoutFor(sizeof(EdlPush), VK_SHADER_STAGE_FRAGMENT_BIT, aoSampleLayout);
@@ -6725,6 +6736,10 @@ struct Renderer::Impl
                 shadowPipeline = buildPipeline(meshLayout, mesh, "meshVS", "prepassPS", VK_FORMAT_UNDEFINED, tris, mvin, true, false, true, 0.0f, true, true,
                                                false, nullptr, true, false);
             });
+            heavy.run([&] {
+                meshDepthPipeline = buildPipeline(meshLayout, mesh, "meshVS", "prepassPS", VK_FORMAT_UNDEFINED, tris, mvin, true, false, true, 0.0f, true,
+                                                  false, false, nullptr, true, false);
+            });
             backgroundPipeline = buildPipeline(meshLayout, mesh, "backgroundVS", "backgroundPS", sceneFormat, tris, none, false, false, false);
             VkPipelineColorBlendAttachmentState over{};
             over.colorWriteMask = 0xF;
@@ -6763,6 +6778,10 @@ struct Renderer::Impl
             heavy.run([&] {
                 heightfields.shadow = buildPipeline(meshLayout, hf, "heightfieldVS", "heightfieldPrepassPS", VK_FORMAT_UNDEFINED, tris, none, true, false,
                                                     true, 0.0f, true, true, false, nullptr, true, false);
+            });
+            heavy.run([&] {
+                heightfieldDepthPipeline = buildPipeline(meshLayout, hf, "heightfieldVS", "heightfieldPrepassPS", VK_FORMAT_UNDEFINED, tris, none, true, false,
+                                                         true, 0.0f, true, false, false, nullptr, true, false);
             });
         }
         aoLayout = layoutFor(sizeof(AoPush), VK_SHADER_STAGE_COMPUTE_BIT, aoComputeLayout);
@@ -6964,7 +6983,7 @@ struct Renderer::Impl
         for (VkPipeline* p : {&gridPipeline, &linesPipeline, &overlayPipeline, &overlayTrisPipeline, &meshPipeline, &meshBlendPipeline, &meshWirePipeline,
                               &meshWireBlendPipeline, &meshLeanPipeline, &meshWireLeanPipeline, &meshPlainPipelines[0][0], &meshPlainPipelines[0][1],
                               &meshPlainPipelines[1][0], &meshPlainPipelines[1][1], &aoApplyPipeline, &pointsPipeline, &wirePipeline,
-                              &wireXrayPipeline, &wireCoverPipeline, &wireFramePipeline, &wireXrayFramePipeline, &volumesOverPipeline, &backgroundPipeline, &linesOnTopPipeline, &tris3dPipeline, &linesOverPipeline, &contactPipeline, &prepassPipeline, &gtaoPipeline, &pointsNearestPipeline, &pointsKeepPipeline,
+                              &wireXrayPipeline, &wireCoverPipeline, &wireFramePipeline, &wireXrayFramePipeline, &meshDepthPipeline, &heightfieldDepthPipeline, &strandsDepthPipeline, &cloudDepthPipeline, &splatSteadyPipeline, &volumesOverPipeline, &backgroundPipeline, &linesOnTopPipeline, &tris3dPipeline, &linesOverPipeline, &contactPipeline, &prepassPipeline, &gtaoPipeline, &pointsNearestPipeline, &pointsKeepPipeline,
                               &denoisePipeline, &imageOverPipeline, &imageDepthPipeline, &imageBlendPipeline, &imageBehindPipeline, &gridFramePipeline, &externalDepthPipeline, &heightfields.shaded,
                               &heightfields.wire, &heightfields.prepass, &heightfields.shadow,
                               &composeOverPipeline, &postPipeline, &inkIdPipeline, &inkEdgePipeline, &inkDrawPipeline, &inkStrokePipeline, &inkHiddenPipeline, &externalPipeline,
@@ -7648,7 +7667,7 @@ struct Renderer::Impl
         drawHeightfields(cmd, s, vpScene, aoSet ? v.aoSampleSet : whiteAoSet);
         drawMeshes(cmd, s, vpScene, aoSet ? v.aoSampleSet : whiteAoSet, v.extent.height,
                    sceneChunks ? &f : nullptr, &ri);
-        drawStrands(cmd, s, vpScene, v.extent.height);
+        drawStrands(cmd, s, vpScene, v.extent.height, strandsPipeline);
         if (edl)
             drawEdl(cmd, v, s);
         else
@@ -7767,6 +7786,11 @@ struct Renderer::Impl
         // The single-sample depth as the frame pass leaves it, for a render's depth readback.
         v.frameDepthImage = msaa ? v.sceneDepth.image : frameDepth;
         v.frameDepthLayout = msaa && taa ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        if (taa && wiresAfterTaa(s) && sceneViewProj != viewProj)
+        {
+            LILA_GPU_SECTION(gpuPass, "Steady depth");
+            recordSteadyDepth(cmd, f, s, viewProj, v.extent, frameDepth, frameDepthView);
+        }
         // The frame: the composed scene, then lines and overlays depth tested against the scene's depth.
         LILA_GPU_SECTION(gpuPass, "Compose and overlays");
         VkRenderingAttachmentInfo frameColor{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -8944,6 +8968,7 @@ struct Renderer::Impl
         VkDescriptorSet aoSet = VK_NULL_HANDLE;
         glm::mat4 viewProj{1.0f};
         size_t firstChunk = 0; // into Frame::chunks, so passes of one frame never share a buffer
+        VkRect2D scissor{};    // empty for the whole extent
     };
     static constexpr size_t kChunkSections = 1024; // sections per worker below which recording stays on this thread
     static constexpr size_t kMaxChunks = 16;
@@ -8978,7 +9003,7 @@ struct Renderer::Impl
         }
         VkCommandBufferInheritanceRenderingInfo rendering{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO};
         rendering.flags = pass.flags;
-        rendering.colorAttachmentCount = 1;
+        rendering.colorAttachmentCount = pass.color == VK_FORMAT_UNDEFINED ? 0 : 1;
         rendering.pColorAttachmentFormats = &pass.color;
         rendering.depthAttachmentFormat = kDepthFormat;
         rendering.rasterizationSamples = pass.samples;
@@ -8986,7 +9011,7 @@ struct Renderer::Impl
         inherit.pNext = &rendering;
         const VkCullModeFlags cull = s.backfaceCulling ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
         const VkViewport viewport{0, 0, float(pass.extent.width), float(pass.extent.height), 0, 1};
-        const VkRect2D scissor{{0, 0}, pass.extent};
+        const VkRect2D scissor = pass.scissor.extent.width ? pass.scissor : VkRect2D{{0, 0}, pass.extent};
         std::vector<VkCommandBuffer> out(count);
         std::vector<std::pair<uint64_t, uint64_t>> counts(count); // draws, placements
         tbb::parallel_for(size_t(0), count, [&](size_t c) {
@@ -9144,6 +9169,136 @@ struct Renderer::Impl
             for (const DrawBatch& b : frameBatches.wire)
                 gpuMesh(b.draw->mesh); // marks it used, so the eviction below keeps it for the frame pass
         evictMeshes();
+    }
+
+    /** Whether a mesh's bounds hold every point it draws: live points and displacement move past them. */
+    static bool boundsHold(const RenderMesh& m) { return !m.dynamic && !m.shareVertices && m.displaceDirs.empty(); }
+
+    /**
+     * The pixels a batch's placements can cover, as {min, max}, empty when off screen. The whole view when that isn't
+     * known from bounds, or would take longer to work out than it saves.
+     */
+    glm::vec4 batchRect(const DrawBatch& b, const glm::mat4& viewProj, VkExtent2D extent) const
+    {
+        constexpr uint32_t kMaxPlacements = 256;
+        constexpr float kMargin = 4.0f; // pixels, for the line width and the jitter
+        const glm::vec2 size(float(extent.width), float(extent.height));
+        const glm::vec4 whole(0.0f, 0.0f, size);
+        const RenderMesh& mesh = *b.draw->mesh;
+        if (b.count > kMaxPlacements || !boundsHold(mesh))
+            return whole;
+        glm::vec2 lo(FLT_MAX), hi(-FLT_MAX);
+        for (uint32_t i = 0; i < b.count; ++i)
+        {
+            const glm::mat4 mvp = viewProj * frameBatches.instances[b.first + i].world;
+            for (int c = 0; c < 8; ++c)
+            {
+                const glm::vec4 p = mvp * glm::vec4((c & 1) ? mesh.boundsMax.x : mesh.boundsMin.x, (c & 2) ? mesh.boundsMax.y : mesh.boundsMin.y,
+                                                    (c & 4) ? mesh.boundsMax.z : mesh.boundsMin.z, 1.0f);
+                if (p.w <= 1e-4f)
+                    return whole;
+                const glm::vec2 px = (glm::vec2(p) / p.w * 0.5f + 0.5f) * size;
+                lo = glm::min(lo, px);
+                hi = glm::max(hi, px);
+            }
+        }
+        lo = glm::max(lo - kMargin, glm::vec2(0.0f));
+        hi = glm::min(hi + kMargin, size);
+        return glm::all(glm::lessThan(lo, hi)) ? glm::vec4(lo, hi) : glm::vec4(0.0f);
+    }
+
+    /**
+     * Redraws the scene's depth without the temporal jitter where wires show, for the frame pass to test them against.
+     * Along a silhouette the surface falls away so steeply that the jitter alone flips the depth test, and the wire there
+     * would flicker frame to frame. target is the scene pass's depth, as an attachment; the rest of it keeps the jitter.
+     */
+    void recordSteadyDepth(VkCommandBuffer cmd, Frame& f, const FrameState& s, const glm::dmat4& viewProjD, VkExtent2D extent, VkImage image, VkImageView target)
+    {
+        if (!meshDepthPipeline || !frameInstanceAddress || s.xray)
+            return;
+        const glm::mat4 viewProj(viewProjD);
+        glm::vec4 rect(FLT_MAX, FLT_MAX, 0.0f, 0.0f);
+        for (const DrawBatch& b : frameBatches.wire)
+            if (b.draw->flags & (DrawShaded | DrawWireDepth))
+                if (const glm::vec4 r = batchRect(b, viewProj, extent); r.z > r.x)
+                    rect = glm::vec4(glm::min(glm::vec2(rect), glm::vec2(r)), glm::max(glm::vec2(rect.z, rect.w), glm::vec2(r.z, r.w)));
+        if (rect.z <= rect.x || rect.w <= rect.y)
+            return;
+        LILA_ZONE();
+        const glm::ivec2 lo(glm::floor(glm::vec2(rect))), hi(glm::ceil(glm::vec2(rect.z, rect.w)));
+        const VkRect2D scissor{{lo.x, lo.y}, {uint32_t(hi.x - lo.x), uint32_t(hi.y - lo.y)}};
+
+        std::vector<uint8_t> shows(frameBatches.shaded.size());
+        for (size_t i = 0; i < shows.size(); ++i)
+        {
+            const glm::vec4 r = batchRect(frameBatches.shaded[i], viewProj, extent);
+            shows[i] = r.x < rect.z && r.z > rect.x && r.y < rect.w && r.w > rect.y;
+        }
+        const size_t sections = size_t(std::ranges::count_if(*frameRecords, [&](const SectionRecord& r) { return !r.translucent && shows[r.batch]; }));
+        const bool chunks = chunked() && sections >= 2 * kChunkSections;
+
+        constexpr auto depthStage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        constexpr auto depthAccess = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+        auto settle = [&] {
+            barrier(cmd, image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depthStage, depthAccess, depthStage,
+                    depthAccess, VK_IMAGE_ASPECT_DEPTH_BIT);
+        };
+        VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        depth.imageView = target;
+        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, extent};
+        ri.layerCount = 1;
+        ri.pDepthAttachment = &depth;
+
+        settle();
+        vkCmdBeginRendering(cmd, &ri);
+        const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        VkClearAttachment clear{VK_IMAGE_ASPECT_DEPTH_BIT, 0, {}};
+        clear.clearValue.depthStencil = {0.0f, 0}; // reversed-Z
+        const VkClearRect clearRect{scissor, 0, 1};
+        vkCmdClearAttachments(cmd, 1, &clear, 1, &clearRect);
+        drawHeightfields(cmd, s, viewProj, whiteAoSet, HeightfieldPass::Depth);
+        if (!chunks)
+        {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshDepthPipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &envSet, 0, nullptr);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 2, 1, &whiteAoSet, 0, nullptr);
+            cullCmd = VK_NULL_HANDLE;
+            VkDescriptorSet boundSet = VK_NULL_HANDLE;
+            for (SectionRecord& r : *frameRecords)
+                if (!r.translucent && shows[r.batch])
+                    emitSection(cmd, s, r.push, r.set, *r.mesh, r.section, frameBatches.shaded[r.batch].count, viewProj, boundSet);
+        }
+        drawStrands(cmd, s, viewProj, extent.height, strandsDepthPipeline);
+        drawClouds(cmd, f, s, viewProjD, cloudDepthPipeline);
+        if (splatSteadyPipeline && !s.splats.empty())
+            drawSplatsWith(cmd, s, viewProjD, extent, splatSteadyPipeline);
+        vkCmdEndRendering(cmd);
+        settle();
+        if (chunks)
+        {
+            ChunkPass pass;
+            pass.samples = vk.msaa;
+            pass.flags = 0;
+            pass.extent = extent;
+            pass.pipeline = meshDepthPipeline;
+            pass.aoSet = whiteAoSet;
+            pass.viewProj = viewProj;
+            pass.firstChunk = 2 * kMaxChunks; // after the prepass's and the scene's
+            pass.scissor = scissor;
+            const std::vector<VkCommandBuffer> recorded = recordChunks(f, s, pass);
+            ri.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+            vkCmdBeginRendering(cmd, &ri);
+            vkCmdExecuteCommands(cmd, uint32_t(recorded.size()), recorded.data());
+            vkCmdEndRendering(cmd);
+            settle();
+        }
+        cullCmd = VK_NULL_HANDLE;
     }
 
     /** The frame's wire batches: with the scene, or in the frame pass (display space) after temporal AA. */
@@ -9545,12 +9700,12 @@ struct Renderer::Impl
     }
 
     /** Hair strands as ribbons in the scene pass (strands.slang), lit by a key light over the camera. */
-    void drawStrands(VkCommandBuffer cmd, const FrameState& s, const glm::mat4& viewProj, uint32_t heightPx)
+    void drawStrands(VkCommandBuffer cmd, const FrameState& s, const glm::mat4& viewProj, uint32_t heightPx, VkPipeline pipeline)
     {
-        if (!strandsPipeline || s.strands.empty())
+        if (!pipeline || s.strands.empty())
             return;
         LILA_ZONE();
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, strandsPipeline);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         const bool ortho = s.proj[3][3] > 0.5;
         const glm::mat4 view(s.view);
         const glm::mat4 invView = glm::inverse(view);

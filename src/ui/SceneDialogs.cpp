@@ -1049,9 +1049,46 @@ private:
     QString mUrl;
 };
 
+/** The bullet before a change on the changelog card. */
+class ChangeBullet : public QWidget
+{
+public:
+    static constexpr int kWidth = 16;
+
+    ChangeBullet(bool fix, QWidget* parent) : QWidget(parent), mFix(fix) { setFixedWidth(kWidth); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        paintChangeMark(p, QPointF(4.0, height() / 2.0), mFix);
+    }
+
+private:
+    bool mFix;
+};
+
+/** "8 more updates  ·  10 bug fixes  ·  Full changelog  →", each count in its kind's colour. */
+QString changelogFooter(int updates, int fixes)
+{
+    QStringList parts;
+    auto add = [&parts](int count, const char* one, const char* many, const char* token) {
+        if (count > 0)
+            parts << QString("<span style=\"color: %1;\">%2 %3%4</span>")
+                         .arg(themeColor(token).name())
+                         .arg(count)
+                         .arg(parts.isEmpty() ? "more " : "", count == 1 ? one : many);
+    };
+    add(updates, "update", "updates", "issueInfo");
+    add(fixes, "bug fix", "bug fixes", "issueWarning");
+    parts << QString::fromUtf8("Full changelog&nbsp; →");
+    return parts.join(QString::fromUtf8("&nbsp; ·&nbsp; "));
+}
+
 /**
  * The newest changelog sections under one heading: each release's version and date over its first changes, kShown
- * changes in all so a hotfix with one line still fills the card. A click opens the release notes.
+ * changes in all so a hotfix with one line still fills the card. The footer counts what those releases leave out. A click opens the release notes.
  */
 class ChangelogCard : public QFrame
 {
@@ -1072,39 +1109,52 @@ public:
         column->addWidget(title);
 
         // Changes are one line each, so the card's height is known before it is laid out.
-        const int lineWidth = kMiddleWidth - 32;
-        int left = kShown, more = 0;
+        const int lineWidth = kMiddleWidth - 32 - ChangeBullet::kWidth;
+        int left = kShown, moreUpdates = 0, moreFixes = 0;
         for (const news::Release& release : releases)
         {
             const int shown = std::min(int(release.changes.size()), left);
             if (shown == 0)
-            {
-                more += int(release.changes.size());
                 continue;
-            }
             column->addSpacing(4);
-            QStringList meta{QString::fromStdString(release.version)};
+            auto* head = new QHBoxLayout;
+            head->setSpacing(8);
+            auto* version = new QLabel(QString::fromStdString(release.version), this);
+            version->setObjectName("changelogVersion");
+            head->addWidget(version);
             if (const QDate d = QDate::fromString(QString::fromStdString(release.date), Qt::ISODate); d.isValid())
-                meta << cardDate(d);
-            auto* metaLabel = new QLabel(meta.join("  ·  "), this);
-            metaLabel->setObjectName("newsMeta");
-            column->addWidget(metaLabel);
+            {
+                auto* date = new QLabel(cardDate(d), this);
+                date->setObjectName("newsMeta");
+                head->addWidget(date);
+            }
+            head->addStretch();
+            column->addLayout(head);
+            column->addSpacing(2);
             for (int i = 0; i < shown; ++i)
             {
-                const QString text = QString::fromUtf8("•  ") + QString::fromStdString(release.changes[size_t(i)].text);
+                const news::Change& change = release.changes[size_t(i)];
+                const QString text = QString::fromStdString(change.text);
+                auto* row = new QHBoxLayout;
+                row->setSpacing(0);
+                row->addWidget(new ChangeBullet(change.fix, this));
                 auto* line = new QLabel(this);
-                line->setObjectName("newsBody");
+                line->setObjectName("changelogChange");
                 const QString elided = line->fontMetrics().elidedText(text, Qt::ElideRight, lineWidth);
                 line->setText(elided);
                 if (elided != text)
-                    line->setToolTip(QString::fromStdString(release.changes[size_t(i)].text));
-                column->addWidget(line);
+                    line->setToolTip(text);
+                row->addWidget(line, 1);
+                column->addLayout(row);
             }
             left -= shown;
-            more += int(release.changes.size()) - shown;
+            for (size_t i = size_t(shown); i < release.changes.size(); ++i)
+                ++(release.changes[i].fix ? moreFixes : moreUpdates);
         }
         column->addSpacing(4);
-        auto* footer = new QLabel(more > 0 ? QString::fromUtf8("%1 more  ·  Full changelog  →").arg(more) : QString::fromUtf8("Full changelog  →"), this);
+        auto* footer = new QLabel(changelogFooter(moreUpdates, moreFixes), this);
+        // Rich text labels take clicks by default, and the card opens the notes.
+        footer->setTextInteractionFlags(Qt::NoTextInteraction);
         footer->setObjectName("changelogLink");
         column->addWidget(footer);
     }
@@ -1268,6 +1318,8 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         QLabel#newsTitle { color: $bright; font-size: 11pt; font-weight: 600; background: transparent; border: none; }
         QLabel#newsFresh { color: $ink; font-weight: 700; }
         QLabel#changelogLink { color: $bright; font-weight: 600; }
+        QLabel#changelogVersion { background: $updateSoft; color: $update; border-radius: 8px; padding: 1px 8px; font-weight: 600; }
+        QLabel#changelogChange { color: $text; background: transparent; border: none; }
         QLabel#welcomeStage { color: $ink; background: $brandSoft; border-radius: 4px; padding: 2px 7px; font-weight: 700; }
         QPushButton#welcomeRoadmap { color: $dim; font-weight: 600; border: none; background: transparent; padding: 2px 4px; }
         QPushButton#welcomeRoadmap:hover { color: $bright; }
@@ -1297,6 +1349,7 @@ StartupDialog::StartupDialog(Hooks hooks, bool welcome, QWidget* parent) : QDial
         {"$dim", themeColor("dimText").name()},
         {"$ink", brandInk().name()},
     };
+    replaceChangeColors(sheet);
     for (const auto& [name, value] : vars)
         sheet.replace(name, value);
     setStyleSheet(sheet);
@@ -1740,6 +1793,11 @@ void StartupDialog::present()
 
 bool StartupDialog::eventFilter(QObject* obj, QEvent* e)
 {
+    // With activate-on-singleclick Qt opens the item on any button's release; the context menu event still arrives.
+    if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseButtonDblClick)
+        if (static_cast<QMouseEvent*>(e)->button() != Qt::LeftButton &&
+            (obj == mList->viewport() || std::ranges::any_of(mExampleLists, [obj](QListWidget* l) { return obj == l->viewport(); })))
+            return true;
     const bool key = e->type() == QEvent::KeyPress && isVisible() && obj->isWidgetType();
     const bool mine = key && static_cast<QWidget*>(obj)->window() == this;
     // Esc dismisses from any window, since the main window often holds the keyboard; a menu or modal dialog keeps its own.
@@ -1829,16 +1887,27 @@ void StartupDialog::openSampleSelected()
             list->clearSelection();
 }
 
+namespace
+{
+/** A context menu shown with popup(), never exec(): a queued scene open can delete the dialog while the menu is up. */
+QMenu* popupMenu(QWidget* parent)
+{
+    auto* menu = new QMenu(parent);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    return menu;
+}
+} // namespace
+
 void StartupDialog::showRecentMenu(const QPoint& at)
 {
     QTreeWidgetItem* item = mList->itemAt(at);
     if (!item || item->data(0, kPathRole).toString().isEmpty())
         return;
     const QString path = item->data(0, kPathRole).toString();
-    QMenu menu(this);
-    menu.addAction(icon("folder-search"), "Open Containing Folder", [path] { fileOps::reveal(path); });
-    menu.addAction(icon("x"), "Remove from Recents", [this, item] { removeRecent(item); });
-    menu.exec(mList->viewport()->mapToGlobal(at));
+    QMenu* menu = popupMenu(this);
+    menu->addAction(icon("folder-search"), "Open Containing Folder", [path] { fileOps::reveal(path); });
+    menu->addAction(icon("x"), "Remove from Recents", [this, item] { removeRecent(item); });
+    menu->popup(mList->viewport()->mapToGlobal(at));
 }
 
 void StartupDialog::showExampleMenu(QListWidget* list, const QPoint& at)
@@ -1859,10 +1928,10 @@ void StartupDialog::showExampleMenu(QListWidget* list, const QPoint& at)
             sharing << QString::fromStdString(other.name);
     const QString what = sharing.isEmpty() ? QString("Move Download to Trash") : "Move Download to Trash (with " + sharing.join(", ") + ")";
 
-    QMenu menu(this);
-    menu.addAction(icon("folder-search"), "Open Containing Folder", [dir] { fileOps::reveal(qpath(dir)); });
-    menu.addAction(icon("trash"), what, [this, index] { trashSample(index); });
-    menu.exec(list->viewport()->mapToGlobal(at));
+    QMenu* menu = popupMenu(this);
+    menu->addAction(icon("folder-search"), "Open Containing Folder", [dir] { fileOps::reveal(qpath(dir)); });
+    menu->addAction(icon("trash"), what, [this, index] { trashSample(index); });
+    menu->popup(list->viewport()->mapToGlobal(at));
 }
 
 void StartupDialog::trashSample(size_t index)

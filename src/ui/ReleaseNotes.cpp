@@ -57,19 +57,11 @@ protected:
             p.drawLine(QPointF(x, 0), QPointF(x, mDotY));
         if (!mLast)
             p.drawLine(QPointF(x, mDotY), QPointF(x, height()));
-        // Fixes are rings and updates solid dots, so the two also read apart with no hue.
-        const QColor ink = themeColor(mFix ? "issueWarning" : "issueInfo");
-        if (mFix)
-        {
-            p.setPen(QPen(ink, 1.5));
-            p.setBrush(themeColor("window"));
-        }
-        else
-        {
-            p.setPen(Qt::NoPen);
-            p.setBrush(ink);
-        }
+        // Covers the line inside a fix's ring.
+        p.setPen(Qt::NoPen);
+        p.setBrush(themeColor("window"));
         p.drawEllipse(QPointF(x, mDotY), 3.0, 3.0);
+        paintChangeMark(p, QPointF(x, mDotY), mFix);
     }
 
 private:
@@ -179,13 +171,7 @@ QString styleSheet()
         {"$window", "window"}, {"$chrome", "chrome"}, {"$text", "text"},     {"$hover", "hover"},
         {"$checked", "checked"}, {"$bright", "brightText"}, {"$dim", "dimText"}, {"$border", "border"},
     };
-    // The tag hues are the issue colours, which stay hued in Monotone too.
-    auto soft = [](const char* token) {
-        const QColor c = themeColor(token);
-        return QString("rgba(%1, %2, %3, %4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(themeColor("window").lightnessF() > 0.5 ? 0.16 : 0.2);
-    };
-    sheet.replace("$updateSoft", soft("issueInfo")).replace("$fixSoft", soft("issueWarning"));
-    sheet.replace("$update", themeColor("issueInfo").name()).replace("$fix", themeColor("issueWarning").name());
+    replaceChangeColors(sheet);
     for (const auto& [name, token] : vars)
         sheet.replace(name, themeColor(token).name());
     return sheet;
@@ -203,6 +189,24 @@ QMainWindow* notesMainWindow(QWidget* from)
 
 QPointer<QDialog> gOpen;
 } // namespace
+
+void paintChangeMark(QPainter& p, const QPointF& center, bool fix)
+{
+    const QColor ink = themeColor(fix ? "issueWarning" : "issueInfo");
+    p.setPen(fix ? QPen(ink, 1.5) : QPen(Qt::NoPen));
+    p.setBrush(fix ? QBrush(Qt::NoBrush) : QBrush(ink));
+    p.drawEllipse(center, 3.0, 3.0);
+}
+
+void replaceChangeColors(QString& sheet)
+{
+    auto soft = [](const char* token) {
+        const QColor c = themeColor(token);
+        return QString("rgba(%1, %2, %3, %4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(themeColor("window").lightnessF() > 0.5 ? 0.16 : 0.2);
+    };
+    sheet.replace("$updateSoft", soft("issueInfo")).replace("$fixSoft", soft("issueWarning"));
+    sheet.replace("$update", themeColor("issueInfo").name()).replace("$fix", themeColor("issueWarning").name());
+}
 
 void showReleaseNotes(QWidget* parent)
 {

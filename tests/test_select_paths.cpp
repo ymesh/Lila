@@ -168,6 +168,20 @@ TEST_CASE("loop, path and contained face commands select as one undo step")
     CHECK(comp::selected(id, ComponentMode::Face).size() == faces.size());
     CHECK_THROWS_AS(run("selectPathBetween", {{"args", {plane}}, {"kind", "face"}, {"from", 0}}), CommandError);
 
+    // With loop, deselecting neighbours removes the row through both and leaves the rest; faces further apart remove the path.
+    auto deselect = [&](const char* kind, json from, json to) {
+        run("selectConnected", {{"args", {plane}}, {"kind", kind}, {"id", from}});
+        run("selectPathBetween", {{"args", {plane}}, {"kind", kind}, {"from", from}, {"to", to}, {"deselect", true}, {"loop", true}});
+    };
+    deselect("face", faces[0], faces[1]);
+    CHECK(comp::selected(id, ComponentMode::Face).size() == 12);
+    for (const json& f : faces)
+        CHECK(!has(comp::selected(id, ComponentMode::Face), f.get<Index>()));
+    deselect("face", faces[0], faces[2]);
+    CHECK(comp::selected(id, ComponentMode::Face).size() == 13);
+    deselect("vertex", 6, 7);
+    CHECK(comp::selected(id, ComponentMode::Vertex).size() == 20);
+
     run("newScene");
     std::string cyl = run("polyCylinder", {{"radius", 1}, {"height", 2}, {"subdivisionsAxis", 8}, {"subdivisionsHeight", 2}, {"capType", "ngon"}})[0];
     scene::NodeId cid = scene::Graph::current().find(cyl)->id();

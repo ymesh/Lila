@@ -201,7 +201,7 @@ void registerPathCommands()
         .name = "selectPathBetween",
         .doc = "Select the components between two of a mesh's vertices, edges or faces: the shorter way along a loop or ring "
                "they share, else the shortest path across the surface. Neighbours (vertices on one edge, edges along a loop or across "
-               "a quad on no loop they share, faces sharing an edge) select the whole loop or ring through both instead, unless deselecting. Adds to the selection unless replace or deselect. Returns the ids in order.",
+               "a quad on no loop they share, faces sharing an edge) select the whole loop or ring through both instead; when deselecting, only with loop. Adds to the selection unless replace or deselect. Returns the ids in order.",
         .positionalDoc = "mesh",
         .flags = {
             {"kind", "", T::String, "edge", "vertex | edge | face", {"vertex", "edge", "face"}},
@@ -209,6 +209,7 @@ void registerPathCommands()
             {"to", "", T::Int, nullptr, "Id the path ends at.", {}, {}, 0.0},
             {"replace", "", T::Bool, false, "Replace the selection of that kind."},
             {"deselect", "", T::Bool, false, "Remove the path from the selection."},
+            {"loop", "", T::Bool, false, "With deselect, neighbours remove the whole loop or ring through both."},
             {"symmetric", "", T::Bool, false, "Also the mirror images, when the mesh's symmetry is on."},
         },
         .run = [](const Args& a) -> json {
@@ -228,7 +229,7 @@ void registerPathCommands()
             if (kind == ComponentMode::Object)
                 throw CommandError("selectPathBetween: kind must be vertex, edge or face");
             const bool deselect = a.get<bool>("deselect");
-            Ids path = deselect ? Ids{} : neighbourLoop(*t.mesh, isolation::activeVisibility(t.node, *t.mesh), kind, from, to);
+            Ids path = deselect && !a.get<bool>("loop") ? Ids{} : neighbourLoop(*t.mesh, isolation::activeVisibility(t.node, *t.mesh), kind, from, to);
             if (path.empty())
                 path = kind == ComponentMode::Vertex ? geo::pointPathBetween(*t.mesh, from, to)
                        : kind == ComponentMode::Edge ? geo::edgePathBetween(*t.mesh, from, to)

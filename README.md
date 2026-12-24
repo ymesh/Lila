@@ -33,7 +33,7 @@ scripts\build.cmd release
 scripts\installer\build.cmd            # writes build-installer\Lila-<version>-Setup.exe
 ```
 
-Tests: `scripts\t.cmd build RelWithDebInfo -LE slow`. `-L slow` runs the slow suites (every shipped material evaluated and linted, about 20 minutes).
+Tests: `scripts\t.cmd build RelWithDebInfo -full -LE slow`. `-L slow` runs the slow suites (every shipped material evaluated and linted, about 20 minutes).
 
 ### Linux (untested)
 

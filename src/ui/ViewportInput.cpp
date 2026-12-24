@@ -618,6 +618,27 @@ bool ViewportWidget::selectLoopAt(QPointF at, Qt::KeyboardModifiers mods)
                 return true;
             }
         }
+        // Vertices and faces: a component deselected just before this one anchors the row or path to remove.
+        if (op && !(ctrl && shift) && mode != ComponentMode::Edge)
+        {
+            const scene::componentPick::Hover& prev = mClicked[0] == h ? mClicked[1] : mClicked[0];
+            if (prev.node == h.node && prev.mode == mode && prev.id != h.id &&
+                !std::ranges::binary_search(scene::components::selected(h.node, mode), prev.id))
+            {
+                // A separate piece has no path to the anchor, so it is removed whole below.
+                try
+                {
+                    ops::execute("selectPathBetween",
+                                 {{"args", {n->path()}}, {"kind", scene::components::modeName(mode)}, {"from", prev.id}, {"to", h.id},
+                                  {"deselect", true}, {"loop", true}, {"symmetric", symmetric}},
+                                 CallSource::UI);
+                    return true;
+                }
+                catch (const CommandError&)
+                {
+                }
+            }
+        }
         if (op)
         {
             json call = {{"args", {n->path()}}, {op, true}, {"symmetric", symmetric}};

@@ -1,5 +1,5 @@
 @echo off
-rem t [build dir] [config] [ctest args ...]   Quiet tests: failures and a summary only, full log in <build dir>\last_test.log.
+rem t <build dir> [config] <-R area or -full> [ctest args ...]   Quiet tests: failures and a summary only, full log in <build dir>\last_test.log.
 setlocal
 set "HERE=%~dp0"
 call "%HERE%env.cmd" >nul 2>&1

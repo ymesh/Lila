@@ -1,3 +1,5 @@
+#include <chrono>
+#include <format>
 #include <doctest/doctest.h>
 
 #include "core/MainQueue.h"
@@ -36,13 +38,12 @@ struct VersionsFixture
         scene::registerCommands();
         if (!ops::find("saveScene"))
             io::registerCommands();
-        const fs::path dir = fs::temp_directory_path() / "lila_tests" / "versions_dialog";
-        std::error_code ec;
-        fs::remove_all(dir, ec);
+        // A folder per case: a scanner holding a file open would carry one case's versions into the next.
+        static int cases = 0;
+        const auto run = std::chrono::system_clock::now().time_since_epoch().count();
+        const fs::path dir = fs::temp_directory_path() / "lila_tests" / "versions_dialog" / std::format("{}-{}", run, ++cases);
         fs::create_directories(dir);
         scene = dir / "hero.lila";
-        fs::remove_all(history::autosaveFolder(scene), ec);
-        fs::remove_all(history::backupFolder(scene), ec);
 
         ops::execute("newScene", json::object());
         for (const char* name : {"one", "two", "three"})
@@ -56,6 +57,10 @@ struct VersionsFixture
     {
         delete dialog.data();
         ops::execute("newScene", json::object());
+        std::error_code ec;
+        fs::remove_all(history::autosaveFolder(scene), ec);
+        fs::remove_all(history::backupFolder(scene), ec);
+        fs::remove_all(scene.parent_path(), ec);
     }
 
     static void add(const std::string& name) { ops::execute("createNode", {{"args", {"transform"}}, {"name", name}}); }

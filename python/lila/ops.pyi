@@ -10365,8 +10365,8 @@ def selectModeOn(*objects: Any) -> Any:
         objects: mesh, mode.
     """
 
-def selectPathBetween(*objects: Any, kind: str | None = None, to: int | None = None, replace: bool | None = None, deselect: bool | None = None, symmetric: bool | None = None, **flags: Any) -> Any:
-    """Select the components between two of a mesh's vertices, edges or faces: the shorter way along a loop or ring they share, else the shortest path across the surface. Neighbours (vertices on one edge, edges along a loop or across a quad on no loop they share, faces sharing an edge) select the whole loop or ring through both instead, unless deselecting. Adds to the selection unless replace or deselect. Returns the ids in order.
+def selectPathBetween(*objects: Any, kind: str | None = None, to: int | None = None, replace: bool | None = None, deselect: bool | None = None, loop: bool | None = None, symmetric: bool | None = None, **flags: Any) -> Any:
+    """Select the components between two of a mesh's vertices, edges or faces: the shorter way along a loop or ring they share, else the shortest path across the surface. Neighbours (vertices on one edge, edges along a loop or across a quad on no loop they share, faces sharing an edge) select the whole loop or ring through both instead; when deselecting, only with loop. Adds to the selection unless replace or deselect. Returns the ids in order.
 
     Args:
         objects: mesh.
@@ -10375,6 +10375,7 @@ def selectPathBetween(*objects: Any, kind: str | None = None, to: int | None = N
         to: Id the path ends at.
         replace: Replace the selection of that kind. Default False.
         deselect: Remove the path from the selection. Default False.
+        loop: With deselect, neighbours remove the whole loop or ring through both. Default False.
         symmetric: Also the mirror images, when the mesh's symmetry is on. Default False.
     """
 

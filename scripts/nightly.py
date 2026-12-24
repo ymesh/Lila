@@ -120,7 +120,7 @@ def cover_suite(test):
 def run_coverage():
     os.makedirs(os.path.join(COVERAGE_DIR, "suites"), exist_ok=True)
     xml_path = os.path.join(COVERAGE_DIR, "coverage.xml")
-    code, output = shell(f"python scripts\\quiet.py build {COVERAGE_BUILD_DIR} {CONFIG}")
+    code, output = shell(f"python scripts\\quiet.py build {COVERAGE_BUILD_DIR} {CONFIG} -full -fresh")
     if code != 0:
         return [f"coverage FAILED: {COVERAGE_BUILD_DIR} build failed", output.strip()]
     for stale in os.listdir(os.path.join(COVERAGE_DIR, "suites")):
@@ -251,12 +251,12 @@ def main():
     else:
         build_code = 0
         if not args.no_build:
-            build_code, output = shell(f"python scripts\\quiet.py build {BUILD_DIR} {CONFIG}")
+            build_code, output = shell(f"python scripts\\quiet.py build {BUILD_DIR} {CONFIG} -full -fresh")
             report.append(output.strip())
         if build_code != 0:
             status = "BUILD FAILED"
         else:
-            test_code, output = shell(f"python scripts\\quiet.py test {BUILD_DIR} {CONFIG} -LE known_failing")
+            test_code, output = shell(f"python scripts\\quiet.py test {BUILD_DIR} {CONFIG} -full -noqueue -LE known_failing")
             report.append(output.strip().splitlines()[-1] if output.strip() else "no test output")
             report += failed_tests(os.path.join(REPO, BUILD_DIR, "last_test.log"))
             status = "OK" if test_code == 0 else "TESTS FAILED"
