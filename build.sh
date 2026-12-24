@@ -19,12 +19,15 @@ export PATH="$LILA_PYTHON_DIR/bin:$PATH"
 # LILA_PRESET: the configure preset, default linux (linux-clang: Clang for Lila and its ports, into build-clang).
 # LILA_VCPKG_INSTALLED_DIR: a vcpkg_installed of its own, for a second Linux (a distro container, another compiler) whose
 # packages must not overwrite the default one; both use the x64-linux triplet.
+# LILA_BUILD_TESTS: ON or OFF (default OFF on a fresh configure); when set, it is also applied to an existing build dir.
 EXTRA=()
 if [ -n "${LILA_VCPKG_INSTALLED_DIR:-}" ]; then
     EXTRA+=("-DVCPKG_INSTALLED_DIR=$LILA_VCPKG_INSTALLED_DIR")
 fi
 if [ ! -f "$ROOT/$DIR/build.ninja" ]; then
-    cmake --preset "${LILA_PRESET:-linux}" -S "$ROOT" -B "$ROOT/$DIR" -DLILA_USD=ON -DLILA_BUILD_TESTS=OFF "${EXTRA[@]}"
+    cmake --preset "${LILA_PRESET:-linux}" -S "$ROOT" -B "$ROOT/$DIR" -DLILA_USD=ON -DLILA_BUILD_TESTS="${LILA_BUILD_TESTS:-OFF}" "${EXTRA[@]}"
+elif [ -n "${LILA_BUILD_TESTS:-}" ]; then
+    cmake -S "$ROOT" -B "$ROOT/$DIR" -DLILA_BUILD_TESTS="$LILA_BUILD_TESTS"
 fi
 python3 "$ROOT/scripts/cmake_stamp.py" "$ROOT/$DIR" || exit 1
 cmake --build "$ROOT/$DIR" --config "$CONFIG"

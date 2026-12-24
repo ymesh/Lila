@@ -8,7 +8,7 @@ Experimental, but it builds and runs: the Lila window, the Vulkan viewport and e
 | Rocky Linux 9.8 | Clang 22.1.8 (`linux-clang` preset; 21.1.8 before) | libstdc++ 15 (gcc-toolset-15) | 2.34 |
 | Ubuntu 22.04 (distrobox container) | GCC 13.4 (ubuntu-toolchain-r PPA) | libstdc++ 13 | 2.35 |
 
-USD is on (`build.sh` passes `-DLILA_USD=ON`): the OpenUSD extension, MaterialX and the Hydra Storm and Embree viewport renderers work on the Rocky builds. The Ubuntu container build was a proof of concept and hasn't been tried with USD. `build.sh` also passes `-DLILA_BUILD_TESTS=OFF`; configure with `-DLILA_BUILD_TESTS=ON` to get the test suites.
+USD is on (`build.sh` passes `-DLILA_USD=ON`): the OpenUSD extension, MaterialX and the Hydra Storm and Embree viewport renderers work on the Rocky builds. The Ubuntu container build was a proof of concept and hasn't been tried with USD. `build.sh` configures with `-DLILA_BUILD_TESTS=OFF` unless `LILA_BUILD_TESTS=ON` is set; when that variable is set, `build.sh` also applies it to an existing build dir, so it turns the test suites on or off there too.
 
 ## What you need
 
@@ -64,6 +64,7 @@ build/bin/RelWithDebInfo/lila
 | Variable | Effect |
 |---|---|
 | `LILA_PRESET=linux-clang` | Clang for Lila and every vcpkg port (triplet `x64-linux-clang`, `cmake/toolchains/linux-clang.cmake`), packages in `vcpkg_installed-clang/`. Use with `./build.sh build-clang`. |
+| `LILA_BUILD_TESTS=ON` | Build the doctest suites (default `OFF`). Applied to an existing build dir as well; `OFF` turns them off again. |
 | `LILA_VCPKG_INSTALLED_DIR=<dir>` | Packages in a folder of their own, for another distro or compiler using the same `x64-linux` triplet name, e.g. a container: `./build.sh build-ubuntu` with `vcpkg_installed-ubuntu`. |
 
 A compiler upgrade (e.g. a distro Clang 21 → 22 update) changes vcpkg's ABI hashes, so the next configure rebuilds every port of that triplet (hours) and Lila itself; start it from a clean build folder (`rm -rf build-clang`), keeping `vcpkg_installed-clang`.
