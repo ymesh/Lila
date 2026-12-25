@@ -384,10 +384,18 @@ TEST_CASE("python extension: reloading one that rebuilds a geometry-nodes group 
     CHECK(scene::types::registry().owned("pygroup").empty());
     for (const char* inputs : {"0", "1", "2", "0"})
     {
+#ifdef _WIN32
         _putenv_s("PYGROUP_INPUTS", inputs);
+#else
+        setenv("PYGROUP_INPUTS", inputs, 1);
+#endif
         CHECK(pm.reload("pygroup") == "pygroup");
     }
+#ifdef _WIN32
     _putenv_s("PYGROUP_INPUTS", "");
+#else
+    unsetenv("PYGROUP_INPUTS");
+#endif
     CHECK(scene::Graph::current().find("Ground"));
     pm.unload("pygroup");
 }

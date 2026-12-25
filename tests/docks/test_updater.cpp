@@ -23,7 +23,12 @@ std::string sha256(const std::string& text)
 void write(const QDir& dir, const QString& rel, const std::string& text)
 {
     dir.mkpath(QFileInfo(dir.filePath(rel)).path());
+#ifdef _WIN32
     std::ofstream(dir.filePath(rel).toStdWString(), std::ios::binary) << text;
+#else
+    // Only the Windows library opens wide paths.
+    std::ofstream(dir.filePath(rel).toStdString(), std::ios::binary) << text;
+#endif
 }
 
 json entry(const std::string& text)

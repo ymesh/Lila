@@ -11,7 +11,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 
+#ifdef _WIN32
 #include <process.h>
+#else
+#include <unistd.h>
+static int _getpid() { return int(getpid()); }
+#endif
 
 #include <array>
 #include <chrono>

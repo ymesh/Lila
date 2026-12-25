@@ -23,7 +23,11 @@ int main(int argc, char** argv)
 {
     auto cfg = std::filesystem::temp_directory_path() / "lila_uv_demo";
     std::filesystem::create_directories(cfg);
+#ifdef _WIN32
     _putenv_s("LILA_CONFIG_DIR", cfg.string().c_str());
+#else
+    setenv("LILA_CONFIG_DIR", cfg.string().c_str(), 1);
+#endif
     QString out = argc > 1 ? QString(argv[1]) : QDir::currentPath();
 
     mainq::init();

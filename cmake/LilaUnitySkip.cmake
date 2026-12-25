@@ -38,7 +38,9 @@ set(LILA_UNITY_SKIP
     src/ui/UvEditorPick.cpp
     src/ui/UvEditorView.cpp
     # Found by the Linux (GCC) build, where unity batches group these with a sibling test whose same-named helpers
-    # (run/outMesh, Role/Shape, loadPhysics) clash through their `using namespace`; any batch that groups them clashes.
+    # (run/outMesh, Role/Shape, loadPhysics, pump, styles) clash through their `using namespace`; any batch that groups them clashes.
+    tests/buildings/test_interior.cpp
+    tests/docks/test_guide.cpp
     tests/layout/test_soft_net.cpp
     tests/puppeteer/test_props.cpp
     tests/sim/test_grapple_physics.cpp

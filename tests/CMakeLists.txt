@@ -1,3 +1,10 @@
+# doctest names its tests by __LINE__ on Clang 22+ (which warns about __COUNTER__), so test files sharing a unity batch
+# clash. Must come before any test target or subdirectory.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22)
+    add_compile_definitions(DOCTEST_COUNTER=__COUNTER__)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-c2y-extensions>)
+endif()
+
 add_executable(lila_tests
     main.cpp
     test_graph.cpp
