@@ -26,10 +26,17 @@
   "objectMode": {
     "NW": { "label": "Sculpt", "action": "sculpt.tool" }
   },
+  "vertexMode": {
+    "overflow": [
+      { "label": "Split Edges", "action": "mesh.splitEdges" },
+      { "separator": true }
+    ]
+  },
   "edgeMode": {
     "overflow": [
-      { "label": "Offset Edge Loop", "action": "mesh.offsetLoop" },
       { "label": "Edit Edge Flow", "action": "mesh.editEdgeFlow" },
+      { "label": "Offset Edge Loop", "action": "mesh.offsetLoop" },
+      { "label": "Split Edges", "action": "mesh.splitEdges" },
       { "label": "Edges to Curve", "action": "curve.fromEdges" },
       { "separator": true }
     ]

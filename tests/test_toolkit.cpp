@@ -6,7 +6,12 @@
 #include "ops/Undo.h"
 #include "geo/Mesh.h"
 #include "geo/Ops.h"
+#include "scene/Graph.h"
 #include "scene/LastOp.h"
+#include "scene/MeshNodes.h"
+
+#include <algorithm>
+#include <functional>
 
 using namespace lila;
 using json = nlohmann::json;
@@ -402,4 +407,192 @@ TEST_CASE("adjust-last-op edits are undo steps of their own")
     run("undo");
     run("undo");
     CHECK(faces(cube) == 6);
+}
+
+namespace
+{
+size_t pointTotal(const std::string& mesh) { return run("meshData", {{"args", {mesh}}})["points"].size(); }
+
+/** Edges of the mesh whose both ends pass. */
+json edgesWhere(const std::string& mesh, const std::function<bool(const glm::dvec3&)>& on)
+{
+    scene::Graph::current().evaluate();
+    const scene::MeshPtr m = scene::Graph::current().find(mesh)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    json out = json::array();
+    for (geo::Index e = 0; e < m->edgeCapacity(); ++e)
+        if (m->edgeValid(e))
+            if (on(m->position(m->edgePoint(e, 0))) && on(m->position(m->edgePoint(e, 1))))
+                out.push_back(e);
+    return out;
+}
+
+std::string splitGrid()
+{
+    run("newScene");
+    return run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", 4}, {"subdivisionsZ", 4}})[0];
+}
+const auto kCentre = [](const glm::dvec3& p) { return std::abs(p.x) < 1e-6; };
+} // namespace
+
+TEST_CASE("separate cuts along the selected components")
+{
+    std::string plane = splitGrid();
+    const json line = edgesWhere(plane, kCentre);
+    REQUIRE(line.size() == 4);
+    run("selectComponents", {{"args", {plane}}, {"edges", line}});
+    json made = run("polySeparate");
+    REQUIRE(made.size() == 2);
+    CHECK(faces(made[0]) == 8);
+    CHECK(faces(made[1]) == 8);
+    CHECK_FALSE(run("objExists", {{"args", {plane}}}).get<bool>());
+    CHECK(run("selectMode") == "object");
+    run("undo");
+    CHECK(faces(plane) == 16);
+
+    run("selectComponents", {{"args", {plane}}, {"edges", line}});
+    run("convertSelection", {{"args", {"vertex"}}});
+    CHECK(run("polySeparate").size() == 2);
+    run("undo");
+
+    // A cut that stops short leaves the mesh alone.
+    run("selectComponents", {{"args", {plane}}, {"edges", json::array({line[0], line[1]})}});
+    CHECK_THROWS(run("polySeparate"));
+    CHECK(faces(plane) == 16);
+
+    // Two patches that don't touch; the rest stays in the original.
+    run("selectComponents", {{"args", {plane}}, {"faces", {0, 15}}});
+    made = run("polySeparate");
+    REQUIRE(made.size() == 2);
+    CHECK(faces(made[0]) == 1);
+    CHECK(faces(plane) == 14);
+    run("undo");
+
+    // Naming the object, or turning components off, ignores the selection.
+    run("selectComponents", {{"args", {plane}}, {"edges", line}});
+    CHECK(run("polySeparate", {{"args", {plane}}}).empty());
+    CHECK(faces(plane) == 16);
+}
+
+TEST_CASE("separate leaves loose parts the cut doesn't reach in the original")
+{
+    run("newScene");
+    const std::string a = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", 2}, {"subdivisionsZ", 2}})[0];
+    const std::string b = run("polyCube", {{"position", {500, 0, 0}}})[0];
+    const std::string both = run("polyCombine", {{"args", {a, b}}, {"name", "Both"}});
+    run("selectComponents", {{"args", {both}}, {"edges", edgesWhere(both, kCentre)}});
+    const json made = run("polySeparate");
+    REQUIRE(made.size() == 2);
+    CHECK(faces(made[0]) == 2);
+    CHECK(faces(both) == 6);
+}
+
+TEST_CASE("separate a torus along two loops")
+{
+    run("newScene");
+    const std::string torus = run("polyTorus")[0];
+    const int before = faces(torus);
+    const json loops = edgesWhere(torus, kCentre);
+    run("selectComponents", {{"args", {torus}}, {"edges", loops}});
+    const json made = run("polySeparate");
+    REQUIRE(made.size() == 2);
+    CHECK(faces(made[0]) + faces(made[1]) == before);
+}
+
+TEST_CASE("separate under a modifier that changes the faces cuts the mesh below it")
+{
+    const std::string plane = splitGrid();
+    const json line = edgesWhere(plane, kCentre);
+    run("addModifier", {{"args", {plane}}, {"kind", "subdivision"}});
+    run("selectComponents", {{"args", {plane}}, {"edges", line}});
+    const json made = run("polySeparate");
+    REQUIRE(made.size() == 2);
+    CHECK(faces(made[0]) == 8);
+    CHECK(faces(made[1]) == 8);
+}
+
+TEST_CASE("separate keeps the shape a deformer gives the mesh")
+{
+    const std::string plane = splitGrid();
+    const json line = edgesWhere(plane, kCentre);
+    run("nonlinear", {{"args", {plane}}, {"type", "bend"}, {"axis", "x"}, {"params", {{"angle", 90.0}}}});
+    const double bent = run("meshInfo", {{"args", {plane}}})["boundsMax"][0];
+    REQUIRE(bent < 49.0);
+    run("selectComponents", {{"args", {plane}}, {"edges", line}});
+    const json made = run("polySeparate");
+    REQUIRE(made.size() == 2);
+    const double a = run("meshInfo", {{"args", {made[0]}}})["boundsMax"][0], b = run("meshInfo", {{"args", {made[1]}}})["boundsMax"][0];
+    CHECK(std::max(a, b) == doctest::Approx(bent));
+}
+
+TEST_CASE("split edges opens the mesh and keeps one object")
+{
+    const std::string plane = splitGrid();
+    const json line = edgesWhere(plane, kCentre);
+    run("selectComponents", {{"args", {plane}}, {"edges", line}});
+    run("polySplitEdges");
+    CHECK(faces(plane) == 16);
+    CHECK(pointTotal(plane) == 30);
+    CHECK(selectedCount(plane, "edges") == 8);
+    run("undo");
+    CHECK(pointTotal(plane) == 25);
+
+    // One edge from the border opens at the border only.
+    run("selectComponents", {{"args", {plane}}, {"edges", json::array({line[0]})}});
+    run("polySplitEdges");
+    CHECK(pointTotal(plane) == 26);
+    run("undo");
+
+    // A lone inner edge has nowhere to open.
+    const json inner = edgesWhere(plane, [](const glm::dvec3& p) { return kCentre(p) && p.z > -1.0 && p.z < 26.0; });
+    REQUIRE(inner.size() == 1);
+    run("selectComponents", {{"args", {plane}}, {"edges", inner}});
+    CHECK_THROWS(run("polySplitEdges"));
+    CHECK(pointTotal(plane) == 25);
+
+    // The centre vertex alone comes apart into its four faces.
+    run("selectComponents", {{"args", {plane}}, {"vertices", {12}}});
+    run("polySplitEdges");
+    CHECK(pointTotal(plane) == 28);
+    run("undo");
+
+    run("selectComponents", {{"args", {plane}}, {"faces", {0}}});
+    run("polySplitEdges");
+    CHECK(pointTotal(plane) == 28);
+    CHECK(faces(plane) == 16);
+}
+
+TEST_CASE("split edges on the symmetry plane pairs the two sides")
+{
+    const std::string plane = splitGrid();
+    run("setSymmetry", {{"args", {plane}}, {"axis", "x"}});
+    run("selectComponents", {{"args", {plane}}, {"edges", edgesWhere(plane, kCentre)}});
+    run("polySplitEdges");
+    REQUIRE(pointTotal(plane) == 30);
+    auto mesh = [&] {
+        scene::Graph::current().evaluate();
+        return scene::Graph::current().find(plane)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    };
+    // A centre point on the left side of the cut: its faces all lie at negative x.
+    int left = -1;
+    for (geo::Index f = 0; f < mesh()->faceCapacity() && left < 0; ++f)
+    {
+        const std::vector<geo::Index> pts = mesh()->facePoints(f);
+        if (std::any_of(pts.begin(), pts.end(), [&](geo::Index p) { return mesh()->position(p).x < -1.0; }))
+            for (geo::Index p : pts)
+                if (kCentre(mesh()->position(p)))
+                    left = int(p);
+    }
+    REQUIRE(left >= 0);
+    run("selectComponents", {{"args", {plane}}, {"vertices", {left}}});
+    run("moveComponents", {{"by", {-5, 0, 0}}});
+    int moved = 0;
+    double sum = 0.0;
+    for (geo::Index p = 0; p < mesh()->pointCapacity(); ++p)
+        if (const double x = mesh()->position(p).x; std::abs(std::abs(x) - 5.0) < 1e-6)
+        {
+            ++moved;
+            sum += x;
+        }
+    CHECK(moved == 2);
+    CHECK(sum == doctest::Approx(0.0));
 }

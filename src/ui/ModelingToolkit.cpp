@@ -84,7 +84,7 @@ ModelingToolkit::ModelingToolkit(QWidget* parent) : QWidget(parent)
     add("Components", modelingGroup({push("mesh.slide", "Slide", body), push("mesh.collapse", "Collapse", body), push("mesh.dissolve", "Dissolve", body), push("mesh.poke", "Poke", body),
                                      push("mesh.spin", "Spin Edge", body), push("mesh.circularize", "Circularize", body),
                                      push("mesh.straighten", "Straighten", body)},
-                                    {"mesh.connect", "mesh.mergeCenter", "mesh.targetWeld", "mesh.gridFill", "mesh.splitRings", "mesh.offsetLoop", "edit.delete"},
+                                    {"mesh.connect", "mesh.splitEdges", "mesh.mergeCenter", "mesh.targetWeld", "mesh.gridFill", "mesh.splitRings", "mesh.offsetLoop", "edit.delete"},
                                     kModelingGroupColumns, body));
 
     // A menu of conversions, so the main part opens the menu instead of running one of them.

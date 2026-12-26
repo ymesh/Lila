@@ -190,6 +190,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"mesh.tile", "layout-grid"},
     {"mesh.splitMeshTool", "slice"},
     {"mesh.extract", "box-model"},
+    {"mesh.splitEdges", "unlink"},
     {"mesh.duplicateFaces", "copy"},
     {"mesh.boundingMesh", "box"},
     {"mesh.collisionHull", "hexagon-3d"},

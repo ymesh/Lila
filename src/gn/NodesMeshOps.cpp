@@ -191,101 +191,6 @@ geo::Mesh dualMesh(const geo::Mesh& m)
     return out;
 }
 
-// ------------------------------------------------------------------------------------------------ split edges
-
-void splitEdges(geo::Mesh& m, std::span<const Index> edges)
-{
-    std::vector<uint8_t> cut(m.edgeCapacity(), 0);
-    for (Index e : edges)
-        cut[e] = 1;
-    std::vector<Index> cornerPoint(m.cornerCapacity(), geo::kInvalid);
-    const Index points = m.pointCapacity();
-    struct Group
-    {
-        Index point;
-        std::vector<std::vector<Index>> fans;
-    };
-    std::vector<Group> groups;
-    for (Index p = 0; p < points; ++p)
-    {
-        if (!m.pointValid(p))
-            continue;
-        bool touched = false;
-        m.forEachPointEdge(p, [&](Index e) { touched = touched || cut[e]; });
-        if (!touched)
-            continue;
-        std::vector<Index> corners;
-        m.forEachPointCorner(p, [&](Index c) { corners.push_back(c); });
-        if (corners.size() < 2)
-            continue;
-        std::unordered_map<Index, Index> local;
-        for (Index k = 0; k < corners.size(); ++k)
-            local[corners[k]] = k;
-        UnionFind uf(corners.size());
-        m.forEachPointEdge(p, [&](Index e) {
-            if (cut[e])
-                return;
-            Index first = geo::kInvalid;
-            m.forEachEdgeCorner(e, [&](Index r) {
-                Index at = m.cornerPoint(r) == p ? r : m.cornerNext(r);
-                auto it = local.find(at);
-                if (it == local.end())
-                    return;
-                if (first == geo::kInvalid)
-                    first = it->second;
-                else
-                    uf.unite(first, it->second);
-            });
-        });
-        std::unordered_map<Index, size_t> fanOf;
-        Group g{p, {}};
-        for (Index k = 0; k < corners.size(); ++k)
-        {
-            auto [it, added] = fanOf.try_emplace(uf.find(k), g.fans.size());
-            if (added)
-                g.fans.emplace_back();
-            g.fans[it->second].push_back(corners[k]);
-        }
-        if (g.fans.size() > 1)
-            groups.push_back(std::move(g));
-    }
-    for (const Group& g : groups)
-        for (size_t f = 1; f < g.fans.size(); ++f)
-        {
-            Index np = m.addPoint(m.position(g.point));
-            m.pointAttrs().copy(np, g.point);
-            for (Index c : g.fans[f])
-                cornerPoint[c] = np;
-        }
-    std::vector<Index> oldEdges;
-    for (Index f = 0; f < m.faceCapacity(); ++f)
-    {
-        if (!m.faceValid(f))
-            continue;
-        std::vector<Index> corners = m.faceCorners(f);
-        bool changed = false;
-        std::vector<Index> pts, before;
-        for (Index c : corners)
-        {
-            changed = changed || cornerPoint[c] != geo::kInvalid;
-            pts.push_back(cornerPoint[c] != geo::kInvalid ? cornerPoint[c] : m.cornerPoint(c));
-            before.push_back(m.cornerEdge(c));
-        }
-        if (!changed || !m.setFacePoints(f, pts))
-            continue;
-        for (size_t k = 0; k < corners.size(); ++k)
-        {
-            Index e = m.cornerEdge(corners[k]);
-            if (e != before[k])
-            {
-                m.edgeAttrs().copy(e, before[k]);
-                oldEdges.push_back(before[k]);
-            }
-        }
-    }
-    m.removeLoose(oldEdges, {});
-}
-
 // ------------------------------------------------------------------------------------------------ linear subdivide
 
 geo::Mesh subdivideLinear(const geo::Mesh& m)
@@ -781,7 +686,7 @@ void topologyOps()
     meshRebuild("DualMesh", "Dual Mesh", {}, {}, [](const geo::Mesh& m, ExecContext&) { return dualMesh(m); },
                 "Swaps faces and points: a point at each face centre, a face round each interior point. Open borders are dropped.");
 
-    meshOp("SplitEdges", "Split Edges", Domain::Edge, {}, {}, {}, [](geo::Mesh& m, std::vector<Index>& sel, ExecContext&) { splitEdges(m, sel); },
+    meshOp("SplitEdges", "Split Edges", Domain::Edge, {}, {}, {}, [](geo::Mesh& m, std::vector<Index>& sel, ExecContext&) { geo::splitEdges(m, sel); },
            "Disconnects the faces on either side of the selected edges.");
 
     meshOp(

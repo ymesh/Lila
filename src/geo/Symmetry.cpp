@@ -76,6 +76,18 @@ void clearSymmetryKeys(Mesh& mesh, Index firstPoint)
     }
 }
 
+void clearSymmetryKeys(Mesh& mesh, std::span<const Index> points)
+{
+    for (const std::string& name : mesh.pointAttrs().names())
+    {
+        if (!isSymmetryLayer(name))
+            continue;
+        std::span<int32_t> keys = mesh.pointAttrs().get<int32_t>(name);
+        for (Index p : points)
+            keys[p] = 0;
+    }
+}
+
 SymmetryMap SymmetryMap::build(const Mesh& mesh, const SymmetryPlane& plane, double tolerance)
 {
     LILA_ZONE();

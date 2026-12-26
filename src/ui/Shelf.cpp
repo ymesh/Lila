@@ -1553,7 +1553,7 @@ void registerBuiltInShelves()
                                   {"Plane", "plane", "Create a plane", "create.plane"},
                                   {"Cone", "cone", "Create a cone", "create.cone"},
                                   {"Combine", "arrows-join", "Combine the selected meshes into one", "mesh.combine"},
-                                  {"Separate", "arrows-split-2", "Separate a mesh into its loose parts", "mesh.separate"},
+                                  {"Separate", "arrows-split-2", "Cut a mesh into objects along the selected components, or into its loose parts", "mesh.separate"},
                                   {"Mirror", "flip-horizontal", "Mirror the mesh across an axis", "mesh.mirror"},
                                   {"Union", "layers-union", "Boolean union of the selected meshes", "mesh.booleanUnion"},
                                   {"Difference", "layers-subtract", "Boolean difference: the first minus the rest", "mesh.booleanDifference"},

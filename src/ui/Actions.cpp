@@ -895,7 +895,15 @@ void registerBuiltins()
     cmd("mesh.reduce", "Reduce", "Mesh", "polyReduce", json::object(), "Lowers the polygon count, keeping the shape, UVs and borders.");
     cmd("mesh.subdivide", "Subdivide", "Mesh", "polySubdivide", json::object(), "Splits the selected faces into quads, or subdivides and smooths the whole mesh when no faces are selected.");
     cmd("mesh.mirror", "Mirror", "Mesh", "polyMirror", json::object(), "Adds a mirrored, welded copy of the mesh, once. Use the Mirror modifier to keep it live.");
-    cmd("mesh.separate", "Separate", "Mesh", "polySeparate", json::object(), "Splits a mesh into one object per disconnected piece.");
+    add({.id = "mesh.separate", .label = "Separate", .category = "Mesh",
+         .doc = "Cuts the mesh into objects along the selected edges, vertices or face borders. With no components selected, makes one "
+                "object per disconnected piece.",
+         .python = ops::toPython("polySeparate", json::object()), .command = "polySeparate", .call = json::object(),
+         .keywords = {"separate by edges", "separate by selection", "split into objects", "loose parts"}});
+    add({.id = "mesh.splitEdges", .label = "Split Edges", .category = "Mesh",
+         .doc = "Opens the mesh along the selected edges, vertices or face borders. It stays one object.",
+         .python = ops::toPython("polySplitEdges", json::object()), .command = "polySplitEdges", .call = json::object(),
+         .keywords = {"detach", "rip", "unweld", "unmerge", "open edges", "edge split", "break vertices"}});
     add({.id = "mesh.tile", .label = "Split into Tiles", .category = "Mesh",
          .doc = "Splits a huge mesh into tiles, each with its origin at its centre, so the viewport draws it without jitter.",
          .python = ops::toPython("tileMesh", json::object()), .command = "tileMesh", .call = json::object(),

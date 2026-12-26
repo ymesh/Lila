@@ -33,7 +33,8 @@ geo::Mesh run(const geo::Mesh& in, const Node& self)
                      .bandTimeout = std::max(0.0, self.as<double>(at("timeout"))),
                      .filletWidth = std::max(0.0, self.as<double>(at("filletWidth"))),
                      .filletSegments = int(std::clamp<int64_t>(self.as<int64_t>(at("filletSegments")), 1, 64)),
-                     .hardAngle = self.as<double>(at("hardAngle"))};
+                     .hardAngle = self.as<double>(at("hardAngle")),
+                     .openMeshes = true};
     BooleanResult r = meshBoolean(operands, glm::inverse(world), o);
     if (!r.ok())
         throw std::runtime_error((r.badOperand == 1 ? "the cutter " : r.badOperand == 0 ? "this mesh " : "") + r.error);

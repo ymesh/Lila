@@ -122,6 +122,8 @@ LILA_SCENE_API void removeSymmetryLayers(Mesh& mesh);
 
 /** Zeroes every stored symmetry key from firstPoint on: what an op copied onto the points it created means nothing. */
 LILA_SCENE_API void clearSymmetryKeys(Mesh& mesh, Index firstPoint);
+/** The same for the given points. */
+LILA_SCENE_API void clearSymmetryKeys(Mesh& mesh, std::span<const Index> points);
 
 /** A mesh's symmetry setting: a mirror plane across a coordinate axis, or a radial group. Element 0 is the identity. */
 struct LILA_SCENE_API SymmetrySpec

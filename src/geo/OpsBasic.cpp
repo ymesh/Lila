@@ -1267,6 +1267,119 @@ Mesh combine(std::span<const Mesh* const> meshes)
     return out;
 }
 
+EdgeSplit splitEdges(Mesh& m, std::span<const Index> edges, std::span<const Index> points)
+{
+    LILA_ZONE();
+
+    EdgeSplit out;
+    std::vector<uint8_t> cut(m.edgeCapacity(), 0);
+    for (Index e : edges)
+        if (m.edgeValid(e))
+            cut[e] = 1;
+    std::vector<uint8_t> apart(m.pointCapacity(), 0);
+    for (Index p : points)
+        if (m.pointValid(p))
+            apart[p] = 1;
+    std::vector<Index> cornerPoint(m.cornerCapacity(), kInvalid);
+    const Index pointCount = m.pointCapacity();
+    struct Group
+    {
+        Index point;
+        std::vector<std::vector<Index>> fans;
+    };
+    std::vector<Group> groups;
+    for (Index p = 0; p < pointCount; ++p)
+    {
+        if (!m.pointValid(p))
+            continue;
+        bool touched = apart[p];
+        m.forEachPointEdge(p, [&](Index e) { touched = touched || cut[e]; });
+        if (!touched)
+            continue;
+        std::vector<Index> corners;
+        m.forEachPointCorner(p, [&](Index c) { corners.push_back(c); });
+        if (corners.size() < 2)
+            continue;
+        std::unordered_map<Index, Index> local;
+        for (Index k = 0; k < corners.size(); ++k)
+            local[corners[k]] = k;
+        UnionFind uf(corners.size());
+        m.forEachPointEdge(p, [&](Index e) {
+            if (apart[p] || cut[e])
+                return;
+            Index first = kInvalid;
+            m.forEachEdgeCorner(e, [&](Index r) {
+                Index at = m.cornerPoint(r) == p ? r : m.cornerNext(r);
+                auto it = local.find(at);
+                if (it == local.end())
+                    return;
+                if (first == kInvalid)
+                    first = it->second;
+                else
+                    uf.unite(first, it->second);
+            });
+        });
+        std::unordered_map<Index, size_t> fanOf;
+        Group g{p, {}};
+        for (Index k = 0; k < corners.size(); ++k)
+        {
+            auto [it, added] = fanOf.try_emplace(uf.find(k), g.fans.size());
+            if (added)
+                g.fans.emplace_back();
+            g.fans[it->second].push_back(corners[k]);
+        }
+        if (g.fans.size() > 1)
+            groups.push_back(std::move(g));
+    }
+    for (const Group& g : groups)
+    {
+        out.points.push_back(g.point);
+        for (size_t f = 1; f < g.fans.size(); ++f)
+        {
+            Index np = m.addPoint(m.position(g.point));
+            m.pointAttrs().copy(np, g.point);
+            for (Index c : g.fans[f])
+                cornerPoint[c] = np;
+            out.points.push_back(np);
+        }
+    }
+    std::vector<Index> oldEdges;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+    {
+        if (!m.faceValid(f))
+            continue;
+        std::vector<Index> corners = m.faceCorners(f);
+        bool changed = false;
+        std::vector<Index> pts, before;
+        for (Index c : corners)
+        {
+            changed = changed || cornerPoint[c] != kInvalid;
+            pts.push_back(cornerPoint[c] != kInvalid ? cornerPoint[c] : m.cornerPoint(c));
+            before.push_back(m.cornerEdge(c));
+        }
+        if (!changed || !m.setFacePoints(f, pts))
+            continue;
+        for (size_t k = 0; k < corners.size(); ++k)
+        {
+            Index e = m.cornerEdge(corners[k]);
+            if (e != before[k])
+            {
+                m.edgeAttrs().copy(e, before[k]);
+                oldEdges.push_back(before[k]);
+                if (cut[before[k]])
+                    out.edges.push_back(e);
+            }
+        }
+    }
+    m.removeLoose(oldEdges, {});
+    for (Index e = 0; e < cut.size(); ++e)
+        if (cut[e] && m.edgeValid(e))
+            out.edges.push_back(e);
+    std::sort(out.edges.begin(), out.edges.end());
+    out.edges.erase(std::unique(out.edges.begin(), out.edges.end()), out.edges.end());
+    return out;
+}
+
 std::vector<Mesh> separate(const Mesh& mesh)
 {
     LILA_ZONE();

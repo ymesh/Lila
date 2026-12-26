@@ -14,10 +14,13 @@
 #include "scene/MeshEditInternal.h"
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
+#include "scene/ObjectSets.h"
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <map>
+#include <set>
 
 namespace lila::scene::detail
 {
@@ -30,6 +33,141 @@ double mirrorPlaneOffset(const Node& n, const geo::Mesh& base, const std::string
             return b.center()[axis];
     return 0.0;
 }
+
+namespace
+{
+Ids borderEdges(const geo::Mesh& m, const Ids& faces)
+{
+    std::vector<uint8_t> in(m.faceCapacity(), 0);
+    for (Index f : faces)
+        in[f] = 1;
+    Ids out;
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e))
+            continue;
+        bool inside = false, outside = false;
+        m.forEachEdgeCorner(e, [&](Index c) { (in[m.cornerFace(c)] ? inside : outside) = true; });
+        if (inside && outside)
+            out.push_back(e);
+    }
+    return out;
+}
+
+bool sameTopology(const geo::Mesh& a, const geo::Mesh& b)
+{
+    if (a.pointCapacity() != b.pointCapacity() || a.faceCapacity() != b.faceCapacity() || a.cornerCapacity() != b.cornerCapacity())
+        return false;
+    for (Index f = 0; f < a.faceCapacity(); ++f)
+        if (a.faceValid(f) != b.faceValid(f) || (a.faceValid(f) && a.facePoints(f) != b.facePoints(f)))
+            return false;
+    return true;
+}
+
+/** The faces of each part the component selection cuts out of the mesh. Empty when it doesn't divide it. */
+std::vector<Ids> partsOfSelection(const geo::Mesh& m, ComponentMode kind, const Ids& sel)
+{
+    std::vector<uint8_t> block(m.edgeCapacity(), 0);
+    for (Index e : kind == ComponentMode::Face ? borderEdges(m, sel) : sel)
+        block[e] = 1;
+    std::vector<Index> part, shell;
+    const Index partCount = geo::faceComponents(m, part, block);
+    const Index shellCount = geo::faceComponents(m, shell);
+    if (partCount < 2)
+        return {};
+    std::vector<uint8_t> take(partCount, 0);
+    if (kind == ComponentMode::Face)
+        for (Index f : sel)
+            take[part[f]] = 1;
+    else
+    {
+        std::vector<Index> shellOf(partCount), partsIn(shellCount, 0);
+        for (Index f = 0; f < m.faceCapacity(); ++f)
+            if (m.faceValid(f))
+                shellOf[part[f]] = shell[f];
+        for (Index s : shellOf)
+            ++partsIn[s];
+        for (Index p = 0; p < partCount; ++p)
+            take[p] = partsIn[shellOf[p]] > 1;
+    }
+    std::vector<Ids> byPart(partCount);
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+        if (m.faceValid(f) && take[part[f]])
+            byPart[part[f]].push_back(f);
+    std::erase_if(byPart, [](const Ids& f) { return f.empty(); });
+    return byPart;
+}
+
+Node* addPart(Graph& g, const Node& source, geo::Mesh mesh)
+{
+    Node* part = g.createNode(source.type(), source.name(), g.parent(source.id()), false);
+    for (int attr : {Transform::kTranslate, Transform::kRotate, Transform::kScale, Transform::kRotatePivot, Transform::kScalePivot,
+                     Transform::kRotatePivotTranslate, Transform::kScalePivotTranslate, Transform::kRotateOrder})
+        g.setValue({part->id(), attr, -1}, g.storedValue({source.id(), attr, -1}));
+    g.setValue({part->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(mesh))));
+    return part;
+}
+
+/** Cuts the parts the component selection outlines into new objects. Faces outside them stay in the original object. */
+json separateSelection(Graph& g, ComponentMode from, const std::map<NodeId, Ids>& selected)
+{
+    json out = json::array();
+    std::vector<NodeId> made;
+    std::vector<std::string> undivided;
+    for (const auto& [node, ids] : selected)
+    {
+        Node& n = *g.node(node);
+        const MeshPtr cage = modifiers::cage(g, node);
+        const ComponentMode kind = from == ComponentMode::Vertex ? ComponentMode::Edge : from;
+        geo::Mesh paired = *cage;
+        const auto sym = symmetryFor(n, paired);
+        const Ids sel = withMirror(*cage, sym ? &*sym : nullptr, components::convert(*cage, from, ids, kind), kind);
+        const std::vector<Ids> parts = partsOfSelection(*cage, kind, sel);
+        if (parts.empty())
+        {
+            undivided.push_back(n.name());
+            continue;
+        }
+        const MeshPtr shown = n.as<MeshPtr>(MeshNode::kOutMesh);
+        const bool asShown = shown && sameTopology(*cage, *shown);
+        if (!asShown)
+            log::warn("polySeparate: {} has modifiers that change its faces, so the new objects are cut from the mesh without its modifiers", n.path());
+        Ids gone;
+        const size_t first = made.size();
+        for (const Ids& faces : parts)
+        {
+            Node* part = addPart(g, n, geo::extractFaces(asShown ? *shown : *cage, faces));
+            made.push_back(part->id());
+            out.push_back(part->path());
+            gone.insert(gone.end(), faces.begin(), faces.end());
+        }
+        isolation::inherit(std::vector<NodeId>(made.begin() + std::ptrdiff_t(first), made.end()), {node});
+        if (gone.size() == size_t(cage->numFaces()))
+        {
+            g.deleteNode(node);
+            continue;
+        }
+        const PlugRef base = basePlug(n);
+        geo::Mesh rest = baseMesh(base);
+        const MeshPtr old = std::get<MeshPtr>(g.storedValue(base));
+        geo::deleteFaces(rest, gone);
+        geo::MeshRemap remap;
+        rest.compact(&remap);
+        auto edited = std::make_shared<geo::Mesh>(std::move(rest));
+        g.setValue(base, MeshPtr(edited));
+        modifiers::baseRemapped(g, node, remap, old, *edited);
+        objectSets::meshRemapped(g, node, remap);
+    }
+    if (made.empty())
+        throw CommandError("polySeparate: the selection doesn't divide the mesh. Use Split Edges to open it without dividing it");
+    for (const std::string& name : undivided)
+        log::warn("polySeparate: the selection doesn't divide {}, so it is unchanged", name);
+    components::clear();
+    components::setMode(ComponentMode::Object);
+    g.select(made);
+    return out;
+}
+} // namespace
 
 void registerMeshEditMeshOpsCommands()
 {
@@ -263,10 +401,24 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polySeparate",
-        .doc = "Split meshes into one object per connected part. Returns the new names.",
+        .doc = "Split meshes into objects. With edges selected, cuts along them; with vertices, along the edges between them; with "
+               "faces, cuts out each connected patch. Parts the selection doesn't cut out stay in the original object. With "
+               "nothing selected on the meshes, or with objects named, one object per connected part. Returns the new names.",
         .positionalDoc = "objects",
+        .flags = {{"components", "", T::Bool, true, "Cut along the selected edges, vertices or faces. Off splits whole meshes into their connected parts."}},
         .run = [](const Args& a) -> json {
             Graph& g = graph();
+            const K mode = components::mode();
+            if (a.positional.empty() && mode != K::Object && a.get<bool>("components"))
+            {
+                g.evaluate();
+                std::map<NodeId, Ids> selected;
+                for (auto& [node, ids] : components::selected(mode))
+                    if (Node* n = g.node(node); n && n->type().isA("mesh") && !ids.empty() && modifiers::cage(g, node))
+                        selected[node] = ids;
+                if (!selected.empty())
+                    return separateSelection(g, mode, selected);
+            }
             json out = json::array();
             std::vector<NodeId> made;
             for (const std::string& name : meshObjects(a, "polySeparate"))
@@ -276,14 +428,9 @@ void registerMeshEditMeshOpsCommands()
                 std::vector<geo::Mesh> parts = geo::separate(*n.as<MeshPtr>(MeshNode::kOutMesh));
                 if (parts.size() < 2)
                     continue;
-                NodeId parent = g.parent(n.id());
-                for (size_t i = 0; i < parts.size(); ++i)
+                for (geo::Mesh& mesh : parts)
                 {
-                    Node* part = g.createNode(n.type(), n.name(), parent, false);
-                    for (int attr : {Transform::kTranslate, Transform::kRotate, Transform::kScale, Transform::kRotatePivot, Transform::kScalePivot,
-                                     Transform::kRotatePivotTranslate, Transform::kScalePivotTranslate, Transform::kRotateOrder})
-                        g.setValue({part->id(), attr, -1}, g.storedValue({n.id(), attr, -1}));
-                    g.setValue({part->id(), MeshNode::kInMesh, -1}, MeshPtr(std::make_shared<geo::Mesh>(std::move(parts[i]))));
+                    Node* part = addPart(g, n, std::move(mesh));
                     out.push_back(part->path());
                     made.push_back(part->id());
                 }
@@ -292,6 +439,47 @@ void registerMeshEditMeshOpsCommands()
             }
             g.select(made);
             return out;
+        },
+        .examples = {"selectComponents(\"pTorus1\", edges=[0, 1, 2])\npolySeparate()", "polySeparate(\"pCube1\")"},
+        .version = 2,
+        // Version 1 ignored the component selection.
+        .upgraders = {[](json call) {
+            call["components"] = false;
+            return call;
+        }},
+    });
+
+    ops::registerCommand({
+        .name = "polySplitEdges",
+        .doc = "Open the mesh along the selected edges, keeping it one object. Selected vertices open the edges between them, and a "
+               "vertex with no selected neighbour comes apart into one vertex per face. Selected faces come loose along their border.",
+        .run = [](const Args&) -> json {
+            const K kind = components::mode() == K::Object ? K::Edge : components::mode();
+            return editSelected("Split Edges", kind, [&](geo::Mesh& m, const Ids& sel, const geo::SymmetryMap* s) {
+                const Ids all = withMirror(m, s, sel, kind);
+                const Ids cut = kind == K::Face ? borderEdges(m, all) : components::convert(m, kind, all, K::Edge);
+                Ids lone;
+                if (kind == K::Vertex)
+                {
+                    const Ids joined = components::convert(m, K::Edge, cut, K::Vertex);
+                    const std::set<Index> skip(joined.begin(), joined.end());
+                    std::copy_if(all.begin(), all.end(), std::back_inserter(lone), [&](Index p) { return !skip.contains(p); });
+                }
+                const geo::EdgeSplit split = geo::splitEdges(m, cut, lone);
+                if (split.points.empty())
+                    throw CommandError("polySplitEdges: nothing to open. Select two or more connected edges, or an edge that meets a border");
+                // The sides of a cut sit in one place, so they are paired again by their neighbours, not their stored keys.
+                geo::clearSymmetryKeys(m, split.points);
+                if (kind == K::Face)
+                    return faces(all);
+                if (kind == K::Edge)
+                    return edges(split.edges);
+                Ids both = all;
+                both.insert(both.end(), split.points.begin(), split.points.end());
+                std::sort(both.begin(), both.end());
+                both.erase(std::unique(both.begin(), both.end()), both.end());
+                return points(both);
+            });
         },
     });
 

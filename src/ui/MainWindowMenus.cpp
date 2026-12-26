@@ -183,7 +183,7 @@ void MainWindow::buildMenus()
 
     menu("Model", "Model", Area::MenuBar, {}, "", {"Model"});
     menus::addActions("Model", {"#Components", "mesh.extrude", "mesh.inset", "mesh.insetRegion", "mesh.bevel", "mesh.insertLoop", "mesh.splitRings", "mesh.offsetLoop", "mesh.knife", "mesh.bridge",
-                                "mesh.fillHole", "mesh.gridFill", "mesh.poke", "#Merge", "mesh.merge", "mesh.mergeCenter", "mesh.targetWeld", "mesh.collapse", "#Edges", "mesh.slide", "mesh.dissolve",
+                                "mesh.fillHole", "mesh.gridFill", "mesh.poke", "#Merge", "mesh.merge", "mesh.mergeCenter", "mesh.targetWeld", "mesh.collapse", "#Edges", "mesh.slide", "mesh.splitEdges", "mesh.dissolve",
                                 "mesh.spin", "#Shape", "mesh.editEdgeFlow", "mesh.straighten", "mesh.circularize", "mesh.spherize", "mesh.flatten", "mesh.conformShape",
                                 "mesh.conformToObject"});
 

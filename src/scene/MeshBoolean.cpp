@@ -11,7 +11,10 @@
 #include <manifold/manifold.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <deque>
+#include <map>
 #include <unordered_map>
 
 namespace lila::scene
@@ -25,6 +28,9 @@ constexpr int kProps = 6; // x y z u v point, then rgba per color set
 // Scratch attributes while the result is being cleaned up.
 constexpr std::string_view kOriginAttr = "booleanOrigin";   // point int: the operand point it is, plus one; 0 is new
 constexpr std::string_view kOperandAttr = "booleanOperand"; // face int
+
+/** Face int on a closed-up operand and on the result: 1 on the faces that stand in for holes. */
+constexpr std::string_view kCapAttr = "booleanCap";
 
 /**
  * World-space MeshGL with one vertex per corner (so uvs and colours survive), welded by position for manifoldness.
@@ -143,6 +149,10 @@ geo::Mesh fromManifold(const manifold::MeshGL& gl, const glm::dmat4& toLocal, st
         colors.push_back(geo::colors::values(m, set));
     auto operandAttr = m.faceAttrs().getOrAdd<int32_t>(kOperandAttr);
 
+    std::span<int32_t> cap;
+    if (std::ranges::any_of(operands, [](const BooleanOperand& op) { return op.mesh->faceAttrs().has(kCapAttr); }))
+        cap = m.faceAttrs().getOrAdd<int32_t>(kCapAttr);
+
     // Materials by name into the base's list, so a cutter's material shows inside the cut.
     bool anyMaterial = false;
     for (const BooleanOperand& op : operands)
@@ -168,6 +178,12 @@ geo::Mesh fromManifold(const manifold::MeshGL& gl, const glm::dmat4& toLocal, st
             continue;
         Index o = operandOfFace(gl.faceID[f]);
         operandAttr[f] = int32_t(o);
+        if (!cap.empty())
+        {
+            auto srcCap = operands[o].mesh->faceAttrs().get<int32_t>(kCapAttr);
+            const Index srcFace = gl.faceID[f] - firstFace[o];
+            cap[f] = srcFace < srcCap.size() ? srcCap[srcFace] : 0;
+        }
         if (anyMaterial)
         {
             auto srcMat = operands[o].mesh->faceAttrs().get<int32_t>(geo::attr::kMaterial);
@@ -228,6 +244,20 @@ geo::Mesh fromManifold(const manifold::MeshGL& gl, const glm::dmat4& toLocal, st
     geo::dissolveEdges(m, inner, false);
     m.compact();
     return m;
+}
+
+/** Opens the holes again. A cutter's caps stay unless it was joined on, since they are the floor of its cut. */
+void openCaps(geo::Mesh& m, bool cuttersToo)
+{
+    auto cap = m.faceAttrs().get<int32_t>(kCapAttr);
+    auto operand = m.faceAttrs().get<int32_t>(kOperandAttr);
+    std::vector<Index> gone;
+    for (Index f = 0; f < m.faceCapacity(); ++f)
+        if (m.faceValid(f) && cap[f] && (cuttersToo || operand[f] == 0))
+            gone.push_back(f);
+    m.faceAttrs().remove(kCapAttr);
+    geo::deleteFaces(m, gone);
+    m.compact();
 }
 
 bool isNew(std::span<const int32_t> origin, Index p) { return p >= origin.size() || origin[p] == 0; }
@@ -571,6 +601,52 @@ bool requadBand(geo::Mesh& m, std::span<const Index> band, double hardAngle, dou
     geo::weldPoints(m, target);
     return true;
 }
+
+/** The mesh with a face over each hole, marked with kCapAttr. Border points at the same place count as joined. */
+geo::Mesh closeHoles(const geo::Mesh& mesh, int& holes)
+{
+    geo::Mesh m = mesh;
+    std::map<std::array<double, 3>, Index> firstAt;
+    std::vector<Index> target(m.pointCapacity(), kInvalid);
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        if (m.pointValid(p) && m.isBoundaryPoint(p))
+        {
+            const glm::dvec3 at = m.position(p);
+            if (auto [it, fresh] = firstAt.try_emplace({at.x, at.y, at.z}, p); !fresh)
+                target[p] = it->second;
+        }
+    geo::weldPoints(m, target);
+    const std::vector<Index> caps = geo::fillHoles(m, {});
+    auto cap = m.faceAttrs().getOrAdd<int32_t>(kCapAttr);
+    for (Index f : caps)
+        cap[f] = 1;
+    holes = int(caps.size());
+    return m;
+}
+
+/** Why Manifold refused a mesh, naming the edges that leave it open. */
+std::string notSolid(const geo::Mesh& m, manifold::Manifold::Error status)
+{
+    std::string text = "isn't a closed solid";
+    if (status != manifold::Manifold::Error::NotManifold)
+        return text + " (" + std::to_string(int(status)) + ")";
+    size_t open = 0, shared = 0;
+    for (Index e = 0; e < m.edgeCapacity(); ++e)
+    {
+        if (!m.edgeValid(e) || m.edgeCorner(e) == kInvalid)
+            continue;
+        if (m.isBoundaryEdge(e))
+            ++open;
+        else if (!m.isManifoldEdge(e))
+            ++shared;
+    }
+    std::string why;
+    if (open)
+        why = std::to_string(open) + (open == 1 ? " open edge" : " open edges");
+    if (shared)
+        why += (open ? " and " : "") + std::to_string(shared) + (shared == 1 ? " edge" : " edges") + " shared by three or more faces";
+    return why.empty() ? text : text + ": it has " + why + (shared ? ". Delete the extra faces, then try again" : ". Close its holes with Fill Hole, then try again");
+}
 } // namespace
 
 std::optional<BooleanOp> booleanOpFromName(std::string_view name)
@@ -584,28 +660,63 @@ std::optional<BooleanOp> booleanOpFromName(std::string_view name)
     return std::nullopt;
 }
 
-BooleanResult meshBoolean(std::span<const BooleanOperand> operands, const glm::dmat4& toLocal, const BooleanOptions& opts)
+BooleanResult meshBoolean(std::span<const BooleanOperand> inputs, const glm::dmat4& toLocal, const BooleanOptions& opts)
 {
     LILA_ZONE();
 
     BooleanResult r;
-    if (operands.empty() || !operands[0].mesh)
+    if (inputs.empty() || !inputs[0].mesh)
     {
         r.error = "no base mesh";
         return r;
     }
-    const std::vector<std::string> colorSets = geo::colors::sets(*operands[0].mesh);
+    const std::vector<std::string> colorSets = geo::colors::sets(*inputs[0].mesh);
     std::vector<uint32_t> firstFace;
     uint32_t offset = 0;
     std::optional<manifold::Manifold> result;
+    std::vector<BooleanOperand> operands(inputs.begin(), inputs.end());
+    std::deque<geo::Mesh> closed;
     for (size_t i = 0; i < operands.size(); ++i)
     {
         firstFace.push_back(offset);
         manifold::Manifold solid(toManifold(*operands[i].mesh, operands[i].toWorld, offset, colorSets));
+        if (opts.openMeshes && solid.Status() == manifold::Manifold::Error::NotManifold)
+        {
+            int holes = 0;
+            geo::Mesh filled = closeHoles(*operands[i].mesh, holes);
+            manifold::Manifold retry(toManifold(filled, operands[i].toWorld, offset, colorSets));
+            if (holes && retry.Status() == manifold::Manifold::Error::NoError)
+            {
+                const double volume = retry.Volume(), flat = 1e-6 * std::pow(retry.SurfaceArea(), 1.5);
+                if (std::abs(volume) <= flat)
+                {
+                    r.error = "is an open sheet with no inside. Give it thickness, then try again";
+                    r.badOperand = int(i);
+                    return r;
+                }
+                // Walls extruded up from a plane face inwards.
+                if (volume < 0.0)
+                {
+                    std::vector<Index> all;
+                    for (Index f = 0; f < filled.faceCapacity(); ++f)
+                        if (filled.faceValid(f))
+                            all.push_back(f);
+                    geo::flipNormals(filled, all);
+                    retry = manifold::Manifold(toManifold(filled, operands[i].toWorld, offset, colorSets));
+                    r.turnedOutward.resize(operands.size(), 0);
+                    r.turnedOutward[i] = 1;
+                }
+                solid = std::move(retry);
+                closed.push_back(std::move(filled));
+                operands[i].mesh = &closed.back();
+                r.closedHoles.resize(operands.size(), 0);
+                r.closedHoles[i] = holes;
+            }
+        }
         offset += uint32_t(operands[i].mesh->faceCapacity());
         if (solid.Status() != manifold::Manifold::Error::NoError)
         {
-            r.error = "isn't a closed solid (" + std::to_string(int(solid.Status())) + ")";
+            r.error = notSolid(*inputs[i].mesh, solid.Status());
             r.badOperand = int(i);
             return r;
         }
@@ -616,6 +727,8 @@ BooleanResult meshBoolean(std::span<const BooleanOperand> operands, const glm::d
     }
 
     geo::Mesh m = fromManifold(result->GetMeshGL(), toLocal, operands, firstFace);
+    if (!closed.empty())
+        openCaps(m, opts.op == BooleanOp::Union);
     std::vector<Index> seam = tagSeam(m);
     if (opts.cleanup && !seam.empty())
     {

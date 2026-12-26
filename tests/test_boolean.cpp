@@ -123,6 +123,98 @@ TEST_CASE("boolean on a subdivided block keeps its untouched quads and splits th
     CHECK(sizes[3] < sizes[4]);
 }
 
+namespace
+{
+/** A 100 cm cube without its top. */
+geo::Mesh openBox()
+{
+    geo::Mesh m = geo::makeCube({.width = 100, .height = 100, .depth = 100});
+    std::vector<geo::Index> top;
+    for (geo::Index f = 0; f < m.faceCapacity(); ++f)
+        if (m.faceValid(f) && m.faceNormal(f).y > 0.5)
+            top.push_back(f);
+    geo::deleteFaces(m, top);
+    return m;
+}
+
+double openLength(const geo::Mesh& m)
+{
+    double length = 0.0;
+    for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+        if (m.edgeValid(e) && m.isBoundaryEdge(e))
+            length += m.edgeLength(e);
+    return length;
+}
+} // namespace
+
+TEST_CASE("boolean works on open meshes and leaves their holes open")
+{
+    const geo::Mesh box = openBox();
+    const geo::Mesh knob = geo::makeCube({.width = 20, .height = 20, .depth = 20});
+    const glm::dmat4 onSide = glm::translate(glm::dmat4(1.0), glm::dvec3(50, 0, 0));
+    for (auto op : {scene::BooleanOp::Union, scene::BooleanOp::Difference})
+    {
+        CAPTURE(int(op));
+        const std::vector<scene::BooleanOperand> operands{{&box, glm::dmat4(1.0)}, {&knob, onSide}};
+        const scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), {.op = op, .openMeshes = true});
+        REQUIRE_MESSAGE(r.ok(), r.error);
+        CHECK(r.closedHoles == std::vector<int>{1, 0});
+        CHECK(r.seamEdges == 4);
+        CHECK(openLength(r.mesh) == doctest::Approx(400.0));
+        CHECK(!r.mesh.faceAttrs().has("booleanCap"));
+        CHECK(r.mesh.validate(geo::kValidateManifold).empty());
+    }
+
+    // An open cutter cuts as if closed, so the base stays closed.
+    const geo::Mesh block = geo::makeCube({.width = 200, .height = 200, .depth = 200});
+    const std::vector<scene::BooleanOperand> operands{{&block, glm::dmat4(1.0)}, {&box, glm::translate(glm::dmat4(1.0), glm::dvec3(100, 0, 0))}};
+    const scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), {.openMeshes = true});
+    REQUIRE_MESSAGE(r.ok(), r.error);
+    CHECK(openLength(r.mesh) == 0.0);
+
+    // Left off, an open mesh is refused with the count of its open edges.
+    const scene::BooleanResult refused = scene::meshBoolean(operands, glm::dmat4(1.0), {});
+    CHECK(refused.badOperand == 1);
+    CHECK(refused.error.find("4 open edges") != std::string::npos);
+}
+
+TEST_CASE("boolean says why it can't use a mesh")
+{
+    const geo::Mesh cutter = geo::makeCube({.width = 20, .height = 20, .depth = 20});
+    auto errorOf = [&](const geo::Mesh& base) {
+        const std::vector<scene::BooleanOperand> operands{{&base, glm::dmat4(1.0)}, {&cutter, glm::dmat4(1.0)}};
+        const scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), {.op = scene::BooleanOp::Union, .openMeshes = true});
+        CHECK(r.badOperand == 0);
+        return r.error;
+    };
+    CHECK(errorOf(geo::makePlane({.width = 100, .depth = 100})).find("open sheet") != std::string::npos);
+
+    const std::vector<glm::dvec3> points{{0, 0, 0}, {0, 10, 0}, {10, 0, 0}, {-10, 0, 5}, {-10, 0, -5}};
+    const std::vector<geo::Index> sizes{3, 3, 3}, corners{0, 1, 2, 0, 1, 3, 0, 1, 4};
+    CHECK(errorOf(geo::Mesh::fromPolygons(points, sizes, corners)).find("shared by three or more faces") != std::string::npos);
+}
+
+TEST_CASE("boolean turns an open mesh facing inwards outward")
+{
+    geo::Mesh inward = openBox();
+    std::vector<geo::Index> all;
+    for (geo::Index f = 0; f < inward.faceCapacity(); ++f)
+        if (inward.faceValid(f))
+            all.push_back(f);
+    geo::flipNormals(inward, all);
+    const geo::Mesh knob = geo::makeCube({.width = 20, .height = 20, .depth = 20});
+    const std::vector<scene::BooleanOperand> operands{{&inward, glm::dmat4(1.0)}, {&knob, glm::translate(glm::dmat4(1.0), glm::dvec3(50, 0, 0))}};
+    const scene::BooleanResult r = scene::meshBoolean(operands, glm::dmat4(1.0), {.op = scene::BooleanOp::Union, .openMeshes = true});
+    REQUIRE_MESSAGE(r.ok(), r.error);
+    CHECK(r.turnedOutward == std::vector<uint8_t>{1, 0});
+    CHECK(r.seamEdges == 4);
+    CHECK(openLength(r.mesh) == doctest::Approx(400.0));
+    CHECK(r.mesh.bounds().max.x == doctest::Approx(60.0));
+    for (geo::Index f = 0; f < r.mesh.faceCapacity(); ++f)
+        if (r.mesh.faceValid(f) && std::abs(r.mesh.faceCentroid(f).x + 50.0) < 1e-3)
+            CHECK(r.mesh.faceNormal(f).x < -0.9);
+}
+
 TEST_CASE("boolean keeps the base's hard edges and marks the seam")
 {
     geo::Mesh block = geo::makeCube({.width = 100, .height = 100, .depth = 100});

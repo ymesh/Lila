@@ -1,5 +1,6 @@
 #include "ops/Command.h"
 #include "ops/Undo.h"
+#include "core/Log.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
 #include "geo/Mesh.h"
@@ -56,7 +57,7 @@ void registerBooleanCommands()
     ops::registerCommand({
         .name = "polyBoolean",
         .doc = "Union, difference or intersection of meshes, with robust, watertight output from Manifold. The seam is cleaned up. "
-               "Slivers are welded and the n-gons along the cut are split into quads that carry on the edge loops. It has an "
+               "Open meshes work too: their holes count as closed for the cut and are open again after. Slivers are welded and the n-gons along the cut are split into quads that carry on the edge loops. It has an "
                "optional rounded fillet and weighted normals. The first object keeps the result, and the others are deleted unless keepCutters=True.",
         .positionalDoc = "base cutters...",
         .flags = {{"operation", "", T::String, "difference", "union, difference or intersection.", {"union", "difference", "intersection"}},
@@ -107,7 +108,8 @@ void registerBooleanCommands()
                                 .bandTimeout = std::max(0.0, a.get<double>("timeout", 5.0)),
                                 .filletWidth = std::max(0.0, a.get<double>("filletWidth", 0.0)),
                                 .filletSegments = std::clamp(int(a.get<int64_t>("filletSegments", 2)), 1, 64),
-                                .hardAngle = a.get<double>("hardAngle", 30.0)};
+                                .hardAngle = a.get<double>("hardAngle", 30.0),
+                                .openMeshes = true};
             if (a.get<bool>("live"))
                 return liveBoolean(g, nodes, a);
 
@@ -118,6 +120,14 @@ void registerBooleanCommands()
             }
             if (!r.ok())
                 throw CommandError("polyBoolean: " + (r.badOperand >= 0 ? nodes[r.badOperand]->path() + " " : std::string()) + r.error);
+
+            for (size_t i = 0; i < r.closedHoles.size(); ++i)
+                if (r.closedHoles[i])
+                    log::info("polyBoolean: {} is open, so its {} counted as closed for the cut", nodes[i]->path(),
+                              r.closedHoles[i] == 1 ? "hole was" : std::to_string(r.closedHoles[i]) + " holes were");
+            for (size_t i = 0; i < r.turnedOutward.size(); ++i)
+                if (r.turnedOutward[i])
+                    log::info("polyBoolean: {}'s faces pointed inwards and were turned outward", nodes[i]->path());
 
             UndoChunk chunk("Boolean");
             PlugRef base = modifiers::editPlug(g, nodes[0]->id());

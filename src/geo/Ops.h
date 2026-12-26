@@ -516,6 +516,18 @@ LILA_SCENE_API SymmetryMap symmetrizeRadialTopology(Mesh& mesh, const RadialSymm
 /** A new mesh holding copies of the given faces with all attributes. */
 LILA_SCENE_API Mesh extractFaces(const Mesh& mesh, std::span<const Index> faces);
 LILA_SCENE_API Mesh combine(std::span<const Mesh* const> meshes);
+struct EdgeSplit
+{
+    /** Every point that came apart: the originals and their copies. Empty when nothing opened. */
+    std::vector<Index> points;
+    /** The given edges as they are now, both sides of each opened one. */
+    std::vector<Index> edges;
+};
+/**
+ * Opens the mesh along the edges, giving each side its own points. An edge end opens only where the cut runs on or
+ * meets a border, so a lone edge inside the mesh stays closed. Each of points comes apart into one point per face.
+ */
+LILA_SCENE_API EdgeSplit splitEdges(Mesh& mesh, std::span<const Index> edges, std::span<const Index> points = {});
 /** One mesh per connected part. */
 LILA_SCENE_API std::vector<Mesh> separate(const Mesh& mesh);
 } // namespace lila::geo

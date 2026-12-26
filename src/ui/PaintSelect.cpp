@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "geo/Bvh.h"
 #include "geo/Mesh.h"
 #include "geo/RenderMesh.h"
 #include "ops/Command.h"
@@ -26,6 +27,8 @@
 #include <QGuiApplication>
 #include <QTimer>
 #include <QWidget>
+
+#include <tbb/parallel_for.h>
 
 #include <algorithm>
 #include <cmath>
@@ -83,25 +86,117 @@ bool faceFront(const geo::Mesh& m, const glm::dmat4& world, const glm::dmat3& no
     return glm::dot(n, toEye(view, c)) > 0.0;
 }
 
-/** Nothing on the given meshes is closer along the view ray to world. */
-bool unoccluded(const scene::Graph& g, const std::vector<NodeId>& meshes, const ViewInfo& view, const glm::dvec3& world)
+/** The local-space tree over what shows of a mesh, kept until the mesh or its isolation changes. */
+struct OccluderTree
 {
-    glm::dvec3 eye = view.ortho ? world - forward(view) * 1e5 : view.eye;
-    glm::dvec3 dir = world - eye;
-    double dist = glm::length(dir);
-    if (dist <= 0.0)
-        return true;
-    dir /= dist;
-    const double slack = std::max(viewportDisplay::wirePull(view, world, qGuiApp->devicePixelRatio()), dist * 1e-4 + 1e-3);
-    for (NodeId id : meshes)
+    std::weak_ptr<const geo::Mesh> mesh;
+    std::shared_ptr<const MaskedMesh> mask;
+    geo::MeshBvh bvh;
+};
+
+// Never destroyed: at exit the meshes' owners (extension DLLs among them) may already be unloaded.
+std::map<NodeId, OccluderTree>& occluderTrees()
+{
+    static auto& trees = *new std::map<NodeId, OccluderTree>();
+    return trees;
+}
+
+const geo::MeshBvh& occluderTree(NodeId id, const scene::MeshPtr& mesh)
+{
+    OccluderTree& t = occluderTrees()[id];
+    auto mask = isolate::masked(scene::isolation::active(), id, mesh);
+    if (t.mesh.lock() == mesh && t.mask == mask)
+        return t.bvh;
+    LILA_ZONE();
+    t.mesh = mesh;
+    t.mask = mask;
+    geo::Triangulation tris = geo::triangulate(*mesh);
+    if (auto pd = mask ? pickDataFor(mesh) : nullptr)
     {
-        const scene::Node* n = g.node(id);
-        if (auto hit = isolate::raycast(scene::isolation::active(), id, n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh),
-                                        n->as<glm::dmat4>(scene::Transform::kWorldMatrix), eye, dir);
-            hit && hit->distance < dist - slack)
-            return false;
+        std::vector<uint8_t> hidden(mesh->faceCapacity(), 0);
+        for (size_t i = 0; i < std::min(mask->hiddenTriangles.size(), pd->triangleFaces.size()); ++i)
+            if (mask->hiddenTriangles[i])
+                hidden[pd->triangleFaces[i]] = 1;
+        geo::Triangulation shown;
+        shown.faceFirst.assign(tris.faceFirst.size(), geo::kInvalid);
+        for (size_t i = 0; i < tris.faces.size(); ++i)
+        {
+            const geo::Index f = tris.faces[i];
+            if (hidden[f])
+                continue;
+            if (shown.faceFirst[f] == geo::kInvalid)
+                shown.faceFirst[f] = geo::Index(shown.faces.size());
+            shown.faces.push_back(f);
+            shown.corners.insert(shown.corners.end(), tris.corners.begin() + ptrdiff_t(i * 3), tris.corners.begin() + ptrdiff_t(i * 3 + 3));
+        }
+        tris = std::move(shown);
     }
-    return true;
+    t.bvh = {};
+    if (!tris.faces.empty())
+        t.bvh.build(*mesh, std::move(tris));
+    return t.bvh;
+}
+
+/** Tests points against the surfaces in front of them. Built on the main thread; visible() may run on any. */
+class Occlusion
+{
+public:
+    Occlusion(const scene::Graph& g, const std::vector<NodeId>& meshes, const ViewInfo& view) : mView(view)
+    {
+        const glm::dvec3 ahead = view.eye + forward(view);
+        mPullPixels = viewportDisplay::wirePull(view, ahead, qGuiApp->devicePixelRatio()) / view.unitsPerPixel(ahead);
+        std::erase_if(occluderTrees(), [&](const auto& kv) { return kv.second.mesh.expired() || std::ranges::find(meshes, kv.first) == meshes.end(); });
+        for (NodeId id : meshes)
+        {
+            const scene::Node* n = g.node(id);
+            scene::MeshPtr mesh = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+            if (!mesh || !isolate::shows(scene::isolation::active(), id))
+                continue;
+            if (const geo::MeshBvh& bvh = occluderTree(id, mesh); !bvh.empty())
+                mOccluders.push_back({&bvh, glm::inverse(n->as<glm::dmat4>(scene::Transform::kWorldMatrix))});
+        }
+    }
+
+    /** Nothing is closer along the view ray to world. */
+    bool visible(const glm::dvec3& world) const
+    {
+        const glm::dvec3 eye = mView.ortho ? world - forward(mView) * 1e5 : mView.eye;
+        glm::dvec3 dir = world - eye;
+        const double dist = glm::length(dir);
+        if (dist <= 0.0)
+            return true;
+        dir /= dist;
+        const double reach = dist - std::max(mPullPixels * mView.unitsPerPixel(world), dist * 1e-4 + 1e-3);
+        // The local direction keeps its scale, so distances along it stay in world units.
+        return reach <= 0.0 || std::ranges::none_of(mOccluders, [&](const auto& o) {
+            return o.bvh->occluded(glm::dvec3(o.toLocal * glm::dvec4(eye, 1.0)), glm::dvec3(o.toLocal * glm::dvec4(dir, 0.0)), reach);
+        });
+    }
+
+private:
+    struct Occluder
+    {
+        const geo::MeshBvh* bvh;
+        glm::dmat4 toLocal;
+    };
+    const ViewInfo& mView;
+    double mPullPixels = 0.0;
+    std::vector<Occluder> mOccluders;
+};
+
+/** The ids in [0, count) that pass, in order; pass runs in parallel. */
+template <class F> scene::components::Ids passing(size_t count, F&& pass)
+{
+    std::vector<uint8_t> keep(count, 0);
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, count, 64), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t i = r.begin(); i != r.end(); ++i)
+            keep[i] = pass(uint32_t(i));
+    });
+    scene::components::Ids out;
+    for (size_t i = 0; i < count; ++i)
+        if (keep[i])
+            out.push_back(uint32_t(i));
+    return out;
 }
 
 const char* flagFor(ComponentMode m) { return m == ComponentMode::Vertex ? "vertices" : m == ComponentMode::Edge ? "edges" : "faces"; }
@@ -161,6 +256,7 @@ std::map<NodeId, scene::components::Ids> componentsUnder(const ViewInfo& view, Q
     scene::Graph& g = scene::Graph::current();
     g.evaluate();
     std::vector<NodeId> live = hilited();
+    const Occlusion occlusion(g, live, view);
     cp::Screen screen{view.viewProj(), view.width, view.height};
     glm::dvec2 cursor(at.x(), at.y());
     glm::dvec3 rayO, rayD;
@@ -182,23 +278,27 @@ std::map<NodeId, scene::components::Ids> componentsUnder(const ViewInfo& view, Q
                 if (auto hit = isolate::raycast(scene::isolation::active(), id, mesh, world, rayO, rayD); hit && hit->triangle < pd->triangleFaces.size())
                     {
                         uint32_t f = pd->triangleFaces[hit->triangle];
-                        if (frontFacing(m, world, mode, f, view) && unoccluded(g, live, view, rayO + rayD * hit->distance))
+                        if (frontFacing(m, world, mode, f, view) && occlusion.visible(rayO + rayD * hit->distance))
                             ids.push_back(f);
                     }
-            for (uint32_t f = 0; f < m.faceCapacity(); ++f)
-            {
+            const scene::components::Ids inside = passing(m.faceCapacity(), [&](uint32_t f) {
                 if (!m.faceValid(f) || !vis->face(f))
-                    continue;
+                    return false;
                 glm::dvec3 c(world * glm::dvec4(m.faceCentroid(f), 1.0));
                 auto s = screen.project(c);
-                if (s && glm::length(*s - cursor) < radiusPx && frontFacing(m, world, mode, f, view) && unoccluded(g, live, view, c))
-                    ids.push_back(f);
-            }
+                return s && glm::length(*s - cursor) < radiusPx && frontFacing(m, world, mode, f, view) && occlusion.visible(c);
+            });
+            ids.insert(ids.end(), inside.begin(), inside.end());
         }
         else
-            for (const cp::Candidate& c : cp::nearby(m, world, mode, screen, cursor, radiusPx))
-                if (vis->shows(mode, c.id) && frontFacing(m, world, mode, c.id, view) && unoccluded(g, live, view, cp::anchor(m, world, mode, c.id)))
-                    ids.push_back(c.id);
+        {
+            const std::vector<cp::Candidate> closeBy = cp::nearby(m, world, mode, screen, cursor, radiusPx);
+            for (uint32_t i : passing(closeBy.size(), [&](uint32_t k) {
+                     const uint32_t c = closeBy[k].id;
+                     return vis->shows(mode, c) && frontFacing(m, world, mode, c, view) && occlusion.visible(cp::anchor(m, world, mode, c));
+                 }))
+                ids.push_back(closeBy[i].id);
+        }
         if (ids.empty())
             out.erase(id);
     }
@@ -462,7 +562,11 @@ class PaintSelectTool final : public ViewportTool
 public:
     const char* name() const override { return "Paint Select"; }
 
-    void deactivate() override { mStroke.cancel(); }
+    void deactivate() override
+    {
+        mStroke.cancel();
+        occluderTrees().clear();
+    }
 
     bool ownsBrushRadius() const override { return true; }
 

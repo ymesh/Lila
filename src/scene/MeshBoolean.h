@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /** Mesh booleans on Manifold, with the seam cleanup a modeller would otherwise do by hand. */
 namespace lila::scene
@@ -58,6 +59,11 @@ struct BooleanOptions
     bool markFillet = false;
     /** New edges sharper than this many degrees are marked hard. */
     double hardAngle = 30.0;
+    /**
+     * Take open meshes, counting their holes as closed for the calculation. The base's holes are open again in the result,
+     * and so are a cutter's when it was joined on; otherwise its caps stay as the floor of its cut. Off, they are an error.
+     */
+    bool openMeshes = false;
 };
 
 /** Face int attribute on a boolean's result with BooleanOptions::markFillet: 1 on the faces of the fillet strip. */
@@ -71,6 +77,10 @@ struct BooleanResult
     std::string error;
     /** The operand the error is about, or -1. */
     int badOperand = -1;
+    /** Holes per operand that were closed for the calculation; empty when every operand was closed already. */
+    std::vector<int> closedHoles;
+    /** 1 per open operand whose faces pointed inwards and were turned outward; empty when none did. */
+    std::vector<uint8_t> turnedOutward;
     /** The seam band was remeshed into quads (BooleanOptions::quadBand). */
     bool quadBand = false;
     bool ok() const { return error.empty(); }

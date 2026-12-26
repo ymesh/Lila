@@ -322,6 +322,7 @@ const std::unordered_map<std::string, std::string>& actionTable()
         {"CombinePolygons", "mesh.combine"},
         {"SeparatePolygon", "mesh.separate"},
         {"ExtractFace", "mesh.extract"},
+        {"DetachComponent", "mesh.splitEdges"},
         {"DuplicateFace", "mesh.duplicateFaces"},
         {"FillHole", "mesh.fillHole"},
         {"PokePolygon", "mesh.poke"},
