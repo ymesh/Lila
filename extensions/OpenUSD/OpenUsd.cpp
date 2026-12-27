@@ -180,6 +180,7 @@ bool registerStageType(ext::Context& ctx)
         stringAttr(kBaseline, "", hidden, "What each prim held when its object was last built or written, to tell edits apart."),
         stringAttr(kMaterials, "", hidden, "The material prim each material came from."),
         stringAttr(kLoadRules, "", hidden, "Which payloads are loaded."),
+        stringAttr(kLeftOut, "", hidden, "The prims left out when it was opened with a choice of prims."),
         stringAttr(kStamps, "", hidden, "The source files' times and sizes at the last save, to reload when they change."),
         stringAttr(kMaterialX, "MaterialX", 0,
                    "The MaterialX surface new and edited materials get beside their UsdPreviewSurface: openPBR, standardSurface "
@@ -322,6 +323,11 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
             .positionalDoc = "path",
             .flags = {nodeFlag({"parent", "p", T::String, nullptr, "Parent the imported roots under this node."}, "transform"),
                       {"prim", "", T::String, "", "Import only this prim and what is under it, by its path in the stage (\"/World/Hero\")."},
+                      {"prims", "", T::Any, nullptr,
+                       "Import only these prims and what is under them, in their place in the hierarchy: a list of paths. "
+                       "The prims above them, and the materials and skeletons they use, come along.",
+                       {},
+                       "importUsd(\"set.usd\", prims=[\"/World/Chair\", \"/World/Lamp\"])"},
                       {"skins", "", T::Bool, true, "Rebuild skeleton bindings as skinClusters; False imports skinned meshes in their bind shape."},
                       {"animation", "anim", T::Bool, true, "Turn time samples (transforms, joints, blend shape weights, camera lens) into keys."},
                       {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the stage."},
@@ -464,7 +470,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         def.run = [command = def.name](const Args& a) { return runBackend(command.c_str(), a); };
         return ctx.registerCommand(std::move(def)) != 0;
     };
-    ops::options::setOverride("usdStageOpen", {.choices = {{"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
+    ops::options::setOverride("usdStageOpen", {.hidden = {"prims"}, .choices = {{"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
     const bool stagesOk =
         stageCommand({
             .name = "usdStageOpen",
@@ -493,6 +499,11 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                        "{'/prim/path': {'set': 'variant'}} for one prim.",
                        {},
                        "usdStageOpen(\"chair.usd\", variants={\"modelingVariant\": \"Rocking\"})"},
+                      {"prims", "", T::Any, nullptr,
+                       "Open the stage with only these prims and what is under them: a list of paths. The rest is left out in Lila only, and the edit layer doesn't mention it. "
+                       "The prims above them, and the materials and skeletons they use, come along.",
+                       {},
+                       "usdStageOpen(\"set.usd\", prims=[\"/World/Chair\", \"/World/Lamp\"])"},
                       {"setPlayback", "", T::Bool, true, "Set the scene fps and playback range from the stage."},
                       {"report", "", T::Bool, false, "Return the report instead of just the stage node."},
                       {"select", "", T::Bool, true, "Select the stage node."}},
@@ -567,8 +578,8 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         stageCommand({
             .name = "usdStageInfo",
             .doc = "A stage's file, edit layer (mode embedded, file or sublayer, and path) and the layers it reads. Also its "
-                   "variant sets with their selections, its payloads and whether they are loaded, how many prims have objects, "
-                   "and the warnings of its last save. edits=True adds the edit layer's text.",
+                   "variant sets with their selections, its payloads and whether they are loaded, the prims it was opened without, "
+                   "how many prims have objects, and the warnings of its last save. edits=True adds the edit layer's text.",
             .positionalDoc = "stage (default the selected one)",
             .flags = {{"edits", "", T::Bool, false, "Include the edit layer as usda text."}},
             .undoable = false,
@@ -634,6 +645,20 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         forward("usdStage.idle");
     });
 
+    if (!ctx.registerCommand({
+            .name = "usdFilePrims",
+            .doc = "List the prims of a USD file that an import would make objects from, without importing anything. Returns {prims, "
+                   "defaultPrim, warnings}. Each prim is {path, name, type} and has children and variants ([{set, selection, "
+                   "variants}]) when it has any. Instances, LOD groups and point instancers are listed without their children, "
+                   "because they are imported as one piece. Give the paths you want to usdStageOpen or importUsd as prims.",
+            .positionalDoc = "path",
+            .flags = {{"variants", "", T::Any, nullptr, "Variant selections to list the prims with, as usdStageOpen takes them."},
+                      {"loadPayloads", "", T::Bool, true, "Load payloads, to list what is in them."}},
+            .undoable = false,
+            .run = [](const Args& a) { return runBackend("usdFilePrims", a); },
+            .examples = {"usdFilePrims(\"C:/assets/kitchen.usd\")"},
+        }))
+        return 10;
     if (!io::translators::add(ctx, {.id = "usd",
                                     .label = "USD",
                                     .doc = "Universal Scene Description through OpenUSD. Open and Import make a live stage (usdStage). "
@@ -650,6 +675,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                                     .exportSelection = {.command = "exportMaterialX"}}))
         return 9;
     usd::registerUi(ctx);
+    usd::registerPicker(ctx);
     usd::registerHydra(ctx);
     return 0;
 }

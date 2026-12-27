@@ -4,6 +4,7 @@
 #include "UsdBackend.h"
 #include "UsdCommon.h"
 #include "UsdImport.h"
+#include "UsdPick.h"
 #include "UsdMaterialX.h"
 #include "UsdStage.h"
 #include "UsdAttributes.h"
@@ -69,21 +70,10 @@ json importCommand(const Args& a)
     opts.georeference = a.get<bool>("georeference", true);
     opts.take = a.get<std::string>("take", "");
     opts.lightingChannels = a.get<bool>("lightingChannels", true);
+    if (a.has("prims"))
+        opts.prims = stringList(a.flags["prims"]);
     if (a.has("variants"))
-    {
-        const json& v = a.flags["variants"];
-        if (!v.is_object())
-            throw CommandError("importUsd: variants takes a dict, {'set': 'variant'} or {'/prim/path': {'set': 'variant'}}");
-        for (auto& [key, value] : v.items())
-        {
-            if (value.is_string())
-                opts.variants[key] = value.get<std::string>();
-            else if (value.is_object())
-                for (auto& [set, sel] : value.items())
-                    if (sel.is_string())
-                        opts.primVariants[key][set] = sel.get<std::string>();
-        }
-    }
+        usd::readVariants("importUsd", a.flags["variants"], opts);
     if (a.has("purposes"))
     {
         std::vector<std::string> p = stringList(a.flags["purposes"]);
@@ -277,6 +267,10 @@ USD_BACKEND_EXPORT int lilaUsdRun(const char* command, const Args* args, json* r
             *result = usd::importMaterialX(*args);
         else if (name == "exportMaterialX")
             *result = usd::exportMaterialX(*args);
+        else if (name == "usdFilePrims")
+            *result = usd::filePrims(*args);
+        else if (name == "usdFilePrims.release")
+            usd::releaseFilePrims();
         else if (name == "usdComponentSchemas")
             *result = usd::componentSchemaList();
         else if (!usd::stage::run(name, *args, *result))

@@ -47,6 +47,8 @@ inline constexpr const char* kBaseline = "baseline";
 inline constexpr const char* kMaterials = "materialMap";
 /** [[prim path, rule]] payload load rules. */
 inline constexpr const char* kLoadRules = "loadRules";
+/** [prim path] left out when the stage was opened with a choice of prims. */
+inline constexpr const char* kLeftOut = "leftOutPrims";
 /** {file: [modified time, size]} of every file the stage read, at the last save. */
 inline constexpr const char* kStamps = "sourceStamps";
 /** The MaterialX surface new and edited materials are written with beside their UsdPreviewSurface: openPBR,

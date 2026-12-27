@@ -3,15 +3,15 @@
 # first USD command, so startup never loads them. Their DLLs and plugInfo trees are deployed inside the package, so
 # neither the core exe nor the environment needs anything.
 find_package(pxr CONFIG REQUIRED)
-lila_add_extension(lila_openusd_extension ID OpenUSD MANIFEST extension.json UI SOURCES OpenUsd.cpp OpenUsdHydra.cpp OpenUsdUi.cpp OpenUsd.h UsdBackend.h)
+lila_add_extension(lila_openusd_extension ID OpenUSD MANIFEST extension.json UI SOURCES OpenUsd.cpp OpenUsdHydra.cpp OpenUsdUi.cpp OpenUsdPicker.cpp OpenUsd.h UsdBackend.h)
 
 if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
     set(_usd_pkg ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/extensions/OpenUSD.lilaext)
 else()
     set(_usd_pkg ${CMAKE_BINARY_DIR}/$<CONFIG>/extensions/OpenUSD.lilaext)
 endif()
-set(_usd_core_sources UsdBackend.cpp UsdCommon.cpp UsdHydra.cpp UsdHydraInterop.cpp UsdHydraScene.cpp UsdImport.cpp UsdImportSkel.cpp UsdExport.cpp
-    UsdMaterials.cpp UsdMaterialX.cpp UsdMaterialXDoc.cpp UsdStage.cpp UsdAttributes.cpp UsdAttributes.h UsdBackend.h UsdCommon.h UsdHydraScene.h UsdImport.h UsdExport.h
+set(_usd_core_sources UsdBackend.cpp UsdCommon.cpp UsdHydra.cpp UsdHydraInterop.cpp UsdHydraScene.cpp UsdImport.cpp UsdImportSkel.cpp UsdPick.cpp UsdExport.cpp
+    UsdMaterials.cpp UsdMaterialX.cpp UsdMaterialXDoc.cpp UsdStage.cpp UsdAttributes.cpp UsdAttributes.h UsdBackend.h UsdCommon.h UsdHydraScene.h UsdImport.h UsdPick.h UsdExport.h
     UsdMaterials.h UsdMaterialX.h UsdStage.h)
 # pxr's Python bindings (the pxr_boost python target), when the USD build has them: lila.usd hands scripts the live
 # stages through them.

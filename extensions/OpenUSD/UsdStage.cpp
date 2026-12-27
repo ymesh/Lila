@@ -5,6 +5,7 @@
 #include "UsdCommon.h"
 #include "UsdExport.h"
 #include "UsdImport.h"
+#include "UsdPick.h"
 
 #include <lila/Anim.h>
 #include <lila/Deformer.h>
@@ -1284,6 +1285,17 @@ void mergeInto(const SdfLayerHandle& target, const SdfLayerHandle& carry)
  * Opens the source and the edit layer the node's attrs name and composes them under an anonymous root. carry holds
  * edits to keep: the text saved in the .lila, or the previous edit layer when the attrs changed.
  */
+/** The prims the stage was opened without. */
+std::vector<SdfPath> leftOut(const Node& n)
+{
+    std::vector<SdfPath> out;
+    if (const json saved = parseJson(text(n, stageAttr::kLeftOut)); saved.is_array())
+        for (const json& p : saved)
+            if (p.is_string() && SdfPath::IsValidPathString(p.get<std::string>()))
+                out.push_back(SdfPath(p.get<std::string>()));
+    return out;
+}
+
 void compose(Stage& s, Graph& g, const SdfLayerRefPtr& carry, std::vector<std::string>& warnings)
 {
     LILA_ZONE();
@@ -1349,6 +1361,7 @@ void compose(Stage& s, Graph& g, const SdfLayerRefPtr& carry, std::vector<std::s
         for (const json& r : saved)
             if (r.is_array() && r.size() == 2 && r[0].is_string() && SdfPath::IsValidPathString(r[0].get<std::string>()))
                 rules.AddRule(SdfPath(r[0].get<std::string>()), UsdStageLoadRules::Rule(r[1].get<int>()));
+    deactivate(s.root, leftOut(n));
     s.stage = UsdStage::Open(s.root, UsdStage::LoadNone);
     if (!s.stage)
         throw CommandError("can't compose " + utf8(file));
@@ -4255,6 +4268,26 @@ json cmdOpen(const Args& a)
         // Nothing is built yet, so nothing needs building again.
         s.changed.clear();
     }
+    if (a.has("prims"))
+    {
+        std::vector<std::string> chosen;
+        for (const json& p : a.flags["prims"].is_array() ? a.flags["prims"] : json::array({a.flags["prims"]}))
+            if (p.is_string())
+                chosen.push_back(p.get<std::string>());
+        const auto out = primsLeftOut(s.stage, chosen, warnings);
+        if (!out)
+        {
+            stages().erase(id);
+            g.deleteNode(id);
+            throw CommandError("usdStageOpen: none of the prims is in " + utf8(file));
+        }
+        json paths = json::array();
+        for (const SdfPath& p : *out)
+            paths.push_back(p.GetString());
+        Busy busy(s);
+        deactivate(s.root, *out);
+        setText(g, id, stageAttr::kLeftOut, paths.empty() ? std::string() : paths.dump());
+    }
 
     ImportOptions o;
     o.parent = id;
@@ -4659,12 +4692,16 @@ json cmdInfo(const Args& a)
         if (level.IsEmpty() && p.HasAuthoredPayloads())
             payloads.push_back({{"prim", p.GetPath().GetString()}, {"loaded", p.IsLoaded()}});
     });
+    json without = json::array();
+    for (const SdfPath& p : leftOut(*g.node(s.node)))
+        without.push_back(p.GetString());
     json out = {{"file", s.source},
                 {"editLayer", {{"mode", modeName(s.mode)}, {"path", s.mode == Stage::Mode::Embedded ? std::string() : fileOf(s.edit)}}},
                 {"layers", layers},
                 {"addedLayers", addedLayers(s)},
                 {"variants", variants},
                 {"payloads", payloads},
+                {"leftOut", without},
                 {"prims", s.primOf.size()},
                 {"upAxis", UsdGeomGetStageUpAxis(s.stage).GetString()},
                 {"metersPerUnit", UsdGeomGetStageMetersPerUnit(s.stage)},

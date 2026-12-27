@@ -1,6 +1,7 @@
 #include "UsdImport.h"
 
 #include "UsdAttributes.h"
+#include "UsdPick.h"
 
 #include <lila/Anim.h>
 #include <lila/Command.h>
@@ -81,10 +82,10 @@ using scene::kNoNode;
 namespace
 {
 const Usd_PrimFlagsPredicate kChildren = UsdTraverseInstanceProxies(UsdPrimIsActive && UsdPrimIsDefined && !UsdPrimIsAbstract);
+}
 
 bool isShading(const UsdPrim& p) { return p.IsA<UsdShadeMaterial>() || p.IsA<UsdShadeShader>() || p.IsA<UsdShadeNodeGraph>(); }
 
-/** A prim holding only materials (a "Looks" or "Materials" scope): nothing to build. */
 bool onlyShading(const UsdPrim& p)
 {
     if (isShading(p))
@@ -101,6 +102,8 @@ bool onlyShading(const UsdPrim& p)
     return any;
 }
 
+namespace
+{
 template <class T> T valueOr(const UsdAttribute& a, UsdTimeCode t, T fallback)
 {
     T v;
@@ -1498,7 +1501,8 @@ struct Builder
     }
 };
 
-/** Applies variant selections in the session layer until nothing more changes (a selection can reveal further sets). */
+} // namespace
+
 void applyVariants(const UsdStageRefPtr& stage, const ImportOptions& opts, ImportResult& r)
 {
     UsdEditContext session(stage, stage->GetSessionLayer());
@@ -1551,7 +1555,6 @@ void applyVariants(const UsdStageRefPtr& stage, const ImportOptions& opts, Impor
         }
     }
 }
-} // namespace
 
 std::vector<std::string> lodLevels(const UsdPrim& prim)
 {
@@ -1993,6 +1996,16 @@ ImportResult importUsd(scene::Graph& graph, const fs::path& path, const ImportOp
                     r.skipped.push_back(std::format("take {} (import it with take='{}')", t, t));
         }
         applyVariants(stage, opts, r);
+        if (!opts.prims.empty())
+        {
+            const auto out = primsLeftOut(stage, opts.prims, r.warnings);
+            if (!out)
+            {
+                r.error = "none of the prims is in " + utf8(path);
+                return r;
+            }
+            deactivate(stage->GetSessionLayer(), *out);
+        }
         for (const std::string& e : diag.errors())
             opening.push_back("OpenUSD: " + e);
         for (const std::string& w : diag.warnings())

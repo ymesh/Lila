@@ -33,6 +33,8 @@ struct ImportOptions
     scene::NodeId parent = scene::kNoNode;
     /** Only the prim at this path and below; empty imports the whole stage. */
     std::string prim;
+    /** Only these prims and below, under the prims above them (see UsdPick.h); empty imports the whole stage. */
+    std::vector<std::string> prims;
     /** Skeleton bindings become skinClusters; off imports skinned meshes in their bind shape, unskinned. */
     bool skins = true;
     /** Time samples become keys. */
@@ -128,6 +130,13 @@ void importStage(scene::Graph& graph, const pxr::UsdStageRefPtr& stage, const fs
 
 /** Unreal's LOD convention, built as an LOD group: a variant set named LOD whose variants LOD0, LOD1, ... each hold a level. In level order; empty for any other prim. */
 std::vector<std::string> lodLevels(const pxr::UsdPrim& prim);
+
+/** A material, shader or node graph. */
+bool isShading(const pxr::UsdPrim& p);
+/** A prim holding only materials (a "Looks" or "Materials" scope): nothing to build. */
+bool onlyShading(const pxr::UsdPrim& p);
+/** Applies opts' variant selections in the session layer until nothing more changes (a selection can reveal further sets). */
+void applyVariants(const pxr::UsdStageRefPtr& stage, const ImportOptions& opts, ImportResult& r);
 
 /** Deletes the node and the nodes upstream of it that feed nothing else (its curves, skin and modifiers), undoably. */
 void deleteWithInputs(scene::Graph& graph, scene::NodeId id);
