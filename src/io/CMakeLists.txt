@@ -2,6 +2,7 @@ lila_module(lila_io Scene
     Examples.cpp
     Samples.cpp
     References.cpp
+    ReferenceStates.cpp
     ReferenceReaders.cpp
     Recovery.cpp
     SceneFile.cpp

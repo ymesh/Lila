@@ -17,6 +17,7 @@
 #include "scene/Graph.h"
 #include "scene/ObjectSets.h"
 #include "scene/Skin.h"
+#include "scene/StandIns.h"
 #include "seq/MeshSequence.h"
 
 #include <algorithm>
@@ -216,6 +217,7 @@ json sendNodes(const Args& a)
                 given.push_back(n->path());
     if (given.empty())
         throw CommandError("unrealSend: select the objects to send, or give them");
+    scene::standIns::loadFor(a, "unrealSend");
 
     const std::string folder = sendSetting<std::string>(a, "folder", kSendFolder);
     const std::string skeletalFolder = sendSetting<std::string>(a, "skeletalFolder", kSendSkeletalFolder);

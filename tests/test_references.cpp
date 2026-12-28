@@ -5,6 +5,7 @@
 #include "core/PrefStore.h"
 #include "geo/Primitives.h"
 #include "ops/Command.h"
+#include "scene/Graph.h"
 
 #include <filesystem>
 
@@ -105,6 +106,116 @@ TEST_CASE("locks on referenced nodes are reference edits")
     CHECK(locked("hero:Tip.ty"));
     CHECK(!locked("hero:Tip.rx"));
     CHECK(get("hero:Tip.rx") == doctest::Approx(30));
+}
+
+TEST_CASE("animation on referenced nodes survives unloading and reloading")
+{
+    run("newScene");
+    run("spaceLocator", {{"name", "Ctl"}});
+    const std::string asset = tempPath("refs", "animAsset.lila");
+    run("saveScene", {{"args", {asset}}});
+    run("newScene");
+    run("createReference", {{"args", {asset}}, {"namespace", "hero"}});
+    run("setKeyframe", {{"args", {"hero:Ctl.tx"}}, {"time", 1}, {"value", 0}});
+    run("setKeyframe", {{"args", {"hero:Ctl.tx"}}, {"time", 11}, {"value", 10}});
+    run("spaceLocator", {{"name", "Follower"}});
+    run("connectAttr", {{"args", {"hero:Ctl.ty", "Follower.ty"}}});
+    const auto check = [] {
+        run("currentTime", {{"args", {11}}});
+        CHECK(get("hero:Ctl.tx") == doctest::Approx(10));
+        run("setAttr", {{"args", {"hero:Ctl.ty", 7}}});
+        CHECK(get("Follower.ty") == doctest::Approx(7));
+        run("currentTime", {{"args", {1}}});
+        CHECK(get("hero:Ctl.tx") == doctest::Approx(0));
+    };
+    check();
+    run("reloadReference", {{"args", {"hero"}}});
+    check();
+    run("referenceState", {{"args", {"hero"}}, {"state", "unloaded"}});
+    const std::string shot = tempPath("refs", "animShot.lila");
+    run("saveScene", {{"args", {shot}}});
+    run("newScene");
+    run("openScene", {{"args", {shot}}});
+    run("referenceState", {{"args", {"hero"}}, {"state", "full"}});
+    check();
+}
+
+TEST_CASE("references load in full, as proxies or as boxes")
+{
+    using lila::scene::Graph;
+    run("newScene");
+    run("group", {{"empty", true}, {"name", "Rock"}});
+    run("polySphere", {{"name", "Shape"}, {"radius", 50.0}});
+    run("parent", {{"args", {"Shape", "Rock"}}});
+    run("setAttr", {{"args", {"Shape.ty", 50}}});
+    const std::string asset = tempPath("refs", "stateAsset.lila");
+    run("saveScene", {{"args", {asset}}});
+
+    run("newScene");
+    run("group", {{"empty", true}, {"name", "Set"}});
+    for (const char* ns : {"a", "b"})
+        run("createReference", {{"args", {asset}}, {"namespace", ns}});
+    run("parent", {{"args", {"a:Rock", "Set"}}});
+    run("spaceLocator", {{"name", "Moss"}});
+    run("parent", {{"args", {"Moss", "a:Rock"}}});
+    const auto state = [](const char* ns) { return run("referenceState", {{"args", {ns}}})[ns].get<std::string>(); };
+    const auto is = [](const std::string& name, const char* type) { return Graph::current().find(name) && Graph::current().find(name)->type().isA(type); };
+    const auto meshOf = [](const std::string& name) {
+        const auto* n = Graph::current().find(name);
+        return n->as<lila::scene::MeshPtr>(n->type().attrIndex("standInMesh"));
+    };
+
+    CHECK(state("a") == "full");
+    run("referenceState", {{"args", {"a", "b"}}, {"state", "proxy"}});
+    CHECK(state("a") == "proxy");
+    CHECK(is("a:Rock", "referenceStandIn"));
+    CHECK(!run("objExists", {{"args", {"a:Shape"}}}).get<bool>());
+    REQUIRE(meshOf("a:Rock"));
+    CHECK(meshOf("a:Rock") == meshOf("b:Rock"));
+    CHECK(run("listRelatives", {{"args", {"Moss"}}, {"parent", true}}) == json::array({"a:Rock"}));
+    CHECK(run("listRelatives", {{"args", {"a:Rock"}}, {"parent", true}}) == json::array({"Set"}));
+
+    // Moved as a proxy, then saved, opened and loaded.
+    run("setAttr", {{"args", {"a:Rock.tx", 120}}});
+    run("parent", {{"args", {"b:Rock", "Set"}}});
+    const std::string shot = tempPath("refs", "stateShot.lila");
+    run("saveScene", {{"args", {shot}}});
+    run("newScene");
+    run("openScene", {{"args", {shot}}});
+    CHECK(state("a") == "proxy");
+    CHECK(get("a:Rock.tx") == doctest::Approx(120));
+    run("referenceState", {{"args", {"a", "b"}}, {"state", "full"}});
+    CHECK(is("a:Rock", "transform"));
+    CHECK(!is("a:Rock", "referenceStandIn"));
+    CHECK(get("a:Rock.tx") == doctest::Approx(120));
+    CHECK(get("a:Shape.ty") == doctest::Approx(50));
+    CHECK(run("listRelatives", {{"args", {"b:Rock"}}, {"parent", true}}) == json::array({"Set"}));
+    CHECK(run("listRelatives", {{"args", {"Moss"}}, {"parent", true}}) == json::array({"a:Rock"}));
+
+    // A box: no mesh, the bounds of the object in its own space.
+    run("referenceState", {{"args", {"Set"}}, {"state", "unloaded"}});
+    CHECK(state("b") == "unloaded");
+    CHECK(!meshOf("b:Rock"));
+    const auto* box = Graph::current().find("b:Rock");
+    CHECK(box->as<glm::dvec3>(box->type().attrIndex("boundsMax")).y == doctest::Approx(100.0).epsilon(0.02));
+
+    // Only one in full, the rest as proxies.
+    run("referenceState", {{"args", {"b"}}, {"state", "full"}});
+    run("referenceState", {{"args", {"a"}}, {"state", "full"}, {"only", true}});
+    CHECK(state("a") == "full");
+    CHECK(state("b") == "proxy");
+
+    // An export loads what it needs; one that can't load leaves the proxy as it was.
+    run("exportObj", {{"args", {tempPath("refs", "state.obj"), "b:Rock"}}});
+    CHECK(state("b") == "full");
+    run("referenceState", {{"args", {"b"}}, {"state", "proxy"}});
+    std::filesystem::rename(asset, asset + ".away");
+    CHECK_THROWS(run("referenceState", {{"args", {"b"}}, {"state", "full"}}));
+    CHECK(state("b") == "proxy");
+    CHECK(run("listRelatives", {{"args", {"b:Rock"}}, {"parent", true}}) == json::array({"Set"}));
+    std::filesystem::rename(asset + ".away", asset);
+    run("removeReference", {{"args", {"b"}}});
+    CHECK(!run("objExists", {{"args", {"b:Rock"}}}).get<bool>());
 }
 
 TEST_CASE("duplicating a referenced node leaves its namespace behind")

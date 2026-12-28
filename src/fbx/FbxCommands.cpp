@@ -14,6 +14,7 @@
 #include "scene/LightingChannels.h"
 #include "scene/Rig.h"
 #include "scene/Skin.h"
+#include "scene/StandIns.h"
 #include "scene/UnrealCheck.h"
 
 #include <chrono>
@@ -300,6 +301,7 @@ void registerCommands()
                 throw CommandError("exportFbx: path required");
             std::string path = a.positional[0].get<std::string>();
             Graph& g = Graph::current();
+            scene::standIns::loadFor(a, "exportFbx", 1);
 
             ExportOptions opts;
             std::string profile = a.get<std::string>("profile", "ue5");

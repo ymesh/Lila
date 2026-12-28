@@ -217,7 +217,7 @@ json resolve(const std::string& name)
         def = json::object();
     for (ItemAdd* add : itemRegistry().allInOrder())
     {
-        if (add->menu != used && add->menu != name)
+        if ((add->menu != used && add->menu != name) || (add->shown && !add->shown()))
             continue;
         if (add->slot == "overflow")
         {

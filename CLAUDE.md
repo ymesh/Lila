@@ -27,6 +27,14 @@ Plan: `C:\Users\Jared\.claude\plans\enumerated-watching-quilt.md` is an index; e
 - Unreal materials (LilaLink, any feature): always ship a material function (`MF_...`) users drop into their own materials, and offer the generated material or instance as a second option built on that function. Never only a provided material; when touching an existing feature that ships only a material (VAT, Masonry, Trim Sheets, imposters), add its function.
 - User docs: `X:\Lila-3D\docs` (not this repo). Essentials only for day-one things; document only what the UI doesn't already show. A new page in `_sidebar.md` needs its icon in `docs/theme.css` (the `::before` selector list and an `--icon` line); Lila-3D's pre-commit hook rejects a page without one.
 
+## User requests: work out the need, then design it
+
+A request, from the tracker, Discord or a tester, names a symptom or the way another app does it. Most people can't say what they actually need, so finding that out is part of the job. Never build the request as worded, or copy the screenshot it came with.
+
+- Before proposing or building, work out: who hits this and at what point in their work, on production-size data; what they are trying to get done; what they do before and after it; and what happens when they change their mind.
+- Read what Lila already has around it, and how the other apps handle the whole job (not only the one named). Design the integrated workflow: where it lives, its defaults, what it replaces. Prefer extending the existing flow over adding a window or menu item beside it.
+- Propose that design to Jared, saying where it departs from the request and why. Build after he agrees.
+
 ## Build and test
 
 - Build with `scripts\b.cmd <dir> [config] <target...>` and test with `scripts\t.cmd <dir> [config] -R <area>`: they print only errors, failures and a summary (full logs in `<dir>\last_build.log`, `last_test.log`). Build only the targets you touched, run their tests, then hand back.

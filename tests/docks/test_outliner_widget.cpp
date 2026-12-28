@@ -7,6 +7,7 @@
 #include "scene/Isolation.h"
 #include "scene/Node.h"
 #include "scene/SceneCommands.h"
+#include "scene/StandIns.h"
 #include "ui/Actions.h"
 #include "ui/Outliner.h"
 #include "ui/OutlinerStates.h"
@@ -548,4 +549,42 @@ TEST_CASE("outliner filter: Enter selects the matches, Shift adds, Ctrl toggles"
     REQUIRE(item);
     item->trigger();
     CHECK(selected() == json::array({"UCX_A", "UCX_B"}));
+}
+
+TEST_CASE("outliner rows: what isn't loaded in full says so, and a collapsed row counts it")
+{
+    mainq::init();
+    ops::registerBuiltins();
+    scene::types::registerBuiltins();
+    scene::registerCommands();
+    run("newScene");
+    for (const char* name : {"props", "chair", "table"})
+        run("group", {{"empty", true}, {"name", name}});
+    run("parent", {{"args", {"chair", "table", "props"}}});
+
+    scene::Graph& g = scene::Graph::current();
+    auto standIn = [&](const char* under) { return g.createNode(*scene::types::find(scene::standIns::kType), "shown", g.find(under)->id())->id(); };
+    const scene::NodeId chair = standIn("chair");
+    standIn("table");
+    const auto mesh = [&](scene::NodeId id, scene::MeshPtr m) { g.setValue({id, g.node(id)->type().attrIndex(scene::standIns::kMesh), -1}, std::move(m)); };
+    mesh(chair, std::make_shared<const geo::Mesh>());
+
+    ui::Outliner o;
+    QApplication::processEvents();
+    const auto load = [&](const char* name) { return outlinerRow(o, name)->data(0, Qt::UserRole + 13).toString(); };
+    CHECK(!outlinerRow(o, "shown"));
+    CHECK(load("props") == "1 proxy, 1 unloaded");
+    o.expandEverything();
+    QApplication::processEvents();
+    CHECK(load("props").isEmpty());
+    CHECK(load("chair") == "Proxy");
+    CHECK(load("table") == "Unloaded");
+
+    mesh(chair, nullptr);
+    QApplication::processEvents();
+    CHECK(load("chair") == "Unloaded");
+    g.deleteNode(chair);
+    QApplication::processEvents();
+    CHECK(load("chair").isEmpty());
+    CHECK(load("table") == "Unloaded");
 }

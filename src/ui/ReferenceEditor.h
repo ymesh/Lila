@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include "core/Export.h"
 
 #include <QWidget>
@@ -26,7 +28,7 @@ protected:
     void showEvent(QShowEvent* e) override;
 
 private:
-    void runOnSelected(const char* command);
+    void runOnSelected(const char* command, const nlohmann::json& flags = nlohmann::json::object());
     /** Asks first: removing a reference clears undo. */
     void removeSelected();
     void showContextMenu(const QPoint& globalPos);

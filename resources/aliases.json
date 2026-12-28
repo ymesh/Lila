@@ -11,7 +11,9 @@
     {"kind": "pref", "old": "general:/viewport/hud/panel2/nonManifold", "new": "general:/viewport/hud/panel2/meshIssues", "since": "0.32.0"},
     {"kind": "pref", "old": "general:/viewport/hud/panel2/parts/nonManifold/red", "new": "general:/viewport/hud/panel2/parts/meshIssues/red", "since": "0.32.0"},
     {"kind": "pref", "old": "general:/viewport/hud/panel3/nonManifold", "new": "general:/viewport/hud/panel3/meshIssues", "since": "0.32.0"},
-    {"kind": "pref", "old": "general:/viewport/hud/panel3/parts/nonManifold/red", "new": "general:/viewport/hud/panel3/parts/meshIssues/red", "since": "0.32.0"}
+    {"kind": "pref", "old": "general:/viewport/hud/panel3/parts/nonManifold/red", "new": "general:/viewport/hud/panel3/parts/meshIssues/red", "since": "0.32.0"},
+    {"kind": "command", "old": "usdPrimPicker", "new": "usdStageOpen", "since": "0.38.0"},
+    {"kind": "action", "old": "file.importUsdPrims", "new": "file.import", "since": "0.38.0"}
   ],
   "deprecated": []
 }

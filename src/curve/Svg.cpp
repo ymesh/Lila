@@ -114,7 +114,7 @@ Splines paintedRegion(const SvgShape& shape, const NSVGshape& sh, const SvgImpor
 }
 
 /** Every shape joined into one, so overlapping ones don't cancel out where they cross. */
-std::vector<SvgShape> joined(std::vector<SvgShape> shapes, const SvgImportOptions& o)
+std::vector<SvgShape> joinedShapes(std::vector<SvgShape> shapes, const SvgImportOptions& o)
 {
     std::vector<Splines> parts;
     for (SvgShape& s : shapes)
@@ -231,7 +231,7 @@ SvgDocument readSvg(std::string text, const SvgImportOptions& o)
     }
     nsvgDelete(img);
     if (o.painted && doc.shapes.size() > 1)
-        doc.shapes = joined(std::move(doc.shapes), o);
+        doc.shapes = joinedShapes(std::move(doc.shapes), o);
     if (doc.shapes.empty())
         doc.warnings.push_back("the SVG has no paths or shapes");
     return doc;

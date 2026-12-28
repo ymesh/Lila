@@ -23,6 +23,7 @@
 #include "scene/Materials.h"
 #include "scene/Modifiers.h"
 #include "scene/RigUtil.h"
+#include "scene/StandIns.h"
 
 #include <glm/gtx/quaternion.hpp>
 #include <tbb/blocked_range.h>
@@ -1087,6 +1088,7 @@ void registerMeshCommands()
         .run = [](const Args& a) -> json {
             if (a.positional.empty())
                 throw CommandError("exportObj: path required");
+            standIns::loadFor(a, "exportObj", 1);
             std::string path = a.positional[0].get<std::string>();
             std::vector<std::string> names;
             for (size_t k = 1; k < a.positional.size(); ++k)
@@ -1097,7 +1099,7 @@ void registerMeshCommands()
             Graph& g = Graph::current();
             g.evaluate();
             std::vector<geo::ObjObject> objects;
-            for (const std::string& name : names)
+            for (const std::string& name : withGroupMeshes(names))
             {
                 Node& n = nodeNamed(name);
                 if (!n.type().isA("mesh"))

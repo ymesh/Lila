@@ -41,6 +41,7 @@
 #include "ui/HeightfieldDisplay.h"
 #include "ui/AgentCapture.h"
 #include "ui/AgentVariants.h"
+#include "ui/ReferenceStatesUi.h"
 #include "ui/RenderOutput.h"
 #include "ui/ArrayHandles.h"
 #include "ui/DocsUi.h"
@@ -192,6 +193,7 @@ void registerUi()
     registerSlideActions();
     arrayHandles::registerArrayHandles();
     registerCurveUi();
+    referenceStates::registerUi();
     pointCloudDisplay::registerUi();
     splatDisplay::registerUi();
     registerConformActions();

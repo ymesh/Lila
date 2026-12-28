@@ -17,6 +17,7 @@
 #include "ops/Command.h"
 #include "scene/Graph.h"
 #include "scene/ProxySet.h"
+#include "scene/StandIns.h"
 
 #include <algorithm>
 #include <set>
@@ -149,11 +150,36 @@ json autoGroup(Graph& g, Node& project, std::vector<std::string> names, const js
     return {{"groups", groups}, {"unmatched", unmatched}};
 }
 
+} // namespace
+
+void loadGroupMeshes(Graph& g, NodeId project, const char* cmd)
+{
+    std::vector<NodeId> used;
+    const auto add = [&](const std::string& path) {
+        if (const NodeId id = path.empty() ? scene::kNoNode : scene::standIns::nearest(g, path); id != scene::kNoNode)
+            used.push_back(id);
+    };
+    for (NodeId gid : groupsOf(g, project))
+    {
+        const GroupSettings s = groupSettings(*g.node(gid));
+        for (const std::string& low : s.lows)
+            add(low);
+        for (const HighEntry& h : s.highs)
+            add(h.node);
+        add(s.cage);
+    }
+    if (!used.empty())
+        scene::standIns::loadFull(g, used, cmd);
+}
+
+namespace
+{
 json runBakeCommand(Node& project, const Args& a, const char* cmd)
 {
     Graph& g = Graph::current();
     BakeRequest r;
     r.project = project.id();
+    loadGroupMeshes(g, r.project, cmd);
     for (const std::string& name : listArg(a, "groups"))
     {
         Node* n = findNode(g, name);

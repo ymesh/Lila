@@ -9,6 +9,7 @@
 #include "core/Workspace.h"
 #include "ops/Command.h"
 #include "scene/Graph.h"
+#include "scene/StandIns.h"
 
 #include <stdexcept>
 
@@ -84,6 +85,7 @@ SequenceOptions optionsFrom(const Args& a, const char* cmd)
 std::vector<scene::NodeId> targets(const Args& a, const char* cmd)
 {
     scene::Graph& g = scene::Graph::current();
+    scene::standIns::loadFor(a, cmd);
     std::vector<scene::NodeId> roots;
     for (const std::string& name : a.objects())
     {

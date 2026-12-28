@@ -1,5 +1,6 @@
 #include "UsdHydraScene.h"
 
+#include "UsdBackend.h"
 #include "UsdCommon.h"
 #include "UsdMaterials.h"
 
@@ -207,8 +208,23 @@ void addEntry(HdSceneIndexObserver::AddedPrimEntries& out, const SdfPath& p, con
 
 SdfPath stageRoot(NodeId stageNode) { return SdfPath(std::format("/Stages/S{}", stageNode)); }
 
+/** The mesh a node draws: its own, or the proxy of an asset not loaded in full. */
+static scene::MeshPtr drawnMesh(const scene::Node& n)
+{
+    if (n.type().isA("mesh"))
+        return n.as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    if (n.type().isA(usd::kStandInType))
+        return n.as<scene::MeshPtr>(n.type().attrIndex(usd::standInAttr::kMesh));
+    return nullptr;
+}
+
 bool drawnByLila(const scene::Node& n)
 {
+    if (n.type().isA(usd::kStandInType))
+    {
+        const scene::MeshPtr m = drawnMesh(n);
+        return m && !m->empty();
+    }
     if (n.type().isA("mesh"))
     {
         const scene::MeshPtr& m = n.as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
@@ -632,11 +648,11 @@ void LilaSceneIndex::sync(Graph& g, const ViewContext& view, const std::function
         n.world = sn->as<glm::dmat4>(scene::Transform::kWorldMatrix);
         n.visible = scene::effectivelyVisible(g, id) && (!view.isolation || view.isolation->shows(id));
         auto was = mNodes.find(id);
-        if (sn->type().isA("mesh"))
+        if (const scene::MeshPtr m = drawnMesh(*sn))
         {
-            const scene::MeshPtr& m = sn->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
             n.type = HdPrimTypeTokens->mesh;
-            n.mesh = meshData(m, int(std::clamp<int64_t>(sn->as<int64_t>(scene::MeshNode::kSmoothPreview), 0, 4)));
+            const int64_t level = sn->type().isA("mesh") ? sn->as<int64_t>(scene::MeshNode::kSmoothPreview) : 0;
+            n.mesh = meshData(m, int(std::clamp<int64_t>(level, 0, 4)));
             usedMeshes.insert({m.get(), n.mesh->level});
             for (const std::string& slot : n.mesh->slots)
             {

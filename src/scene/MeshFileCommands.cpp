@@ -15,6 +15,7 @@
 #include "math/MathCore.h"
 #include "scene/Graph.h"
 #include "scene/Modifiers.h"
+#include "scene/StandIns.h"
 
 #include <tbb/parallel_for.h>
 
@@ -90,6 +91,7 @@ json addMeshes(std::vector<std::pair<std::string, geo::Mesh>>& meshes, Graph& g 
 std::vector<std::pair<std::string, geo::Mesh>> gatherMeshes(const Args& a, const char* cmd, const glm::dmat4& sceneToFile)
 {
     Graph& g = Graph::current();
+    standIns::loadFor(a, cmd, 1);
     std::vector<NodeId> roots;
     for (size_t k = 1; k < a.positional.size(); ++k)
     {

@@ -3,10 +3,13 @@
 #include "core/PrefStore.h"
 #include "ui/FileDialog.h"
 #include "ui/FilePreview.h"
+#include "ui/TranslatorFields.h"
+#include "ops/Command.h"
 #include "ui/TextureCache.h"
 #include "vcs/SourceControl.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -28,6 +31,7 @@
 
 using namespace lila;
 using ui::FileDialog;
+using json = nlohmann::json;
 
 namespace
 {
@@ -448,4 +452,45 @@ TEST_CASE("file dialog: a move made in the list can be undone, and the list neve
     Q_EMIT undo->linkActivated("undo");
     CHECK(QFileInfo::exists(fx.root + "/a.lila"));
     CHECK(!QFileInfo::exists(fx.root + "/sub/a.lila"));
+}
+
+TEST_CASE("file dialog: a translator's fields show for its files and carry the choice")
+{
+    namespace tr = io::translators;
+    ops::registerCommand({.name = "loadTestOpen",
+                          .doc = "Test.",
+                          .flags = {{"state", "", ArgType::String, "full", "How much to load.", {"full", "proxy", "auto"}}},
+                          .run = [](const Args&) { return json(); }});
+    tr::add({.id = "loadTest",
+             .label = "Load Test",
+             .extensions = {".ldt"},
+             .import = {.command = "loadTestOpen", .flags = {{"state", "auto"}}, .dialogFlags = {"state"}}});
+
+    Fixture fx;
+    touch(fx.root + "/set.ldt");
+    const ui::TranslatorFields asked(tr::Op::Open);
+    CHECK(asked.optionsFor("set.ldt")["state"] == "auto");
+    CHECK(asked.optionsFor("a.lila").empty());
+    {
+        const ui::fileDialog::FileFieldsScope scope(asked.fields());
+        FileDialog dlg(nullptr, FileDialog::Mode::OpenFile, "Open", fx.root, {});
+        dlg.show();
+        QComboBox* load = nullptr;
+        for (QComboBox* c : dlg.findChildren<QComboBox*>())
+            if (c->findText("Proxy") >= 0)
+                load = c;
+        REQUIRE(load);
+        CHECK(!load->isVisible());
+        dlg.setFileName("a.lila");
+        CHECK(!load->isVisible());
+        dlg.setFileName("set.ldt");
+        CHECK(load->isVisible());
+        CHECK(load->currentText() == "Auto");
+        load->setCurrentIndex(load->findText("Proxy"));
+        dlg.setFileName("a.lila");
+        CHECK(!load->isVisible());
+    }
+    CHECK(asked.optionsFor("set.ldt")["state"] == "proxy");
+    CHECK(ui::TranslatorFields(tr::Op::Open).optionsFor("set.ldt")["state"] == "auto");
+    tr::remove("loadTest");
 }

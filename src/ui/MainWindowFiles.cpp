@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include "ui/FileDrop.h"
 #include "ui/Shelf.h"
+#include "ui/TranslatorFields.h"
 #include "ui/UnrealSendOptions.h"
 #include "ui/ViewportToast.h"
 #include "link/UnrealLink.h"
@@ -134,20 +135,24 @@ bool MainWindow::openScene(const std::filesystem::path& given)
     if (!confirmDiscard())
         return false;
     std::filesystem::path path = given;
+    json options = json::object();
     if (path.empty())
     {
         QString start = Workspace::get().isOpen() ? QString::fromStdWString(Workspace::get().root().wstring()) : QString();
         const ui::fileDialog::ContextScope scope("scene", "Scenes");
+        const TranslatorFields asked(io::translators::Op::Open);
+        const ui::fileDialog::FileFieldsScope fields(asked.fields());
         QString chosen = ui::fileDialog::getOpenFileName(this, "Open Scene", start,
                                                       QString::fromStdString(io::translators::dialogFilter(io::translators::Op::Open, "All supported")));
         if (chosen.isEmpty())
             return false;
         path = chosen.toStdWString();
+        options = asked.optionsFor(chosen);
     }
     const LogProblems problems;
     try
     {
-        io::translators::run(io::translators::Op::Open, path, json::object(), CallSource::UI);
+        io::translators::run(io::translators::Op::Open, path, options, CallSource::UI);
         addRecentFile(path);
         ui::sceneThumbs::captureIfStale(path);
         refreshSourceStatus();
@@ -399,10 +404,12 @@ void MainWindow::importFile()
 {
     QString start = Workspace::get().isOpen() ? QString::fromStdWString(Workspace::get().root().wstring()) : QString();
     const ui::fileDialog::ContextScope scope("import", "Imports");
+    const TranslatorFields asked(io::translators::Op::Import);
+    const ui::fileDialog::FileFieldsScope fields(asked.fields());
     const QStringList files = ui::fileDialog::getOpenFileNames(
         this, "Import", start, QString::fromStdString(io::translators::dialogFilter(io::translators::Op::Import, "Scenes and meshes")));
     for (const QString& file : files)
-        runTranslator(io::translators::Op::Import, file, {});
+        runTranslator(io::translators::Op::Import, file, {}, asked.optionsFor(file));
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* e)

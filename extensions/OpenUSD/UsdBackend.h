@@ -28,6 +28,20 @@ inline constexpr const char* kBackendFile = "OpenUSDCore.so";
 /** The node type hosting a live stage, registered by the front so scenes holding one load without Pixar's libraries. */
 inline constexpr const char* kStageType = "usdStage";
 
+/**
+ * What an asset of a live stage shows while it isn't loaded in full, a child of the asset's node: display geometry or a
+ * bounding box. A transform rather than a mesh, so nothing edits or exports it as the asset. The front draws it.
+ */
+inline constexpr const char* kStandInType = "usdStandIn";
+
+/** The usdStandIn node's attributes, in the asset's space. */
+namespace standInAttr
+{
+inline constexpr const char* kMesh = "standInMesh";
+inline constexpr const char* kMin = "boundsMin";
+inline constexpr const char* kMax = "boundsMax";
+} // namespace standInAttr
+
 /** The usdStage node's attributes. */
 namespace stageAttr
 {
@@ -49,6 +63,8 @@ inline constexpr const char* kMaterials = "materialMap";
 inline constexpr const char* kLoadRules = "loadRules";
 /** [prim path] left out when the stage was opened with a choice of prims. */
 inline constexpr const char* kLeftOut = "leftOutPrims";
+/** {states: {prim path: state}, boxes: {prim path: [min, max]}}: the assets not loaded in full (see UsdLoadStates.h). */
+inline constexpr const char* kLoadStates = "loadStates";
 /** {file: [modified time, size]} of every file the stage read, at the last save. */
 inline constexpr const char* kStamps = "sourceStamps";
 /** The MaterialX surface new and edited materials are written with beside their UsdPreviewSurface: openPBR,

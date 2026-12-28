@@ -191,6 +191,9 @@ LILA_SCENE_API json lastResult(scene::NodeId project);
  */
 LILA_SCENE_API std::filesystem::path resolveFolder(const std::string& folder);
 
+/** Loads in full every mesh the project's groups use that is shown by a stand-in (scene/StandIns.h). */
+LILA_SCENE_API void loadGroupMeshes(scene::Graph& g, scene::NodeId project, const char* cmd);
+
 /** One auto-grouping match: lows and highs that share a base name. */
 struct AutoGroup
 {

@@ -15,6 +15,7 @@
 #include <lila/Log.h>
 #include <lila/Node.h>
 #include <lila/OptionBox.h>
+#include <lila/ProxySets.h>
 #include <lila/Relocate.h>
 #include <lila/Transform.h>
 
@@ -181,11 +182,29 @@ bool registerStageType(ext::Context& ctx)
         stringAttr(kMaterials, "", hidden, "The material prim each material came from."),
         stringAttr(kLoadRules, "", hidden, "Which payloads are loaded."),
         stringAttr(kLeftOut, "", hidden, "The prims left out when it was opened with a choice of prims."),
+        stringAttr(kLoadStates, "", hidden, "Which assets are not loaded in full, and their bounds."),
         stringAttr(kStamps, "", hidden, "The source files' times and sizes at the last save, to reload when they change."),
         stringAttr(kMaterialX, "MaterialX", 0,
                    "The MaterialX surface new and edited materials get beside their UsdPreviewSurface: openPBR, standardSurface "
                    "or none. Empty follows the stage: OpenPBR when any of its materials uses MaterialX."),
     };
+    lila::scene::relocate::registerNeutral(t.name);
+    return scene::types::registerType(ctx, std::move(t)) != nullptr;
+}
+/** What the front draws for an asset that isn't loaded in full (see usd::kStandInType). */
+bool registerStandInType(ext::Context& ctx)
+{
+    const scene::NodeType* base = scene::types::find(scene::standIns::kType);
+    if (!base)
+        return false;
+    scene::NodeType t{.name = usd::kStandInType,
+                      .base = base,
+                      .dag = true,
+                      .doc = "Stands for an asset of a USD stage that isn't loaded in full: its proxy or its bounding box. "
+                             "It is for display only. usdLoadState loads the asset.",
+                      .icon = "box",
+                      .create = base->create};
+    t.standIn = true;
     lila::scene::relocate::registerNeutral(t.name);
     return scene::types::registerType(ctx, std::move(t)) != nullptr;
 }
@@ -247,7 +266,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
 {
     gPackageRoot = ctx.root();
     using T = ArgType;
-    if (!registerStageType(ctx))
+    if (!registerStageType(ctx) || !registerStandInType(ctx))
         return 5;
     // Issues aimed at prim paths land on the nodes live stages built for those prims.
     ctx.add(scene::diagnostics::resolvers(), "diagnosticsResolver", "usdPrim",
@@ -421,7 +440,11 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                       {"selectionOnly", "sl", T::Bool, true, "Without objects: the selection, or every root when False."},
                       {"report", "", T::Bool, false, "Return {files, warnings, lightingChannels} instead of the path."}},
             .undoable = false,
-            .run = [](const Args& a) { return runBackend("exportUsd", a); },
+            .run =
+                [](const Args& a) {
+                    scene::standIns::loadFor(a, "exportUsd", 1);
+                    return runBackend("exportUsd", a);
+                },
             .examples = {"exportUsd(\"C:/out/hero.usd\", \"Hero\")", "exportUsd(\"C:/out/hero.usdz\", \"Hero\", textures=\"copy\")",
                          "exportUsd(\"C:/out/shot.usda\", selectionOnly=False, takes=\"all\", splitLayers=True)"},
         }))
@@ -470,7 +493,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         def.run = [command = def.name](const Args& a) { return runBackend(command.c_str(), a); };
         return ctx.registerCommand(std::move(def)) != 0;
     };
-    ops::options::setOverride("usdStageOpen", {.hidden = {"prims"}, .choices = {{"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
+    ops::options::setOverride("usdStageOpen", {.hidden = {"prims"}, .labels = {{"state", "Load"}}, .choices = {{"state", {{"auto", "Automatic"}, {"full", "Full"}, {"proxy", "Proxy"}, {"unloaded", "Unloaded"}}}, {"materialX", {{"", "Follow Stage"}, {"openPBR", "OpenPBR"}, {"standardSurface", "Standard Surface"}, {"none", "None"}}}}});
     const bool stagesOk =
         stageCommand({
             .name = "usdStageOpen",
@@ -491,6 +514,9 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                        "Where edits go: empty keeps them inside the .lila, a .usda path writes them to that file, one of the "
                        "stage's sublayers edits it directly."},
                       {"loadPayloads", "", T::Bool, true, "Load payloads; False leaves them unloaded (usdStageLoad loads them)."},
+                      {"state", "", T::String, "full",
+                       "How much of its assets to build: full, proxy or unloaded (see usdLoadState), or auto, which opens a "
+                       "small file in full and a large one as proxies, with boxes where it has none. File > Open uses auto."},
                       {"materialX", "mx", T::String, "",
                        "The MaterialX surface new and edited materials get beside their UsdPreviewSurface: openPBR, "
                        "standardSurface or none. Empty follows the stage: OpenPBR when it already uses MaterialX."},
@@ -545,6 +571,20 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
             .examples = {"usdStageLoad(\"set\", prim=\"/Set/Building\")", "usdStageLoad(\"set\", load=False)"},
         }) &&
         stageCommand({
+            .name = "usdLoadState",
+            .doc = "Choose how much of a stage's assets to build. full makes real objects. proxy shows the file's proxy geometry, "
+                   "or a simplified copy when it has none, for display only. unloaded shows a bounding box and unloads payloads. "
+                   "An object stands for the asset it is in, a group for every asset under it, and the stage for all of them. "
+                   "Assets keep their node in every state, so you can still move, hide and delete them. Edits are written to the "
+                   "edit layer first. The states are saved with the scene and never written to USD. "
+                   "Returns {stage: {full, proxy, unloaded, changed}}, counting assets.",
+            .positionalDoc = "objects (default the selection)",
+            .flags = {{"state", "s", T::String, "full", "full, proxy or unloaded."},
+                      {"only", "", T::Bool, false,
+                       "Also take every other asset that is loaded in full down to its proxy, or to a box when the file has none for it."}},
+            .examples = {"usdLoadState(\"kitchen\", state=\"proxy\")", "usdLoadState(\"Chair\", only=True)"},
+        }) &&
+        stageCommand({
             .name = "usdStageExtract",
             .doc = "Turn stage objects into plain Lila objects. Each one moves out of its stage with its children and keeps "
                    "its place and modifiers. Its prim is deactivated in the edit layer. Use it before adding modifiers "
@@ -578,7 +618,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
         stageCommand({
             .name = "usdStageInfo",
             .doc = "A stage's file, edit layer (mode embedded, file or sublayer, and path) and the layers it reads. Also its "
-                   "variant sets with their selections, its payloads and whether they are loaded, the prims it was opened without, "
+                   "variant sets with their selections, its payloads and whether they are loaded, how many assets are in each load state, the prims it was opened without, "
                    "how many prims have objects, and the warnings of its last save. edits=True adds the edit layer's text.",
             .positionalDoc = "stage (default the selected one)",
             .flags = {{"edits", "", T::Bool, false, "Include the edit layer as usda text."}},
@@ -664,7 +704,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                                     .doc = "Universal Scene Description through OpenUSD. Open and Import make a live stage (usdStage). "
                                            "Export writes meshes, materials, skeletons, cameras, lights, curves and animation.",
                                     .extensions = {".usd", ".usda", ".usdc", ".usdz"},
-                                    .import = {.command = "usdStageOpen"},
+                                    .import = {.command = "usdStageOpen", .flags = {{"state", "auto"}}, .dialogFlags = {"state"}},
                                     .exportSelection = {.command = "exportUsd"}}))
         return 4;
     if (!io::translators::add(ctx, {.id = "mtlx",
@@ -675,7 +715,7 @@ LILA_EXTENSION_EXPORT int lilaExtensionInit(ext::Context& ctx)
                                     .exportSelection = {.command = "exportMaterialX"}}))
         return 9;
     usd::registerUi(ctx);
-    usd::registerPicker(ctx);
+    usd::registerLoadStates(ctx);
     usd::registerHydra(ctx);
     return 0;
 }

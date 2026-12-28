@@ -22,8 +22,8 @@ scene::NodeId stageAbove(scene::NodeId node);
 
 /** The Attribute Editor sections of stages and the objects in them. */
 void registerUi(ext::Context& ctx);
-/** File > Import USD Prims: choosing prims and variants before an import. */
-void registerPicker(ext::Context& ctx);
+/** How assets not loaded in full draw and pick, and the USD Loading menus. */
+void registerLoadStates(ext::Context& ctx);
 /** A viewport renderer per Hydra render delegate on the plugin path ("Hydra: Storm", ...). */
 void registerHydra(ext::Context& ctx);
 } // namespace lila::usd

@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "core/PrefStore.h"
 #include "core/Profile.h"
+#include "io/ReferenceStates.h"
 #include "io/References.h"
 #include "io/UndoRecord.h"
 #include "scene/Diagnostics.h"
@@ -15,6 +16,7 @@
 #include "scene/Light.h"
 #include "scene/ObjectNotes.h"
 #include "scene/ObjectSets.h"
+#include "scene/StandIns.h"
 #include "ui/AchievementRules.h"
 #include "ui/Actions.h"
 #include "ui/BringBack.h"
@@ -27,6 +29,7 @@
 #include "ui/Issues.h"
 #include "ui/OutlinerLogic.h"
 #include "ui/OutlinerStates.h"
+#include "ui/ReferenceStatesUi.h"
 #include "ui/Theme.h"
 #include "ui/TokenCompleter.h"
 #include "ui/UiCommands.h"
@@ -79,6 +82,7 @@ constexpr int kIssueCountRole = Qt::UserRole + 10;
 constexpr int kLeftOutRole = Qt::UserRole + 11; // visible, but outside the active view's isolation
 
 constexpr int kNoteRole = Qt::UserRole + 12;    // the object's note
+constexpr int kLoadRole = Qt::UserRole + 13;    // "Proxy", "Unloaded", or how many of them a collapsed row holds
 
 constexpr int kOutlinerRowHeight = 24;
 constexpr int kStateIcon = 16;
@@ -91,7 +95,10 @@ QRect stateIconRect(const QRect& row, int slot)
     return QRect(row.right() - kStatePad - kStateIcon + 1 - slot * kStateStep, row.top() + (row.height() - kStateIcon) / 2, kStateIcon, kStateIcon);
 }
 
-/** Rows 24 px tall; the note after the name, then the issue badge with its count and the state icons at the right edge. */
+const QString kProxyText = QStringLiteral("Proxy");
+const QString kUnloadedText = QStringLiteral("Unloaded");
+
+/** Rows 24 px tall; the note after the name, then what isn't loaded in full, the issue badge with its count and the state icons at the right edge. */
 class OutlinerRowDelegate : public QStyledItemDelegate
 {
 public:
@@ -109,7 +116,8 @@ public:
         const uint32_t states = index.data(kStatesRole).toUInt();
         const int issue = index.data(kIssueRole).isValid() ? index.data(kIssueRole).toInt() : -1;
         const QString note = index.data(kNoteRole).toString().simplified();
-        if (states == 0 && issue < 0 && note.isEmpty())
+        const QString load = index.data(kLoadRole).toString();
+        if (states == 0 && issue < 0 && note.isEmpty() && load.isEmpty())
             return QStyledItemDelegate::paint(painter, option, index);
 
         QStyleOptionViewItem full(option);
@@ -119,18 +127,8 @@ public:
         // The row's fill spans the trailing marks too; the name is laid out short of them so it elides first.
         style->drawPrimitive(QStyle::PE_PanelItemViewItem, &full, painter, w);
         const std::vector<int> slots = states ? outlinerStates::slots(states) : std::vector<int>();
-        int right = slots.empty() ? option.rect.right() - kStatePad : stateIconRect(option.rect, int(slots.size()) - 1).left() - 4;
-        QString count;
-        QRect badge;
-        const QFontMetrics fm(option.font);
-        if (issue >= 0)
-        {
-            const int n = index.data(kIssueCountRole).toInt();
-            count = n > 1 ? QString::number(n) : QString();
-            const int textW = count.isEmpty() ? 0 : fm.horizontalAdvance(count) + 3;
-            badge = QRect(right - textW - 12 + 1, option.rect.top() + (option.rect.height() - 12) / 2, 12, 12);
-            right = badge.left() - 6;
-        }
+        const Marks at = marksOf(full, index, slots);
+        const int right = at.right;
         QStyleOptionViewItem opt(option);
         opt.rect.setRight(right);
         QStyledItemDelegate::paint(painter, opt, index);
@@ -138,26 +136,99 @@ public:
         painter->save();
         if (!note.isEmpty())
             paintNote(painter, full, right, note);
+        if (at.load.isValid())
+        {
+            const bool over = option.state & QStyle::State_MouseOver;
+            painter->setFont(option.font);
+            painter->setPen(over ? full.palette.color(full.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text) : dimTextOf(full));
+            painter->drawText(at.load, Qt::AlignLeft | Qt::AlignVCenter, load);
+            if (over && at.arrow)
+                icon("chevron-down").paint(painter, QRect(at.load.right() - kChevron + 1, at.load.center().y() - kChevron / 2, kChevron, kChevron));
+        }
         if (issue >= 0)
         {
             const auto sev = scene::diagnostics::Severity(issue / 2);
             const qreal dpr = painter->device()->devicePixelRatioF();
             QPixmap pm = issues::badge(sev, issue % 2 != 0, int(std::lround(12 * dpr)));
             pm.setDevicePixelRatio(dpr);
-            painter->drawPixmap(badge.topLeft(), pm);
-            if (!count.isEmpty())
+            painter->drawPixmap(at.badge.topLeft(), pm);
+            if (!at.count.isEmpty())
             {
                 painter->setPen(issues::color(sev));
                 painter->setFont(option.font);
-                painter->drawText(QRect(badge.right() + 4, option.rect.top(), fm.horizontalAdvance(count) + 2, option.rect.height()),
-                                  Qt::AlignLeft | Qt::AlignVCenter, count);
+                painter->drawText(QRect(at.badge.right() + 4, option.rect.top(), QFontMetrics(option.font).horizontalAdvance(at.count) + 2, option.rect.height()),
+                                  Qt::AlignLeft | Qt::AlignVCenter, at.count);
             }
         }
         paintStates(painter, option, states, slots, index.data(kLeftOutRole).toBool());
         painter->restore();
     }
 
+    /** Where the row's Proxy or Unloaded shows, invalid when it doesn't. */
+    QRect loadRect(const QStyleOptionViewItem& option, const QModelIndex& index) const
+    {
+        QStyleOptionViewItem full(option);
+        initStyleOption(&full, index);
+        const uint32_t states = index.data(kStatesRole).toUInt();
+        return marksOf(full, index, states ? outlinerStates::slots(states) : std::vector<int>()).load;
+    }
+
 private:
+    static constexpr int kChevron = 12;
+
+    /** What stands between the name and the state icons, laid out from the right. */
+    struct Marks
+    {
+        QRect badge;
+        QString count;
+        QRect load;
+        bool arrow = false;
+        int right = 0; // where the name and note end
+    };
+
+    static Marks marksOf(const QStyleOptionViewItem& full, const QModelIndex& index, const std::vector<int>& slots)
+    {
+        const QRect& row = full.rect;
+        const QFontMetrics fm(full.font);
+        Marks m;
+        m.right = slots.empty() ? row.right() - kStatePad : stateIconRect(row, int(slots.size()) - 1).left() - 4;
+        if (index.data(kIssueRole).isValid())
+        {
+            const int n = index.data(kIssueCountRole).toInt();
+            m.count = n > 1 ? QString::number(n) : QString();
+            const int textW = m.count.isEmpty() ? 0 : fm.horizontalAdvance(m.count) + 3;
+            m.badge = QRect(m.right - textW - 12 + 1, row.top() + (row.height() - 12) / 2, 12, 12);
+            m.right = m.badge.left() - 6;
+        }
+        const QString load = index.data(kLoadRole).toString();
+        if (load.isEmpty())
+            return m;
+        // The name elides for it down to a few letters; past that only the tooltip says it.
+        const QStyle* style = full.widget ? full.widget->style() : QApplication::style();
+        const int nameLeft = style->subElementRect(QStyle::SE_ItemViewItemText, &full, full.widget).left();
+        const int nameRoom = std::min(fm.horizontalAdvance(full.text) + 8, 48);
+        const auto fits = [&](int w) { return m.right - w - 8 - nameLeft >= nameRoom; };
+        int width = fm.horizontalAdvance(load) + 2;
+        if (!fits(width))
+            return m;
+        // The arrow is the first to go in a narrow panel.
+        m.arrow = fits(width + 2 + kChevron);
+        if (m.arrow)
+            width += 2 + kChevron;
+        m.load = QRect(m.right - width + 1, row.top(), width, row.height());
+        m.right = m.load.left() - 8;
+        return m;
+    }
+
+    static QColor dimTextOf(const QStyleOptionViewItem& full)
+    {
+        if (!(full.state & QStyle::State_Selected))
+            return themeColor("dimText");
+        QColor color = full.palette.color(QPalette::HighlightedText);
+        color.setAlphaF(0.7f);
+        return color;
+    }
+
     /** The note, dimmed, in the space between the name and right. */
     static void paintNote(QPainter* painter, const QStyleOptionViewItem& full, int right, const QString& note)
     {
@@ -172,13 +243,7 @@ private:
         if (width < fm.horizontalAdvance(QStringLiteral("...")) * 2)
             return;
         painter->setFont(font);
-        QColor color = themeColor("dimText");
-        if (full.state & QStyle::State_Selected)
-        {
-            color = full.palette.color(QPalette::HighlightedText);
-            color.setAlphaF(0.7f);
-        }
-        painter->setPen(color);
+        painter->setPen(dimTextOf(full));
         painter->drawText(QRect(left, full.rect.top(), width, full.rect.height()), Qt::AlignLeft | Qt::AlignVCenter,
                           fm.elidedText(note, Qt::ElideRight, width));
     }
@@ -213,6 +278,18 @@ private:
         }
     }
 };
+
+std::map<uint64_t, outliner::MenuSection>& menuSections()
+{
+    static std::map<uint64_t, outliner::MenuSection> all;
+    return all;
+}
+
+std::map<uint64_t, outliner::LoadStateMenu>& loadMenus()
+{
+    static std::map<uint64_t, outliner::LoadStateMenu> all;
+    return all;
+}
 
 std::vector<outliner::RowSource>& rowSources()
 {
@@ -526,20 +603,25 @@ const io::Reference* referenceById(uint32_t id)
     return nullptr;
 }
 
-void addReferenceItems(QMenu* menu, const std::string& ns, bool loaded)
+void addReferenceItems(QMenu* menu, const io::Reference& r)
 {
-    json args = {{"args", {ns}}};
+    json args = {{"args", {r.ns}}};
+    const std::string now = io::refs::stateName(io::refs::stateOf(r));
+    for (const referenceStates::StateAction& s : referenceStates::all())
+    {
+        json call = s.call;
+        call["args"] = args["args"];
+        QAction* a = menu->addAction(icon(s.icon), s.label, [call] { actions::run(json{{"command", "referenceState"}, {"args", call}}); });
+        a->setToolTip(s.doc);
+        a->setEnabled(call.contains("only") || call["state"] != now || (!r.loaded && io::refs::standInsOf(r).empty()));
+    }
+    menu->setToolTipsVisible(true);
+    menu->addSeparator();
     auto add = [&](const char* label, const char* command) {
         menu->addAction(label, [command, args] { actions::run(json{{"command", command}, {"args", args}}); });
     };
-    if (loaded)
-    {
-        add("Reload Reference", "reloadReference");
-        add("Unload Reference", "unloadReference");
-        add("Import Objects from Reference", "importReference");
-    }
-    else
-        add("Load Reference", "loadReference");
+    add("Reload Reference", "reloadReference");
+    add("Import Objects from Reference", "importReference");
     menu->addSeparator();
     if (const Action* a = actions::find("window.referenceEditor"))
         menu->addAction(QString::fromStdString(a->label), [] { actions::run(json("window.referenceEditor")); });
@@ -577,6 +659,8 @@ Outliner::Outliner(QWidget* parent) : QTreeWidget(parent)
         if (c == scene::Change::Value && n && scene::objectSets::isSet(*n))
             scheduleRebuild();
         else if (n && scene::displayLayers::isLayer(*n) && c == scene::Change::Value)
+            scheduleRestyle();
+        else if (n && n->type().standIn && c == scene::Change::Value)
             scheduleRestyle();
         else if (c == scene::Change::Value || c == scene::Change::Connection)
             scheduleRowRestyle(id);
@@ -771,6 +855,44 @@ void Outliner::keyPressEvent(QKeyEvent* e)
     QTreeWidget::keyPressEvent(e);
 }
 
+QTreeWidgetItem* Outliner::loadMarkAt(const QPoint& pos) const
+{
+    QTreeWidgetItem* item = itemAt(pos);
+    if (!item || item->data(0, kLoadRole).toString().isEmpty())
+        return nullptr;
+    QStyleOptionViewItem option;
+    initViewItemOption(&option);
+    option.rect = visualItemRect(item);
+    const auto* rows = static_cast<const OutlinerRowDelegate*>(itemDelegate());
+    return rows->loadRect(option, indexFromItem(item)).contains(pos) ? item : nullptr;
+}
+
+void Outliner::showLoadMenu(QTreeWidgetItem* item)
+{
+    const scene::Graph& g = scene::Graph::current();
+    const std::vector<scene::NodeId> targets = outliner::menuTargets(item->data(0, kIdRole).toULongLong(), selectedIds());
+    const std::vector<scene::NodeId> standIns = scene::standIns::under(g, targets);
+    const QString shown = item->data(0, kLoadRole).toString();
+    const std::string current = shown == kProxyText ? "proxy" : shown == kUnloadedText ? "unloaded" : "";
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    for (const auto& [id, m] : loadMenus())
+        if (std::ranges::any_of(standIns, [&](scene::NodeId s) { return g.node(s)->type().isA(m.standInType); }))
+        {
+            if (!menu->isEmpty())
+                menu->addSeparator();
+            m.fill(menu, targets, current);
+        }
+    if (menu->isEmpty())
+        return menu->deleteLater();
+    QStyleOptionViewItem option;
+    initViewItemOption(&option);
+    option.rect = visualItemRect(item);
+    const auto* rows = static_cast<const OutlinerRowDelegate*>(itemDelegate());
+    menu->popup(viewport()->mapToGlobal(rows->loadRect(option, indexFromItem(item)).bottomLeft()));
+}
+
 std::optional<Outliner::StateHit> Outliner::stateAt(const QPoint& pos) const
 {
     const QTreeWidgetItem* item = itemAt(pos);
@@ -829,7 +951,7 @@ bool Outliner::viewportEvent(QEvent* e)
 
 void Outliner::mouseDoubleClickEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton && stateAt(e->position().toPoint()))
+    if (e->button() == Qt::LeftButton && (stateAt(e->position().toPoint()) || loadMarkAt(e->position().toPoint())))
         return e->accept();
     QTreeWidget::mouseDoubleClickEvent(e);
 }
@@ -841,6 +963,12 @@ void Outliner::mousePressEvent(QMouseEvent* e)
         if (const auto hit = stateAt(e->position().toPoint()))
         {
             startStateDrag(*hit);
+            return e->accept();
+        }
+    if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier)
+        if (QTreeWidgetItem* item = loadMarkAt(e->position().toPoint()))
+        {
+            showLoadMenu(item);
             return e->accept();
         }
     if (ViewportTool* tool = viewportTools::active(); tool && tool->picksNodes() && e->button() == Qt::LeftButton)
@@ -887,6 +1015,8 @@ void Outliner::mouseMoveEvent(QMouseEvent* e)
         e->accept();
         return;
     }
+    if (e->buttons() == Qt::NoButton)
+        viewport()->setCursor(loadMarkAt(e->position().toPoint()) ? Qt::PointingHandCursor : Qt::ArrowCursor);
     QTreeWidget::mouseMoveEvent(e);
 }
 
@@ -1075,7 +1205,8 @@ void Outliner::rebuild()
         item->setToolTip(0, QString::fromStdString(g.fullPath(id) + "\n" + n->type().name + (doc.empty() ? "" : "\n" + doc)));
         mItems[id] = item;
         for (scene::NodeId c : g.children(id))
-            add(c, item);
+            if (const scene::NodeType& type = g.node(c)->type(); !type.standIn || type.isA(io::refs::kStandInType))
+                add(c, item);
     };
     for (scene::NodeId id : g.roots())
         add(id, nullptr);
@@ -1084,7 +1215,7 @@ void Outliner::rebuild()
     addSourceRows();
     // An unloaded reference has no nodes, so it gets a placeholder row to load it back from.
     for (const io::Reference& r : io::refs::all())
-        if (!r.loaded)
+        if (!r.loaded && io::refs::standInsOf(r).empty())
         {
             auto* item = new QTreeWidgetItem(this);
             item->setText(0, QString::fromStdString(r.ns + " (unloaded)"));
@@ -1238,6 +1369,27 @@ void Outliner::showSetMenu(QTreeWidgetItem* item, const QPoint& globalPos)
     menu.exec(globalPos);
 }
 
+QString Outliner::loadText(scene::NodeId id, const QTreeWidgetItem* item) const
+{
+    const auto it = mNotLoaded.find(id);
+    if (it == mNotLoaded.end())
+        return {};
+    const scene::Graph& g = scene::Graph::current();
+    const auto standIn = [&](scene::NodeId n) { return g.node(n) && g.node(n)->type().standIn; };
+    const auto [proxies, boxes] = it->second;
+    // A USD asset's stand-in is its hidden child; a reference's is the row's own node.
+    if (standIn(id) || std::ranges::any_of(g.children(id), [&](scene::NodeId c) { return standIn(c) && !mItems.contains(c); }))
+        return proxies ? kProxyText : kUnloadedText;
+    if (item->isExpanded())
+        return {};
+    QStringList parts;
+    if (proxies)
+        parts << QString(proxies == 1 ? "%1 proxy" : "%1 proxies").arg(proxies);
+    if (boxes)
+        parts << QString("%1 unloaded").arg(boxes);
+    return parts.join(", ");
+}
+
 void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
 {
     LILA_ZONE();
@@ -1258,6 +1410,16 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
         for (scene::NodeId p = g.parent(i.node); p != scene::kNoNode; p = g.parent(p))
             if (auto [it, added] = below.try_emplace(p, i.severity); !added)
                 it->second = std::max(it->second, i.severity);
+    }
+    if (!only)
+    {
+        mNotLoaded.clear();
+        for (scene::NodeId s : scene::standIns::under(g, {}))
+        {
+            const bool mesh = scene::standIns::showsMesh(*g.node(s));
+            for (scene::NodeId p = s; p != scene::kNoNode; p = g.parent(p))
+                ++(mesh ? mNotLoaded[p].proxies : mNotLoaded[p].boxes);
+        }
     }
     // The rows to style: those that can be seen, all of them or under the edited nodes.
     std::vector<std::pair<scene::NodeId, QTreeWidgetItem*>> rows;
@@ -1333,9 +1495,13 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
         const QString note = QString::fromStdString(scene::objectNotes::of(*n));
         if (!note.isEmpty())
             style += "/n" + note;
+        const QString load = loadText(id, item);
+        if (!load.isEmpty())
+            style += "/p" + load;
         if (item->data(0, kStyleRole).toString() == style)
             continue;
         item->setData(0, kStyleRole, style);
+        item->setData(0, kLoadRole, load);
         item->setData(0, kStatesRole, states);
         item->setData(0, kLeftOutRole, leftOut && !hidden);
         item->setData(0, kNoteRole, note);
@@ -1359,6 +1525,12 @@ void Outliner::restyle(const std::unordered_set<scene::NodeId>* only)
             item->setToolTip(0, QString::fromStdString(g.fullPath(id) + "\n" + n->type().name + (doc.empty() ? "" : "\n" + doc) +
                                                        (flagged ? "\nPlaceholder: no light extension renders this light." : "")));
         }
+        if (load == kProxyText)
+            item->setToolTip(0, item->toolTip(0) + "\nShown as a proxy. Click Proxy to change how much is loaded.");
+        else if (load == kUnloadedText)
+            item->setToolTip(0, item->toolTip(0) + "\nUnloaded, shown as a box. Click Unloaded to change how much is loaded.");
+        else if (!load.isEmpty())
+            item->setToolTip(0, item->toolTip(0) + "\nBelow it: " + load + ".");
         if (!note.isEmpty())
             item->setToolTip(0, item->toolTip(0) + "\n\n" + note);
         if (leftOut && !hidden)
@@ -1596,7 +1768,8 @@ void Outliner::showContextMenu(const QPoint& pos)
     }
     if (clickedItem && clickedItem->data(0, kUnloadedRefRole).isValid())
     {
-        addReferenceItems(&menu, clickedItem->data(0, kUnloadedRefRole).toString().toStdString(), false);
+        if (const io::Reference* r = io::refs::find(clickedItem->data(0, kUnloadedRefRole).toString().toStdString()))
+            addReferenceItems(&menu, *r);
         menu.exec(viewport()->mapToGlobal(pos));
         return;
     }
@@ -1629,8 +1802,8 @@ void Outliner::showContextMenu(const QPoint& pos)
         anyMesh |= n->type().isA("mesh");
         anyShared |= scene::instancing::kind(g, id) != scene::instancing::Kind::None;
         anyChildren |= !g.children(id).empty();
-        if (n->referenceId() && std::find(refIds.begin(), refIds.end(), n->referenceId()) == refIds.end())
-            refIds.push_back(n->referenceId());
+        if (const io::Reference* r = io::refs::of(id); r && std::find(refIds.begin(), refIds.end(), r->id) == refIds.end())
+            refIds.push_back(r->id);
     }
     auto item = [&](const std::string& id, bool enabled = true, const QString& label = {}) {
         if (QAction* a = addItem(&menu, id, run, label))
@@ -1714,10 +1887,12 @@ void Outliner::showContextMenu(const QPoint& pos)
         if (const io::Reference* r = referenceById(refId))
         {
             QMenu* sub = menu.addMenu(icon("link"), QString::fromStdString(refIds.size() == 1 ? "Reference" : "Reference " + r->ns));
-            addReferenceItems(sub, r->ns, true);
+            addReferenceItems(sub, *r);
         }
     if (!refIds.empty())
         menu.addSeparator();
+    for (const auto& [owner, fill] : menuSections())
+        fill(&menu, targets);
     auto plain = [](const json& target) { actions::run(target); };
     addItem(&menu, "outliner.expandAll", plain);
     addItem(&menu, "outliner.collapseAll", plain);
@@ -2025,6 +2200,28 @@ OutlinerPanel::OutlinerPanel(QWidget* parent) : QWidget(parent)
 
 namespace lila::ui::outliner
 {
+uint64_t addLoadMenu(LoadStateMenu menu)
+{
+    static uint64_t next = 0;
+    const uint64_t id = ++next;
+    loadMenus()[id] = std::move(menu);
+    return id;
+}
+
+uint64_t addLoadMenu(ext::Context& ctx, LoadStateMenu menu)
+{
+    const uint64_t id = addLoadMenu(std::move(menu));
+    return ctx.track("outlinerLoadMenu:" + std::to_string(id), [id] { loadMenus().erase(id); });
+}
+
+uint64_t addMenuSection(ext::Context& ctx, MenuSection fill)
+{
+    static uint64_t next = 0;
+    const uint64_t id = ++next;
+    menuSections()[id] = std::move(fill);
+    return ctx.track("outlinerMenu:" + std::to_string(id), [id] { menuSections().erase(id); });
+}
+
 void addRowSource(RowSource source)
 {
     std::erase_if(rowSources(), [&](const RowSource& s) { return s.id == source.id; });

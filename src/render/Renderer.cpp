@@ -1520,20 +1520,37 @@ struct Renderer::Impl
         return true;
     }
 
+    /** Made when a frame is first recorded: AMD drivers for Polaris and Vega crash in vkDestroyCommandPool after a single-frame capture. */
+    void createCommands(Frame& f)
+    {
+        VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        pci.queueFamilyIndex = vk.queueFamily;
+        vkCreateCommandPool(vk.device, &pci, nullptr, &f.pool);
+        VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        ai.commandPool = f.pool;
+        ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        ai.commandBufferCount = 1;
+        vkAllocateCommandBuffers(vk.device, &ai, &f.cmd);
+    }
+
+    /** With the GPU idle, and before anything the command buffers recorded is destroyed. */
+    void destroyCommands(Frame& f)
+    {
+        if (f.pool)
+            vkDestroyCommandPool(vk.device, f.pool, nullptr);
+        f.pool = VK_NULL_HANDLE;
+        f.cmd = VK_NULL_HANDLE;
+        for (const Frame::Chunk& c : f.chunks)
+            vkDestroyCommandPool(vk.device, c.pool, nullptr);
+        f.chunks.clear();
+    }
+
     void initFrames(Viewport& v)
     {
         for (Frame& f : v.frames)
         {
             f.feedback.destroy(vk);
-            VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-            pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-            pci.queueFamilyIndex = vk.queueFamily;
-            vkCreateCommandPool(vk.device, &pci, nullptr, &f.pool);
-            VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-            ai.commandPool = f.pool;
-            ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            ai.commandBufferCount = 1;
-            vkAllocateCommandBuffers(vk.device, &ai, &f.cmd);
             VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
             fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
             vkCreateFence(vk.device, &fci, nullptr, &f.fence);
@@ -1599,6 +1616,8 @@ struct Renderer::Impl
     void destroyViewport(Viewport& v)
     {
         vkDeviceWaitIdle(vk.device);
+        for (Frame& f : v.frames)
+            destroyCommands(f);
         if (v.pathTrace)
             pathTracer.releaseView(vk, *v.pathTrace);
         v.pathTrace.reset();
@@ -1633,10 +1652,6 @@ struct Renderer::Impl
             if (f.timestamps)
                 vkDestroyQueryPool(vk.device, f.timestamps, nullptr);
             vkDestroyFence(vk.device, f.fence, nullptr);
-            vkDestroyCommandPool(vk.device, f.pool, nullptr);
-            for (const Frame::Chunk& c : f.chunks)
-                vkDestroyCommandPool(vk.device, c.pool, nullptr);
-            f.chunks.clear();
         }
         destroySwapchain(v);
         for (VkDescriptorSet set : {v.gtaoSet, v.denoiseSet, v.aoSampleSet, v.postSet, v.inkSet, v.edlSet, v.taaSets[0][0], v.taaSets[0][1],
@@ -7306,6 +7321,8 @@ struct Renderer::Impl
             std::memcpy(static_cast<char*>(f.linesMapped) + lineBytes, s.overlayTris.data(), trisBytes);
         }
 
+        if (!f.pool)
+            createCommands(f);
         VkCommandBuffer cmd = f.cmd;
         vkResetCommandBuffer(cmd, 0);
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};

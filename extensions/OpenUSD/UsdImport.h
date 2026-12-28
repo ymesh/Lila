@@ -27,6 +27,11 @@ struct MeshCacheSamples;
 
 namespace lila::usd
 {
+namespace loading
+{
+struct States;
+}
+
 struct ImportOptions
 {
     /** Parent the imported roots under this node. */
@@ -68,6 +73,10 @@ struct ImportOptions
     const std::set<pxr::SdfPath>* keepShape = nullptr;
     /** A live stage: variant switches made while building are taken back out of the session layer, leaving no opinion. */
     bool live = false;
+    /** The assets of a live stage to build as stand-ins; null builds everything in full. */
+    const loading::States* states = nullptr;
+    /** More prims built with everything below them in the same pass as prim, each under its parent. */
+    std::vector<std::pair<std::string, scene::NodeId>> alsoBuildWhole;
     /** Light-link collections baked into lighting channels (never on a live stage). */
     bool lightingChannels = true;
 };
@@ -115,6 +124,8 @@ struct ImportResult
         size_t index = 0;
     };
     std::vector<PointInstance> pointInstances;
+    /** Assets built as stand-ins, and how many show a copy simplified because the file has no proxy for them. */
+    size_t standIns = 0, simplified = 0;
     /** The Lila slot each USD material became. */
     std::map<pxr::SdfPath, std::string> materialSlots;
 };

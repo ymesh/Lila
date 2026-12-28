@@ -5,6 +5,7 @@
 #include "ui/Owner.h"
 
 #include <QDialog>
+#include <QList>
 #include <QStringList>
 
 #include <functional>
@@ -124,6 +125,26 @@ public:
 
 private:
     OptionsPanel mPrevious;
+};
+
+/** A field beside the Open button of an open dialog, there while shown accepts one of the picked files. */
+struct FileField
+{
+    std::function<bool(const QString& file)> shown;
+    std::function<QWidget*(QWidget* parent)> make;
+};
+
+/** Gives the open dialogs shown while it lives fields that follow the picked files. The system dialog has none. */
+class LILA_UI_API FileFieldsScope
+{
+public:
+    explicit FileFieldsScope(QList<FileField> fields);
+    ~FileFieldsScope();
+    FileFieldsScope(const FileFieldsScope&) = delete;
+    FileFieldsScope& operator=(const FileFieldsScope&) = delete;
+
+private:
+    QList<FileField> mPrevious;
 };
 
 /** One row in a side section. Clicking a file shows it in its folder and picks it; double-clicking accepts it. */

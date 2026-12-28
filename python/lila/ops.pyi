@@ -1639,7 +1639,7 @@ def captureTurntable(view: str | None = None, lookThrough: str | None = None, ya
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
-        hud: Draw the heads-up readouts the view shows (the cursor taken at the view's centre) and the Drone Camera banner. Default False.
+        hud: Draw the heads-up readouts the view shows (the cursor taken at the view's centre), what the active tool draws, and the Drone Camera banner. Default False.
         path: PNG file to write. Short form p.
         count: Views around the up axis, starting at the front. Short form c. Default 4.
         columns: Tiles per row; 0 picks. Default 0.
@@ -1665,7 +1665,7 @@ def captureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
-        hud: Draw the heads-up readouts the view shows (the cursor taken at the view's centre) and the Drone Camera banner. Default False.
+        hud: Draw the heads-up readouts the view shows (the cursor taken at the view's centre), what the active tool draws, and the Drone Camera banner. Default False.
         path: PNG file to write. Short form p.
     """
 
@@ -6450,7 +6450,7 @@ def measureView(view: str | None = None, lookThrough: str | None = None, yaw: fl
         samples: Jittered frames averaged into the image: 16 or more gives a supersampled still. Default 1.
         label: Write the view's name in the top-left corner. Default True.
         overlays: Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers. Short form ov. Default False.
-        hud: Draw the heads-up readouts the view shows (the cursor taken at the view's centre) and the Drone Camera banner. Default False.
+        hud: Draw the heads-up readouts the view shows (the cursor taken at the view's centre), what the active tool draws, and the Drone Camera banner. Default False.
         frames: Frames to draw. The result is their median. Default 20.
         ambientOcclusion: Force ambient occlusion on or off instead of the viewport pref. Short form ao.
     """
@@ -8739,8 +8739,20 @@ def referenceSet(save: str | None = None, load: str | None = None, clear: bool |
         referenceSet(storage="project")
     """
 
+def referenceState(*objects: Any, state: str | None = None, only: bool | None = None, s: str | None = None) -> Any:
+    """How much of references is loaded: full, proxy (a simplified copy of each top object, for display) or unloaded (its bounding box). A proxy or box can be moved, hidden and parented, and the objects follow when they load. The scene saves the states, and opens without reading files that aren't loaded in full. Exports, bakes and sends to Unreal load what they need first. Returns the state of each reference by namespace, so calling it without state reads them. Clears undo.
+
+    Args:
+        objects: namespaces, or objects in the references (default the selection).
+        state: What to load. Short form s. One of 'full', 'proxy', 'unloaded'.
+        only: Show every other fully loaded reference as a proxy. Default False.
+
+    Examples:
+        referenceState("hero", state="proxy")
+    """
+
 def references() -> Any:
-    """Every reference: namespace, path, loaded, and its local edits."""
+    """Every reference: namespace, path, whether it is loaded, its state (see referenceState), and its local edits."""
 
 def refreshClay(*objects: Any) -> Any:
     """Rewire clay objects to their shapes after shapes were reordered or reparented outside the clay commands. Siblings join in outliner order. Returns the objects refreshed.
@@ -13558,7 +13570,7 @@ def unloadExtension(*objects: Any) -> Any:
     """
 
 def unloadReference(*objects: Any) -> Any:
-    """Take a reference's nodes out of the scene but remember it and its edits. Clears undo.
+    """Take a reference's nodes out of the scene, leaving nothing in their place, but remember it and its edits. referenceState shows a box or a proxy instead. Clears undo.
 
     Args:
         objects: namespace.

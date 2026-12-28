@@ -7,6 +7,7 @@
 #include "ops/Command.h"
 #include "scene/Anim.h"
 #include "scene/Graph.h"
+#include "scene/StandIns.h"
 
 namespace lila::collada
 {
@@ -133,6 +134,7 @@ void registerCommands()
             const std::string path = a.positional[0].get<std::string>();
             const fs::path file = pathOf(path);
             Graph& g = Graph::current();
+            scene::standIns::loadFor(a, "exportCollada", 1);
 
             ExportOptions opts;
             opts.bakeTransforms = a.get<bool>("bakeTransforms", false);

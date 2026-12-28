@@ -36,6 +36,8 @@ REPO = Path(__file__).resolve().parent.parent
 GH_REPO = "lila-3d/issues"
 WORKER = os.environ.get("LILA_ISSUES_WORKER", "https://lila-telemetry.lila3d.workers.dev")
 KINDS = ["Bug", "Crash", "Performance", "Request", "Question"]
+# Kinds that are worked whatever build they came from.
+ANY_BUILD = ("Request", "Question")
 TRIAGE = ["Pending", "Needs Info", "On Hold", "Solved", "Dismissed"]
 LABELS = {
     "Bug": ("d73a4a", "Something is broken"),
@@ -279,7 +281,7 @@ def dump(args):
         lines += [f"## #{i['number']} {i['title']}", "", f"{i['url']} | {i['status']} | labels: {tags} | by {i['reporter'] or 'Lila user (no GitHub)'} | {i['created'][:10]}", ""]
         if not i["kind"]:
             lines += ["**Untagged:** give it a kind with --retag.", ""]
-        if not i["from_lila"] and i["state"] == "open":
+        if not i["from_lila"] and i["state"] == "open" and i["kind"] not in ANY_BUILD:
             lines += ["**Not sent from Lila:** no verified build; close it with --unofficial.", ""]
         lines += [i["body"], ""]
         for c in i["comments"]:
@@ -328,6 +330,8 @@ def main():
     elif args.unsolve:
         triage(args.unsolve, "Pending", args.note, reopen=True)
     elif args.unofficial:
+        if any(l in ANY_BUILD for l in labels_of(issue(args.unofficial))):
+            sys.exit("--unofficial is for bugs, crashes and performance; requests and questions are answered wherever they come from")
         triage(args.unofficial, "Dismissed", args.note or UNOFFICIAL_NOTE, close="not_planned")
     elif args.retag:
         retag(int(args.retag[0]), args.retag[1])

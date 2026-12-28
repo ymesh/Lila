@@ -91,6 +91,7 @@ Registry<DrawOverride>& registry()
         owners::OwnerScope lila({});
         auto* reg = new Registry<DrawOverride>();
         reg->add("lila.locator", {.id = "lila.locator", .nodeType = "locator", .draw = drawLocator, .pick = pickLocator});
+        reg->add("lila.standIn", standInOverride());
         reg->addListener([reg](RegistryChange, const std::string&, const std::string&) { rebuildByType(*reg); });
         rebuildByType(*reg);
         return reg;

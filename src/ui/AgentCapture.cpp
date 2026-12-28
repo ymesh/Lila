@@ -34,6 +34,7 @@
 #include "ui/ImagePlaneUi.h"
 #include "ui/PointCloudDisplay.h"
 #include "ui/SplatDisplay.h"
+#include "ui/ViewportTool.h"
 #include "ui/ViewInfo.h"
 #include "scene/Georef.h"
 #include "ui/ViewportHud.h"
@@ -641,6 +642,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
         {
             OverlayPainter painter(s.overlayTris, 1.0);
             drawHud(painter, view, g, o.view == "active" ? activeViewport() : nullptr);
+            if (ViewportTool* tool = o.view == "active" ? viewportTools::active() : nullptr)
+                tool->draw(s, painter, view);
             s.atlas = overlayAtlas();
         }
     }
@@ -748,7 +751,7 @@ std::vector<FlagDef> optionFlags()
         {"samples", "", T::Int, 1, "Jittered frames averaged into the image: 16 or more gives a supersampled still.", {}, {}, 1.0, 1024.0},
         {"label", "", T::Bool, true, "Write the view's name in the top-left corner."},
         {"overlays", "ov", T::Bool, false, "Draw what the viewport draws over the scene too: locators, curves' draw overrides, Soft Net lines and knots, extension drawers."},
-        {"hud", "", T::Bool, false, "Draw the heads-up readouts the view shows (the cursor taken at the view's centre) and the Drone Camera banner."},
+        {"hud", "", T::Bool, false, "Draw the heads-up readouts the view shows (the cursor taken at the view's centre), what the active tool draws, and the Drone Camera banner."},
     };
 }
 

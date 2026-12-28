@@ -2,7 +2,8 @@
 # round trips of Lila scenes, imports of the hand-written stages in fixtures/, live stages and their Attribute Editor
 # sections (offscreen), and Lila's scene and live stages drawn through Hydra Storm as a viewport renderer.
 add_executable(lila_usd_tests main.cpp test_usd_roundtrip.cpp test_usd_fixtures.cpp test_usd_stage.cpp test_usd_panels.cpp test_usd_hydra.cpp test_usd_georef.cpp
-    test_usd_materialx.cpp test_usd_components.cpp test_usd_lighting_channels.cpp test_usd_pick.cpp)
+    test_usd_materialx.cpp test_usd_components.cpp test_usd_lighting_channels.cpp test_usd_pick.cpp
+    test_usd_load_states.cpp)
 # LilaUI: the extension's Attribute Editor sections link it, so its DLLs must sit beside the tests.
 target_link_libraries(lila_usd_tests PRIVATE LilaScene LilaUI doctest::doctest)
 add_dependencies(lila_usd_tests lila_openusd_extension)

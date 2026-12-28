@@ -43,7 +43,7 @@ lila_module(lila_ui UI
     Camera.cpp
     ChannelBox.cpp ChannelBox.h
     CurveTools.cpp CurveToolkit.cpp CurveToolkit.h VertexColorToolkit.cpp VertexColorToolkit.h LevelsEditor.cpp LevelsEditor.h SkinToolkit.cpp SkinToolkit.h CurveToolsCommon.h EzCurveTool.cpp CurvePointTool.cpp CurveUi.cpp CurveUi.h PipeTool.cpp PipeLevelTools.cpp CableTool.cpp SectionTool.cpp StrapTool.cpp PlanarCurveUi.cpp
-    BlendCurveTool.cpp CurvePick.cpp CurvePick.h TrimCurveTool.cpp VehicleCurveUi.cpp
+    BlendCurveTool.cpp StandInDraw.cpp TranslatorFields.cpp TranslatorFields.h ReferenceStatesUi.cpp CurvePick.cpp CurvePick.h TrimCurveTool.cpp VehicleCurveUi.cpp
     SketchTool.cpp SketchUi.cpp SketchUi.h CurveSculptTool.cpp GroomBrushTool.cpp GroomGpu.cpp GroomGpu.h GroomTool.cpp
     DisplayLayersPanel.cpp DisplayLayersPanel.h
     AnimLayersPanel.cpp AnimLayersPanel.h

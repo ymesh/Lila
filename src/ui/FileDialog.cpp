@@ -82,6 +82,8 @@ constexpr int kFdRecentFilesMax = 15;
 QString gFdScopeKey, gFdScopeNoun;
 /** The innermost fileDialog::OptionsScope's factory. */
 fileDialog::OptionsPanel gFdOptions;
+/** The innermost fileDialog::FileFieldsScope's fields. */
+QList<fileDialog::FileField> gFdFields;
 
 enum FdRole
 {
@@ -411,6 +413,8 @@ struct FileDialog::Impl
     /** The chosen type's options (fileDialog::OptionsScope), the splitter's fourth pane. */
     fileDialog::OptionsPanel makeOptions;
     QScrollArea* optionsHost = nullptr;
+    /** The fields for the picked files (fileDialog::FileFieldsScope), with their widgets. */
+    QList<std::pair<fileDialog::FileField, QWidget*>> fileFields;
     QString optionsFilter;
     /** sidePanel over preview, the splitter's third pane. */
     QSplitter* rightPane = nullptr;
@@ -475,6 +479,7 @@ struct FileDialog::Impl
     void updateCounts();
     void syncNameFromSelection();
     QStringList typedNames() const;
+    void updateFileFields();
     void editPath();
     void commitPathEdit();
     void bookmarkFolder(const QString& d, bool on);
@@ -763,6 +768,15 @@ void FileDialog::Impl::build(const QString& caption)
     buttons->addButton(QDialogButtonBox::Cancel);
     QObject::connect(buttons, &QDialogButtonBox::accepted, q, [this] { q->tryAccept(); });
     QObject::connect(buttons, &QDialogButtonBox::rejected, q, &QDialog::reject);
+    if (mode == Mode::OpenFile || mode == Mode::OpenFiles)
+        for (const fileDialog::FileField& f : gFdFields)
+        {
+            QWidget* row = f.make(q);
+            row->hide();
+            bottom->addWidget(row);
+            bottom->addSpacing(12);
+            fileFields.append({f, row});
+        }
     bottom->addWidget(buttons);
     root->addLayout(bottom);
 
@@ -786,6 +800,7 @@ void FileDialog::Impl::build(const QString& caption)
     });
     QObject::connect(types, &QComboBox::currentIndexChanged, q, [this] { applyTypeFilter(); });
     QObject::connect(name, &QLineEdit::textEdited, q, [this] { status->hide(); });
+    QObject::connect(name, &QLineEdit::textChanged, q, [this] { updateFileFields(); });
     QObject::connect(proxy, &QAbstractItemModel::rowsInserted, q, [this] { queueCounts(); });
     QObject::connect(proxy, &QAbstractItemModel::rowsRemoved, q, [this] { queueCounts(); });
     QObject::connect(proxy, &QAbstractItemModel::layoutChanged, q, [this] { queueCounts(); });
@@ -1311,6 +1326,15 @@ void FileDialog::Impl::syncNameFromSelection()
         name->setText(names.join(' '));
     }
     status->hide();
+}
+
+void FileDialog::Impl::updateFileFields()
+{
+    if (fileFields.isEmpty())
+        return;
+    const QStringList picked = typedNames();
+    for (auto& [field, row] : fileFields)
+        row->setVisible(std::ranges::any_of(picked, field.shown));
 }
 
 QStringList FileDialog::Impl::typedNames() const
@@ -2458,6 +2482,10 @@ ContextScope::~ContextScope()
 OptionsScope::OptionsScope(OptionsPanel make) : mPrevious(std::move(gFdOptions)) { gFdOptions = std::move(make); }
 
 OptionsScope::~OptionsScope() { gFdOptions = std::move(mPrevious); }
+
+FileFieldsScope::FileFieldsScope(QList<FileField> fields) : mPrevious(std::move(gFdFields)) { gFdFields = std::move(fields); }
+
+FileFieldsScope::~FileFieldsScope() { gFdFields = std::move(mPrevious); }
 
 Registry<Section>& sections()
 {

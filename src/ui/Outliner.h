@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Export.h"
+#include "core/ExtensionContext.h"
 
 #include "ops/Undo.h"
 #include "scene/Plug.h"
@@ -31,6 +32,8 @@ inline constexpr const char* kWheelWhileMovingPref = "/outliner/wheelWhileMoving
 
 /**
  * Maya's outliner: the DAG hierarchy with a type icon per row, referenced rows badged and italic, hidden rows dimmed.
+ * Objects not loaded in full (scene::standIns) say Proxy or Unloaded, and a collapsed row counts those below it.
+ * Clicking that opens the choices (outliner::addLoadMenu).
  * Each row ends in its issue badge and count and its state icons (outlinerStates): clicking one flips it, on the whole
  * selection when the row is selected, and dragging gives the rows crossed the same value.
  * LMB drag selects a range of rows; MMB drag moves rows onto another to parent them, or between rows to place them
@@ -94,6 +97,8 @@ private:
      * rows and the rows under them.
      */
     void restyle(const std::unordered_set<scene::NodeId>* only = nullptr);
+    /** "Proxy" or "Unloaded" for an object not loaded in full, the counts below for a collapsed row, else empty. */
+    QString loadText(scene::NodeId id, const QTreeWidgetItem* item) const;
     /** Restyles the subtrees of the nodes edited since the last tick, once per event loop tick. */
     void scheduleRowRestyle(scene::NodeId id);
     void syncSelectionFromScene();
@@ -121,6 +126,10 @@ private:
     };
     /** The row's state icon at pos. */
     std::optional<StateHit> stateAt(const QPoint& pos) const;
+    /** The row whose Proxy or Unloaded is at pos, null for none. */
+    QTreeWidgetItem* loadMarkAt(const QPoint& pos) const;
+    /** Drops the choices of how much to load from the row's mark; they act on the whole selection when the row is in it. */
+    void showLoadMenu(QTreeWidgetItem* item);
     /** Flips the clicked state, on the whole selection when the row is in it. */
     void startStateDrag(const StateHit& hit);
     void dragState(const QPoint& pos);
@@ -154,6 +163,13 @@ private:
     bool mSelectionStale = false;
     bool mRestyleQueued = false;
     std::unordered_set<scene::NodeId> mDirtyRows;
+    struct NotLoaded
+    {
+        int proxies = 0;
+        int boxes = 0;
+    };
+    /** Stand-ins at and below each object, counted by a full restyle. */
+    std::unordered_map<scene::NodeId, NotLoaded> mNotLoaded;
     bool mSyncing = false;
     /** Rows being moved by an MMB drag, shared so they can drop in another outliner. */
     static std::vector<scene::NodeId> sMoving;
@@ -228,6 +244,20 @@ struct RowSource
     /** Fills the right-click menu of a row. */
     std::function<void(QMenu*, const std::string&)> menu;
 };
+
+/** Adds rows to the right-click menu of objects, ending with a separator; called with the objects each time it opens. */
+using MenuSection = std::function<void(QMenu*, const std::vector<scene::NodeId>&)>;
+LILA_UI_API uint64_t addMenuSection(ext::Context& ctx, MenuSection fill);
+
+/** The dropdown on the Proxy or Unloaded mark of rows with this type of stand-in (scene::standIns). */
+struct LoadStateMenu
+{
+    std::string standInType;
+    /** Adds the choices for the objects. current is what the clicked row shows, "proxy", "unloaded" or empty for a group. */
+    std::function<void(QMenu*, const std::vector<scene::NodeId>&, const std::string& current)> fill;
+};
+LILA_UI_API uint64_t addLoadMenu(LoadStateMenu menu);
+LILA_UI_API uint64_t addLoadMenu(ext::Context& ctx, LoadStateMenu menu);
 
 LILA_UI_API void addRowSource(RowSource source);
 /** Rebuilds every outliner's rows once the event loop comes round; call when a source's rows change. */

@@ -1346,6 +1346,8 @@ void addBuiltIns(Registry<prefPages::Page>& r)
         numberField(viewport, "Mesh memory (MB)", "/scene/meshMemoryMB", 0.0, 0.0, 1048576.0, 256.0, 0);
         pageTip(viewport, "0 picks it from the machine's memory.");
         numberField(viewport, "Stand-in below (px)", "/viewport/proxyPixels", 250.0, 0.0, 10000.0, 50.0, 0);
+        numberField(viewport, "Load USD in full up to (million points)", "/usd/openFullMillionPoints", 5.0, 0.0, 1000.0, 1.0, 0);
+        pageTip(viewport, "Larger USD files open as proxies, with boxes for assets that have none.");
         sectionHeader(viewport, "Debug Drawing");
         toggleField(viewport, "Show debug drawing", "/debugDraw/show", true);
         numberField(viewport, "Default duration (s)", "/debugDraw/defaultDuration", 5.0, 0.0, 3600.0, 1.0, 1);

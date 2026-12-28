@@ -337,14 +337,14 @@ private:
 };
 
 /** Runs a translator, toasting when anything went wrong. Returns true when it ran and nothing was logged as a problem. */
-inline bool runTranslator(io::translators::Op op, const QString& file, const std::string& translator)
+inline bool runTranslator(io::translators::Op op, const QString& file, const std::string& translator, const json& options = json::object())
 {
     const QString name = QFileInfo(file).fileName();
     const QString what = op == io::translators::Op::Export ? "Exported" : "Imported";
     const LogProblems problems;
     try
     {
-        io::translators::run(op, std::filesystem::path(file.toStdWString()), json::object(), CallSource::UI, translator);
+        io::translators::run(op, std::filesystem::path(file.toStdWString()), options, CallSource::UI, translator);
         return !problems.toast(what, name);
     }
     catch (const CommandCancelled& e)

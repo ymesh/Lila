@@ -6,6 +6,7 @@
 #include "core/Workspace.h"
 #include "io/FileTranslators.h"
 #include "io/References.h"
+#include "ui/ReferenceStatesUi.h"
 #include "io/SceneFile.h"
 #include "scene/Graph.h"
 #include "ui/Controls.h"
@@ -42,6 +43,7 @@ enum Role
 {
     PathRole = Qt::UserRole,
     LoadedRole,
+    ProxyRole,
     EditsRole,
     ChangedRole,
 };
@@ -93,7 +95,7 @@ public:
         }
         if (!loaded)
         {
-            const QString t = "Unloaded";
+            const QString t = index.data(ProxyRole).toBool() ? "Proxy" : "Unloaded";
             p->setPen(themeColor("dimText"));
             p->drawText(QRect(top.left(), top.top(), right - top.left(), lineH), Qt::AlignRight | Qt::AlignVCenter, t);
             right -= fm.horizontalAdvance(t) + 12;
@@ -148,11 +150,12 @@ ReferenceEditor::ReferenceEditor(QWidget* parent) : QWidget(parent)
     buttons->addSpacing(10);
     needSelection.push_back(button("Reload", "<b>Reload</b><br>Read the selected references from disk again.",
                                    [this] { runOnSelected("reloadReference"); }));
-    needSelection.push_back(button("Load", "<b>Load</b><br>Bring the selected unloaded references back into the scene.",
-                                   [this] { runOnSelected("loadReference"); }));
-    needSelection.push_back(button("Unload", "<b>Unload</b><br>Take the selected references' objects out of the scene, keeping "
-                                             "their edits.",
-                                   [this] { runOnSelected("unloadReference"); }));
+    needSelection.push_back(button("Full", "<b>Load Full</b><br>Load the selected references as real objects you can edit.",
+                                   [this] { runOnSelected("referenceState", {{"state", "full"}}); }));
+    needSelection.push_back(button("Proxy", "<b>Show Proxy</b><br>Show the selected references as a simplified copy, for display only.",
+                                   [this] { runOnSelected("referenceState", {{"state", "proxy"}}); }));
+    needSelection.push_back(button("Unload", "<b>Unload</b><br>Show the selected references as bounding boxes, keeping their edits.",
+                                   [this] { runOnSelected("referenceState", {{"state", "unloaded"}}); }));
     buttons->addStretch(1);
     auto* more = new QToolButton(this);
     more->setIcon(icon("dots"));
@@ -268,6 +271,7 @@ void ReferenceEditor::refresh()
         item->setText(0, QString::fromStdString(r.value("namespace", "")));
         item->setData(0, PathRole, path);
         item->setData(0, LoadedRole, r.value("loaded", true));
+        item->setData(0, ProxyRole, r.value("state", "") == "proxy");
         item->setData(0, EditsRole, int(r.value("edits", json::array()).size()));
         item->setData(0, ChangedRole, changed);
         item->setToolTip(0, QDir::toNativeSeparators(path) + (changed ? "<br>The file changed on disk. Reload to read it again." : ""));
@@ -294,13 +298,15 @@ void ReferenceEditor::watchFiles()
             mWatcher->addPath(f);
 }
 
-void ReferenceEditor::runOnSelected(const char* command)
+void ReferenceEditor::runOnSelected(const char* command, const json& flags)
 {
     for (QTreeWidgetItem* item : mTree->selectedItems())
     {
         try
         {
-            ops::execute(command, {{"args", {item->text(0).toStdString()}}}, CallSource::UI);
+            json args = flags;
+            args["args"] = {item->text(0).toStdString()};
+            ops::execute(command, args, CallSource::UI);
             mChanged.removeAll(item->data(0, PathRole).toString());
         }
         catch (const CommandError& e)
@@ -332,14 +338,10 @@ void ReferenceEditor::showContextMenu(const QPoint& globalPos)
         menu.exec(globalPos);
         return;
     }
-    bool anyLoaded = false, anyUnloaded = false;
-    for (QTreeWidgetItem* item : items)
-        (item->data(0, LoadedRole).toBool() ? anyLoaded : anyUnloaded) = true;
     menu.addAction("Reload", this, [this] { runOnSelected("reloadReference"); });
-    if (anyUnloaded)
-        menu.addAction("Load", this, [this] { runOnSelected("loadReference"); });
-    if (anyLoaded)
-        menu.addAction("Unload", this, [this] { runOnSelected("unloadReference"); });
+    for (const referenceStates::StateAction& s : referenceStates::all())
+        if (!s.call.contains("only"))
+            menu.addAction(icon(s.icon), s.label, this, [this, call = s.call] { runOnSelected("referenceState", call); });
     menu.addSeparator();
     if (items.size() == 1)
     {

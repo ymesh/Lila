@@ -94,7 +94,10 @@ void MainWindow::buildMenus()
         });
     });
     menus::addActions("File", {"file.save", "file.saveAs", "file.incrementAndSave", "file.versions", "file.saveSceneTemplate", "#Validate", "validate.run", "mesh.checkScene", "window.validation", "#Import and Export", "file.import", "file.convertMaya",
-                        "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference", "#Unreal", "unreal.send"});
+                        "file.exportSelection", "file.gameExporter", "file.exportMeshSequence", "file.exportWebViewer", "file.exportOnSave", "window.batchRun", "file.createReference"});
+    addSubmenu("File", "Reference Loading");
+    menus::addActions("File/Reference Loading", {"reference.loadFull", "reference.showProxy", "reference.unload", "reference.loadOnly"});
+    menus::addActions("File", {"#Unreal", "unreal.send"});
     addSubmenu("File", "Send Other to Unreal");
     menus::addActions("File/Send Other to Unreal", {"unreal.sendBake", "unreal.sendSky", "unreal.sendVolumes", "unreal.sendSplat", "groom.sendToUnreal", "deform.exportMLDeformer", "unreal.expressionRig", "animated.sendOptions"});
     menus::addActions("File", {"unreal.sync", "unreal.connect", "unreal.installPlugin", "unreal.installBuildTools", "unreal.addProject", "#Workspace", "file.openFolder"});

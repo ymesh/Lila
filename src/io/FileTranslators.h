@@ -51,6 +51,8 @@ struct Operation
     std::function<json(const fs::path& path, const json& options)> run;
     /** Opens this operation's options UI. Unset, a UI shows the command's generated option box (ops/CommandOptions.h). */
     std::function<void()> optionBox;
+    /** Flags of command the Open and Import dialogs ask for while a file of this type is picked; they start at flags' values. */
+    std::vector<std::string> dialogFlags = {};
 
     bool supported() const { return !command.empty() || static_cast<bool>(run); }
 };

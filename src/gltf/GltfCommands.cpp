@@ -9,6 +9,7 @@
 #include "scene/Anim.h"
 #include "scene/Graph.h"
 #include "scene/Skin.h"
+#include "scene/StandIns.h"
 
 namespace lila::gltf
 {
@@ -204,6 +205,7 @@ void registerCommands()
             const std::string path = a.positional[0].get<std::string>();
             const fs::path file = utf8Path(path);
             Graph& g = Graph::current();
+            scene::standIns::loadFor(a, "exportGltf", 1);
 
             ExportOptions opts;
             opts.binary = a.has("binary") ? a.get<bool>("binary") : isGlb(file);

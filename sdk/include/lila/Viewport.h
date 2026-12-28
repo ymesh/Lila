@@ -4,6 +4,7 @@
 #include "ui/ColorPopup.h"
 #include "ui/DroneCamera.h"
 #include "ui/DrawOverrides.h"
+#include "ui/MaterialDraw.h"
 #include "ui/MeshCache.h"
 #include "ui/NodeHandles.h"
 #include "ui/RenderPasses.h"

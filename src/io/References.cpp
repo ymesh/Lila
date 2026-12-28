@@ -1,4 +1,5 @@
 #include "io/References.h"
+#include "io/ReferenceStates.h"
 #include "core/Release.h"
 
 #include "ops/Command.h"
@@ -203,13 +204,13 @@ void attachChildren(const json& children, std::vector<std::string>& warnings)
     }
 }
 
-/** The parent links (AttrInherits) between this reference's nodes and others, as [source, destination] plugs. */
+/** The connections between this reference's nodes and others (animation, constraints, parent links), as [source, destination] plugs. */
 json externalLinks(const Reference& r)
 {
     Graph& g = Graph::current();
     json out = json::array();
     for (const auto& [dst, src] : g.connections())
-        if ((g.attr(dst).flags & scene::AttrInherits) && (g.node(src.node)->referenceId() == r.id) != (g.node(dst.node)->referenceId() == r.id))
+        if ((g.node(src.node)->referenceId() == r.id) != (g.node(dst.node)->referenceId() == r.id))
             out.push_back({g.fullPlugName(src), g.fullPlugName(dst)});
     return out;
 }
@@ -224,7 +225,7 @@ void attachLinks(const json& links, std::vector<std::string>& warnings)
         }
         catch (const std::exception& e)
         {
-            warnings.push_back(std::string("parent skipped: ") + e.what());
+            warnings.push_back(std::string("connection skipped: ") + e.what());
         }
 }
 
@@ -907,6 +908,14 @@ void unload(Reference& r)
 
 void reload(Reference& r, std::vector<std::string>& warnings)
 {
+    // Stand-ins are made again from what the file holds now.
+    const State state = stateOf(r);
+    if (!r.loaded && !standInsOf(r).empty())
+    {
+        setState(r, State::Full, warnings);
+        setState(r, state, warnings);
+        return;
+    }
     unload(r);
     load(r, warnings);
 }
@@ -916,6 +925,7 @@ void remove(const std::string& ns)
     Reference* r = find(ns);
     if (!r)
         return;
+    removeStandIns(*r);
     detachChildren(*r);
     Graph::Batch batch;
     Graph::current().deleteNodes(nodesOf(r->id));
@@ -1120,12 +1130,13 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "unloadReference",
-        .doc = "Take a reference's nodes out of the scene but remember it and its edits. Clears undo.",
+        .doc = "Take a reference's nodes out of the scene, leaving nothing in their place, but remember it and its edits. referenceState shows a box or a proxy instead. Clears undo.",
         .positionalDoc = "namespace",
         .undoable = false,
         .run = [need](const Args& a) -> json {
             Reference& r = need(a, "unloadReference");
             NoUndo guard;
+            removeStandIns(r);
             unload(r);
             return nullptr;
         },
@@ -1142,7 +1153,7 @@ void registerCommands()
                 return nullptr;
             std::vector<std::string> warnings;
             NoUndo guard;
-            load(r, warnings);
+            setState(r, State::Full, warnings);
             reportWarnings(warnings);
             return nullptr;
         },
@@ -1153,9 +1164,12 @@ void registerCommands()
         .doc = "Turn a reference's nodes into ordinary scene nodes and drop the link to the file.",
         .positionalDoc = "namespace",
         .undoable = false,
-        .run = [need](const Args& a) -> json {
+        .run = [need, reportWarnings](const Args& a) -> json {
             Reference& r = need(a, "importReference");
             NoUndo guard;
+            std::vector<std::string> warnings;
+            setState(r, State::Full, warnings);
+            reportWarnings(warnings);
             importNodes(r.ns);
             return nullptr;
         },
@@ -1163,15 +1177,16 @@ void registerCommands()
 
     ops::registerCommand({
         .name = "references",
-        .doc = "Every reference: namespace, path, loaded, and its local edits.",
+        .doc = "Every reference: namespace, path, whether it is loaded, its state (see referenceState), and its local edits.",
         .undoable = false,
         .run = [](const Args&) -> json {
             json out = json::array();
             for (const Reference& r : gRefs)
-                out.push_back({{"namespace", r.ns}, {"path", r.path.generic_string()}, {"loaded", r.loaded}, {"edits", currentEdits(r)}});
+                out.push_back({{"namespace", r.ns}, {"path", r.path.generic_string()}, {"loaded", r.loaded}, {"state", stateName(stateOf(r))}, {"edits", currentEdits(r)}});
             return out;
         },
     });
+    registerStateCommands();
 }
 } // namespace refs
 } // namespace lila::io

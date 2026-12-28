@@ -5,6 +5,7 @@
 #include "UsdCommon.h"
 #include "UsdExport.h"
 #include "UsdImport.h"
+#include "UsdLoadStates.h"
 #include "UsdPick.h"
 
 #include <lila/Anim.h>
@@ -13,6 +14,7 @@
 #include <lila/Log.h>
 #include <lila/Mesh.h>
 #include <lila/Node.h>
+#include <lila/Prefs.h>
 #include <lila/Rig.h>
 #include <lila/SceneFile.h>
 #include <lila/Transform.h>
@@ -44,6 +46,7 @@
 #include <pxr/usd/usd/stageLoadRules.h>
 #include <pxr/usd/usd/tokens.h>
 #include <pxr/usd/usd/variantSets.h>
+#include <pxr/usd/usdGeom/imageable.h>
 #include <pxr/usd/usdGeom/mesh.h>
 #include <pxr/usd/usdGeom/metrics.h>
 #include <pxr/usd/usdGeom/pointBased.h>
@@ -103,6 +106,17 @@ bool insideOf(const SdfPath& link, const SdfPath& q)
 {
     const SdfPath p = stagePath(link);
     return p != q && p.HasPrefix(q);
+}
+
+/** Whether p is one of tops or below one. */
+bool underAny(const std::set<SdfPath>& tops, const SdfPath& p)
+{
+    for (SdfPath q = p; !q.IsEmpty(); q = q.GetParentPath())
+        if (tops.count(q))
+            return true;
+        else if (q.IsAbsoluteRootPath())
+            break;
+    return false;
 }
 
 /** Baseline keys of an instance opened for edits, and of each linked prim's baseline from before it was. */
@@ -168,6 +182,8 @@ struct Stage : TfWeakBase
     /** The material prim each Lila material came from, or was written to. */
     std::map<std::string, SdfPath> materialOrigin;
     std::map<std::string, std::pair<int64_t, uint64_t>> stamps;
+    /** How much of each asset is built. */
+    loading::States load;
     /** Seconds the animation is compared over; NaN takes the playback range. */
     double start = std::numeric_limits<double>::quiet_NaN(), end = std::numeric_limits<double>::quiet_NaN();
     std::vector<std::string> warnings;
@@ -256,6 +272,12 @@ Stage* findStage(NodeId id)
 {
     auto it = stages().find(id);
     return it == stages().end() ? nullptr : it->second.get();
+}
+
+bool isStandIn(const Graph& g, NodeId id)
+{
+    const Node* n = g.node(id);
+    return n && n->type().isA(kStandInType);
 }
 
 /** Hands every scene change to the stages, for the next comparison to export only what it touched. */
@@ -1086,6 +1108,8 @@ Plan planSync(Stage& s, Graph& g)
     {
         if (s.primOf.count(n))
             linked.insert(n);
+        else if (isStandIn(g, n))
+            continue;
         else if (s.partOf.count(n))
             return {};
         else
@@ -1149,6 +1173,13 @@ void writeAttrs(Stage& s, Graph& g)
         rules.push_back({p.GetString(), int(rule)});
     setText(g, s.node, stageAttr::kLoadRules, rules.size() == 1 && rules[0][0] == "/" && rules[0][1] == int(UsdStageLoadRules::AllRule) ? "" : rules.dump());
 
+    json states = json::object();
+    for (const auto& [p, state] : s.load.at)
+        states["states"][p.GetString()] = loading::name(state);
+    for (const auto& [p, b] : s.load.boxes)
+        states["boxes"][p.GetString()] = {b.first.x, b.first.y, b.first.z, b.second.x, b.second.y, b.second.z};
+    setText(g, s.node, stageAttr::kLoadStates, states.empty() ? std::string() : states.dump());
+
     json stamps = json::object();
     for (const auto& [file, st] : s.stamps)
         stamps[file] = {st.first, st.second};
@@ -1158,6 +1189,16 @@ void writeAttrs(Stage& s, Graph& g)
 void readAttrs(Stage& s, const Graph& g)
 {
     const Node& n = *g.node(s.node);
+    if (const json states = parseJson(text(n, stageAttr::kLoadStates)); states.is_object())
+    {
+        const json assets = states.value("states", json::object()), boxes = states.value("boxes", json::object());
+        for (const auto& [p, state] : assets.items())
+            if (const auto v = state.is_string() ? loading::parse(state.get<std::string>()) : std::nullopt; v && SdfPath::IsValidPathString(p))
+                s.load.at[SdfPath(p)] = *v;
+        for (const auto& [p, b] : boxes.items())
+            if (b.is_array() && b.size() == 6 && SdfPath::IsValidPathString(p))
+                s.load.boxes[SdfPath(p)] = {{b[0].get<double>(), b[1].get<double>(), b[2].get<double>()}, {b[3].get<double>(), b[4].get<double>(), b[5].get<double>()}};
+    }
     if (json links = parseJson(text(n, stageAttr::kMap)); links.is_array())
         for (const json& e : links)
         {
@@ -1281,10 +1322,6 @@ void mergeInto(const SdfLayerHandle& target, const SdfLayerHandle& carry)
     target->TransferContent(merged);
 }
 
-/**
- * Opens the source and the edit layer the node's attrs name and composes them under an anonymous root. carry holds
- * edits to keep: the text saved in the .lila, or the previous edit layer when the attrs changed.
- */
 /** The prims the stage was opened without. */
 std::vector<SdfPath> leftOut(const Node& n)
 {
@@ -1296,6 +1333,10 @@ std::vector<SdfPath> leftOut(const Node& n)
     return out;
 }
 
+/**
+ * Opens the source and the edit layer the node's attrs name and composes them under an anonymous root. carry holds
+ * edits to keep: the text saved in the .lila, or the previous edit layer when the attrs changed.
+ */
 void compose(Stage& s, Graph& g, const SdfLayerRefPtr& carry, std::vector<std::string>& warnings)
 {
     LILA_ZONE();
@@ -3536,26 +3577,28 @@ NodeId nodeAbove(const Stage& s, const SdfPath& p)
 }
 
 /**
- * Builds the prim at path again: its node is reused, with every node below when recursive. A mesh keeps its modifier
+ * Builds the prims at paths, none below another, again: their nodes are reused, with every node below when recursive. A mesh keeps its modifier
  * stack, deformers and skin: only the base mesh under them is replaced, and not even that when the stage still holds
  * the shape Lila wrote. Meshes elsewhere skinned to joints this builds again are bound to the new joints in the same
  * pass. Nodes whose prims are gone are deleted, and so are the stack nodes they leave feeding nothing.
  */
-void rebuild(Stage& s, Graph& g, const SdfPath& path, bool recursive, std::vector<std::string>& warnings)
+void rebuild(Stage& s, Graph& g, const std::vector<SdfPath>& paths, bool recursive, std::vector<std::string>& warnings)
 {
     LILA_ZONE();
 
     Busy busy(s);
     PathMap reuse;
+    const std::set<SdfPath> tops(paths.begin(), paths.end());
+    const auto inside = [&](const SdfPath& p) { return underAny(tops, stagePath(p)); };
     for (const auto& [p, n] : s.nodeOf)
-        if (recursive ? stagePath(p).HasPrefix(path) : p == path)
+        if (recursive ? inside(p) : tops.count(p) > 0)
             reuse[p] = n;
     std::vector<std::pair<std::string, NodeId>> also;
     if (recursive)
     {
         std::set<NodeId> parts;
         for (auto it = s.partOf.begin(); it != s.partOf.end();)
-            if (stagePath(it->second).HasPrefix(path))
+            if (inside(it->second))
             {
                 parts.insert(it->first);
                 s.copyOf.erase(it->first);
@@ -3611,12 +3654,19 @@ void rebuild(Stage& s, Graph& g, const SdfPath& path, bool recursive, std::vecto
         s.primOf.erase(n);
     }
 
-    const UsdPrim top = path.IsAbsoluteRootPath() ? s.stage->GetPseudoRoot() : s.stage->GetPrimAtPath(path);
-    if (top && (top.IsPseudoRoot() || (top.IsActive() && top.IsDefined() && !top.IsAbstract())))
+    std::vector<std::pair<std::string, NodeId>> build;
+    for (const SdfPath& path : tops)
+        if (path.IsAbsoluteRootPath())
+            build.push_back({std::string(), s.node});
+        else if (const UsdPrim top = s.stage->GetPrimAtPath(path); top && top.IsActive() && top.IsDefined() && !top.IsAbstract())
+            build.push_back({path.GetString(), nodeAbove(s, path)});
+    if (!build.empty())
     {
         ImportOptions o;
-        o.parent = top.IsPseudoRoot() ? s.node : nodeAbove(s, path);
-        o.prim = top.IsPseudoRoot() ? std::string() : path.GetString();
+        o.parent = build.front().second;
+        o.prim = build.front().first;
+        o.alsoBuildWhole.assign(build.begin() + 1, build.end());
+        o.states = &s.load;
         o.reuse = &reuse;
         o.shallow = !recursive;
         o.alsoBuild = also;
@@ -3626,7 +3676,7 @@ void rebuild(Stage& s, Graph& g, const SdfPath& path, bool recursive, std::vecto
         ImportResult r;
         importStage(g, s.stage, resolveFile(s.source), o, r);
         if (!r.ok)
-            warnings.push_back(path.GetString() + ": " + r.error);
+            warnings.push_back((o.prim.empty() ? "/" : o.prim) + ": " + r.error);
         for (const std::string& w : r.warnings)
             warnings.push_back(w);
         adopt(s, g, r);
@@ -3642,6 +3692,11 @@ void rebuild(Stage& s, Graph& g, const SdfPath& path, bool recursive, std::vecto
                                         n->type().isA("meshSource"))
             g.deleteNode(id);
     purge(s, g);
+}
+
+void rebuild(Stage& s, Graph& g, const SdfPath& path, bool recursive, std::vector<std::string>& warnings)
+{
+    rebuild(s, g, std::vector<SdfPath>{path}, recursive, warnings);
 }
 
 /** The material's Lila material made again from the stage. */
@@ -3677,7 +3732,8 @@ void refreshMaterial(Stage& s, Graph& g, const std::string& slot)
 void rebaseline(Stage& s, Graph& g, const std::vector<SdfPath>& paths, const std::set<std::string>& slots, std::vector<std::string>& warnings)
 {
     const bool all = std::any_of(paths.begin(), paths.end(), [](const SdfPath& p) { return p.IsAbsoluteRootPath(); });
-    auto inside = [&](const SdfPath& p) { return std::any_of(paths.begin(), paths.end(), [&](const SdfPath& q) { return stagePath(p).HasPrefix(q); }); };
+    const std::set<SdfPath> tops(paths.begin(), paths.end());
+    auto inside = [&](const SdfPath& p) { return underAny(tops, stagePath(p)); };
     Plan plan;
     if (!all)
     {
@@ -3687,7 +3743,7 @@ void rebaseline(Stage& s, Graph& g, const std::vector<SdfPath>& paths, const std
             if (inside(p))
                 linked.insert(n);
         for (const auto& [n, p] : s.partOf)
-            parts = parts || inside(p);
+            parts = parts || (inside(p) && !isStandIn(g, n));
         if (!parts)
             plan = planFor(s, g, linked, {});
     }
@@ -3723,6 +3779,19 @@ void rebaseline(Stage& s, Graph& g, const std::vector<SdfPath>& paths, const std
     }
 }
 
+/** What to build again for a change at p: the asset p is in when only its stand-in is built, else p. */
+SdfPath builtWith(const Stage& s, const SdfPath& p)
+{
+    if (s.load.allFull())
+        return p;
+    loading::Assets assets;
+    for (const SdfPath& q : p.GetPrefixes())
+        if (s.load.of(q) != loading::State::Full)
+            if (const UsdPrim prim = s.stage->GetPrimAtPath(q); prim && assets.is(prim))
+                return q;
+    return p;
+}
+
 /** Applies the changes notices collected: the prims they touched are built again. Returns how many were. */
 size_t flush(Stage& s, Graph& g, bool syncFirst)
 {
@@ -3738,10 +3807,13 @@ size_t flush(Stage& s, Graph& g, bool syncFirst)
     s.changed.clear();
 
     std::vector<SdfPath> roots;
+    std::set<SdfPath> lifted;
+    for (const SdfPath& p : res)
+        lifted.insert(builtWith(s, p));
     if (res.count(SdfPath::AbsoluteRootPath()))
         roots.push_back(SdfPath::AbsoluteRootPath());
     else
-        for (const SdfPath& p : res)
+        for (const SdfPath& p : lifted)
             if (roots.empty() || !p.HasPrefix(roots.back()))
                 roots.push_back(p);
     auto underRoot = [&](const SdfPath& p) { return std::any_of(roots.begin(), roots.end(), [&](const SdfPath& r) { return p.HasPrefix(r); }); };
@@ -3763,11 +3835,9 @@ size_t flush(Stage& s, Graph& g, bool syncFirst)
     }
 
     std::vector<SdfPath> rebuilt;
-    for (const SdfPath& r : roots)
-    {
-        rebuild(s, g, r, true, warnings);
-        rebuilt.push_back(r);
-    }
+    if (!roots.empty())
+        rebuild(s, g, roots, true, warnings);
+    rebuilt = roots;
     std::set<SdfPath> done;
     auto ownsParts = [&](const SdfPath& q) {
         return std::any_of(s.partOf.begin(), s.partOf.end(), [&](const auto& part) { return stagePath(part.second) == q; });
@@ -3909,6 +3979,8 @@ struct Saved
     Baseline baseline;
     std::map<std::string, SdfPath> materials;
     UsdStageLoadRules rules;
+    loading::States load;
+    std::vector<SdfPath> leftOut;
 };
 
 Saved save(const Stage& s)
@@ -3925,6 +3997,9 @@ Saved save(const Stage& s)
     v.baseline = s.baseline;
     v.materials = s.materialOrigin;
     v.rules = s.stage->GetLoadRules();
+    v.load = s.load;
+    if (const Node* n = Graph::current().node(s.node))
+        v.leftOut = leftOut(*n);
     return v;
 }
 
@@ -3932,6 +4007,14 @@ void restore(Stage& s, Graph& g, const Saved& v)
 {
     Busy busy(s);
     s.edit->ImportFromString(v.layer);
+    // The root layer holds nothing but the prims left out.
+    if (!v.leftOut.empty() || !s.root->GetRootPrims().empty())
+    {
+        SdfChangeBlock block;
+        for (const SdfPrimSpecHandle& p : std::vector<SdfPrimSpecHandle>(s.root->GetRootPrims().begin(), s.root->GetRootPrims().end()))
+            s.root->RemoveRootPrim(p);
+        deactivate(s.root, v.leftOut);
+    }
     if (!(s.stage->GetLoadRules() == v.rules))
         s.stage->SetLoadRules(v.rules);
     s.primOf.clear();
@@ -3947,6 +4030,7 @@ void restore(Stage& s, Graph& g, const Saved& v)
     s.jointOf = v.joints;
     s.baseline = v.baseline;
     s.materialOrigin = v.materials;
+    s.load = v.load;
     s.resynced.clear();
     s.changed.clear();
     s.full = true;
@@ -4178,6 +4262,91 @@ json recordedLoadRules(const fs::path& file)
     return out;
 }
 
+/** The assets of the stage by state. */
+json assetCounts(const Stage& s)
+{
+    loading::Assets assets;
+    std::vector<UsdPrim> all;
+    assets.below(s.stage->GetPseudoRoot(), all);
+    std::map<loading::State, size_t> n;
+    for (const UsdPrim& p : all)
+        ++n[p.HasAuthoredPayloads() && !p.IsLoaded() ? loading::State::Unloaded : s.load.of(p.GetPath())];
+    return {{"full", n[loading::State::Full]}, {"proxy", n[loading::State::Proxy]}, {"unloaded", n[loading::State::Unloaded]}};
+}
+
+/** Unloads the payloads of the assets at and below paths that show as boxes, measuring each first. */
+void unloadBoxed(Stage& s, const std::set<SdfPath>& paths)
+{
+    loading::Assets assets;
+    std::vector<UsdPrim> all;
+    for (const SdfPath& p : paths)
+        if (const UsdPrim prim = s.stage->GetPrimAtPath(p))
+            assets.below(prim, all);
+    const UsdTimeCode rest = s.stage->HasAuthoredTimeCodeRange() ? UsdTimeCode(s.stage->GetStartTimeCode()) : UsdTimeCode::EarliestTime();
+    SdfPathSet unload;
+    for (const UsdPrim& p : all)
+    {
+        if (s.load.of(p.GetPath()) != loading::State::Unloaded || (p.HasAuthoredPayloads() && !p.IsLoaded()) ||
+            s.stage->FindLoadable(p.GetPath()).empty())
+            continue;
+        if (const auto b = loading::bounds(p, rest))
+            s.load.boxes[p.GetPath()] = *b;
+        unload.insert(p.GetPath());
+    }
+    if (!unload.empty())
+        s.stage->LoadAndUnload({}, unload);
+}
+
+/**
+ * Opens a large stage light: past a size where building everything takes long, assets show the file's proxies, or boxes
+ * where it has none. Small stages stay full.
+ */
+void openLight(Stage& s)
+{
+    const double limit = PrefStore::get().value<double>("general", "/usd/openFullMillionPoints", 5.0) * 1e6;
+    constexpr size_t kMaxShapes = 20000;
+    size_t shapes = 0;
+    double points = 0.0;
+    std::set<SdfPath> prototypes;
+    const auto large = [&] { return points > limit || shapes > kMaxShapes; };
+    std::vector<UsdPrim> todo{s.stage->GetPseudoRoot()};
+    while (!todo.empty() && !large())
+    {
+        const UsdPrim top = todo.back();
+        todo.pop_back();
+        for (const UsdPrim& p : UsdPrimRange(top, kPresent))
+        {
+            if (large())
+                break;
+            if (p.IsInstance() && prototypes.insert(p.GetPrototype().GetPath()).second)
+                todo.push_back(p.GetPrototype());
+            shapes += p.IsInstance();
+            if (const UsdGeomPointInstancer pi(p); pi)
+            {
+                VtIntArray which;
+                pi.GetProtoIndicesAttr().Get(&which, UsdTimeCode::EarliestTime());
+                shapes += which.size();
+            }
+            if (const UsdGeomMesh mesh(p); mesh)
+            {
+                VtVec3fArray at;
+                mesh.GetPointsAttr().Get(&at, UsdTimeCode::EarliestTime());
+                points += double(at.size());
+                ++shapes;
+            }
+        }
+    }
+    if (!large())
+        return;
+    s.load.set(SdfPath::AbsoluteRootPath(), loading::State::Unloaded);
+    loading::Assets assets;
+    std::vector<UsdPrim> all;
+    assets.below(s.stage->GetPseudoRoot(), all);
+    for (const UsdPrim& p : all)
+        if (!loading::proxies(p).empty())
+            s.load.at[p.GetPath()] = loading::State::Proxy;
+}
+
 json cmdOpen(const Args& a)
 {
     if (a.positional.empty() || !a.positional[0].is_string())
@@ -4289,9 +4458,21 @@ json cmdOpen(const Args& a)
         setText(g, id, stageAttr::kLeftOut, paths.empty() ? std::string() : paths.dump());
     }
 
+    const std::string opening = a.get<std::string>("state", "full");
+    if (opening == "auto")
+        openLight(s);
+    else if (const auto state = loading::parse(opening); state && *state != loading::State::Full)
+        s.load.set(SdfPath::AbsoluteRootPath(), *state);
+    if (!s.load.allFull())
+    {
+        Busy busy(s);
+        unloadBoxed(s, {SdfPath::AbsoluteRootPath()});
+    }
+
     ImportOptions o;
     o.parent = id;
     o.live = true;
+    o.states = &s.load;
     o.setPlayback = a.get<bool>("setPlayback", true);
     ImportResult r;
     {
@@ -4324,6 +4505,10 @@ json cmdOpen(const Args& a)
     logWarnings(s, g, warnings);
     for (const std::string& sk : r.skipped)
         log::info("usdStageOpen: skipped {}", sk);
+    const json counts = assetCounts(s);
+    if (r.standIns)
+        log::info("{}: {} asset(s) loaded in full, {} as proxies, {} as boxes. Load Full in the right-click menu loads the rest", g.node(id)->name(),
+                  counts["full"].get<size_t>(), counts["proxy"].get<size_t>(), counts["unloaded"].get<size_t>());
     if (a.get<bool>("select", true))
         g.select({id});
     const std::string path = g.path(id);
@@ -4333,7 +4518,7 @@ json cmdOpen(const Args& a)
     for (NodeId n : r.nodes)
         if (g.node(n))
             nodes.push_back(g.path(n));
-    return {{"stage", path}, {"prims", s.primOf.size()}, {"nodes", nodes}, {"materials", r.materials},
+    return {{"stage", path}, {"prims", s.primOf.size()}, {"nodes", nodes}, {"materials", r.materials}, {"assets", counts},
             {"skipped", r.skipped}, {"warnings", warnings}, {"upAxis", r.upAxis}, {"metersPerUnit", r.metersPerUnit}};
 }
 
@@ -4450,6 +4635,213 @@ json cmdVariant(const Args& a)
     return out;
 }
 
+/** Brings back prims the stage was opened without, at and below any of paths. */
+void bringBack(Stage& s, Graph& g, const std::set<SdfPath>& paths)
+{
+    json still = json::array();
+    const std::vector<SdfPath> out = leftOut(*g.node(s.node));
+    SdfChangeBlock block;
+    for (const SdfPath& p : out)
+        if (underAny(paths, p))
+        {
+            if (const SdfPrimSpecHandle spec = s.root->GetPrimAtPath(p))
+                spec->ClearActive();
+        }
+        else
+            still.push_back(p.GetString());
+    if (still.size() != out.size())
+        setText(g, s.node, stageAttr::kLeftOut, still.empty() ? std::string() : still.dump());
+}
+
+struct StateChange
+{
+    /** Assets whose state changed. */
+    size_t changed = 0;
+    /** Meshes whose live modifiers stay behind only as their result. */
+    size_t baked = 0;
+};
+
+/** Puts the assets at and below each path in a state and builds what that changes. Written edits come first. */
+StateChange changeStates(Stage& s, Graph& g, const std::vector<std::pair<SdfPath, loading::State>>& want, std::vector<std::string>& warnings)
+{
+    using loading::State;
+    StateChange r;
+    std::set<SdfPath> all, load, revive;
+    for (const auto& [p, state] : want)
+    {
+        all.insert(p);
+        if (state != State::Unloaded)
+        {
+            revive.insert(p);
+        }
+    }
+    const auto statesNow = [&] {
+        std::map<SdfPath, State> out;
+        loading::Assets assets;
+        std::vector<UsdPrim> found;
+        for (const SdfPath& p : all)
+            if (const UsdPrim prim = s.stage->GetPrimAtPath(p))
+                assets.below(prim, found);
+        for (const UsdPrim& p : found)
+            out[p.GetPath()] = p.HasAuthoredPayloads() && !p.IsLoaded() ? State::Unloaded : s.load.of(p.GetPath());
+        return out;
+    };
+    const std::map<SdfPath, State> before = statesNow();
+    {
+        Busy busy(s);
+        bringBack(s, g, revive);
+        for (const SdfPath& p : revive)
+            for (const SdfPath& q : s.stage->FindLoadable(p))
+                if (const UsdPrim held = s.stage->GetPrimAtPath(q); !held || !held.IsLoaded())
+                {
+                    load.insert(p);
+                    break;
+                }
+        if (!load.empty())
+            s.stage->LoadAndUnload(load, {});
+        for (const auto& [p, state] : want)
+        {
+            s.load.set(p, state);
+            if (state != State::Unloaded)
+                std::erase_if(s.load.boxes, [&](const auto& b) { return b.first.HasPrefix(p); });
+        }
+        unloadBoxed(s, all);
+    }
+    const std::map<SdfPath, State> after = statesNow();
+
+    std::set<SdfPath> touched;
+    for (const auto& [p, state] : after)
+        if (auto was = before.find(p); was == before.end() || was->second != state)
+            touched.insert(p);
+    r.changed = touched.size();
+    for (const auto& [p, state] : before)
+        if (!after.count(p))
+            touched.insert(p);
+    if (touched.empty())
+        return r;
+    for (const auto& [p, n] : s.nodeOf)
+        if (const Node* node = g.node(n); node && node->type().isA("mesh") && underAny(touched, stagePath(p)) && !scene::modifiers::stack(g, n).empty())
+            for (SdfPath q = stagePath(p); !q.IsAbsoluteRootPath(); q = q.GetParentPath())
+                if (auto to = after.find(q); to != after.end() && to->second != State::Full)
+                {
+                    ++r.baked;
+                    break;
+                }
+    // An asset with nothing built above it (its group just loaded) is built from the group down.
+    std::set<SdfPath> from;
+    for (SdfPath p : touched)
+    {
+        while (!p.GetParentPath().IsAbsoluteRootPath() && !s.nodeOf.count(p) && !s.nodeOf.count(p.GetParentPath()))
+            p = p.GetParentPath();
+        from.insert(p);
+    }
+    std::vector<SdfPath> build;
+    for (const SdfPath& p : from)
+        if (build.empty() || !p.HasPrefix(build.back()))
+            build.push_back(p);
+    rebuild(s, g, build, true, warnings);
+    rebaseline(s, g, build, {}, warnings);
+    return r;
+}
+
+json cmdLoadState(const Args& a)
+{
+    using loading::State;
+    Graph& g = graph();
+    const std::string wanted = a.get<std::string>("state", "full");
+    const auto state = loading::parse(wanted);
+    if (!state)
+        throw CommandError("usdLoadState: state is full, proxy or unloaded, not " + wanted);
+    const bool only = a.get<bool>("only", false);
+
+    std::map<NodeId, std::set<SdfPath>> targets;
+    std::vector<std::string> names = objectArgs(g, a);
+    if (names.empty())
+        names.push_back(g.path(stageArg(g, a, "usdLoadState", 0)));
+    std::set<SdfPath> selected;
+    for (const std::string& name : names)
+    {
+        const Node* n = g.find(name);
+        if (!n)
+            throw CommandError("usdLoadState: no node named '" + name + "'");
+        const NodeId st = isStage(n) ? n->id() : stageOf(g, n->id());
+        if (!st)
+        {
+            // A group over whole stages stands for them.
+            for (NodeId d : g.descendants(n->id()))
+                if (isStage(g.node(d)))
+                    targets[d].insert(SdfPath::AbsoluteRootPath());
+            continue;
+        }
+        Stage& s = ensure(g, st);
+        SdfPath p = SdfPath::AbsoluteRootPath();
+        for (NodeId q = n->id(); q != st; q = g.parent(q))
+            if (auto it = s.primOf.find(q); it != s.primOf.end())
+            {
+                p = stagePath(it->second);
+                break;
+            }
+            else if (auto part = s.partOf.find(q); part != s.partOf.end())
+            {
+                p = stagePath(part->second);
+                break;
+            }
+        loading::Assets assets;
+        if (const UsdPrim top = assets.holding(s.stage->GetPrimAtPath(p)))
+            p = top.GetPath();
+        targets[st].insert(p);
+    }
+    if (targets.empty())
+        throw CommandError("usdLoadState: nothing given is part of a USD stage");
+
+    json out = json::object();
+    for (const auto& [id, paths] : targets)
+    {
+        Stage& s = ensure(g, id);
+        // Nodes a rebuild swaps for another type keep their place in the selection.
+        std::vector<std::string> selection;
+        for (NodeId n : g.selection())
+            selection.push_back(g.path(n));
+        StageStep step(s);
+        std::vector<std::string> warnings = sync(s, g);
+        std::vector<std::pair<SdfPath, State>> want;
+        if (only)
+        {
+            loading::Assets assets;
+            std::vector<UsdPrim> all;
+            assets.below(s.stage->GetPseudoRoot(), all);
+            for (const UsdPrim& p : all)
+                if (!underAny(paths, p.GetPath()) && s.load.of(p.GetPath()) == State::Full && !(p.HasAuthoredPayloads() && !p.IsLoaded()))
+                    want.push_back({p.GetPath(), loading::proxies(p).empty() ? State::Unloaded : State::Proxy});
+        }
+        for (const SdfPath& p : paths)
+            want.push_back({p, *state});
+        const StateChange r = changeStates(s, g, want, warnings);
+        if (r.baked)
+            warnings.push_back(std::format("{} mesh(es) had live modifiers. The stage keeps their result, not the modifiers. Undo brings them back", r.baked));
+        s.resynced.clear();
+        s.changed.clear();
+        writeAttrs(s, g);
+        logWarnings(s, g, std::move(warnings));
+        std::vector<NodeId> again;
+        for (std::string name : selection)
+        {
+            // What is inside an asset that is no longer built selects the asset.
+            while (!g.find(name) && name.find('|') != std::string::npos)
+                name.resize(name.find_last_of('|'));
+            if (const Node* n = g.find(name); n && std::find(again.begin(), again.end(), n->id()) == again.end())
+                again.push_back(n->id());
+        }
+        if (again != g.selection())
+            g.select(again);
+        step.done();
+        json counts = assetCounts(s);
+        counts["changed"] = r.changed;
+        out[g.path(id)] = std::move(counts);
+    }
+    return out;
+}
+
 json cmdLoad(const Args& a)
 {
     Graph& g = graph();
@@ -4461,9 +4853,22 @@ json cmdLoad(const Args& a)
     StageStep step(s);
     logWarnings(s, g, sync(s, g));
     if (load)
+    {
         s.stage->Load(SdfPath(prim));
+        if (!s.load.allFull())
+        {
+            s.load.set(SdfPath(prim), loading::State::Full);
+            s.resynced.insert(SdfPath(prim));
+        }
+    }
     else
+    {
+        for (const SdfPath& p : s.stage->FindLoadable(SdfPath(prim)))
+            if (const UsdPrim held = s.stage->GetPrimAtPath(p); held && held.IsLoaded())
+                if (const auto b = loading::bounds(held, UsdTimeCode::EarliestTime()))
+                    s.load.boxes[p] = *b;
         s.stage->Unload(SdfPath(prim));
+    }
     flush(s, g, false);
     writeAttrs(s, g);
     step.done();
@@ -4701,6 +5106,7 @@ json cmdInfo(const Args& a)
                 {"addedLayers", addedLayers(s)},
                 {"variants", variants},
                 {"payloads", payloads},
+                {"assets", assetCounts(s)},
                 {"leftOut", without},
                 {"prims", s.primOf.size()},
                 {"upAxis", UsdGeomGetStageUpAxis(s.stage).GetString()},
@@ -4962,6 +5368,42 @@ json cmdPrim(const Args& a)
                 {"properties", props}};
     if (const SdfPath level = variantPrefix(link); !level.IsEmpty())
         out["level"] = level.GetVariantSelection().second;
+    loading::Assets assets;
+    const UsdPrim asset = assets.holding(prim);
+    if (asset)
+    {
+        const bool unloaded = asset.HasAuthoredPayloads() && !asset.IsLoaded();
+        out["asset"] = {{"prim", asset.GetPath().GetString()},
+                        {"state", loading::name(unloaded ? loading::State::Unloaded : sp->load.of(asset.GetPath()))},
+                        {"proxies", loading::proxies(asset).size()}};
+    }
+    // The variants an artist picks between for this object: its own, and the ones of everything above it.
+    json variants = json::array();
+    std::set<std::pair<SdfPath, std::string>> inLevel;
+    for (SdfPath q = link; !q.IsEmpty() && !q.IsAbsoluteRootPath(); q = q.GetParentPath())
+        if (q.IsPrimVariantSelectionPath())
+            inLevel.insert({stagePath(q), q.GetVariantSelection().first});
+    UsdPrim above = prim;
+    for (SdfPath q = link; above && !above.IsPseudoRoot(); q = q.GetParentPath())
+    {
+        if (q.IsPrimVariantSelectionPath())
+            continue;
+        const SdfPath level = variantPrefix(q);
+        const UsdPrim p = above;
+        above = above.GetParent();
+        for (const std::string& set : p.GetVariantSets().GetNames())
+        {
+            // The level the object is in, which is not a choice.
+            if (inLevel.count({stagePath(q), set}))
+                continue;
+            const UsdVariantSet vs = p.GetVariantSets().GetVariantSet(set);
+            json e{{"prim", q.GetString()}, {"set", set}, {"selection", vs.GetVariantSelection()}, {"variants", vs.GetVariantNames()}};
+            if (!level.IsEmpty())
+                e["level"] = level.GetVariantSelection().second;
+            variants.push_back(std::move(e));
+        }
+    }
+    out["variants"] = variants;
     return out;
 }
 
@@ -5135,6 +5577,8 @@ bool run(std::string_view name, const Args& a, json& result)
         result = cmdVariant(a);
     else if (name == "usdStageLoad")
         result = cmdLoad(a);
+    else if (name == "usdLoadState")
+        result = cmdLoadState(a);
     else if (name == "usdStageExtract")
         result = cmdExtract(a);
     else if (name == "usdStageWriteShot")
@@ -5203,6 +5647,10 @@ std::vector<HydraView> hydraViews(Graph& g)
         std::set<SdfPath> realized;
         for (const auto& [node, inst] : s->instanceOf)
             realized.insert(stagePath(inst.first));
+        if (!s->load.allFull())
+            for (const auto& [node, prim] : s->partOf)
+                if (const Node* sn = g.node(node); sn && sn->type().isA(kStandInType))
+                    realized.insert(stagePath(prim));
         v.realized.assign(realized.begin(), realized.end());
         out.push_back(std::move(v));
     }

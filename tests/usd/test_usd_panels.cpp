@@ -182,40 +182,56 @@ TEST_CASE("usd stage panels: the stage and prim sections show the stage and edit
     REQUIRE(panel);
     grab(*panel, "stage.png");
     CHECK(labelled(*panel, "Edits are kept inside the scene."));
-    QComboBox* color = row<QComboBox>(*panel, "Car color");
-    REQUIRE(color);
-    CHECK(color->count() == 2);
-    CHECK(color->currentText() == "red");
-    QComboBox* look0 = row<QComboBox>(*panel, "Mesh (LOD0) look");
-    QComboBox* look1 = row<QComboBox>(*panel, "Mesh (LOD1) look");
-    REQUIRE(look0);
-    REQUIRE(look1);
-    CHECK(look1->currentText() == "a");
-    QComboBox* lod = row<QComboBox>(*panel, "Chair LOD");
-    REQUIRE(lod);
-    CHECK(lod->count() == 2);
-    QCheckBox* payload = nullptr;
-    for (QCheckBox* c : panel->findChildren<QCheckBox*>())
-        if (c->text() == "/World/Payloaded")
-            payload = c;
-    REQUIRE(payload);
-    CHECK(payload->isChecked());
+    // Assets by load state, each a button that puts them all in it.
+    QPushButton* unload = nullptr;
+    for (QPushButton* b : panel->findChildren<QPushButton*>())
+        if (b->text() == "Unloaded (0)")
+            unload = b;
+    CHECK(unload);
     CHECK(labelled(*panel, "At the last save:"));
     CHECK(labelled(*panel, "made non-instanceable"));
     for (QLabel* l : panel->findChildren<QLabel*>())
         CHECK_MESSAGE((l->width() >= l->sizeHint().width() || l->wordWrap()), l->text().toStdString());
 
-    // Switching a variant runs usdStageVariant: the Car's objects follow.
+    // An object's variants. Switching one runs usdStageVariant: the Car's objects follow.
+    panel = section(node("Car").id(), "USD Prim");
+    REQUIRE(panel);
+    grab(*panel, "variants.png");
+    QComboBox* color = row<QComboBox>(*panel, "color");
+    REQUIRE(color);
+    CHECK(color->count() == 2);
+    CHECK(color->currentText() == "red");
     color->setCurrentText("blue");
     Q_EMIT color->textActivated("blue");
     CHECK(graph().find("Car|Blue"));
     CHECK_FALSE(graph().find("Car|Red"));
+    panel = section(node("Chair").id(), "USD Prim");
+    REQUIRE(panel);
+    QComboBox* lod = row<QComboBox>(*panel, "LOD");
+    REQUIRE(lod);
+    CHECK(lod->count() == 2);
     // One level's variant, inside that level.
-    look1->setCurrentText("b");
-    Q_EMIT look1->textActivated("b");
-    CHECK(has(run("usdStageInfo", {{"args", {stage}}, {"edits", true}})["edits"].get<std::string>(), "string look = \"b\""));
-    // The payload unloaded.
-    payload->setChecked(false);
+    {
+        const std::vector<NodeId> inLevels = graph().children(node("Chair").id());
+        REQUIRE(inLevels.size() == 2);
+        panel = section(inLevels[1], "USD Prim");
+        REQUIRE(panel);
+        QComboBox* look = row<QComboBox>(*panel, "look");
+        REQUIRE(look);
+        CHECK(look->currentText() == "a");
+        CHECK_FALSE(row<QComboBox>(*panel, "Chair LOD"));
+        look->setCurrentText("b");
+        Q_EMIT look->textActivated("b");
+        CHECK(has(run("usdStageInfo", {{"args", {stage}}, {"edits", true}})["edits"].get<std::string>(), "string look = \"b\""));
+    }
+    // An asset unloaded from its own section, and loaded again.
+    panel = section(node("Payloaded").id(), "USD Prim");
+    REQUIRE(panel);
+    QComboBox* loading = row<QComboBox>(*panel, "Loading");
+    REQUIRE(loading);
+    CHECK(loading->currentText() == "Full");
+    loading->setCurrentIndex(2);
+    Q_EMIT loading->activated(2);
     CHECK_FALSE(graph().find("Payloaded|Box"));
 
     panel = section(node("Lamp").id(), "USD Prim");

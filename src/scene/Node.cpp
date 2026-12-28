@@ -2,6 +2,7 @@
 #include "pointcloud/PointCloudNode.h"
 #include "splat/SplatNode.h"
 #include "scene/Node.h"
+#include "scene/StandIns.h"
 #include "scene/PostProcess.h"
 #include "scene/Ink.h"
 #include "scene/SkyAtmosphere.h"
@@ -243,6 +244,7 @@ void registerBuiltins()
     const NodeType& transform = registerType(Transform::makeType());
     registerType(Locator::makeType(transform));
     registerMeshTypes();
+    standIns::registerType();
     modifiers::registerTypes();
     materials::registerTypes();
     registerRigTypes();

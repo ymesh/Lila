@@ -1,6 +1,8 @@
 #include "UsdImport.h"
 
 #include "UsdAttributes.h"
+#include "UsdBackend.h"
+#include "UsdLoadStates.h"
 #include "UsdPick.h"
 
 #include <lila/Anim.h>
@@ -43,6 +45,7 @@
 #include <pxr/usd/usdGeom/scope.h>
 #include <pxr/usd/usdGeom/sphere.h>
 #include <pxr/usd/usdGeom/subset.h>
+#include <pxr/usd/usdGeom/xformCache.h>
 #include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/usdLux/diskLight.h>
 #include <pxr/usd/usdLux/distantLight.h>
@@ -1019,6 +1022,7 @@ struct Builder
             id = im.g.createNode(type, name, parent, false)->id();
             if (replaced)
             {
+                keepReaders(replaced, id);
                 for (NodeId c : std::vector<NodeId>(im.g.children(replaced)))
                     im.g.setParent(c, id, false);
                 deleteWithInputs(im.g, replaced);
@@ -1034,6 +1038,18 @@ struct Builder
         else
             im.nodeOf[im.linkPath(prim.GetPath())] = id;
         return id;
+    }
+
+    /** What reads was's transform (constraints, drivers) reads now's instead. */
+    void keepReaders(NodeId was, NodeId now)
+    {
+        for (int a = 0; a < int(xformType->attrs.size()); ++a)
+            for (int c = -1; c < 3; ++c)
+                for (const scene::PlugRef& dst : im.g.destinations({was, a, c}))
+                {
+                    im.g.disconnect(dst);
+                    im.g.connect({now, a, c}, dst);
+                }
     }
 
     /**
@@ -1178,6 +1194,211 @@ struct Builder
         for (const SdfPath& p : paths)
             if (UsdPrim c = im.stage->GetPrimAtPath(p))
                 build(c, node);
+    }
+
+    loading::Assets assets;
+    /** Stand-in geometry by prototype, shared by its instances. */
+    std::map<SdfPath, std::pair<scene::MeshPtr, bool>> standInMeshes;
+    /** The same by what the asset holds, for copies that are references and not instances. */
+    std::unordered_map<size_t, std::pair<scene::MeshPtr, bool>> standInsByContent;
+
+    /** The geometry of a stand-in as it is gathered: pieces in the asset's space, in Lila's axes. */
+    struct Gathered
+    {
+        std::vector<geo::Mesh> pieces;
+        UsdGeomXformCache xforms;
+        /** The asset, drawn whether or not it is hidden itself: its node hides it. */
+        SdfPath asset;
+    };
+
+    /**
+     * Adds the geometry at and below prim with the purpose wanted, each point instance included. toAsset takes the space
+     * above prim to the asset's. budget caps each simplified piece's triangles; 0 keeps pieces whole.
+     */
+    void gather(const UsdPrim& prim, const GfMatrix4d& toAsset, bool wantProxy, size_t budget, Gathered& out)
+    {
+        tasks::checkCancel();
+        if (isShading(prim))
+            return;
+        if (const UsdGeomImageable shown(prim); shown)
+        {
+            const TfToken purpose = shown.ComputePurpose();
+            const bool hidden = prim.GetPath() != out.asset &&
+                                valueOr<TfToken>(shown.GetVisibilityAttr(), im.restTime, UsdGeomTokens->inherited) == UsdGeomTokens->invisible;
+            if (hidden || purpose == UsdGeomTokens->guide || (!wantProxy && purpose == UsdGeomTokens->proxy))
+                return;
+        }
+        bool resets = false;
+        const GfMatrix4d here = UsdGeomXformable(prim) ? out.xforms.GetLocalTransformation(prim, &resets) * toAsset : toAsset;
+        if (prim.IsA<UsdGeomGprim>() && (UsdGeomImageable(prim).ComputePurpose() == UsdGeomTokens->proxy) == wantProxy)
+        {
+            geo::Mesh m;
+            if (prim.IsA<UsdGeomMesh>())
+                m = std::move(convertMesh(im, UsdGeomMesh(prim), im.restTime).mesh);
+            else if (!prim.IsA<UsdGeomPointBased>())
+                if (std::optional<geo::Mesh> shape = tessellate(im, prim, im.restTime))
+                {
+                    m = std::move(*shape);
+                    if (im.materials)
+                        if (UsdShadeMaterial bound = UsdShadeMaterialBindingAPI(prim).ComputeBoundMaterial())
+                            scene::materials::assign(m, im.materials->slot(bound), {});
+                }
+            if (m.numFaces() && budget)
+                m = geo::makeProxy(m, 0.05, std::min<size_t>(500, budget), budget);
+            if (m.numFaces())
+            {
+                geo::transformMesh(m, im.axes.matrixToLila(toGlm(here)));
+                out.pieces.push_back(std::move(m));
+            }
+        }
+        if (prim.IsA<UsdGeomPointInstancer>())
+        {
+            gatherInstances(UsdGeomPointInstancer(prim), here, wantProxy, out);
+            return;
+        }
+        for (const UsdPrim& c : prim.GetFilteredChildren(kChildren))
+            gather(c, here, wantProxy, budget, out);
+    }
+
+    void gatherInstances(const UsdGeomPointInstancer& pi, const GfMatrix4d& toAsset, bool wantProxy, Gathered& out)
+    {
+        // What a stand-in of a whole scatter may hold, shared between its instances.
+        constexpr size_t kTriangles = 400000;
+        SdfPathVector protos;
+        pi.GetPrototypesRel().GetForwardedTargets(&protos);
+        VtIntArray which;
+        pi.GetProtoIndicesAttr().Get(&which, im.restTime);
+        VtMatrix4dArray at;
+        if (!pi.ComputeInstanceTransformsAtTime(&at, im.restTime, im.restTime, UsdGeomPointInstancer::ExcludeProtoXform, UsdGeomPointInstancer::IgnoreMask))
+            return;
+        const std::vector<bool> mask = pi.ComputeMaskAtTime(im.restTime);
+        const size_t budget = std::max<size_t>(12, kTriangles / std::max<size_t>(1, at.size()));
+        std::map<int, Gathered> made;
+        for (size_t i = 0; i < at.size() && i < which.size(); ++i)
+        {
+            if ((!mask.empty() && !mask[i]) || which[i] < 0 || size_t(which[i]) >= protos.size())
+                continue;
+            auto it = made.find(which[i]);
+            if (it == made.end())
+            {
+                it = made.emplace(which[i], Gathered{{}, UsdGeomXformCache(im.restTime), {}}).first;
+                if (const UsdPrim proto = im.stage->GetPrimAtPath(protos[size_t(which[i])]))
+                {
+                    gather(proto, GfMatrix4d(1.0), wantProxy, wantProxy ? 0 : budget, it->second);
+                    // A prototype without proxy geometry would leave a hole in the scatter.
+                    if (wantProxy && it->second.pieces.empty())
+                        gather(proto, GfMatrix4d(1.0), false, budget, it->second);
+                }
+            }
+            for (const geo::Mesh& piece : it->second.pieces)
+            {
+                geo::Mesh copy = piece;
+                geo::transformMesh(copy, im.axes.matrixToLila(toGlm(at[i] * toAsset)));
+                out.pieces.push_back(std::move(copy));
+            }
+        }
+    }
+
+    /** A hash of everything a stand-in of prim is made from, equal for two references to one file. */
+    size_t contentOf(const UsdPrim& prim)
+    {
+        size_t h = 0;
+        for (const UsdPrim& p : UsdPrimRange(prim, UsdTraverseInstanceProxies(kChildren)))
+        {
+            if (isShading(p))
+                continue;
+            h = TfHash::Combine(h, p.GetPath().MakeRelativePath(prim.GetPath()), p.GetTypeName());
+            if (im.materials && p.IsA<UsdGeomGprim>())
+                if (const UsdShadeMaterial bound = UsdShadeMaterialBindingAPI(p).ComputeBoundMaterial())
+                    h = TfHash::Combine(h, im.materials->slot(bound));
+            for (const UsdAttribute& a : p.GetAuthoredAttributes())
+            {
+                // Where the asset stands is on its node, not in its mesh.
+                if (p == prim && UsdGeomXformOp::IsXformOp(a.GetName()))
+                    continue;
+                if (VtValue v; a.Get(&v, im.restTime))
+                    h = TfHash::Combine(h, a.GetName(), v);
+            }
+            for (const UsdRelationship& rel : p.GetAuthoredRelationships())
+            {
+                SdfPathVector targets;
+                if (rel.GetForwardedTargets(&targets))
+                    for (const SdfPath& t : targets)
+                        if (t.HasPrefix(prim.GetPath()))
+                            h = TfHash::Combine(h, rel.GetName(), t.MakeRelativePath(prim.GetPath()));
+                        else if (!UsdShadeMaterial(im.stage->GetPrimAtPath(t)))
+                            h = TfHash::Combine(h, rel.GetName(), t);
+            }
+        }
+        return h;
+    }
+
+    /** The asset's proxy geometry as one mesh, or a simplified copy of the asset (second true) when it has none. */
+    std::pair<scene::MeshPtr, bool> standInMesh(const UsdPrim& prim)
+    {
+        const SdfPath key = prim.IsInstance() ? prim.GetPrototype().GetPath() : prim.GetPath();
+        if (auto it = standInMeshes.find(key); it != standInMeshes.end())
+            return it->second;
+        const size_t content = contentOf(prim);
+        if (auto it = standInsByContent.find(content); it != standInsByContent.end())
+            return standInMeshes[key] = it->second;
+        Gathered got{{}, UsdGeomXformCache(im.restTime), prim.GetPath()};
+        // The asset's own transform is on its node.
+        bool resets = false;
+        const GfMatrix4d undo = UsdGeomXformable(prim) ? got.xforms.GetLocalTransformation(prim, &resets).GetInverse() : GfMatrix4d(1.0);
+        bool simplified = false;
+        const std::vector<UsdPrim> authored = loading::proxies(prim);
+        if (!authored.empty() && authored.front().GetPath().HasPrefix(prim.GetPath()))
+            gather(prim, undo, true, 0, got);
+        else if (!authored.empty())
+        {
+            const GfMatrix4d fromWorld = got.xforms.GetLocalToWorldTransform(prim).GetInverse();
+            for (const UsdPrim& p : authored)
+                gather(p, got.xforms.GetParentToWorldTransform(p) * fromWorld, true, 0, got);
+        }
+        if (got.pieces.empty())
+        {
+            simplified = true;
+            gather(prim, undo, false, 50000, got);
+        }
+        scene::MeshPtr mesh;
+        if (!got.pieces.empty())
+        {
+            std::vector<const geo::Mesh*> all;
+            for (const geo::Mesh& m : got.pieces)
+                all.push_back(&m);
+            mesh = std::make_shared<geo::Mesh>(geo::combine(all));
+        }
+        return standInMeshes[key] = standInsByContent[content] = {mesh, simplified && mesh};
+    }
+
+    /** The asset as its own node with a usdStandIn below it, and nothing of what it holds. */
+    void standIn(const UsdPrim& prim, NodeId parent, loading::State state)
+    {
+        const scene::NodeType* type = scene::types::find(kStandInType);
+        if (!type)
+            return;
+        const NodeId id = makeNode(prim, lodLevels(prim).empty() ? *xformType : *lodType, parent, "Asset");
+        place(prim, id, parent);
+        const NodeId stand = im.g.createNode(*type, im.g.node(id)->name() + "_standIn", id, false)->id();
+        im.r.nodes.push_back(stand);
+        ++im.r.standIns;
+        if (state == loading::State::Proxy)
+        {
+            const auto [mesh, simplified] = standInMesh(prim);
+            im.g.setValue({stand, type->attrIndex(standInAttr::kMesh), -1}, mesh);
+            im.r.simplified += simplified;
+        }
+        std::optional<loading::Box> box;
+        if (auto it = im.opts.states->boxes.find(prim.GetPath()); it != im.opts.states->boxes.end())
+            box = it->second;
+        else
+            box = loading::bounds(prim, im.restTime);
+        if (!box)
+            return;
+        const glm::dvec3 a = im.axes.pointToLila(box->first), b = im.axes.pointToLila(box->second);
+        im.g.setValue({stand, type->attrIndex(standInAttr::kMin), -1}, glm::min(a, b));
+        im.g.setValue({stand, type->attrIndex(standInAttr::kMax), -1}, glm::max(a, b));
     }
 
     void lodGroup(const UsdPrim& prim, NodeId parent, const std::vector<std::string>& variants)
@@ -1410,6 +1631,17 @@ struct Builder
                     im.buildSkeleton(prim, parent);
                 else
                     children(prim, parent);
+                return;
+            }
+        }
+
+        if (im.opts.states && !im.inCopy && im.lodScope.empty())
+        {
+            // An unloaded payload is all there is of its prim, whatever its state says.
+            const loading::State state = prim.HasAuthoredPayloads() && !prim.IsLoaded() ? loading::State::Unloaded : im.opts.states->of(prim.GetPath());
+            if (state != loading::State::Full && assets.is(prim))
+            {
+                standIn(prim, parent, state);
                 return;
             }
         }
@@ -2063,6 +2295,9 @@ void importStage(scene::Graph& graph, const UsdStageRefPtr& stage, const fs::pat
             topPaths.push_back({SdfPath(extra), parent});
             im.shallowRoots.insert(SdfPath(extra));
         }
+    for (const auto& [whole, parent] : opts.alsoBuildWhole)
+        if (SdfPath::IsValidPathString(whole))
+            topPaths.push_back({SdfPath(whole), parent});
     for (const auto& [p, parent] : topPaths)
         if (UsdPrim prim = stage->GetPrimAtPath(p))
             b.build(prim, parent);

@@ -1091,23 +1091,35 @@ std::vector<std::string> ViewportWidget::hitTest(QPointF a, QPointF b)
     json hits = json::array();
     double best = drawOverrides::kClickPixels;
     std::string bestName;
+    // The nearest surface under a click, a mesh's or an override's.
+    double nearest = 1e300;
+    std::string nearestMesh;
     ViewInfo view = viewInfo();
     for (scene::NodeId id : g.nodes())
     {
         scene::Node* n = g.node(id);
         const drawOverrides::DrawOverride* o = drawOverrides::forType(n->type());
-        if (!o || !o->pick || id == mLookThrough || !viewportPickable(g, id, inherit) || !scene::selectionMask::pickable(*n) ||
+        if (!o || !(o->pick || o->surface) || id == mLookThrough || !viewportPickable(g, id, inherit) || !scene::selectionMask::pickable(*n) ||
             !mIsolation.shows(id))
             continue;
-        std::optional<double> px = o->pick({.view = view,
+        const drawOverrides::PickContext pc{.view = view,
                                             .node = *n,
                                             .world = n->as<glm::dmat4>(scene::Transform::kWorldMatrix),
                                             .a = a,
                                             .b = b,
                                             .click = click,
-                                            .lasso = !click && mLassoPick ? &mLasso : nullptr});
+                                            .lasso = !click && mLassoPick ? &mLasso : nullptr};
+        std::optional<double> px = o->pick ? o->pick(pc) : std::nullopt;
         if (!px)
+        {
+            if (click && o->surface)
+                if (const auto t = o->surface(pc); t && *t < nearest)
+                {
+                    nearest = *t;
+                    nearestMesh = n->path();
+                }
             continue;
+        }
         // An override that only knows the lasso's bounds needs its pivot inside the lasso itself.
         if (!click && mLassoPick && !o->picksLasso)
             if (auto s = project(glm::dvec3(n->as<glm::dmat4>(scene::Transform::kWorldMatrix)[3])); !s || !inSelectRegion(box, *s))
@@ -1124,8 +1136,6 @@ std::vector<std::string> ViewportWidget::hitTest(QPointF a, QPointF b)
     // any mesh it overlaps.
     glm::dvec3 rayO, rayD;
     view.ray(a, rayO, rayD);
-    double nearest = 1e300;
-    std::string nearestMesh;
     // Collision drawn as wire is clicked on its edges. Its faces count only where the click finds nothing else.
     geometrySnap::Nearest collisionEdge(a, view, drawOverrides::kClickPixels);
     std::string collisionMesh, collisionBehind;

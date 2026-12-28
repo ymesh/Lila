@@ -842,6 +842,7 @@ void registerPipelineCommands()
             const std::string backend = a.has("backend") ? a.get<std::string>("backend") : preferredBackend();
             for (NodeId id : projects(g))
             {
+                loadGroupMeshes(g, id, "bakeAll");
                 Node* p = g.node(id);
                 std::string reason = "requested";
                 if (a.get<bool>("changedOnly") && !needsBake(g, id, &reason))

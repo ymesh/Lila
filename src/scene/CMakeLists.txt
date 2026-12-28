@@ -105,7 +105,7 @@ lila_module(lila_scene Scene
     Picker.cpp
     Poses.cpp
     Relocate.cpp Relocate.h
-    ProxySet.cpp ProxySet.h
+    ProxySet.cpp ProxySet.h StandIns.cpp StandIns.h
     RenderSettings.cpp
     PerObject.cpp
     Rig.cpp

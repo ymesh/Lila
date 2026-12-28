@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -53,6 +54,8 @@ struct ItemAdd
     std::string menu;
     std::string slot;
     nlohmann::json item; // {"label", "action", ...} as in a definition
+    /** Asked each time the menu opens, to leave the item out where it means nothing; null always shows it. */
+    std::function<bool()> shown = {};
 };
 LILA_UI_API Registry<ItemAdd>& itemRegistry();
 /** Returns the item's id. */

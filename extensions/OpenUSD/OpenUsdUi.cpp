@@ -1,5 +1,5 @@
-// The Attribute Editor sections of live USD stages: the stage's edit layer, variants and payloads, and the composed
-// prim properties of an object in a stage, editable as overs.
+// The Attribute Editor sections of live USD stages: the stage's edit layer and how many assets are loaded, and an
+// object's load state, variants and composed prim properties, editable as overs.
 
 #include "OpenUsd.h"
 #include "UsdBackend.h"
@@ -11,7 +11,6 @@
 #include <lila/Node.h>
 #include <lila/UI.h>
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -85,6 +84,35 @@ QLabel* wrapped(const QString& text, QWidget* parent)
     return l;
 }
 
+/** A row choosing a variant, named after its set, with the prim's name in front when that isn't the object shown. */
+void addVariantRow(QFormLayout* form, QWidget* w, const std::string& stage, const json& vs, const std::string& shown)
+{
+    const std::string prim = vs["prim"].get<std::string>(), set = vs["set"].get<std::string>();
+    auto* box = new QComboBox(w);
+    for (const json& name : vs["variants"])
+        box->addItem(qs(name.get<std::string>()));
+    box->setCurrentText(qs(vs["selection"].get<std::string>()));
+    box->setToolTip(qs(prim));
+    QObject::connect(box, &QComboBox::textActivated, w, [stage, prim, set](const QString& variant) {
+        runCommand("usdStageVariant", {{"args", {stage}}, {"prim", prim}, {"set", set}, {"variant", variant.toStdString()}});
+    });
+    std::string plain;
+    int depth = 0;
+    for (char c : prim)
+        if (c == '{')
+        {
+            ++depth;
+            plain += '/';
+        }
+        else if (c == '}')
+            --depth;
+        else if (!depth)
+            plain += c;
+    if (plain.ends_with('/'))
+        plain.pop_back();
+    form->addRow(qs((plain == shown ? "" : plain.substr(plain.find_last_of('/') + 1) + " ") + set), box);
+}
+
 QWidget* stagePanel(NodeId id)
 {
     const std::string stage = pathOf(id);
@@ -105,30 +133,24 @@ QWidget* stagePanel(NodeId id)
                          w));
 
     auto* form = new QFormLayout;
+    // The file's own variants, such as a shot or a season. An object's are in its USD Prim section.
     for (const json& vs : info["variants"])
+        if (const std::string prim = vs["prim"].get<std::string>(); prim.find('/', 1) == std::string::npos)
+            addVariantRow(form, w, stage, vs, {});
+    if (const json& n = info["assets"]; n["full"].get<size_t>() + n["proxy"].get<size_t>() + n["unloaded"].get<size_t>() > 0)
     {
-        const std::string prim = vs["prim"].get<std::string>(), set = vs["set"].get<std::string>();
-        auto* box = new QComboBox(w);
-        for (const json& name : vs["variants"])
-            box->addItem(qs(name.get<std::string>()));
-        box->setCurrentText(qs(vs["selection"].get<std::string>()));
-        box->setToolTip(qs(prim));
-        QObject::connect(box, &QComboBox::textActivated, w, [stage, prim, set](const QString& variant) {
-            runCommand("usdStageVariant", {{"args", {stage}}, {"prim", prim}, {"set", set}, {"variant", variant.toStdString()}});
-        });
-        const std::string leaf = prim.substr(prim.find_last_of("/}") + 1);
-        const std::string level = vs.value("level", std::string());
-        form->addRow(qs(leaf + (level.empty() ? "" : " (" + level + ")") + " " + set), box);
-    }
-    for (const json& p : info["payloads"])
-    {
-        const std::string prim = p["prim"].get<std::string>();
-        auto* check = new QCheckBox(qs(prim), w);
-        check->setChecked(p["loaded"].get<bool>());
-        QObject::connect(check, &QCheckBox::toggled, w, [stage, prim](bool on) {
-            runCommand("usdStageLoad", {{"args", {stage}}, {"prim", prim}, {"load", on}});
-        });
-        form->addRow("Payload", check);
+        auto* line = new QHBoxLayout;
+        const auto set = [&](const char* state, const char* label, const char* tip) {
+            auto* b = new QPushButton(QString("%1 (%2)").arg(label).arg(n[state].get<size_t>()), w);
+            b->setToolTip(tip);
+            QObject::connect(b, &QPushButton::clicked, w, [stage, state] { runCommand("usdLoadState", {{"args", {stage}}, {"state", state}}); });
+            line->addWidget(b);
+        };
+        set("full", "Full", "Assets loaded as real objects. Click to load every asset in full.");
+        set("proxy", "Proxy", "Assets shown as proxy geometry. Click to show every asset that way.");
+        set("unloaded", "Unloaded", "Assets shown as bounding boxes. Click to unload every asset.");
+        line->addStretch(1);
+        form->addRow("Assets", line);
     }
     for (const json& layer : info["addedLayers"])
     {
@@ -320,6 +342,22 @@ QWidget* primPanel(NodeId id)
     v->addLayout(top);
 
     auto* form = new QFormLayout;
+    if (info.contains("asset"))
+    {
+        const json& asset = info["asset"];
+        auto* box = new QComboBox(w);
+        for (const auto& [label, state] : {std::pair{"Full", "full"}, {"Proxy", "proxy"}, {"Unloaded", "unloaded"}})
+            box->addItem(label, QString(state));
+        box->setCurrentIndex(box->findData(qs(asset["state"].get<std::string>())));
+        box->setToolTip(qs("How much of " + asset["prim"].get<std::string>() + " is loaded. " +
+                           (asset["proxies"].get<size_t>() ? "The file has proxy geometry for it." : "The file has no proxy for it, so Proxy shows a simplified copy.")));
+        QObject::connect(box, &QComboBox::activated, w, [box, object](int i) {
+            runCommand("usdLoadState", {{"args", {object}}, {"state", box->itemData(i).toString().toStdString()}});
+        });
+        form->addRow("Loading", box);
+    }
+    for (const json& vs : info["variants"])
+        addVariantRow(form, w, pathOf(stageAbove(id)), vs, info["prim"].get<std::string>());
     const scene::Node* n = scene::Graph::current().node(id);
     for (const json& p : info["properties"])
     {

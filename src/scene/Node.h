@@ -47,6 +47,10 @@ struct LILA_SCENE_API NodeType
      * mesh can deform it.
      */
     bool shapeAfterTransform = false;
+    /**
+     * Shown in place of an object that isn't loaded in full (scene/StandIns.h).
+     */
+    bool standIn = false;
     std::string owner; // extension that registered it; empty = built in
     /** What the node does and when to use it, one or two sentences. Tooltips, menus and the API reference show it. */
     std::string doc;

@@ -71,6 +71,11 @@ struct DrawOverride
     std::function<std::optional<double>(const PickContext&)> pick;
     /** The node's box in its own space, for Frame Selected and Frame All. Null: its pivot. */
     std::function<std::optional<std::pair<glm::dvec3, glm::dvec3>>(const scene::Node&)> bounds = {};
+    /**
+     * Click: distance along the click's ray to the node's solid surface, nullopt for a miss, so it is picked by depth among
+     * the meshes. Asked when pick misses, or alone when pick is null.
+     */
+    std::function<std::optional<double>(const PickContext&)> surface = {};
     /** pick tests PickContext::lasso itself. Otherwise a lasso also needs the node's pivot inside it. */
     bool picksLasso = false;
 };
@@ -78,7 +83,10 @@ struct DrawOverride
 /** How far from a click, in widget pixels (logical, so they follow DPI and UI scale), a drawn line still picks. */
 inline constexpr double kClickPixels = 6.0;
 
-/** Holds "lila.locator" from first use. */
+/** For scene::standIns::kType (StandInDraw.cpp). */
+DrawOverride standInOverride();
+
+/** Holds "lila.locator" and "lila.standIn" from first use. */
 LILA_UI_API Registry<DrawOverride>& registry();
 
 /** Throws std::invalid_argument when the id is taken. */
