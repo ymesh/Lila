@@ -43,6 +43,7 @@ private:
     QToolButton* mLoop = nullptr;
     QToolButton* mAutoKey = nullptr;
     int mGraphListener = 0;
+    int mComponentListener = 0;
     int mPlaybackListener = 0;
 };
 } // namespace lila::ui

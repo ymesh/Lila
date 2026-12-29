@@ -59,8 +59,16 @@ TEST_CASE("edge loops: several loops follow fraction and spacing")
     CHECK(slid[0] == doctest::Approx(0.3 - 1.0 / 6.0));
     CHECK(slid[1] == doctest::Approx(0.3 + 1.0 / 6.0));
 
-    std::vector<double> packed = edgeLoopFractions({0.5, 2, 0.3});
+    std::vector<double> packed = edgeLoopFractions({0.5, 2, 0.15});
     CHECK(packed[1] - packed[0] == doctest::Approx(0.1));
+
+    // Spacing 1 puts the outer loops at the edge's ends whatever the count, and more than 1 is the same.
+    for (int count : {2, 3, 8})
+    {
+        std::vector<double> full = edgeLoopFractions({0.5, count, count == 3 ? 2.0 : 1.0});
+        CHECK(full.front() == doctest::Approx(0.0).epsilon(0.001));
+        CHECK(full.back() == doctest::Approx(1.0).epsilon(0.001));
+    }
 
     // Pushed against the end, the group slides back onto the edge instead of leaving it.
     std::vector<double> end = edgeLoopFractions({0.0, 2});
@@ -71,7 +79,7 @@ TEST_CASE("edge loops: several loops follow fraction and spacing")
     const Index ring = plane.findEdge(pointAt(plane, {-50, 0, 50}), pointAt(plane, {-50, 0, -50}));
     REQUIRE(ring != kInvalid);
     const glm::dvec3 from = plane.position(plane.edgePoint(ring, 0)), to = plane.position(plane.edgePoint(ring, 1));
-    std::vector<Index> loops = insertEdgeLoop(plane, ring, {0.25, 2, 0.5});
+    std::vector<Index> loops = insertEdgeLoop(plane, ring, {0.25, 2, 0.25});
     CHECK(isValid(plane));
     CHECK(loops.size() == 2);
     CHECK(plane.numFaces() == 3);

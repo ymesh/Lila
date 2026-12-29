@@ -607,7 +607,7 @@ PipeResult makePipe(const Spline& input, const PipeOptions& o)
     LILA_ZONE();
 
     PipeResult r;
-    if (!isValid(input))
+    if (!isValid(input) || o.range.empty())
         return r;
 
     // A start loop sets the profile and the radius.
@@ -810,6 +810,7 @@ PipeResult makePipe(const Spline& input, const PipeOptions& o)
     so.endCap = hollow ? CapMode::None : o.endCap;
     so.roundSegments = std::max(1, o.roundSegments);
     so.uv = o.uv;
+    so.range = o.range;
     so.splits = splits;
     so.flip = o.flip;
     if (o.segmentMaterials)
@@ -821,7 +822,7 @@ PipeResult makePipe(const Spline& input, const PipeOptions& o)
     r.rings = outer.rings.size();
     if (outer.rings.empty())
         return r;
-    if (fromLoop)
+    if (fromLoop && o.range.start <= 0.0)
     {
         r.startRing.assign(o.startLoop.size(), geo::kInvalid);
         Index first = outer.rings.front().firstPoint;
@@ -847,7 +848,7 @@ PipeResult makePipe(const Spline& input, const PipeOptions& o)
         si.uv.rect = o.innerUv;
         SweepResult in = sweep(inner, P, si);
         Index off = m.append(in.mesh);
-        if (!P.closed)
+        if (!P.closed || !o.range.whole())
         {
             const size_t np = prof.size();
             std::vector<std::pair<Index, Index>> hard;
@@ -888,6 +889,9 @@ PipeResult makePipe(const Spline& input, const PipeOptions& o)
     const int cSides = o.couplingSides >= 3 ? o.couplingSides : std::max(3, fromLoop ? int(prof.size()) : o.sides);
     for (const Slot& sl : slots)
     {
+        // A part shows once the pipe reaches its middle, and a bend's collar once the pipe is through the bend.
+        if (!o.range.contains((sl.s - sl.half) / L) || !o.range.contains((sl.s + sl.half) / L))
+            continue;
         Station st = sampleAt(P, sl.s);
         const double radiusHere = o.scaleToRadius ? R * st.scale * rampAt(sl.s) : R;
         const double ratio = radiusHere / R;

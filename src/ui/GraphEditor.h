@@ -114,6 +114,7 @@ private:
     QComboBox* mTweenMode = nullptr;
     QSlider* mTween = nullptr;
     int mListener = 0;
+    int mComponentListener = 0;
     bool mQueued = false;
     bool mCurvesQueued = false;
 };

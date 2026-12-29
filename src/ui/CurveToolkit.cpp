@@ -187,6 +187,7 @@ CurveToolkit::CurveToolkit(QWidget* parent) : QWidget(parent)
                     push("curve.smooth", "Smooth", body)},
                    {}, 2, body),
         false);
+    add("Animate", curveGroup({push("curve.controls", "Curve Controls", body), push("curve.removeControls", "Remove Controls", body)}, {}, 2, body), false);
     add("Blend and Trim",
         curveGroup({push("curve.blendTool", "Blend Tool", body), push("curve.blend", "Blend", body), push("curve.match", "Match", body),
                     push("curve.fair", "Fair", body), push("curve.trimTool", "Trim", body), push("curve.extend", "Extend", body)},

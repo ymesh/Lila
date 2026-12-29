@@ -43,7 +43,8 @@ ControlAttrs controlAttrs(const Node& n)
     return {t.attrIndex(kControlMatrix), t.attrIndex(kControlPoint), t.attrIndex(kControlOffset)};
 }
 
-/** Moves points first so their handles ride along, then places driven handles, then lets auto handles follow. */
+} // namespace
+
 void applyDriven(Spline& s, std::vector<std::pair<uint32_t, D3>>& moves)
 {
     std::ranges::sort(moves, [](const auto& a, const auto& b) { return (a.first & 3) < (b.first & 3); });
@@ -76,6 +77,8 @@ void applyDriven(Spline& s, std::vector<std::pair<uint32_t, D3>>& moves)
         updateHandles(s);
 }
 
+namespace
+{
 D3 worldPoint(const glm::dmat4& m, const D3& p) { return D3(m * glm::dvec4(p, 1.0)); }
 
 /** The control names' side token by where the point sits across the mirror plane, and its pair number. */
@@ -412,6 +415,15 @@ std::vector<std::pair<uint32_t, D3>> moveDrivenComponents(Graph& g, const Node& 
             xformops::moveBy(g, {m.by.control}, delta);
     }
     return rest;
+}
+
+NodeId controlDriving(Graph& g, const Node& curve, uint32_t component)
+{
+    if (!hasControls(curve))
+        return kNoNode;
+    const std::map<uint32_t, DrivenBy> by = drivers(g, curve);
+    const auto it = by.find(component);
+    return it == by.end() ? kNoNode : it->second.control;
 }
 
 void registerCurveControlCommands()

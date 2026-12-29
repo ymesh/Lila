@@ -55,6 +55,8 @@ struct PipeOptions
     CapMode endCap = CapMode::None;
     int roundSegments = 3;
     bool flip = false;
+    /** Built part of the path. Ramps, splits, fittings and UVs keep their place along the whole of it. */
+    PathRange range;
     /**
      * Body UVs. The inner surface of a tube goes into innerUv with the same layout; caps, rims and the ends of built-in
      * parts into uv.caps, the sides of built-in parts into uv.rect.

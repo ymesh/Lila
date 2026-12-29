@@ -1,6 +1,7 @@
 #include "curve/AlongNodes.h"
 #include "curve/CurveDeform.h"
 #include "curve/CurveNodes.h"
+#include "curve/PointKeys.h"
 
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
@@ -87,10 +88,7 @@ json editCurves(const Args& a, const char* cmd, const SplineEdit& edit)
                 throw CommandError(std::string(cmd) + ": " + why);
             s[si] = std::move(r);
         }
-        PlugRef create{c->id(), CurveShape::kCreate, -1};
-        if (g.source(create))
-            g.disconnect(create);
-        g.setValue(create, makeCurveData(std::move(s)));
+        pointkeys::store(g, *c, std::move(s));
         names.push_back(c->path());
     }
     return names;

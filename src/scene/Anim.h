@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -116,6 +117,16 @@ struct AnimatedPlug
 };
 /** Channels of a node driven by curves, in attribute order. */
 LILA_SCENE_API std::vector<AnimatedPlug> animatedPlugs(Graph& g, NodeId node);
+
+/**
+ * The scalar plugs that key the node's selected points, in vertex mode with points selected on a node that can key them (a
+ * curve); nullopt otherwise. With create, points never keyed get their plugs.
+ */
+LILA_SCENE_API std::optional<std::vector<PlugRef>> selectedPointPlugs(Graph& g, NodeId node, bool create);
+/** The animated channels editors show and edit for a selected node: its selected points' when it has some, else all of them. */
+LILA_SCENE_API std::vector<AnimatedPlug> editedPlugs(Graph& g, NodeId node);
+/** What editors call a point's channel ("Point 3 X"). Empty for a channel that goes by its attribute's name. */
+LILA_SCENE_API std::string pointChannelLabel(Graph& g, const PlugRef& plug);
 
 /** True when the curve node has a key at t. Never throws, even on malformed keys. */
 LILA_SCENE_API bool hasKeyAt(const Node& curve, double t);

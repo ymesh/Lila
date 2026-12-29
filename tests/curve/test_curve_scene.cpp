@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/Log.h"
 #include "TestUtil.h"
 
 #include "curve/CurveNodes.h"
@@ -105,6 +106,21 @@ TEST_CASE("sweep, revolve and loft stay live and bake")
     json noHist = run("loft", {{"args", {a, b}}, {"samples", 8}, {"constructionHistory", false}});
     CHECK(noHist[1].is_null());
     CHECK(meshOf(noHist[0])->numFaces() == 8);
+}
+
+TEST_CASE("loft points to Sweep when given a profile and a path")
+{
+    run("newScene");
+    int hints = 0;
+    const int sink = log::addSink([&](const LogEntry& e) { hints += e.text.find("use Sweep") != std::string::npos; });
+    std::string path = run("curve", {{"type", "poly"}, {"points", pts({D3(0), D3(0, 50, 20), D3(0, 100, 0)})}, {"name", "Path"}});
+    std::string a = run("circle", {{"radius", 10.0}});
+    std::string b = run("circle", {{"radius", 14.0}, {"center", {0, 20, 0}}});
+    run("loft", {{"args", {a, b}}, {"samples", 8}});
+    CHECK(hints == 0);
+    run("loft", {{"args", {path, a}}, {"samples", 8}});
+    CHECK(hints == 1);
+    log::removeSink(sink);
 }
 
 TEST_CASE("curve to curve history")

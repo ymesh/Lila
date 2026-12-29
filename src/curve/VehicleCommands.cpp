@@ -6,6 +6,7 @@
 #include "curve/Fair.h"
 #include "curve/Intersect.h"
 #include "curve/NodeHelpers.h"
+#include "curve/PointKeys.h"
 #include "curve/Tessellate.h"
 #include "geo/Ops.h"
 #include "geo/Topology.h"
@@ -75,11 +76,7 @@ void setWorldSplines(Node& c, Splines s)
     glm::dmat4 toLocal = glm::inverse(worldMatrix(c));
     for (Spline& sp : s)
         transform(sp, toLocal);
-    Graph& g = graph();
-    PlugRef create{c.id(), CurveShape::kCreate, -1};
-    if (g.source(create))
-        g.disconnect(create);
-    g.setValue(create, makeCurveData(std::move(s)));
+    pointkeys::store(graph(), c, std::move(s));
 }
 
 D3 vec3(const Args& a, const char* flag)

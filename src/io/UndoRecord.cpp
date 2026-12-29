@@ -1810,12 +1810,55 @@ namespace
 std::pair<Key, json> sceneNow()
 {
     Recorder& r = rec();
+    // Animated values are stored as last evaluated, which can be at another time.
+    Graph::current().evaluate();
     const uint32_t s = r.capture();
     const Key k = r.docKey(s);
     json doc = r.doc(s);
     r.flush();
     r.dropLastState();
     return {k, std::move(doc)};
+}
+} // namespace
+
+namespace
+{
+/** The first few things two documents differ in, for the log: "Curve1.translate, Sweep". */
+std::string differences(const json& was, const json& is)
+{
+    std::vector<std::string> out;
+    const NodesByKey a = nodesByKey(was), b = nodesByKey(is);
+    for (const auto& [key, jn] : a)
+    {
+        const auto it = b.find(key);
+        if (it == b.end())
+        {
+            out.push_back(key + " (gone)");
+            continue;
+        }
+        if (*jn == *it->second)
+            continue;
+        const json x = jn->value("attrs", json::object()), y = it->second->value("attrs", json::object());
+        const size_t before = out.size();
+        for (const auto& [attr, v] : x.items())
+            if (!y.contains(attr) || y[attr] != v)
+                out.push_back(key + "." + attr);
+        for (const auto& [attr, v] : y.items())
+            if (!x.contains(attr))
+                out.push_back(key + "." + attr);
+        if (out.size() == before)
+            out.push_back(key);
+    }
+    for (const auto& [key, jn] : b)
+        if (!a.contains(key))
+            out.push_back(key + " (new)");
+    for (const auto& [name, v] : was.items())
+        if (name != "nodes" && (!is.contains(name) || is[name] != v))
+            out.push_back(name);
+    std::string text;
+    for (size_t i = 0; i < std::min<size_t>(out.size(), 6); ++i)
+        text += (i ? ", " : "") + out[i];
+    return out.size() > 6 ? text + std::format(" and {} more", out.size() - 6) : text;
 }
 } // namespace
 
@@ -1828,6 +1871,8 @@ struct Replay::Impl
     json shownSections;
     std::vector<std::shared_ptr<UndoAction>> edits;
     bool wasModified = false;
+    /** Unkeyed values on driven channels, which a state without the connection drops. */
+    std::vector<std::pair<scene::PlugRef, scene::PlugValue>> held;
     /** The pinned nodes' paths now, and in each state looked at so far, followed there from now. */
     Keys pinnedKeys;
     std::unordered_map<uint32_t, Keys> pinned;
@@ -1877,6 +1922,7 @@ struct Replay::Impl
                 e->undo();
         });
         edits.clear();
+        Graph::current().holdAgain(held);
         applySections(sectionsOf(finalDoc), shownSections, !keepLook, !keepLook);
         shownSections = sectionsOf(finalDoc);
         shownKey = finalKey;
@@ -1901,6 +1947,7 @@ Replay::Replay(bool keepLook) : m(std::make_unique<Impl>())
     m->made = origins();
     m->shownSections = sectionsOf(m->finalDoc);
     m->wasModified = io::modified();
+    m->held = Graph::current().heldValues();
     r.suspended = true;
 }
 
@@ -1911,7 +1958,8 @@ Replay::~Replay()
         m->back();
         if (auto [key, doc] = sceneNow(); key != m->finalKey)
         {
-            log::warn("undo history: the scene came back different after the replay, so it was rebuilt from its recording");
+            log::warn("undo history: the scene came back different after the replay, so it was rebuilt from its recording ({})",
+                      differences(m->finalDoc, doc));
             std::vector<std::shared_ptr<UndoAction>> ignored;
             captureInto(ignored, [&] { applyDoc(doc, m->finalDoc, Keep::Nothing); });
             applySections(m->finalDoc, doc, true, true);

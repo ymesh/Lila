@@ -200,7 +200,7 @@ void MainWindow::buildMenus()
                                  "curve.pipeSupports", "curve.carveChannel", "curve.cableTool",
                                  "curve.cable", "curve.stitch", "curve.strapTool", "curve.strapPresetStrap", "curve.strapPresetRope", "curve.strapPresetTape",
                                  "curve.strapPresetMetalBand", "curve.strapPresetZipTie", "curve.strapPresetBeads", "curve.strapPresetPrayerBeads", "curve.strapBead", "#Edit", "curve.fillet", "curve.offset", "curve.rebuild", "curve.evenSpacing", "curve.fit", "curve.project",
-                                 "curve.attach", "curve.detach", "curve.reverse", "curve.close", "curve.open", "curve.deletePoints", "#Blend and Trim",
+                                 "curve.attach", "curve.detach", "curve.reverse", "curve.close", "curve.open", "curve.deletePoints", "#Animate", "curve.controls", "curve.removeControls", "#Blend and Trim",
                                  "curve.blendTool", "curve.blend", "curve.match", "curve.trimTool", "curve.extend", "curve.split", "curve.fair"});
     addSubmenu("Curves", "Planar");
     menus::addActions("Curves/Planar", {"curve.text", "curve.textMesh", "curve.importSvg", "curve.svgMesh", "curve.bevelPlus", "", "curve.booleanUnion", "curve.booleanSubtract", "curve.booleanIntersect",
@@ -279,7 +279,7 @@ void MainWindow::buildMenus()
     menus::addActions("Rig/Anim Proxy", {"rig.animProxyTool", "rig.createAnimProxy", "mesh.splitMeshTool", "", "rig.createProxySet", "rig.addToProxySet",
                                         "rig.removeFromProxySet", "", "rig.toggleAnimProxy", "rig.toggleProxyPiece"});
 
-    menu("Deform", "Deform", Area::MenuBar, {}, "", rigAnim);
+    menu("Deform", "Deform", Area::MenuBar, {}, "", {"Model", "Rig", "Animate"});
     menus::addActions("Deform", {"#Morph Targets", "deform.morph", "deform.addMorphTarget", "window.morphTargets"});
     addSubmenu("Deform", "Morph Tools");
     menus::addActions("Deform/Morph Tools", {"deform.editMorphTarget", "deform.extractMorphTarget", "deform.setMorphTarget", "deform.addInBetween",

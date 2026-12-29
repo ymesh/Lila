@@ -156,7 +156,8 @@ std::vector<double> edgeLoopFractions(const EdgeLoopOptions& opts)
         return {std::clamp(opts.fraction, lo, hi)};
     // Neighbours stay at least this far apart, so no loop lands on another.
     constexpr double minGap = 1e-3;
-    const double gap = std::max(minGap, std::max(0.0, opts.spacing) / (count + 1));
+    const double t = std::clamp(opts.spacing, 0.0, 1.0), even = 1.0 / (count + 1), full = 1.0 / (count - 1);
+    const double gap = std::max(minGap, t <= 0.5 ? even * t * 2.0 : even + (full - even) * (t * 2.0 - 1.0));
     const double span = std::min(gap * (count - 1), hi - lo);
     const double first = std::clamp(opts.fraction - span / 2.0, lo, hi - span);
     std::vector<double> fracs;

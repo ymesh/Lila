@@ -275,7 +275,7 @@ void registerMeshEditCommands()
     {
         namespace opt = ops::options;
         opt::Override loop;
-        loop.ranges = {{"fraction", {0.0, 1.0, 0.01, ""}}, {"count", {1.0, 32.0, 1.0, ""}}, {"spacing", {0.0, 2.0, 0.05, ""}}, {"distance", {0.0, 1e6, 0.1, " cm"}}};
+        loop.ranges = {{"fraction", {0.0, 1.0, 0.01, ""}}, {"count", {1.0, 32.0, 1.0, ""}}, {"spacing", {0.0, 1.0, 0.01, ""}}, {"distance", {0.0, 1e6, 0.1, " cm"}}};
         loop.editors = {{"mode", "segmented"}};
         loop.choices = {{"mode", {{"selected", "Selected Edge"}, {"relative", "Relative"}, {"equalDistance", "Equal Distance"}}}};
         loop.choiceDocs = {{"mode",

@@ -70,7 +70,8 @@ lila_module(lila_curve Scene
     Tessellate.h
     Text.cpp
     Text.h)
-target_link_libraries(lila_curve PUBLIC lila_geo)
+find_package(Eigen3 CONFIG REQUIRED)
+target_link_libraries(lila_curve PUBLIC lila_geo PRIVATE Eigen3::Eigen)
 # Clipper2 built here with Z values (vertex ids traced through clips); the vcpkg build targets a newer toolset's STL.
 lila_quiet_module(lila_clipper2 Scene third_party/clipper2/clipper.engine.cpp third_party/clipper2/clipper.offset.cpp
     third_party/clipper2/clipper.rectclip.cpp)
@@ -79,7 +80,7 @@ foreach(_t lila_curve lila_clipper2)
     target_compile_definitions(${_t} PRIVATE USINGZ CLIPPER2_MAX_DECIMAL_PRECISION=8)
 endforeach()
 
-lila_module(lila_curve_scene Scene AlongNodes.cpp AlongNodes.h CurveCommands.cpp CurveControls.cpp CurveControls.h CurveDeformCommands.cpp CurveNodes.cpp CurveNodes.h DxfCommands.cpp EdgeToCurve.cpp EdgeToCurve.h PipeNode.cpp PipeNode.h
+lila_module(lila_curve_scene Scene AlongNodes.cpp AlongNodes.h CurveCommands.cpp CurveControls.cpp CurveControls.h CurveDeformCommands.cpp CurveNodes.cpp CurveNodes.h DxfCommands.cpp EdgeToCurve.cpp EdgeToCurve.h PipeNode.cpp PipeNode.h PointKeys.cpp PointKeys.h
     StripUvAttrs.cpp StripUvAttrs.h Carve.cpp Carve.h PipeToolsNodes.cpp PipeToolsNodes.h
     CableNode.cpp StitchNode.cpp ContourNode.cpp StrapNode.cpp StrapNode.h NodeHelpers.h EnvironmentNodes.h EzCurve.cpp LiveSurface.cpp
     VehicleCommands.cpp VehicleNodes.cpp VehicleNodes.h

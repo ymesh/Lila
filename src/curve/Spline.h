@@ -41,6 +41,12 @@ LILA_SCENE_API const char* handleTypeName(HandleType t);
 LILA_SCENE_API bool parseHandleType(std::string_view name, HandleType* out);
 
 /**
+ * pointAttrs entry with the number each keyed point carries (curve/PointKeys.h): 0 for none, negative where the spline has been
+ * reversed. Edits leave it 0 on the points they add.
+ */
+inline constexpr const char* kPointId = "pointKey";
+
+/**
  * One curve. Optional per-point arrays are either empty (their default everywhere) or one value per point.
  *
  * NURBS knots: open curves take the full vector (points + degree + 1 values, empty for clamped uniform); closed curves are
@@ -141,6 +147,11 @@ LILA_SCENE_API double knotParam(const Spline& s, double u);
 LILA_SCENE_API double spanParam(const Spline& s, double knot);
 /** Edit points: where the curve passes each span boundary (u = 0, 1, ..., spanCount). Closed splines don't repeat the start. */
 LILA_SCENE_API std::vector<glm::dvec3> editPoints(const Spline& s);
+/**
+ * Moves edit points of a NURBS to new places by the smallest move of its control points that does it, leaving the other
+ * edit points where they are. The control points keep their count, knots and weights.
+ */
+LILA_SCENE_API void moveEditPoints(Spline& s, const std::map<size_t, glm::dvec3>& to);
 
 /** Inserts knot u (span parameter) `times` times without changing the shape (Boehm). NURBS only; others are converted first. */
 LILA_SCENE_API void insertKnot(Spline& s, double u, int times = 1);

@@ -517,7 +517,7 @@ def array(*objects: Any, mode: str | None = None, count: int | None = None, offs
         array("Crate", mode="grid", count=4, countY=1, countZ=3, spacing=[120, 0, 120])
     """
 
-def arrayAlongCurve(*objects: Any, fill: str | None = None, count: int | None = None, spacing: float | None = None, fitToLength: bool | None = None, startOffset: float | None = None, endOffset: float | None = None, forwardAxis: str | None = None, upMode: str | None = None, upVector: Sequence[float] | None = None, roll: float | None = None, align: bool | None = None, deform: bool | None = None, weld: bool | None = None, scaleRamp: str | None = None, twist: float | None = None, twistRamp: str | None = None, randomRotate: Sequence[float] | None = None, randomScale: float | None = None, randomOffset: Sequence[float] | None = None, seed: int | None = None, curve: str | None = None, aimCurve: str | None = None, startMesh: str | None = None, endMesh: str | None = None, output: str | None = None, name: str | None = None, c: str | None = None, o: str | None = None, n: str | None = None) -> Any:
+def arrayAlongCurve(*objects: Any, fill: str | None = None, count: int | None = None, spacing: float | None = None, fitToLength: bool | None = None, startOffset: float | None = None, endOffset: float | None = None, forwardAxis: str | None = None, upMode: str | None = None, upVector: Sequence[float] | None = None, roll: float | None = None, align: bool | None = None, deform: bool | None = None, weld: bool | None = None, scaleRamp: str | None = None, twist: float | None = None, twistRamp: str | None = None, randomRotate: Sequence[float] | None = None, randomScale: float | None = None, randomOffset: Sequence[float] | None = None, seed: int | None = None, pathStart: float | None = None, pathEnd: float | None = None, curve: str | None = None, aimCurve: str | None = None, startMesh: str | None = None, endMesh: str | None = None, output: str | None = None, name: str | None = None, c: str | None = None, o: str | None = None, n: str | None = None) -> Any:
     """Repeat meshes along a curve. output=merged adds a live curveArray modifier to each mesh (copies follow curve edits). output=instances places instances of the mesh under a group instead (one shared mesh each, ready to export as instances, not live). Select the piece meshes and the curve. Returns the modifiers, or the groups.
 
     Args:
@@ -542,6 +542,8 @@ def arrayAlongCurve(*objects: Any, fill: str | None = None, count: int | None = 
         randomScale: Random uniform scale per copy, plus or minus this fraction.
         randomOffset: Random shift per copy along the piece's axes, plus or minus cm.
         seed: Random seed.
+        pathStart: Where the built part of the run of copies starts, 0 to 1 of its length. Copies keep their places and appear whole, one at a time.
+        pathEnd: Where the built part of the run of copies ends, 0 to 1 of its length. Key it from 0 to 1 to make it grow. Copies keep their places and appear whole, one at a time.
         curve: The curve to follow. Defaults to the selected curve. Short form c.
         aimCurve: The curve up aims at (upMode aimCurve). Defaults to the second selected curve.
         startMesh: A mesh to use for the first copy.
@@ -3842,7 +3844,7 @@ def extractMorphTarget(*objects: Any, inBetween: float | None = None) -> Any:
         inBetween: The in-between's weight. Default is the full shape.
     """
 
-def extrude(*objects: Any, profileShape: str | None = None, radius: float | None = None, sides: int | None = None, width: float | None = None, height: float | None = None, alignProfile: bool | None = None, twist: float | None = None, scaleStart: float | None = None, scaleEnd: float | None = None, startCap: str | None = None, endCap: str | None = None, roundSegments: int | None = None, frameMode: str | None = None, upVector: Sequence[float] | None = None, miter: bool | None = None, splitEvery: float | None = None, flip: bool | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, tessellation: str | None = None, segments: int | None = None, chordError: float | None = None, maxAngle: float | None = None, profileCurve: str | None = None, constructionHistory: bool | None = None, name: str | None = None, pc: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+def extrude(*objects: Any, profileShape: str | None = None, radius: float | None = None, sides: int | None = None, width: float | None = None, height: float | None = None, alignProfile: bool | None = None, twist: float | None = None, scaleStart: float | None = None, scaleEnd: float | None = None, startCap: str | None = None, endCap: str | None = None, roundSegments: int | None = None, frameMode: str | None = None, upVector: Sequence[float] | None = None, miter: bool | None = None, splitEvery: float | None = None, flip: bool | None = None, pathStart: float | None = None, pathEnd: float | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, tessellation: str | None = None, segments: int | None = None, chordError: float | None = None, maxAngle: float | None = None, profileCurve: str | None = None, constructionHistory: bool | None = None, name: str | None = None, pc: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Sweep a profile along path curves into a quad mesh with live history: a circle or rectangle, or the profile curve given second (or with profile=). Returns [mesh, curveSweep].
 
     Args:
@@ -3864,6 +3866,8 @@ def extrude(*objects: Any, profileShape: str | None = None, radius: float | None
         miter: At corners, set the profile in the bisector plane so walls keep their width.
         splitEvery: Split the body into parts (own UV island and part id) every this many cm. 0 is none.
         flip: Flip the faces.
+        pathStart: Where the built part of the path starts, 0 to 1 of its length. Twist, scale and UVs stay where they are along the whole path.
+        pathEnd: Where the built part of the path ends, 0 to 1 of its length. Key it from 0 to 1 to make it grow. Twist, scale and UVs stay where they are along the whole path.
         uvLayout: around: U around the profile, V along the path. along: U along the path, V around it (a trim strip). One of 'around', 'along'.
         texelDensity: UV units per cm along the path. 0 fits each part to the rectangle.
         uMin: Low U edge of the UV rectangle the swept surface's UVs land in.
@@ -6184,7 +6188,7 @@ def lodGroup(*objects: Any, name: str | None = None, screenSizes: Any | None = N
         lodGroup("Rock", generate=3, ratio=0.5)
     """
 
-def loft(*objects: Any, samples: int | None = None, spansBetween: int | None = None, smooth: bool | None = None, closeLoft: bool | None = None, caps: bool | None = None, autoAlign: bool | None = None, flip: bool | None = None, tessellation: str | None = None, segments: int | None = None, chordError: float | None = None, maxAngle: float | None = None, rails: Sequence[Any] | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+def loft(*objects: Any, samples: int | None = None, spansBetween: int | None = None, smooth: bool | None = None, closeLoft: bool | None = None, caps: bool | None = None, autoAlign: bool | None = None, flip: bool | None = None, pathStart: float | None = None, pathEnd: float | None = None, tessellation: str | None = None, segments: int | None = None, chordError: float | None = None, maxAngle: float | None = None, rails: Sequence[Any] | None = None, constructionHistory: bool | None = None, name: str | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Loft a quad mesh through section curves, in order, with live history. Use rails= to steer it with one or two rail curves. Returns [mesh, curveLoft].
 
     Args:
@@ -6196,6 +6200,8 @@ def loft(*objects: Any, samples: int | None = None, spansBetween: int | None = N
         caps: Cap the ends of closed sections.
         autoAlign: Line closed sections up by turning and reversing them.
         flip: Flip the faces.
+        pathStart: Where the built part of the loft, first section to last starts, 0 to 1 of its length. The shape and UVs stay where they are.
+        pathEnd: Where the built part of the loft, first section to last ends, 0 to 1 of its length. Key it from 0 to 1 to make it grow. The shape and UVs stay where they are.
         tessellation: How curves become points: fixed segments per span, adaptive to the error and angle, or game (straight spans one segment, curved ones by angle, corners exact). One of 'fixed', 'adaptive', 'game'.
         segments: Segments per curved span (fixed).
         chordError: Largest gap from the true curve, cm (adaptive).
@@ -7542,7 +7548,7 @@ def pin(*objects: Any, source: str | None = None, follow: str | None = None, mai
 def pinComponentPivot() -> Any:
     """Pin the component manipulator where it is and how it is turned, so it stays through selection and component mode changes until resetComponentPivot. It follows the selection's centre unless moved with Edit Pivot."""
 
-def pipe(*objects: Any, radius: float | None = None, radiusRamp: str | None = None, sides: int | None = None, wallThickness: float | None = None, startCap: str | None = None, endCap: str | None = None, roundSegments: int | None = None, autoFillet: bool | None = None, bendRadius: float | None = None, minBendRadius: float | None = None, tessellation: str | None = None, segments: int | None = None, maxAngle: float | None = None, flip: bool | None = None, splitEvery: float | None = None, splitAtBends: bool | None = None, splitAt: str | None = None, partAtStart: bool | None = None, partAtEnd: bool | None = None, segmentMaterials: bool | None = None, coupling: str | None = None, couplingScale: float | None = None, couplingLength: float | None = None, couplingSides: int | None = None, scaleToRadius: bool | None = None, meshAxis: str | None = None, meshScale: float | None = None, fasteners: str | None = None, boltCount: int | None = None, boltCircle: float | None = None, boltPhase: float | None = None, boltSize: float | None = None, corrugationDepth: float | None = None, corrugationPeriod: float | None = None, corrugationRings: int | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, innerUMin: float | None = None, innerVMin: float | None = None, innerUMax: float | None = None, innerVMax: float | None = None, preset: str | None = None, points: Sequence[Any] | None = None, splines: Sequence[Any] | None = None, symmetry: str | None = None, fromLoop: bool | None = None, loopMesh: str | None = None, loopFaces: Sequence[Any] | None = None, loopEdges: Sequence[Any] | None = None, attach: bool | None = None, couplingMeshNode: str | None = None, boltMeshNode: str | None = None, constructionHistory: bool | None = None, name: str | None = None, p: Sequence[Any] | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+def pipe(*objects: Any, radius: float | None = None, radiusRamp: str | None = None, sides: int | None = None, wallThickness: float | None = None, startCap: str | None = None, endCap: str | None = None, roundSegments: int | None = None, autoFillet: bool | None = None, bendRadius: float | None = None, minBendRadius: float | None = None, tessellation: str | None = None, segments: int | None = None, maxAngle: float | None = None, flip: bool | None = None, splitEvery: float | None = None, splitAtBends: bool | None = None, splitAt: str | None = None, partAtStart: bool | None = None, partAtEnd: bool | None = None, segmentMaterials: bool | None = None, coupling: str | None = None, couplingScale: float | None = None, couplingLength: float | None = None, couplingSides: int | None = None, scaleToRadius: bool | None = None, meshAxis: str | None = None, meshScale: float | None = None, fasteners: str | None = None, boltCount: int | None = None, boltCircle: float | None = None, boltPhase: float | None = None, boltSize: float | None = None, corrugationDepth: float | None = None, corrugationPeriod: float | None = None, corrugationRings: int | None = None, uvLayout: str | None = None, texelDensity: float | None = None, uMin: float | None = None, vMin: float | None = None, uMax: float | None = None, vMax: float | None = None, capUMin: float | None = None, capVMin: float | None = None, capUMax: float | None = None, capVMax: float | None = None, innerUMin: float | None = None, innerVMin: float | None = None, innerUMax: float | None = None, innerVMax: float | None = None, pathStart: float | None = None, pathEnd: float | None = None, preset: str | None = None, points: Sequence[Any] | None = None, splines: Sequence[Any] | None = None, symmetry: str | None = None, fromLoop: bool | None = None, loopMesh: str | None = None, loopFaces: Sequence[Any] | None = None, loopEdges: Sequence[Any] | None = None, attach: bool | None = None, couplingMeshNode: str | None = None, boltMeshNode: str | None = None, constructionHistory: bool | None = None, name: str | None = None, p: Sequence[Any] | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Build a pipe or hose mesh along path curves with live history. You can set radius (and a ramp), sides, wall thickness, rounded bends and caps. Segments can have couplings (flange, collar, clamp, elbow collar or any mesh), bolt rings and hose corrugation. fromLoop starts it on a selected face's border, and attach builds it into that mesh. Returns [mesh, curvePipe].
 
     Args:
@@ -7596,6 +7602,8 @@ def pipe(*objects: Any, radius: float | None = None, radiusRamp: str | None = No
         innerVMin: Low V edge of the UV rectangle a tube's inner surface land in.
         innerUMax: High U edge of the UV rectangle a tube's inner surface land in.
         innerVMax: High V edge of the UV rectangle a tube's inner surface land in.
+        pathStart: Where the built part of the path starts, 0 to 1 of its length. Couplings and bolts appear as the pipe reaches them.
+        pathEnd: Where the built part of the path ends, 0 to 1 of its length. Key it from 0 to 1 to make it grow. Couplings and bolts appear as the pipe reaches them.
         preset: Starting settings: pipe, hose, cable or conduit (flags given as well win). One of 'pipe', 'hose', 'cable', 'conduit'.
         points: [[x, y, z], ...] world points of a new poly path curve, instead of path curves. Short form p.
         splines: Whole path splines (curveData format), instead of path curves.
@@ -8065,7 +8073,7 @@ def polyInsertLoop(mesh: str | None = None, edge: int | None = None, mode: str |
         mode: selected adds count loops on the selected edge's ring. relative adds one loop at the same fraction of every ring edge. equalDistance adds one loop the same distance from one side on every ring edge. One of 'selected', 'relative', 'equalDistance'. Default 'selected'.
         fraction: Where along the ring, 0 to 1. With several loops, where their middle goes. Default 0.5.
         count: Number of loops. Default 1.
-        spacing: Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together. Default 1.0.
+        spacing: Several loops: how far apart, 0 to 1. 0 packs them together, 0.5 spaces them evenly, 1 puts the outer loops at the edge's ends. Default 0.5.
         distance: equalDistance: how far from the edge's first point, in cm. Default 1.0.
         fromEnd: equalDistance: measure from the edge's second point instead. Default False.
     """
@@ -9119,7 +9127,7 @@ def renderSequence(camera: str | None = None, width: int | None = None, height: 
     """
 
 def renderTimelapse(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, framesPerStep: int | None = None, duration: float | None = None, undone: bool | None = None, look: str | None = None, spin: str | None = None, turns: float | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, hold: float | None = None, finale: float | None = None, finaleWireframe: bool | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fs: int | None = None, du: float | None = None, tt: str | None = None) -> Any:
-    """Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was afterwards. Returns {frames, rendered, states, path, video}. rendered is lower than frames where the picture doesn't change.
+    """Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was afterwards. Steps that change nothing seen are left out. Returns {frames, rendered, states, steps, path, video}: states were recorded, steps of them are shown. rendered is lower than frames where the picture doesn't change.
 
     Args:
         camera: Camera to render through. Default is the active view's camera. Short form c.
@@ -10628,7 +10636,7 @@ def setInfinity(*objects: Any, attribute: Any | None = None, preInfinite: str | 
     """
 
 def setKeyframe(*objects: Any, attribute: Any | None = None, time: float | None = None, value: float | None = None, inTangentType: str | None = None, outTangentType: str | None = None, breakdown: bool | None = None, at: Any | None = None, t: float | None = None, v: float | None = None, itt: str | None = None, ott: str | None = None, bd: bool | None = None) -> Any:
-    """Key channels at a time. With no objects, keys every keyable channel of the selection at the current time (the S key). Objects may be nodes, plugs ('cube.ty') or curve nodes. Returns the number of keys set.
+    """Key channels at a time. With no objects, keys every keyable channel of the selection at the current time (the S key), or in vertex mode the selected curve points. Objects may be nodes, plugs ('cube.ty') or curve nodes. Returns the number of keys set.
 
     Args:
         objects: objects.
@@ -11695,7 +11703,7 @@ def splitRingsEditSelection(*objects: Any) -> Any:
         objects: modifier or mesh.
     """
 
-def stitch(*objects: Any, pattern: str | None = None, stitchLength: float | None = None, stitchGap: float | None = None, rotation: float | None = None, stitchWidth: float | None = None, rows: int | None = None, rowSpacing: float | None = None, rowAlign: str | None = None, offset: float | None = None, diameter: float | None = None, flatten: float | None = None, plies: int | None = None, twist: float | None = None, restHeight: float | None = None, insetDepth: float | None = None, jitter: float | None = None, seed: int | None = None, continuousUv: bool | None = None, uvScale: float | None = None, uvRandom: float | None = None, sides: int | None = None, segments: int | None = None, up: Sequence[float] | None = None, preset: str | None = None, surfaces: Sequence[Any] | None = None, constructionHistory: bool | None = None, name: str | None = None, srf: Sequence[Any] | None = None, ch: bool | None = None, n: str | None = None) -> Any:
+def stitch(*objects: Any, pattern: str | None = None, stitchLength: float | None = None, stitchGap: float | None = None, rotation: float | None = None, stitchWidth: float | None = None, rows: int | None = None, rowSpacing: float | None = None, rowAlign: str | None = None, offset: float | None = None, diameter: float | None = None, flatten: float | None = None, plies: int | None = None, twist: float | None = None, restHeight: float | None = None, insetDepth: float | None = None, jitter: float | None = None, seed: int | None = None, continuousUv: bool | None = None, uvScale: float | None = None, uvRandom: float | None = None, sides: int | None = None, segments: int | None = None, up: Sequence[float] | None = None, pathStart: float | None = None, pathEnd: float | None = None, preset: str | None = None, surfaces: Sequence[Any] | None = None, constructionHistory: bool | None = None, name: str | None = None, srf: Sequence[Any] | None = None, ch: bool | None = None, n: str | None = None) -> Any:
     """Sew thread along curves in rows. The stitches are running (saddle with rotation), zigzag, cross or blanket. The thread is geometry that arches in and out of the surface, with twisted plies and UVs along it. It goes on the closest of the meshes given. Editing the curve, the mesh or the settings updates the stitches. Returns [mesh, curveStitch] per curve.
 
     Args:
@@ -11723,6 +11731,8 @@ def stitch(*objects: Any, pattern: str | None = None, stitchLength: float | None
         sides: Sides round each ply.
         segments: Rings along each stitch.
         up: With no surface mesh: which way is out of the surface along the curve.
+        pathStart: Where the built part of the line starts, 0 to 1 of its length. Stitches appear whole, one at a time.
+        pathEnd: Where the built part of the line ends, 0 to 1 of its length. Key it from 0 to 1 to make it grow. Stitches appear whole, one at a time.
         preset: Starting settings (flags given as well win). One of 'running', 'topstitch', 'saddle', 'denim', 'heavyLeather', 'zigzag', 'cross', 'blanket'.
         surfaces: The meshes the stitches are on, each point on the closest (default: the selected meshes). [] for none. Short form srf.
         constructionHistory: Keep the stitch node so editing the curve or settings updates the stitches. Short form ch. Default True.

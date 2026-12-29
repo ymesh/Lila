@@ -675,6 +675,9 @@ AutoKeyListener& autoKeyListener()
 /** The router's route for member, else the active layer's. */
 KeyRoute routeFor(Graph& g, const PlugRef& member, bool write)
 {
+    // Blends take whole attributes, so an array element's keys are always the base animation.
+    if (member.element >= 0)
+        return {};
     if (router())
         if (std::optional<KeyRoute> r = router()(g, member, write))
             return *r;

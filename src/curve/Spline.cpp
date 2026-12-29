@@ -9,6 +9,8 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtx/rotate_vector.hpp>
 
+#include <Eigen/Sparse>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -228,7 +230,12 @@ void Spline::insertPoint(size_t i, const glm::dvec3& p)
     insertCopy(radius, i, n);
     insertCopy(cornerRadius, i, n);
     for (auto& [name, v] : pointAttrs)
+    {
         insertCopy(v, i, n);
+        // The new point is not the one its neighbour's keys belong to.
+        if (name == kPointId && v.size() == n + 1)
+            v[i] = 0.0;
+    }
     points.insert(points.begin() + ptrdiff_t(i), p);
     if (kind == Kind::Bezier && handleL.size() == points.size())
     {
@@ -584,6 +591,54 @@ std::vector<glm::dvec3> editPoints(const Spline& s)
     return out;
 }
 
+void moveEditPoints(Spline& s, const std::map<size_t, glm::dvec3>& to)
+{
+    LILA_ZONE();
+
+    if (s.kind != Kind::Nurbs || !isValid(s) || to.empty())
+        return;
+    const std::vector<D3> at = editPoints(s);
+    const std::vector<double> U = knotVector(s);
+    const std::vector<int> spans = nurbsSpans(s, U);
+    const int p = s.degree, n = int(s.size()), rows = int(at.size());
+
+    // Row i holds what each control point adds to edit point i.
+    std::vector<Eigen::Triplet<double>> terms;
+    std::vector<double> N(size_t(p) + 1);
+    for (int i = 0; i < rows; ++i)
+    {
+        const int span = spans[size_t(std::min(i, int(spans.size()) - 1))];
+        detail::basisFuns(span, i < int(spans.size()) ? U[size_t(span)] : U[size_t(span) + 1], p, U, N.data());
+        double sum = 0.0;
+        for (int j = 0; j <= p; ++j)
+            sum += N[size_t(j)] * s.weight(size_t((span - p + j) % n));
+        for (int j = 0; j <= p; ++j)
+        {
+            const int c = (span - p + j) % n;
+            if (const double w = N[size_t(j)] * s.weight(size_t(c)) / sum; std::abs(w) > 1e-14)
+                terms.emplace_back(i, c, w);
+        }
+    }
+    Eigen::SparseMatrix<double> B(rows, n), I(rows, rows);
+    B.setFromTriplets(terms.begin(), terms.end());
+    I.setIdentity();
+    Eigen::MatrixXd delta = Eigen::MatrixXd::Zero(rows, 3);
+    for (const auto& [i, q] : to)
+        if (i < at.size())
+            for (int k = 0; k < 3; ++k)
+                delta(Eigen::Index(i), k) = q[k] - at[i][k];
+    // The added diagonal keeps closed curves of even degree solvable, whose edit points can depend on each other.
+    const Eigen::SparseMatrix<double> A = Eigen::SparseMatrix<double>(B * B.transpose()) + 1e-10 * I;
+    const Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver(A);
+    if (solver.info() != Eigen::Success)
+        return;
+    const Eigen::MatrixXd moves = B.transpose() * solver.solve(delta);
+    if (!moves.allFinite())
+        return;
+    for (int c = 0; c < n; ++c)
+        s.points[size_t(c)] += D3(moves(c, 0), moves(c, 1), moves(c, 2));
+}
+
 namespace
 {
 /** Boehm insertion on an open NURBS, knot-vector parameter. */
@@ -933,7 +988,7 @@ static Spline convertShape(const Spline& s, Kind kind, double tolerance)
         for (const auto& [name, v] : s.pointAttrs)
             if (v.size() == s.size())
                 for (double u : pl.params)
-                    out.pointAttrs[name].push_back(pointValueAt(s, v, 0.0, u));
+                    out.pointAttrs[name].push_back(name == kPointId && std::abs(u - std::round(u)) > 1e-9 ? 0.0 : pointValueAt(s, v, 0.0, u));
         return out;
     }
     }
@@ -1139,7 +1194,12 @@ void reverse(Spline& s)
     std::ranges::reverse(s.radius);
     std::ranges::reverse(s.cornerRadius);
     for (auto& [name, v] : s.pointAttrs)
+    {
         std::ranges::reverse(v);
+        if (name == kPointId)
+            for (double& x : v)
+                x = -x;
+    }
     if (s.kind == Kind::Bezier)
     {
         std::ranges::reverse(s.handleL);

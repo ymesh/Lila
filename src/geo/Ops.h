@@ -137,10 +137,10 @@ struct EdgeLoopOptions
     double fraction = 0.5;
     int count = 1;
     /**
-     * With several loops, the gap between neighbours relative to even spacing: 1 spaces them as count+1 equal parts of
-     * the edge, smaller packs them round fraction. The group slides to stay on the edge and shrinks when it cannot.
+     * With several loops, how far apart they are, 0 to 1 whatever the count: 0 packs them round fraction, 0.5 spaces them
+     * as count+1 equal parts of the edge, 1 puts the outer two at its ends. The group slides to stay on the edge.
      */
-    double spacing = 1.0;
+    double spacing = 0.5;
 };
 
 /** The ascending fractions along each ring edge the loops go at. */

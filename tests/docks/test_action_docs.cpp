@@ -100,7 +100,7 @@ TEST_CASE("every registered action has a doc")
     CHECK(tip.ends_with("\n" + scene::modifiers::kindDoc("bevel")));
 }
 
-TEST_CASE("repeat last runs the last edit again, skipping selection, views, tools, windows and undo")
+TEST_CASE("repeat last runs the last edit again, skipping most selection, views, tools, windows and undo")
 {
     ui::actions::registerBuiltins();
     using json = nlohmann::json;
@@ -108,7 +108,9 @@ TEST_CASE("repeat last runs the last edit again, skipping selection, views, tool
     CHECK(ui::actions::repeatable(json{{"command", "polyExtrude"}}));
     CHECK(ui::actions::repeatable(json{{"python", "print(1)"}}));
     CHECK(ui::actions::repeatable(json("file.exportSelection")));
-    for (const char* id : {"select.grow", "edit.undo", "edit.redo", "edit.repeatLast", "edit.deselect", "viewport.frameAll", "tool.move",
+    CHECK(ui::actions::repeatable(json("select.grow")));
+    CHECK(ui::actions::repeatable(json("select.shrink")));
+    for (const char* id : {"select.loop", "edit.undo", "edit.redo", "edit.repeatLast", "edit.deselect", "viewport.frameAll", "tool.move",
                            "window.graphEditor", "hotbox.show", "snap.gridOn", "softSelect.keyUp", "shelf.floatingRelease", "file.save",
                            "uv.vertexMode", "uv.islandMode", "uv.selectStacks", "rig.dominantInfluenceSelect", "mode.next"})
     {

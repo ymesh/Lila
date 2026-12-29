@@ -4,9 +4,9 @@
   "E": { "label": "To Edges", "action": "select.toEdges" },
   "SW": { "label": "Edge Ring", "action": "select.ring" },
   "S": { "label": "To Faces", "action": "select.toFaces" },
-  "NE": { "label": "Shrink", "action": "select.shrink" },
+  "NE": { "label": "Grow", "action": "select.grow" },
   "W": { "label": "To Vertices", "action": "select.toVertices" },
-  "NW": { "label": "Grow", "action": "select.grow" },
+  "NW": { "label": "Shrink", "action": "select.shrink" },
   "overflow": [
     { "label": "To Contained Faces", "action": "select.containedFaces" },
     { "label": "Select by Angle", "action": "select.byAngle" },

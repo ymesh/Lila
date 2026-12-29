@@ -50,6 +50,7 @@ StitchOptions optionsOf(const Node& n)
     o.continuousUv = b(n, "continuousUv");
     o.uvScale = f(n, "uvScale");
     o.uvRandom = f(n, "uvRandom");
+    o.range = pathRangeOf(n);
     return o;
 }
 
@@ -174,13 +175,14 @@ void registerStitchOptionLayout()
     opt::Override o;
     o.order = {"preset",   "surfaces",   "pattern",  "stitchLength", "stitchGap", "rotation",   "stitchWidth", "rows",
                "rowSpacing", "rowAlign", "offset",   "diameter",     "flatten",   "plies",      "twist",       "restHeight",
-               "insetDepth", "jitter",   "seed",     "continuousUv", "uvScale",   "uvRandom",   "sides",       "segments"};
+               "insetDepth", "jitter",   "seed",     "continuousUv", "uvScale",   "uvRandom",   "sides",       "segments",
+               "pathStart",  "pathEnd"};
     o.hidden = {"name"};
     o.sections = {{"rows", "Rows"},           {"rowSpacing", "Rows"},     {"rowAlign", "Rows"},    {"offset", "Rows"},
                   {"diameter", "Thread"},     {"flatten", "Thread"},      {"plies", "Thread"},     {"twist", "Thread"},
                   {"restHeight", "Thread"},   {"insetDepth", "Thread"},   {"jitter", "Hand Sewn"}, {"seed", "Hand Sewn"},
                   {"continuousUv", "UVs"},    {"uvScale", "UVs"},         {"uvRandom", "UVs"},     {"sides", "Quality"},
-                  {"segments", "Quality"},    {"up", "Quality"}};
+                  {"segments", "Quality"},    {"up", "Quality"},          {"pathStart", "Growth"},    {"pathEnd", "Growth"}};
     for (const char* cm : {"stitchLength", "stitchGap", "stitchWidth", "rowSpacing", "offset", "diameter", "restHeight", "insetDepth"})
         o.ranges[cm] = {0.0, 10.0, 0.01, " cm"};
     o.ranges["offset"] = {-10.0, 10.0, 0.01, " cm"};
@@ -231,6 +233,8 @@ void registerStitchType()
                       iAttr("sides", d.sides, "Sides round each ply.", 3, 32.0),
                       iAttr("segments", d.segments, "Rings along each stitch.", 2, 64.0),
                       vAttr("up", D3(0, 1, 0), "With no surface mesh: which way is out of the surface along the curve.")})
+        t.ownAttrs.push_back(std::move(a));
+    for (AttrDef& a : pathRangeAttrs("the line", "Stitches appear whole, one at a time."))
         t.ownAttrs.push_back(std::move(a));
     t.ownAttrs.push_back(meshOut());
     t.ownAttrs.push_back({.name = "stitchCount", .type = PlugType::Int, .defaultValue = int64_t(0), .flags = scene::AttrOutput, .doc = "Stitches built."});

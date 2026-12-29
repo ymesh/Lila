@@ -99,6 +99,7 @@ private:
         scene::PlugRef plug; // component drags: the base mesh plug
         std::array<scene::PlugValue, 8> values;
         std::optional<scene::PlugValue> jointOrient; // joints only
+        std::vector<std::pair<scene::PlugRef, scene::PlugValue>> elements; // component drags: the keyed points of a curve
     };
     static Saved saveTransform(scene::Graph& g, scene::NodeId id);
     static void restoreTransform(scene::Graph& g, const Saved& s);

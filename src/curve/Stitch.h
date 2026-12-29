@@ -2,6 +2,7 @@
 
 #include "core/Export.h"
 #include "curve/Cable.h"
+#include "curve/PathRange.h"
 #include "geo/Mesh.h"
 
 #include <cstdint>
@@ -78,6 +79,8 @@ struct StitchOptions
     double uvScale = 1.0;
     /** Each stitch's v shifted by up to this much at random. */
     double uvRandom = 0.0;
+    /** Built part of the line: each stitch whose middle is in it. */
+    PathRange range;
 };
 
 /** Where a path coordinate lands: s cm along the path, x cm across it. Nullopt where there is no surface. */

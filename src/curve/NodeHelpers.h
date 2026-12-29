@@ -1,6 +1,7 @@
 #pragma once
 
 #include "curve/CurveNodes.h"
+#include "curve/PathRange.h"
 #include "curve/Spline.h"
 #include "geo/Mesh.h"
 #include "ops/Command.h"
@@ -40,6 +41,13 @@ inline AttrDef fAttr(std::string name, double def, std::string doc, std::string 
     AttrDef a = fAttr(std::move(name), def, std::move(doc), lo, hi);
     a.category = std::move(cat);
     return a;
+}
+
+/** pathStart and pathEnd: how much of a generator's path is built, keyable to make it grow. */
+inline std::vector<AttrDef> pathRangeAttrs(const std::string& what, const std::string& note, const std::string& cat = {})
+{
+    return {fAttr("pathStart", 0.0, "Where the built part of " + what + " starts, 0 to 1 of its length. " + note, cat, 0.0, 1.0),
+            fAttr("pathEnd", 1.0, "Where the built part of " + what + " ends, 0 to 1 of its length. Key it from 0 to 1 to make it grow. " + note, cat, 0.0, 1.0)};
 }
 
 inline AttrDef iAttr(std::string name, int64_t def, std::string doc, double lo = 0.0, std::optional<double> hi = std::nullopt)
@@ -139,6 +147,7 @@ inline scene::PlugValue meshValue(geo::Mesh m) { return scene::MeshPtr(std::make
 
 inline int idx(const scene::Node& n, const char* a) { return n.type().attrIndex(a); }
 inline double f(const scene::Node& n, const char* a) { return n.as<double>(idx(n, a)); }
+inline PathRange pathRangeOf(const scene::Node& n) { return {f(n, "pathStart"), f(n, "pathEnd")}; }
 inline int64_t i(const scene::Node& n, const char* a) { return n.as<int64_t>(idx(n, a)); }
 inline bool b(const scene::Node& n, const char* a) { return n.as<bool>(idx(n, a)); }
 inline glm::dvec3 v(const scene::Node& n, const char* a) { return n.as<glm::dvec3>(idx(n, a)); }

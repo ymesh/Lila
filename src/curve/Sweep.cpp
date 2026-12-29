@@ -242,8 +242,9 @@ SweepResult sweep(const Profile& input, const Path& path, const SweepOptions& o)
     LILA_ZONE();
 
     SweepResult r;
-    if (input.size() < 2 || path.size() < 2)
+    if (input.size() < 2 || path.size() < 2 || o.range.empty())
         return r;
+    const bool closed = path.closed && o.range.whole();
     Profile prof = input;
     if (prof.hard.size() != prof.size())
         prof.hard.assign(prof.size(), 0);
@@ -286,6 +287,7 @@ SweepResult sweep(const Profile& input, const Path& path, const SweepOptions& o)
         bool kink = false;
         D3 tin{0.0}, tout{0.0};
         bool split = false;
+        int part = 0;
     };
     std::vector<Station> st;
     for (size_t i = 0; i < path.size(); ++i)
@@ -327,23 +329,58 @@ SweepResult sweep(const Profile& input, const Path& path, const SweepOptions& o)
         mid.split = true;
         st.insert(it, mid);
     }
-    const size_t ns = st.size();
-    const size_t segs = path.closed ? ns : ns - 1;
-
     // Parts: a split station ends one part and starts the next.
-    std::vector<int> partAfter(ns, 0);
     std::vector<double> partStart{0.0};
-    for (size_t i = 0; i < ns; ++i)
+    for (size_t i = 1; i < st.size(); ++i)
     {
-        if (i > 0)
-            partAfter[i] = partAfter[i - 1];
-        if (st[i].split && i > 0)
+        st[i].part = st[i - 1].part;
+        if (st[i].split)
         {
-            ++partAfter[i];
+            ++st[i].part;
             partStart.push_back(st[i].s);
         }
     }
-    int parts = partAfter.back() + 1;
+    int parts = st.back().part + 1;
+    if (!o.range.whole())
+    {
+        // The station at sc, facing along its own span rather than across the corner a neighbour sits on.
+        auto cutAt = [&](double sc) {
+            size_t hi = size_t(std::upper_bound(st.begin(), st.end(), sc, [](double v, const Station& a) { return v < a.s; }) - st.begin());
+            const bool past = hi >= st.size();
+            if (past && !path.closed)
+                hi = st.size() - 1;
+            const Station &a = st[hi - 1], &b = past && path.closed ? st.front() : st[hi];
+            const double sb = past && path.closed ? L : b.s;
+            const double f = sb - a.s > kEps ? std::clamp((sc - a.s) / (sb - a.s), 0.0, 1.0) : 0.0;
+            Station c;
+            c.s = sc;
+            c.origin = glm::mix(a.origin, b.origin, f);
+            c.f.t = glm::normalize(glm::mix(a.kink ? a.tout : a.f.t, b.kink ? b.tin : b.f.t, f));
+            c.f.n = perpUnit(glm::mix(a.f.n, b.f.n, f), c.f.t);
+            if (glm::length(c.f.n) < 0.5)
+                c.f.n = a.f.n;
+            c.f.b = glm::cross(c.f.t, c.f.n);
+            c.scale = glm::mix(a.scale, b.scale, f);
+            c.tin = c.tout = c.f.t;
+            c.part = a.part;
+            return c;
+        };
+        const double s0 = std::max(o.range.start, 0.0) * L, s1 = std::min(o.range.end, 1.0) * L;
+        std::vector<Station> kept;
+        if (s0 > 0.0)
+            kept.push_back(cutAt(s0));
+        for (const Station& a : st)
+            if ((s0 <= 0.0 || a.s > s0 + 1e-6) && (a.s < s1 - 1e-6 || (s1 >= L && !path.closed)))
+                kept.push_back(a);
+        if (s1 < L || path.closed)
+            kept.push_back(cutAt(s1));
+        st = std::move(kept);
+    }
+    const size_t ns = st.size();
+    const size_t segs = closed ? ns : ns - 1;
+    std::vector<int> partAfter;
+    for (const Station& a : st)
+        partAfter.push_back(a.part);
     std::vector<double> partEnd(size_t(parts), L);
     for (int k = 0; k + 1 < parts; ++k)
         partEnd[size_t(k)] = partStart[size_t(k) + 1];
@@ -428,7 +465,7 @@ SweepResult sweep(const Profile& input, const Path& path, const SweepOptions& o)
     for (size_t i = 0; i < ns; ++i)
     {
         bool ringHard = st[i].kink && glm::dot(st[i].tin, st[i].tout) < hardCos;
-        bool ringSeam = (st[i].split && i > 0 && !o.detachParts) || (path.closed && i == 0);
+        bool ringSeam = (st[i].split && i > 0 && !o.detachParts) || (closed && i == 0);
         if (!ringHard && !ringSeam)
             continue;
         for (size_t j = 0; j < around; ++j)
@@ -442,7 +479,7 @@ SweepResult sweep(const Profile& input, const Path& path, const SweepOptions& o)
     }
 
     // Caps.
-    if (pc && !path.closed)
+    if (pc && !closed)
         for (int end = 0; end < 2; ++end)
         {
             CapMode mode = end ? o.endCap : o.startCap;
@@ -477,7 +514,7 @@ SweepResult sweep(const Profile& input, const Path& path, const SweepOptions& o)
                 std::vector<D3> base;
                 for (Index p : loop)
                     base.push_back(m.position(p));
-                double vBase = V(end ? L : 0.0, part);
+                double vBase = V(st[si].s, part);
                 double vStep = perCm(part) * meanR * glm::half_pi<double>() / R;
                 for (int k = 1; k < R; ++k)
                 {
@@ -722,7 +759,7 @@ geo::Mesh loft(const std::vector<Spline>& sections, const LoftOptions& o, const 
 
     geo::Mesh m;
     size_t K = sections.size();
-    if (K < 2)
+    if (K < 2 || o.range.empty())
         return m;
     std::vector<Polyline> pls;
     bool closed = true;
@@ -967,10 +1004,6 @@ geo::Mesh loft(const std::vector<Spline>& sections, const LoftOptions& o, const 
     }
 
     size_t R = rings.size();
-    std::vector<std::vector<Index>> idx(R, std::vector<Index>(N));
-    for (size_t r = 0; r < R; ++r)
-        for (size_t j = 0; j < N; ++j)
-            idx[r][j] = m.addPoint(rings[r][j]);
     // U by arc length across each ring, V by the mean distance between rings.
     std::vector<std::vector<double>> u(R, std::vector<double>(N + 1, 0.0));
     for (size_t r = 0; r < R; ++r)
@@ -995,6 +1028,49 @@ geo::Mesh loft(const std::vector<Spline>& sections, const LoftOptions& o, const 
     double vTotal = v[ringSegs];
     for (double& x : v)
         x = vTotal > kEps ? x / vTotal : 0.0;
+    if (!o.range.whole())
+    {
+        std::vector<std::vector<D3>> keptRings;
+        std::vector<std::vector<double>> keptU;
+        std::vector<double> keptV;
+        // A ring at t on the straight span between two built rings, so the faces already there don't move.
+        auto cutAt = [&](double t) {
+            size_t r = 0;
+            while (r + 1 < ringSegs && v[r + 1] < t)
+                ++r;
+            const size_t r1 = (r + 1) % R;
+            const double f = v[r + 1] - v[r] > kEps ? std::clamp((t - v[r]) / (v[r + 1] - v[r]), 0.0, 1.0) : 0.0;
+            std::vector<D3> ring(N);
+            std::vector<double> ringU(N + 1);
+            for (size_t j = 0; j < N; ++j)
+                ring[j] = glm::mix(rings[r][j], rings[r1][j], f);
+            for (size_t j = 0; j <= N; ++j)
+                ringU[j] = glm::mix(u[r][j], u[r1][j], f);
+            keptRings.push_back(std::move(ring));
+            keptU.push_back(std::move(ringU));
+            keptV.push_back(t);
+        };
+        const double t0 = std::max(o.range.start, 0.0), t1 = std::min(o.range.end, 1.0);
+        cutAt(t0);
+        for (size_t r = 0; r < R; ++r)
+            if (v[r] > t0 + 1e-6 && v[r] < t1 - 1e-6)
+            {
+                keptRings.push_back(rings[r]);
+                keptU.push_back(u[r]);
+                keptV.push_back(v[r]);
+            }
+        cutAt(t1);
+        rings = std::move(keptRings);
+        u = std::move(keptU);
+        v = std::move(keptV);
+        loop = false;
+        R = rings.size();
+        ringSegs = R - 1;
+    }
+    std::vector<std::vector<Index>> idx(R, std::vector<Index>(N));
+    for (size_t r = 0; r < R; ++r)
+        for (size_t j = 0; j < N; ++j)
+            idx[r][j] = m.addPoint(rings[r][j]);
     EdgeMarks marks;
     size_t around = closed ? N : N - 1;
     for (size_t r = 0; r < ringSegs; ++r)

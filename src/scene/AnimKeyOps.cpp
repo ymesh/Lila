@@ -593,7 +593,7 @@ void addPlug(Graph& g, std::vector<KeySet>& out, const PlugRef& p, KeySet base)
     out.push_back(std::move(base));
 }
 
-void addName(Graph& g, std::vector<KeySet>& out, const std::string& name, const KeySet& base)
+void addName(Graph& g, std::vector<KeySet>& out, const std::string& name, const KeySet& base, bool fromSelection = false)
 {
     if (name.find('.') != std::string::npos)
     {
@@ -635,7 +635,7 @@ void addName(Graph& g, std::vector<KeySet>& out, const std::string& name, const 
         return;
     }
     std::set<NodeId> rotations;
-    for (const AnimatedPlug& ap : animatedPlugs(g, n->id()))
+    for (const AnimatedPlug& ap : fromSelection ? editedPlugs(g, n->id()) : animatedPlugs(g, n->id()))
     {
         if (isRotationCurve(*g.node(ap.curve)) && !rotations.insert(ap.curve).second)
             continue;
@@ -677,7 +677,7 @@ std::vector<KeySet> keySetsFrom(Graph& g, const Args& a)
     KeySet base;
     base.all = true;
     for (const std::string& obj : a.objects())
-        addName(g, out, obj, base);
+        addName(g, out, obj, base, a.positional.empty());
     return out;
 }
 

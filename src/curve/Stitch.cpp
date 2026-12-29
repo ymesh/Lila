@@ -147,7 +147,8 @@ StitchResult buildStitches(double pathLength, bool closed, const StitchSurface& 
     StitchResult res;
     if (!surface)
         return res;
-    const std::vector<StitchDef> defs = stitchLayout(pathLength, closed, o);
+    std::vector<StitchDef> defs = stitchLayout(pathLength, closed, o);
+    std::erase_if(defs, [&](const StitchDef& d) { return !o.range.contains(std::clamp((d.s0 + d.s1) * 0.5 / pathLength, 0.0, 1.0)); });
     const int segs = std::clamp(o.segments, 2, 64), sides = std::clamp(o.sides, 3, 32), plies = std::clamp(o.plies, 1, 3);
     const double r = std::max(1e-4, o.diameter * 0.5), flat = 1.0 - std::clamp(o.flatten, 0.0, 0.95);
     const double rp = r * plyFraction(plies), plyOff = r - rp;

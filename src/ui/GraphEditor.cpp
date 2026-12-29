@@ -6,6 +6,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "scene/Anim.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "ui/Actions.h"
 #include "ui/Animation.h"
@@ -411,6 +412,8 @@ GraphEditor::GraphEditor(QWidget* parent) : QWidget(parent)
         }
         scheduleRebuild();
     });
+    // Curve points selected in vertex mode narrow the channels to their own.
+    mComponentListener = scene::components::addListener([this] { scheduleRebuild(); });
     onTimeChanged(this, [this] { mView->update(); });
     syncToolbar();
     rebuild();
@@ -420,6 +423,7 @@ GraphEditor::~GraphEditor()
 {
     attrView::removeListener(mSyncListener);
     Graph::current().removeListener(mListener);
+    scene::components::removeListener(mComponentListener);
     if (currentGraphEditor() == this)
         currentGraphEditor() = nullptr;
 }

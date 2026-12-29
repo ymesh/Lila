@@ -5,6 +5,7 @@
 #include "curve/AlongNodes.h"
 #include "curve/CurveControls.h"
 #include "curve/NodeHelpers.h"
+#include "curve/PointKeys.h"
 #include "curve/PipeToolsNodes.h"
 #include "curve/StripUvAttrs.h"
 #include "curve/EdgeToCurve.h"
@@ -244,6 +245,8 @@ void CurveShape::compute(const EvalContext& ctx)
 {
     Transform::compute(ctx);
     DataPtr in = as<DataPtr>(kCreate);
+    if (pointkeys::any(*this) && !splinesOf(in).empty())
+        in = makeCurveData(pointkeys::keyed(*this, splinesOf(in)));
     if (hasControls(*this) && !splinesOf(in).empty())
         in = makeCurveData(drivenSplines(*this, splinesOf(in)));
     if (const MeshPtr& surface = as<MeshPtr>(kLiveSurface); surface && surface->numFaces() > 0 && !splinesOf(in).empty())
@@ -458,15 +461,7 @@ Splines movedComponents(const Splines& in, const std::vector<std::pair<uint32_t,
             updateHandles(s, edited);
         }
         if (!eps.empty() && s.kind == Kind::Nurbs)
-        {
-            std::vector<D3> all = editPoints(s);
-            for (auto& [i, p] : eps)
-                if (i < all.size())
-                    all[i] = p;
-            Spline refit = interpolate(all, s.degree, s.closed);
-            if (isValid(refit))
-                s = refit;
-        }
+            moveEditPoints(s, eps);
     }
     return out;
 }
@@ -555,6 +550,7 @@ PlugValue sweepRun(const Node& n)
     so.roundSegments = int(std::max<int64_t>(1, i(n, "roundSegments")));
     so.miter = b(n, "miter");
     so.uv = stripUvOf(n, {});
+    so.range = pathRangeOf(n);
     so.flip = b(n, "flip");
     double every = f(n, "splitEvery");
     int64_t shape = i(n, "profileShape");
@@ -671,6 +667,7 @@ PlugValue loftRun(const Node& n)
     o.closeLoft = b(n, "closeLoft");
     o.caps = b(n, "caps");
     o.autoAlign = b(n, "autoAlign");
+    o.range = pathRangeOf(n);
     o.flip = b(n, "flip");
     return meshValue(loft(secs, o, rails));
 }
@@ -811,6 +808,8 @@ void registerHistoryTypes()
                                   bAttr("miter", true, "At corners, set the profile in the bisector plane so walls keep their width."),
                                   fAttr("splitEvery", 0.0, "Split the body into parts (own UV island and part id) every this many cm. 0 is none.", 0.0),
                                   bAttr("flip", false, "Flip the faces.")};
+    for (AttrDef& a : pathRangeAttrs("the path", "Twist, scale and UVs stay where they are along the whole path."))
+        sweep.push_back(std::move(a));
     for (AttrDef& a : stripUvAttrs({}, true))
         sweep.push_back(std::move(a));
     for (AttrDef& a : tessAttrs(2))
@@ -841,6 +840,8 @@ void registerHistoryTypes()
                       bAttr("closeLoft", false, "Join the last section back to the first."), bAttr("caps", false, "Cap the ends of closed sections."),
                       bAttr("autoAlign", true, "Line closed sections up by turning and reversing them."), bAttr("flip", false, "Flip the faces.")})
         lo.push_back(a);
+    for (AttrDef& a : pathRangeAttrs("the loft, first section to last", "The shape and UVs stay where they are."))
+        lo.push_back(std::move(a));
     for (AttrDef& a : tessAttrs(1))
         lo.push_back(a);
     lo.push_back(meshOut());
@@ -914,8 +915,9 @@ void registerProvider()
                 if (free.empty())
                     return;
                 PlugRef plug = curveEditPlug(g, id);
-                Splines s = splinesOf(g.storedValue(plug));
-                g.setValue(plug, makeCurveData(sketchMoved(*g.node(id), s, free)));
+                g.evaluate();
+                const Splines s = pointkeys::keyed(*g.node(id), splinesOf(g.storedValue(plug)));
+                pointkeys::store(g, *g.node(id), sketchMoved(*g.node(id), s, free));
             },
         .editPlug = curveEditPlug,
         .frames = [](Graph& g, NodeId id, const components::Ids& ids) { return componentFrames(shapeSplines(g, id), ids); },
@@ -926,9 +928,12 @@ void registerProvider()
                 for (Spline& sp : s)
                     transform(sp, m);
                 g.setValue(plug, makeCurveData(std::move(s)));
+                pointkeys::transformKeys(g, *g.node(id), m);
             },
         // Edit points are refitted through, so moving them along with the control points would fight it.
         .soft = [](uint32_t id) { return PointRole(id & 3) != PointRole::Edit; },
+        .keyPlugs = pointkeys::plugs,
+        .keyLabel = pointkeys::label,
     });
     conformTargets::add("curve", [](Graph& g, Node& n) -> std::optional<geo::Mesh> {
         g.evaluate();
@@ -997,6 +1002,7 @@ void registerTypes()
                                "curve (pipes, sweeps) gets both sides."));
     t.ownAttrs.push_back(eAttr("symmetrySpace", {"world", "object"}, 0, "Mirror across the world plane through the origin, or the curve's own through its pivot."));
     addControlAttrs(t);
+    pointkeys::addAttrs(t);
     t.create = [] { return std::make_unique<CurveShape>(); };
     types::registerType(std::move(t));
     registerHistoryTypes();

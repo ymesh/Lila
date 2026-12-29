@@ -126,6 +126,8 @@ void WorldMotion::update(scene::Graph& g, const std::vector<uint64_t>& nodes, do
     while ((t1 - t0) / step > double(kMaxSamples))
         step *= 2.0;
     const double was = g.time();
+    // Unkeyed changes last only until the time moves, so they go back on after sampling.
+    const auto held = g.heldValues();
     for (double t = std::floor(t0 / step) * step - step; t <= t1 + step * 1.5; t += step)
     {
         g.setTime(t, false);
@@ -139,6 +141,7 @@ void WorldMotion::update(scene::Graph& g, const std::vector<uint64_t>& nodes, do
         }
     }
     g.setTime(was, false);
+    g.holdAgain(held);
     g.evaluateUpstream(ids);
 }
 

@@ -368,7 +368,7 @@ std::vector<double> loopKeyTimes(Graph& g, const std::vector<NodeId>& nodes)
         std::vector<NodeId> curves;
         if (isAnyCurve(*n))
             curves.push_back(id);
-        for (const AnimatedPlug& ap : animatedPlugs(g, id))
+        for (const AnimatedPlug& ap : editedPlugs(g, id))
             curves.push_back(ap.curve);
         for (NodeId c : curves)
             if (Node* cn = g.node(c); cn && curveLoops(*cn))

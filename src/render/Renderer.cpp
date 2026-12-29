@@ -1520,9 +1520,22 @@ struct Renderer::Impl
         return true;
     }
 
-    /** Made when a frame is first recorded: AMD drivers for Polaris and Vega crash in vkDestroyCommandPool after a single-frame capture. */
+    /**
+     * Command pools of removed viewports, for the next one to reuse. AMD drivers for Polaris and Vega crash in
+     * vkDestroyCommandPool once a viewport has recorded into the pool, but reset it safely.
+     */
+    std::vector<Frame::Chunk> spareCommands, spareChunks;
+
+    /** Called when a frame is first recorded. */
     void createCommands(Frame& f)
     {
+        if (!spareCommands.empty())
+        {
+            f.pool = spareCommands.back().pool;
+            f.cmd = spareCommands.back().cmd;
+            spareCommands.pop_back();
+            return;
+        }
         VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         pci.queueFamilyIndex = vk.queueFamily;
@@ -1535,15 +1548,33 @@ struct Renderer::Impl
     }
 
     /** With the GPU idle, and before anything the command buffers recorded is destroyed. */
-    void destroyCommands(Frame& f)
+    void releaseCommands(Frame& f)
     {
         if (f.pool)
-            vkDestroyCommandPool(vk.device, f.pool, nullptr);
+        {
+            vkResetCommandBuffer(f.cmd, 0);
+            spareCommands.push_back({f.pool, f.cmd});
+        }
         f.pool = VK_NULL_HANDLE;
         f.cmd = VK_NULL_HANDLE;
         for (const Frame::Chunk& c : f.chunks)
-            vkDestroyCommandPool(vk.device, c.pool, nullptr);
+        {
+            vkResetCommandPool(vk.device, c.pool, 0);
+            spareChunks.push_back(c);
+        }
         f.chunks.clear();
+    }
+
+    /** At shutdown. On AMD the pools are left for the process exit to free, for the crash above. */
+    void destroySpareCommands()
+    {
+        constexpr uint32_t kAmd = 0x1002;
+        if (vk.properties.vendorID != kAmd)
+            for (const auto* spares : {&spareCommands, &spareChunks})
+                for (const Frame::Chunk& c : *spares)
+                    vkDestroyCommandPool(vk.device, c.pool, nullptr);
+        spareCommands.clear();
+        spareChunks.clear();
     }
 
     void initFrames(Viewport& v)
@@ -1617,7 +1648,7 @@ struct Renderer::Impl
     {
         vkDeviceWaitIdle(vk.device);
         for (Frame& f : v.frames)
-            destroyCommands(f);
+            releaseCommands(f);
         if (v.pathTrace)
             pathTracer.releaseView(vk, *v.pathTrace);
         v.pathTrace.reset();
@@ -9007,6 +9038,12 @@ struct Renderer::Impl
         const size_t count = std::clamp<size_t>(records.size() / kChunkSections, 1, kMaxChunks);
         while (f.chunks.size() < pass.firstChunk + count)
         {
+            if (!spareChunks.empty())
+            {
+                f.chunks.push_back(spareChunks.back());
+                spareChunks.pop_back();
+                continue;
+            }
             Frame::Chunk& c = f.chunks.emplace_back();
             VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
             pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
@@ -10018,6 +10055,7 @@ struct Renderer::Impl
         for (auto& [id, v] : viewports)
             destroyViewport(*v);
         viewports.clear();
+        destroySpareCommands();
         // The worker takes the mutex when it finishes.
         lock.unlock();
         if (envWorker.joinable())

@@ -47,13 +47,23 @@ TEST_CASE("polyInsertLoop follows symmetry")
     CHECK(faces(plane) == 8);
 }
 
+TEST_CASE("polyInsertLoop version 1 spacing upgrades to the same loops")
+{
+    std::string name = "polyInsertLoop";
+    CHECK(ops::upgradeCall(name, {{"count", 3}, {"spacing", 1.0}}, 1)["spacing"].get<double>() == doctest::Approx(0.5));
+    CHECK(ops::upgradeCall(name, {{"count", 3}, {"spacing", 0.5}}, 1)["spacing"].get<double>() == doctest::Approx(0.25));
+    CHECK(ops::upgradeCall(name, {{"count", 3}, {"spacing", 1.5}}, 1)["spacing"].get<double>() == doctest::Approx(0.75));
+    CHECK(ops::upgradeCall(name, {{"count", 2}, {"spacing", 3.0}}, 1)["spacing"].get<double>() == doctest::Approx(1.0));
+    CHECK_FALSE(ops::upgradeCall(name, {{"count", 3}}, 1).contains("spacing"));
+}
+
 TEST_CASE("polyInsertLoop spreads several loops round fraction under symmetry")
 {
     run("newScene");
     std::string plane = run("polyPlane", {{"width", 100.0}, {"depth", 100.0}, {"subdivisionsX", 4}, {"subdivisionsZ", 1}})[0];
     run("setSymmetry", {{"args", {plane}}, {"axis", "x"}});
     run("selectComponents", {{"args", {plane}}, {"edges", {0}}});
-    run("polyInsertLoop", {{"count", 2}, {"fraction", 0.3}, {"spacing", 0.5}});
+    run("polyInsertLoop", {{"count", 2}, {"fraction", 0.3}, {"spacing", 0.25}});
     CHECK(faces(plane) == 8);
     CHECK(run("symmetryCheck", {{"args", {plane}}})[plane]["unmatched"].get<int>() == 0);
 }

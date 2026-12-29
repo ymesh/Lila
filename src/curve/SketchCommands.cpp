@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "curve/CurveNodes.h"
 #include "curve/NodeHelpers.h"
+#include "curve/PointKeys.h"
 #include "ops/Command.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
@@ -157,10 +158,7 @@ Node& sketchCurve(const Args& a, const char* cmd)
 /** Writes splines and sketch together; history feeding the curve is frozen first, as any direct edit does. */
 void store(Graph& g, Node& n, const Splines& s, const sk::Sketch& k)
 {
-    PlugRef create{n.id(), CurveShape::kCreate, -1};
-    if (g.source(create))
-        g.disconnect(create);
-    g.setValue(create, makeCurveData(s));
+    pointkeys::store(g, n, s);
     g.setValue({n.id(), sketchAttr(n), -1}, k.toText());
 }
 

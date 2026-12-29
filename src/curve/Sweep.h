@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Export.h"
+#include "curve/PathRange.h"
 #include "curve/Tessellate.h"
 #include "geo/Mesh.h"
 
@@ -121,6 +122,9 @@ struct SweepOptions
     /** Around the profile is its arc length, normalised. */
     StripUv uv;
 
+    /** Built part of the path. Scale, twist, UVs and splits keep their place along the whole of it; a partial closed path is open. */
+    PathRange range;
+
     /** Arc lengths where the body splits into parts: each starts a new UV island and part id. */
     std::vector<double> splits;
     /** Also split the geometry at those rings (separate shells). */
@@ -188,6 +192,8 @@ struct LoftOptions
     bool caps = false;
     /** Turn and reverse closed sections so each starts nearest the previous one's start and runs the same way. */
     bool autoAlign = true;
+    /** Built part of the loft, first section to last. A partial closed loft is open. */
+    PathRange range;
     TessOptions tess;
     bool flip = false;
 };

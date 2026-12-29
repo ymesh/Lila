@@ -400,6 +400,9 @@ std::vector<ArrayPlacement> arrayPlacements(const Rail& rail, const ArrayAlongOp
     };
 
     std::vector<ArrayPlacement> out;
+    auto dropUnbuilt = [&] {
+        std::erase_if(out, [&](const ArrayPlacement& pl) { return !o.range.contains(std::clamp(((pl.s0 + pl.s1) * 0.5 - a) / span, 0.0, 1.0)); });
+    };
     if (!o.deform)
     {
         std::vector<double> pos;
@@ -443,6 +446,7 @@ std::vector<ArrayPlacement> arrayPlacements(const Rail& rail, const ArrayAlongOp
             pl.transform = rigidPlacement(rail, pos[i], o, wrap) * pl.jitter;
             out.push_back(pl);
         }
+        dropUnbuilt();
         return out;
     }
 
@@ -485,6 +489,7 @@ std::vector<ArrayPlacement> arrayPlacements(const Rail& rail, const ArrayAlongOp
         add(m0 + slot * double(i), m0 + slot * double(i + 1), ArrayPiece::Middle);
     if (hasEnd)
         add(b - endLength, b, ArrayPiece::End);
+    dropUnbuilt();
     return out;
 }
 

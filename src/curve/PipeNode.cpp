@@ -328,6 +328,7 @@ PipeOptions pipeOptionsOf(const Node& n)
     o.endCap = caps[std::clamp<int64_t>(i(n, "endCap"), 0, 3)];
     o.roundSegments = int(std::max<int64_t>(1, i(n, "roundSegments")));
     o.flip = b(n, "flip");
+    o.range = pathRangeOf(n);
     o.uv = stripUvOf(n, PipeOptions{}.uv);
     o.innerUv = uvRectOf(n, "inner");
     o.autoFillet = b(n, "autoFillet");
@@ -442,6 +443,8 @@ void registerPipeType()
     for (AttrDef& a : stripUvAttrs(PipeOptions{}.uv, true, "UVs"))
         t.ownAttrs.push_back(std::move(a));
     for (AttrDef& a : uvRectAttrs("inner", PipeOptions{}.innerUv, "a tube's inner surface", "UVs"))
+        t.ownAttrs.push_back(std::move(a));
+    for (AttrDef& a : pathRangeAttrs("the path", "Couplings and bolts appear as the pipe reaches them.", "Growth"))
         t.ownAttrs.push_back(std::move(a));
     t.retiredAttrs = {"partsAtEnds"};
     t.create = [] { return std::make_unique<PipeNode>(); };

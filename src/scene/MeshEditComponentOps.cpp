@@ -311,7 +311,7 @@ void registerMeshEditComponentCommands()
                    {"selected", "relative", "equalDistance"}},
                   {"fraction", "", T::Float, 0.5, "Where along the ring, 0 to 1. With several loops, where their middle goes.", {}, {}, 0.0, 1.0},
                   {"count", "", T::Int, 1, "Number of loops.", {}, {}, 1.0},
-                  {"spacing", "", T::Float, 1.0, "Several loops: gap between neighbours, 1 even spacing across the edge, smaller packs them together.", {}, {}, 0.0},
+                  {"spacing", "", T::Float, 0.5, "Several loops: how far apart, 0 to 1. 0 packs them together, 0.5 spaces them evenly, 1 puts the outer loops at the edge's ends.", {}, {}, 0.0},
                   {"distance", "", T::Float, 1.0, "equalDistance: how far from the edge's first point, in cm.", {}, {}, 0.0},
                   {"fromEnd", "", T::Bool, false, "equalDistance: measure from the edge's second point instead."}},
         .run = [](const Args& a) -> json {
@@ -334,6 +334,17 @@ void registerMeshEditComponentCommands()
                 return edges(geo::knifeApply(m, plan));
             }, false, nullptr, given.empty() ? nullptr : &given);
         },
+        .version = 2,
+        // Version 1's spacing was a multiple of even spacing: 1 spaced the loops evenly and (count+1)/(count-1) filled the edge.
+        .upgraders = {[](json call) {
+            const int count = call.value("count", 1);
+            if (count > 1 && call.contains("spacing"))
+            {
+                const double s = std::max(0.0, call["spacing"].get<double>());
+                call["spacing"] = s <= 1.0 ? s * 0.5 : std::min(1.0, 0.5 + (s - 1.0) * (count - 1) * 0.25);
+            }
+            return call;
+        }},
     });
 
     ops::registerCommand({

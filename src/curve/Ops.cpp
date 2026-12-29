@@ -905,6 +905,8 @@ Spline openCurve(const Spline& s, double u)
         rot(out.tilt);
         rot(out.radius);
         rot(out.cornerRadius);
+        for (auto& [name, v] : out.pointAttrs)
+            rot(v);
         // The start point repeats at the end, so the closing span stays.
         auto dup = [&](auto& v) {
             if (v.size() == n)
@@ -918,6 +920,8 @@ Spline openCurve(const Spline& s, double u)
         dup(out.tilt);
         dup(out.radius);
         dup(out.cornerRadius);
+        for (auto& [name, v] : out.pointAttrs)
+            dup(v);
         out.closed = false;
         return out;
     }
@@ -975,6 +979,8 @@ size_t insertPointAt(Spline& s, double u)
                 bd = d;
                 best = i;
             }
+        if (const auto ids = s.pointAttrs.find(kPointId); ids != s.pointAttrs.end() && ids->second.size() + 1 == s.size())
+            ids->second.insert(ids->second.begin() + ptrdiff_t(best), 0.0);
         return best;
     }
     }

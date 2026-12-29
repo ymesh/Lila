@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Export.h"
+#include "curve/PathRange.h"
 #include "curve/Tessellate.h"
 #include "geo/Mesh.h"
 
@@ -151,6 +152,8 @@ struct ArrayAlongOptions
     double randomScale = 0.0;
     glm::dvec3 randomOffset{0.0};
     uint32_t seed = 1;
+    /** Built part of the run of copies, between the offsets: each copy whose middle is in it. The layout is still the whole run's. */
+    PathRange range;
 };
 
 /** Which mesh a copy uses. */

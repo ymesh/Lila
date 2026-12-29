@@ -183,6 +183,7 @@ ArrayAlongOptions arrayOptionsOf(const Node& n)
     o.randomScale = std::clamp(f(n, "randomScale"), 0.0, 1.0);
     o.randomOffset = v(n, "randomOffset");
     o.seed = uint32_t(i(n, "seed"));
+    o.range = pathRangeOf(n);
     return o;
 }
 
@@ -455,6 +456,8 @@ void registerAlongTypes()
                       fAttr("randomScale", 0.0, "Random uniform scale per copy, plus or minus this fraction.", rnd, 0.0, 1.0),
                       vAttr("randomOffset", D3(0.0), "Random shift per copy along the piece's axes, plus or minus cm.", rnd),
                       iAttr("seed", 1, "Random seed.", rnd)})
+        array.push_back(a);
+    for (AttrDef& a : pathRangeAttrs("the run of copies", "Copies keep their places and appear whole, one at a time.", "Growth"))
         array.push_back(a);
     registerModifier("curveArrayModifier", "route",
                      "Repeats the mesh along a curve by count or spacing, fitted to its length, with optional start and end pieces. Copies "

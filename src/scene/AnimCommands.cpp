@@ -8,6 +8,7 @@
 #include "core/Profile.h"
 #include "scene/AnimKeyOps.h"
 #include "scene/AnimLayer.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "scene/RigUtil.h"
 #include "scene/RotationCurve.h"
@@ -66,7 +67,7 @@ bool stepped(const AttrDef& a)
 double currentValue(Graph& g, const PlugRef& p)
 {
     g.evaluate();
-    const PlugValue& v = g.storedValue(p);
+    const PlugValue v = p.element >= 0 ? g.value(p) : g.storedValue(p);
     if (p.component >= 0)
         return std::get<glm::dvec3>(v)[p.component];
     return std::visit(
@@ -143,7 +144,13 @@ std::vector<Target> targets(Graph& g, const Args& a, bool animatedOnly)
                 expand(guarded([&] { return g.plug(obj + "." + at); }));
             continue;
         }
-        if (animatedOnly)
+        if (const auto points = a.positional.empty() ? selectedPointPlugs(g, n->id(), !animatedOnly) : std::nullopt)
+        {
+            for (const PlugRef& p : *points)
+                if (!animatedOnly || curveFor(g, p))
+                    add(p);
+        }
+        else if (animatedOnly)
             for (const AnimatedPlug& ap : animatedPlugs(g, n->id()))
                 add(ap.plug);
         else
@@ -309,6 +316,11 @@ const char* curveTypeFor(const AttrDef& a)
 std::string channelName(Graph& g, const PlugRef& p)
 {
     const AttrDef& a = g.attr(p);
+    if (p.element >= 0)
+    {
+        const std::string name = g.plugName(p);
+        return name.substr(name.find('.') + 1);
+    }
     return p.component >= 0 ? a.childNames[p.component] : a.name;
 }
 
@@ -553,7 +565,46 @@ std::vector<AnimatedPlug> animatedPlugs(Graph& g, NodeId id)
             if (curve && !(c < 0 && n->type().attrs[i].type == PlugType::Vec3 && isRotationCurve(*g.node(curve))))
                 out.push_back({p, curve});
         }
+    const size_t own = out.size();
+    for (const auto& [dst, src] : g.incoming(id))
+        if (dst.element >= 0)
+            if (const NodeId curve = curveFor(g, dst))
+                out.push_back({dst, curve});
+    // A point's x, y and z sit together.
+    std::stable_sort(out.begin() + ptrdiff_t(own), out.end(),
+                     [](const AnimatedPlug& x, const AnimatedPlug& y) { return x.plug.element < y.plug.element; });
     return out;
+}
+
+std::optional<std::vector<PlugRef>> selectedPointPlugs(Graph& g, NodeId node, bool create)
+{
+    if (components::mode() != ComponentMode::Vertex)
+        return std::nullopt;
+    const Node* n = g.node(node);
+    const components::PointProvider* points = n ? components::pointProvider(*n) : nullptr;
+    const components::Ids ids = components::selected(node, ComponentMode::Vertex);
+    if (!points || !points->keyPlugs || ids.empty())
+        return std::nullopt;
+    return points->keyPlugs(g, node, ids, create);
+}
+
+std::vector<AnimatedPlug> editedPlugs(Graph& g, NodeId node)
+{
+    const auto points = selectedPointPlugs(g, node, false);
+    if (!points)
+        return animatedPlugs(g, node);
+    std::vector<AnimatedPlug> out;
+    for (const PlugRef& p : *points)
+        if (const NodeId curve = curveFor(g, p))
+            out.push_back({p, curve});
+    return out;
+}
+
+std::string pointChannelLabel(Graph& g, const PlugRef& plug)
+{
+    const Node* n = g.node(plug.node);
+    const components::PointProvider* points = n && plug.element >= 0 ? components::pointProvider(*n) : nullptr;
+    return points && points->keyLabel ? points->keyLabel(g, plug) : std::string();
 }
 
 bool hasKeyAt(const Node& curve, double t)
@@ -577,7 +628,7 @@ std::vector<double> keyTimes(Graph& g, const std::vector<NodeId>& nodes)
         std::vector<NodeId> curves;
         if (isAnyCurve(*n))
             curves.push_back(id);
-        for (const AnimatedPlug& ap : animatedPlugs(g, id))
+        for (const AnimatedPlug& ap : editedPlugs(g, id))
             curves.push_back(ap.curve);
         for (NodeId c : curves)
             for (double t : curveKeyTimes(*g.node(c)))
@@ -643,6 +694,8 @@ NodeId setKey(Graph& g, const PlugRef& plug, double time, double value, std::opt
             throw std::invalid_argument(g.plugName(plug) + " is driven by a connection");
         std::string name = layeredName.empty() ? g.node(plug.node)->name() + "_" + channelName(g, plug) : layeredName;
         std::replace(name.begin(), name.end(), ':', '_');
+        std::erase_if(name, [](char c) { return c == '[' || c == ']'; });
+        std::replace(name.begin(), name.end(), '.', '_');
         curve = g.createNode(*types::find(curveTypeFor(a)), name, kNoNode, false)->id();
     }
     else
@@ -801,7 +854,7 @@ void registerCommands()
     ops::registerCommand({
         .name = "setKeyframe",
         .doc = "Key channels at a time. With no objects, keys every keyable channel of the selection at the current "
-               "time (the S key). Objects may be nodes, plugs ('cube.ty') or curve nodes. Returns the number of keys set.",
+               "time (the S key), or in vertex mode the selected curve points. Objects may be nodes, plugs ('cube.ty') or curve nodes. Returns the number of keys set.",
         .positionalDoc = "objects",
         .flags = {
             attrFlag,

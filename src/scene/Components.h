@@ -141,6 +141,13 @@ struct PointProvider
     std::function<void(Graph&, NodeId, const glm::dmat4&)> bake;
     /** Optional: whether soft selection may pull this component along; without it every component may be. */
     std::function<bool(uint32_t)> soft;
+    /**
+     * Optional: the scalar plugs that key the given components. With create, ones never keyed get theirs, starting where they
+     * are; without, they are left out.
+     */
+    std::function<std::vector<PlugRef>(Graph&, NodeId, const Ids&, bool create)> keyPlugs;
+    /** Optional: what editors call one of keyPlugs ("Point 3 X"); empty for any other plug. */
+    std::function<std::string(Graph&, const PlugRef&)> keyLabel;
 };
 LILA_SCENE_API void registerPointProvider(PointProvider p);
 /** The provider for the node's type or a base type; null for meshes and anything else. */

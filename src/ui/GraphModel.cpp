@@ -92,10 +92,15 @@ std::vector<Channel> GraphModel::gather(Graph& g, const std::vector<NodeId>& nod
             ch.dash = kDashes[channels.size() % 3];
             channels.push_back(std::move(ch));
         };
-        for (const anim::AnimatedPlug& ap : anim::animatedPlugs(g, id))
+        for (const anim::AnimatedPlug& ap : anim::editedPlugs(g, id))
         {
             const scene::AttrDef& a = g.attr(ap.plug);
             const bool isRotation = anim::isRotationCurve(*g.node(ap.curve));
+            if (const std::string point = anim::pointChannelLabel(g, ap.plug); !point.empty())
+            {
+                addChannel(ap, ap.curve, QString::fromStdString(point), point.back() - 'X');
+                continue;
+            }
             const std::string attr = ap.plug.component >= 0 ? a.childNames[size_t(ap.plug.component)] : a.name;
             if (!isRotation || rotation != RotationDisplay::Quaternion)
                 addChannel(ap, isRotation ? slotId(ap.curve, ap.plug.component) : ap.curve, niceName(attr), [&] {

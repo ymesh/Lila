@@ -6,6 +6,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "scene/Anim.h"
+#include "scene/Components.h"
 #include "scene/Graph.h"
 #include "ui/Actions.h"
 #include "ui/Animation.h"
@@ -900,6 +901,7 @@ TimeSlider::TimeSlider(QWidget* parent) : QWidget(parent)
             }
         mRuler->invalidateKeys();
     });
+    mComponentListener = scene::components::addListener([this] { mRuler->invalidateKeys(); });
     mPlaybackListener = anim::addPlaybackListener([this] { refreshOptions(); });
     onTimeChanged(this, [this] { refreshTime(); });
     refreshOptions();
@@ -908,6 +910,7 @@ TimeSlider::TimeSlider(QWidget* parent) : QWidget(parent)
 TimeSlider::~TimeSlider()
 {
     Graph::current().removeListener(mGraphListener);
+    scene::components::removeListener(mComponentListener);
     anim::removePlaybackListener(mPlaybackListener);
 }
 

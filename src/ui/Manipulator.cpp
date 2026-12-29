@@ -7,6 +7,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "curve/CurveControls.h"
+#include "scene/Anim.h"
 #include "scene/CenterInMesh.h"
 #include "scene/ComponentPick.h"
 #include "scene/Components.h"
@@ -820,6 +821,10 @@ bool Manipulator::press(QPointF px, Qt::MouseButton button, Qt::KeyboardModifier
             s.id = id;
             s.plug = scene::modifiers::editPlug(g, id);
             s.values[0] = g.storedValue(s.plug);
+            // A keyed curve point holds its dragged place on its own plugs.
+            for (const scene::anim::AnimatedPlug& ap : scene::anim::animatedPlugs(g, id))
+                if (ap.plug.element >= 0)
+                    s.elements.push_back({ap.plug, g.value(ap.plug)});
             d.saved.push_back(s);
             if (scene::Node* n = g.node(id); n && n->type().isA("mesh"))
                 d.startMeshes[id] = n->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
@@ -1316,7 +1321,12 @@ void Manipulator::restore()
         if (g.node(s.id))
         {
             if (mDrag->components)
+            {
                 g.setValue(s.plug, s.values[0]);
+                for (const auto& [plug, value] : s.elements)
+                    if (!(g.value(plug) == value))
+                        g.setValue(plug, value);
+            }
             else
                 restoreTransform(g, s);
         }

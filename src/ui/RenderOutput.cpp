@@ -902,6 +902,61 @@ json renderTurntableNode(const Args& a, Options o, const Sequence& seq, int fram
 }
 } // namespace
 
+namespace
+{
+/** Whether two frames look the same: no channel of any pixel more than a rounding step or two apart. */
+bool looksSame(const Frame& a, const Frame& b)
+{
+    if (a.width != b.width || a.height != b.height || a.bgra.size() != b.bgra.size())
+        return false;
+    for (size_t i = 0; i < a.bgra.size(); ++i)
+        if (std::abs(int(a.bgra[i]) - int(b.bgra[i])) > 2)
+            return false;
+    return true;
+}
+
+/**
+ * The timeline entries, oldest first, that change what is seen, so that steps like keyframes and edits to curves nothing is
+ * made from take no time in a timelapse. Each is looked at in a quick render from every view.
+ */
+std::vector<size_t> visibleSteps(io::undoRecord::Replay& replay, const std::vector<size_t>& states, std::vector<Options> views, double seconds)
+{
+    LILA_ZONE();
+
+    for (Options& v : views)
+    {
+        v.samples = 1;
+        v.scale = 1.0;
+        v.motionBlur = false;
+        v.passes.clear();
+        v.hdr = false;
+    }
+    std::vector<size_t> out;
+    std::vector<Frame> shown;
+    std::string picture;
+    progress::Scope scope("Finding visible steps", double(states.size()), progress::Cancellable);
+    for (size_t entry : states)
+    {
+        scope.checkCancel();
+        if (std::string p = replay.picture(entry); out.empty() || p != picture)
+        {
+            picture = std::move(p);
+            replay.show(entry);
+            std::vector<Frame> now;
+            for (const Options& v : views)
+                now.push_back(render(v, seconds));
+            if (out.empty() || !std::ranges::equal(now, shown, looksSame))
+            {
+                out.push_back(entry);
+                shown = std::move(now);
+            }
+        }
+        scope.step();
+    }
+    return out;
+}
+} // namespace
+
 void registerCommands()
 {
     using T = ArgType;
@@ -1150,7 +1205,9 @@ void registerCommands()
         .name = "renderTimelapse",
         .doc = "Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's "
                "lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was "
-               "afterwards. Returns {frames, rendered, states, path, video}. rendered is lower than frames where the picture doesn't change.",
+               "afterwards. Steps that change nothing seen are left out. "
+               "Returns {frames, rendered, states, steps, path, video}: states were recorded, steps of them are shown. rendered is lower "
+               "than frames where the picture doesn't change.",
         .flags = tl,
         .undoable = false,
         .run = [optionsFrom](const Args& a) -> json {
@@ -1190,7 +1247,6 @@ void registerCommands()
             const double fps = scene::anim::playback().fps;
             const double duration = option("duration", "timelapseDuration", 0.0).get<double>();
             const int perStep = std::max(option("framesPerStep", "timelapseFramesPerStep", 2).get<int>(), 1);
-            const int build = duration > 0.0 ? std::max(1, int(std::lround(duration * fps))) : int(states.size()) * perStep;
             const int hold = int(std::lround(option("hold", "timelapseHold", 1.0).get<double>() * fps));
             const int finale = int(std::lround(option("finale", "timelapseFinale", 0.0).get<double>() * fps));
 
@@ -1208,16 +1264,6 @@ void registerCommands()
             const scene::NodeId tableId = table ? table->id() : scene::kNoNode;
             const double now = g.time();
 
-            Sequence seq;
-            seq.command = "renderTimelapse";
-            seq.pattern = pattern;
-            seq.video = videoPath;
-            seq.codec = setting(a, "codec", "h264").get<std::string>();
-            seq.quality = setting(a, "quality", 0.6).get<double>();
-            seq.fps = fps;
-            seq.count = build + hold + finale;
-            seq.transparent = o.transparent;
-
             // A recorded look brings its own resolution, and a video's frames all have to be one size.
             o.plainBackdrop = true;
             o.width = o.width > 0 ? o.width : scene::renderSettings().width;
@@ -1231,6 +1277,43 @@ void registerCommands()
             {
                 throw CommandError(std::string("renderTimelapse: ") + e.what());
             }
+
+            std::vector<size_t> steps;
+            try
+            {
+                // Moving cameras see every side, so a change on any of them counts.
+                std::vector<Options> views;
+                if (spin == "none" || spin == "turntable")
+                    views.push_back(o);
+                if (spin != "none")
+                    for (int side = 0; side < (spin == "lights" ? 1 : 4); ++side)
+                    {
+                        views.push_back(o);
+                        views.back().orbit = true;
+                        views.back().orbitYaw = yaw0 + 90.0 * side;
+                    }
+                steps = visibleSteps(*replay, states, std::move(views), now);
+            }
+            catch (const progress::Cancelled&)
+            {
+                throw CommandError("renderTimelapse: cancelled");
+            }
+            catch (const std::runtime_error& e)
+            {
+                throw CommandError(std::string("renderTimelapse: ") + e.what());
+            }
+            const int build = duration > 0.0 ? std::max(1, int(std::lround(duration * fps))) : int(steps.size()) * perStep;
+
+            Sequence seq;
+            seq.command = "renderTimelapse";
+            seq.pattern = pattern;
+            seq.video = videoPath;
+            seq.codec = setting(a, "codec", "h264").get<std::string>();
+            seq.quality = setting(a, "quality", 0.6).get<double>();
+            seq.fps = fps;
+            seq.count = build + hold + finale;
+            seq.transparent = o.transparent;
+
             // Frames that show the same picture are rendered once.
             std::string drawn;
             Frame last;
@@ -1242,7 +1325,7 @@ void registerCommands()
                 Options f = o;
                 if (i < build)
                 {
-                    entry = states[std::min(states.size() - 1, size_t(i) * states.size() / size_t(build))];
+                    entry = steps[std::min(steps.size() - 1, size_t(i) * steps.size() / size_t(build))];
                     angle = 360.0 * turns * double(i) / double(build);
                 }
                 else
@@ -1279,6 +1362,7 @@ void registerCommands()
             });
             replay.reset();
             out["states"] = states.size();
+            out["steps"] = steps.size();
             out["rendered"] = rendered;
             return out;
         },

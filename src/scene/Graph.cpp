@@ -1336,7 +1336,7 @@ bool Graph::setDriven(const PlugRef& dst, const PlugRef& src, double v)
     {
         bool was = mHeld.contains(dst);
         double old = 0.0;
-        const PlugValue& slot = node(dst.node)->mValues[dst.attr];
+        const PlugValue& slot = dst.element >= 0 ? elementRaw(dst) : node(dst.node)->mValues[dst.attr];
         if (dst.component >= 0)
             old = std::get<glm::dvec3>(slot)[dst.component];
         else
@@ -1368,7 +1368,13 @@ void Graph::holdRaw(const PlugRef& dst, const PlugValue& v)
 {
     if (!node(dst.node))
         return;
-    PlugValue& slot = node(dst.node)->mValues[dst.attr];
+    writeHeld(dst, v);
+    changed(Change::Value, dst.node, &dst);
+}
+
+void Graph::writeHeld(const PlugRef& dst, const PlugValue& v)
+{
+    PlugValue& slot = dst.element >= 0 ? elementRaw(dst) : node(dst.node)->mValues[dst.attr];
     if (const glm::dvec3* vec = std::get_if<glm::dvec3>(&v))
         slot = *vec;
     else if (dst.component >= 0)
@@ -1377,7 +1383,43 @@ void Graph::holdRaw(const PlugRef& dst, const PlugValue& v)
         assignScalar(slot, std::get<double>(v));
     markDirty(dst.node);
     mHeld.insert(dst);
-    changed(Change::Value, dst.node, &dst);
+}
+
+std::vector<std::pair<PlugRef, PlugValue>> Graph::heldValues() const
+{
+    std::vector<std::pair<PlugRef, PlugValue>> out;
+    for (const PlugRef& p : mHeld)
+        if (const Node* n = node(p.node))
+        {
+            const PlugValue* slot = p.element < 0 ? &n->value(p.attr) : nullptr;
+            if (p.element >= 0)
+                for (const auto& [i, e] : n->elements(p.attr))
+                    if (i == p.element)
+                        slot = &e;
+            if (!slot)
+                continue;
+            const PlugValue& v = *slot;
+            if (double s = 0.0; p.component >= 0)
+                out.emplace_back(p, std::get<glm::dvec3>(v)[p.component]);
+            else if (std::holds_alternative<glm::dvec3>(v))
+                out.emplace_back(p, v);
+            else if (scalarOf(v, s))
+                out.emplace_back(p, s);
+        }
+    return out;
+}
+
+void Graph::holdAgain(const std::vector<std::pair<PlugRef, PlugValue>>& values)
+{
+    std::vector<PlugRef> held;
+    for (const auto& [p, v] : values)
+        if (node(p.node) && source(p))
+        {
+            writeHeld(p, v);
+            held.push_back(p);
+        }
+    // Holding a plug releases the held ones its node drives, so all go on again at the end.
+    mHeld.insert(held.begin(), held.end());
 }
 
 void Graph::releaseRaw(const PlugRef& dst)
@@ -1780,7 +1822,8 @@ void Graph::copyElements(NodeId from, NodeId to, int attr, bool shareSources)
     for (const PlugRef& e : elements({from, attr}))
     {
         PlugRef dst{to, attr, -1, e.element};
-        if (auto src = source(e))
+        // A driven number is copied at its value, so a copy of a curve with keyed points keeps its shape.
+        if (auto src = source(e); src && (shareSources || this->attr(e).type != PlugType::Float))
         {
             if (shareSources)
                 connect(*src, dst, true);

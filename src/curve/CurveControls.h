@@ -33,6 +33,12 @@ LILA_SCENE_API bool hasControls(const scene::Node& curve);
  */
 LILA_SCENE_API Splines drivenSplines(const scene::Node& curve, Splines s);
 
+/** Places components at the given positions (id, object space): points first, their handles riding along, then handles, then auto handles follow. */
+void applyDriven(Spline& s, std::vector<std::pair<uint32_t, glm::dvec3>>& moves);
+
+/** The control driving a component, or kNoNode. */
+scene::NodeId controlDriving(scene::Graph& g, const scene::Node& curve, uint32_t component);
+
 /** The controls driving the curve's components, parents before the handle controls under them. */
 LILA_SCENE_API std::vector<scene::NodeId> curveControlNodes(scene::Graph& g, const scene::Node& curve);
 

@@ -164,6 +164,10 @@ public:
     void setDeleteHook(DeleteHook fn) { mDeleteHook = std::move(fn); }
     /** True while a driven plug shows a held value instead of its source's. */
     bool isHeld(const PlugRef& dst) const { return mHeld.contains(dst); }
+    /** Every held plug with the value it keeps. */
+    std::vector<std::pair<PlugRef, PlugValue>> heldValues() const;
+    /** Holds these values again on the plugs still driven, after sampling other times or a replay. No undo step, no change event. */
+    void holdAgain(const std::vector<std::pair<PlugRef, PlugValue>>& values);
     /** Raw stored value, no evaluation. */
     const PlugValue& storedValue(const PlugRef& p) const { return node(p.node)->value(p.attr); }
     std::vector<std::pair<PlugRef, PlugRef>> connections() const { return {mInputs.begin(), mInputs.end()}; }
@@ -384,6 +388,7 @@ private:
     void disconnect(const PlugRef& dst, bool keepValue);
     void selectRaw(std::vector<NodeId> ids);
     void holdRaw(const PlugRef& dst, const PlugValue& v);
+    void writeHeld(const PlugRef& dst, const PlugValue& v);
     bool setDrivenVec(const PlugRef& dst, const PlugRef& src, const glm::dvec3& v);
     void releaseRaw(const PlugRef& dst);
     /** Routes a set on a driven scalar through the hook. Returns false when it is rejected. */
