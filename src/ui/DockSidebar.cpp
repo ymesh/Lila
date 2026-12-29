@@ -890,9 +890,13 @@ void DockSidebars::hideStaleTabBars()
     {
         if (!bar->isVisible() || bar == mPressedTabBar)
             continue;
+        // Qt parks the bar of a group with fewer than two shown docks outside the window, and shows it again on every
+        // layout. Hiding it asks for another layout, so the two would never stop.
+        const QRect g = bar->geometry();
+        if (!mWindow->rect().intersects(g))
+            continue;
         // A live bar sits right on top of the shown dock of its group (tabs are North everywhere).
         bool live = false;
-        const QRect g = bar->geometry();
         for (int i = 0; i < bar->count() && !live; ++i)
             if (QDockWidget* d = dockForTab(bar, i); d && d->isVisible() && !d->isFloating())
             {

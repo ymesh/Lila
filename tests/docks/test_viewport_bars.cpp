@@ -62,6 +62,36 @@ TEST_CASE("viewport header drops labels, then folds items into the chevron as it
     CHECK_FALSE(chevron->menu()->actions().isEmpty());
 }
 
+TEST_CASE("the viewport header stops laying itself out once its items fit")
+{
+    struct Counter : QObject
+    {
+        int requests = 0;
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            requests += e->type() == QEvent::LayoutRequest;
+            return false;
+        }
+    };
+    ViewportWidget view;
+    ViewportHeader header(&view);
+    header.resize(2000, header.sizeHint().height());
+    header.show();
+    for (int width : {2000, 520, 260, 2000})
+    {
+        CAPTURE(width);
+        header.resize(width, header.height());
+        for (int i = 0; i < 20; ++i)
+            QApplication::processEvents();
+        Counter counter;
+        header.installEventFilter(&counter);
+        for (int i = 0; i < 100; ++i)
+            QApplication::processEvents();
+        header.removeEventFilter(&counter);
+        CHECK(counter.requests < 5);
+    }
+}
+
 TEST_CASE("the header's snap button lights and names each snap that is on")
 {
     lila::mainq::init();

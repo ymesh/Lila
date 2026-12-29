@@ -789,6 +789,44 @@ TEST_CASE("dragging a tab out of its group keeps the tab bar carrying the drag")
     CHECK(w.docks["channelBox"]->isVisible());
 }
 
+TEST_CASE("a tab group with fewer than two shown docks doesn't keep the window laying itself out")
+{
+    struct Counter : QObject
+    {
+        int requests = 0;
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            requests += e->type() == QEvent::LayoutRequest;
+            return false;
+        }
+    };
+    Window w;
+    w.win.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North); // as MainWindow does
+    auto requestsWhenIdle = [&] {
+        for (int i = 0; i < 10; ++i)
+            settle();
+        Counter counter;
+        w.win.installEventFilter(&counter);
+        for (int i = 0; i < 40; ++i)
+            settle();
+        w.win.removeEventFilter(&counter);
+        return counter.requests;
+    };
+    w.docks["attributeEditor"]->hide();
+    CHECK(requestsWhenIdle() < 5);
+    w.docks["channelBox"]->hide();
+    CHECK(requestsWhenIdle() < 5);
+
+    // Shown again, the group has its live tab bar back.
+    w.docks["channelBox"]->show();
+    w.docks["attributeEditor"]->show();
+    CHECK(requestsWhenIdle() < 5);
+    QTabBar* bar = w.tabBarFor(w.docks["channelBox"]);
+    REQUIRE(bar);
+    CHECK(bar->count() == 2);
+    CHECK(w.win.rect().contains(bar->geometry()));
+}
+
 TEST_CASE("clicking the showing tab collapses its whole tab group, and a strip tab brings the group back")
 {
     Window w;

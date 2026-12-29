@@ -1929,10 +1929,15 @@ void ViewportHeader::layoutItems()
     for (Item& item : mItems)
     {
         const Qt::ToolButtonStyle style = wantCompact(item, level) ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+        bool changed = false;
         for (QToolButton* b : item.labelled)
             if (b->toolButtonStyle() != style)
+            {
                 b->setToolButtonStyle(style);
-        if (item.widget->layout())
+                changed = true;
+            }
+        // Only on a change: an invalidated item asks the header for another layout, so doing it every pass never ends.
+        if (changed && item.widget->layout())
             item.widget->layout()->invalidate();
     }
     auto place = [this](QWidget* w, int x) {
