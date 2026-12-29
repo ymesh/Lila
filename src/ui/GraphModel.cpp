@@ -15,6 +15,7 @@
 #include <QMenu>
 
 #include <algorithm>
+#include <set>
 #include <array>
 
 namespace lila::ui::graphed
@@ -71,6 +72,7 @@ GraphModel::~GraphModel()
 std::vector<Channel> GraphModel::gather(Graph& g, const std::vector<NodeId>& nodes, RotationDisplay rotation)
 {
     std::vector<Channel> channels;
+    std::set<scene::PlugRef> listed; // selected objects can share an input
     for (NodeId id : nodes)
     {
         if (!g.node(id))
@@ -94,6 +96,8 @@ std::vector<Channel> GraphModel::gather(Graph& g, const std::vector<NodeId>& nod
         };
         for (const anim::AnimatedPlug& ap : anim::editedPlugs(g, id))
         {
+            if (!listed.insert(ap.plug).second)
+                continue;
             const scene::AttrDef& a = g.attr(ap.plug);
             const bool isRotation = anim::isRotationCurve(*g.node(ap.curve));
             if (const std::string point = anim::pointChannelLabel(g, ap.plug); !point.empty())

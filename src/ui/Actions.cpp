@@ -113,6 +113,8 @@ void add(Action a, std::string owner)
     std::string id = a.id;
     if (a.doc.empty())
         log::warn("action {} has no doc", id);
+    if (a.opensOptions && !a.run)
+        a.run = [id] { optionBox::open(id); };
     if (!a.command.empty() && !a.run)
         a.run = [command = a.command, call = a.call.is_object() ? a.call : json::object()] { runWithOptions(command, call); };
     registry().put(std::move(id), std::move(a), std::move(owner));
@@ -942,6 +944,10 @@ void registerBuiltins()
     cmd("mesh.voxelRemesh", "Voxel Remesh", "Mesh", "voxelRemesh", json::object(),
         "Rebuilds the mesh as one closed surface from a voxel grid, closing holes and fusing shells.");
     cmd("mesh.relax", "Relax", "Mesh", "relaxMesh", json::object(), "Evens out the spacing of the selected vertices, keeping the shape.");
+    add({.id = "mesh.boolean", .label = "Boolean...", .category = "Mesh",
+         .doc = "Joins, cuts or intersects the selected meshes. Pick the operation in the window and see the result before applying it.",
+         .python = ops::toPython("polyBoolean", {{"operation", "difference"}}), .command = "polyBoolean", .call = json::object(),
+         .keywords = {"union", "difference", "subtract", "intersection", "csg", "cut", "live boolean"}, .opensOptions = true});
     cmd("mesh.booleanDifference", "Boolean Difference", "Mesh", "polyBoolean", {{"operation", "difference"}},
         "Cuts the other selected meshes out of the first.");
     cmd("mesh.booleanUnion", "Boolean Union", "Mesh", "polyBoolean", {{"operation", "union"}},

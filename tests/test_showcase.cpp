@@ -52,6 +52,21 @@ TEST_CASE("render suffixes go before the frame number or the extension")
     CHECK(video.find('#') == std::string::npos);
 }
 
+TEST_CASE("render formats swap a path's extension, never its frame number")
+{
+    namespace ro = ui::renderOutput;
+    CHECK(ro::extension("a.b/shot.####") == "");
+    CHECK(ro::extension("a.b/shot") == "");
+    CHECK(ro::extension("shot.####.PNG") == "png");
+    CHECK(ro::withExtension("a/shot.####.png", "exr") == "a/shot.####.exr");
+    CHECK(ro::withExtension("a.b/shot", "mkv") == "a.b/shot.mkv");
+    scene::renderSettings().output = {{"container", "mov"}, {"imageFormat", "exr"}, {"video", "C:/x/typed"}};
+    CHECK(ro::defaultVideo().ends_with(".mov"));
+    CHECK(ro::defaultPattern().ends_with(".####.exr"));
+    CHECK(ro::shotPath("video", "range") == "C:/x/typed.mov");
+    scene::renderSettings().output = json::object();
+}
+
 TEST_CASE("the first enabled post process is the active one")
 {
     showcaseRun("newScene");

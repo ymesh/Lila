@@ -2280,11 +2280,14 @@ struct Renderer::Impl
     /** Logs the first failed submit or present; after a lost device nothing draws again until Lila restarts. */
     void checkQueue(VkResult r, const char* what)
     {
+        if (r == VK_ERROR_DEVICE_LOST)
+            deviceLost = true;
         if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR || std::exchange(queueFailed, true))
             return;
         log::error("render: {} failed ({}); the viewport stops drawing until Lila restarts", what, vkResultName(r));
     }
     bool queueFailed = false;
+    std::atomic<bool> deviceLost = false;
 
     /**
      * Drops GPU copies no frame has drawn for a while, and at once those nothing else holds any more: views draw on
@@ -10129,6 +10132,7 @@ void Renderer::addStopHook(std::function<void(VulkanContext& vk)> fn)
 }
 
 bool Renderer::running() const { return m->started; }
+bool Renderer::deviceLost() const { return m->deviceLost; }
 
 bool Renderer::framePending(ViewportId id) const
 {
@@ -10283,12 +10287,18 @@ bool Renderer::renderOffscreenFrames(std::vector<FrameState> frames, int width, 
     std::unique_lock lock(m->mutex);
     m->offscreenJobs.push_back(job);
     m->cv.notify_all();
-    const auto limit = std::chrono::seconds(60) + std::chrono::milliseconds(250) * draws;
-    if (!m->offscreenDone.wait_for(lock, limit, [&] { return job->done || m->quit; }) || !job->done)
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60) + std::chrono::milliseconds(250) * draws;
+    // In slices: after a lost device the render thread can stay in the driver and never signal.
+    while (!m->offscreenDone.wait_for(lock, std::chrono::milliseconds(500), [&] { return job->done || m->quit; }) && !m->deviceLost &&
+           std::chrono::steady_clock::now() < until)
+    {
+    }
+    if (!job->done || m->deviceLost)
     {
         std::erase(m->offscreenJobs, job);
         if (err)
-            *err = "timed out waiting for the render thread";
+            *err = m->deviceLost ? "the graphics driver stopped responding. Save your scene and restart Lila to render again"
+                                 : "timed out waiting for the render thread";
         return false;
     }
     if (!job->ok)

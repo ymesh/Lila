@@ -1094,6 +1094,26 @@ std::optional<std::vector<geo::Index>> subdividedEdges(const geo::Mesh& cage, co
         return std::nullopt;
     return std::move(map.edges);
 }
+
+/** An edge's end positions, the lesser first, so the same edge in two meshes compares equal. */
+std::array<float, 6> edgeEnds(const geo::Mesh& m, geo::Index e)
+{
+    const glm::vec3 p(m.position(m.edgePoint(e, 0))), q(m.position(m.edgePoint(e, 1)));
+    const std::array<float, 3> a{p.x, p.y, p.z}, b{q.x, q.y, q.z};
+    const auto& [lo, hi] = std::minmax(a, b);
+    return {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]};
+}
+
+struct EndsHash
+{
+    size_t operator()(const std::array<float, 6>& v) const
+    {
+        size_t h = 0;
+        for (float x : v)
+            h = h * 1099511628211ull ^ std::hash<float>()(x);
+        return h;
+    }
+};
 } // namespace
 
 ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& result)
@@ -1131,18 +1151,40 @@ ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& r
         return out;
     }
     const geo::MeshBvh bvh(r);
+    const auto push = [](std::vector<glm::vec3>& lines, const glm::dvec3& a, const glm::dvec3& b) {
+        lines.push_back(glm::vec3(a));
+        lines.push_back(glm::vec3(b));
+    };
 
-    // Each cage edge, sampled and laid onto the surface. Samples crowd the ends, where the surface turns around a corner,
+    // Edges the modifiers left where they were need no laying on, and are most of a boolean's.
+    std::vector<geo::Index> moved;
+    std::unordered_set<std::array<float, 6>, EndsHash> kept;
+    {
+        std::unordered_set<std::array<float, 6>, EndsHash> inResult;
+        inResult.reserve(r.edgeCapacity());
+        for (geo::Index e = 0; e < r.edgeCapacity(); ++e)
+            if (r.edgeValid(e))
+                inResult.insert(edgeEnds(r, e));
+        for (geo::Index e = 0; e < cage->edgeCapacity(); ++e)
+        {
+            if (!cage->edgeValid(e))
+                continue;
+            if (const auto ends = edgeEnds(*cage, e); inResult.contains(ends))
+            {
+                kept.insert(ends);
+                push(real->edgePoints, cage->position(cage->edgePoint(e, 0)), cage->position(cage->edgePoint(e, 1)));
+            }
+            else
+                moved.push_back(e);
+        }
+    }
+
+    // Each other cage edge, sampled and laid onto the surface. Samples crowd the ends, where the surface turns around a corner,
     // and sit a hair off it so the straight pieces between them don't sink under a curve.
     constexpr int kSamples = 32;
-    std::vector<std::pair<glm::dvec3, glm::dvec3>> segments;
-    double total = 0.0;
-    for (geo::Index e = 0; e < cage->edgeCapacity(); ++e)
-    {
-        if (!cage->edgeValid(e))
-            continue;
-        const glm::dvec3 a = cage->position(cage->edgePoint(e, 0)), b = cage->position(cage->edgePoint(e, 1));
-        glm::dvec3 prev{0.0};
+    std::vector<std::array<glm::dvec3, kSamples + 1>> laid(moved.size());
+    tbb::parallel_for(size_t(0), moved.size(), [&](size_t m) {
+        const glm::dvec3 a = cage->position(cage->edgePoint(moved[m], 0)), b = cage->position(cage->edgePoint(moved[m], 1));
         for (int i = 0; i <= kSamples; ++i)
         {
             geo::BvhClosest hit;
@@ -1151,19 +1193,26 @@ ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& r
             glm::dvec3 on = bvh.closestPoint(at, hit) ? hit.point : at;
             if (const double off = glm::length(at - on); off > 0.0)
                 on += (at - on) * (std::min(off * 0.1, 0.002 * glm::length(b - a)) / off);
-            if (i > 0)
-            {
-                segments.push_back({prev, on});
-                total += glm::length(on - prev);
-            }
-            prev = on;
+            laid[m][size_t(i)] = on;
+        }
+    });
+    std::vector<std::pair<glm::dvec3, glm::dvec3>> segments;
+    double total = 0.0;
+    for (size_t m = 0; m < moved.size(); ++m)
+    {
+        const double edge = glm::distance(cage->position(cage->edgePoint(moved[m], 0)), cage->position(cage->edgePoint(moved[m], 1)));
+        for (size_t i = 1; i < laid[m].size(); ++i)
+        {
+            // Where the surface was cut away, neighbouring samples can land on opposite sides of the hole.
+            const double length = glm::distance(laid[m][i - 1], laid[m][i]);
+            if (length > edge)
+                continue;
+            segments.push_back({laid[m][i - 1], laid[m][i]});
+            total += length;
         }
     }
     for (const auto& [a, b] : segments)
-    {
-        real->edgePoints.push_back(glm::vec3(a));
-        real->edgePoints.push_back(glm::vec3(b));
-    }
+        push(real->edgePoints, a, b);
 
     // Result edges lying on those lines are already drawn by them; the rest are the modifiers' own.
     const double cell = std::max(segments.empty() ? 1.0 : 2.0 * total / double(segments.size()), 1e-6);
@@ -1173,11 +1222,12 @@ ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& r
     std::map<std::array<int64_t, 3>, std::vector<uint32_t>> grid;
     for (uint32_t i = 0; i < segments.size(); ++i)
     {
-        const auto lo = cellOf(glm::min(segments[i].first, segments[i].second)), hi = cellOf(glm::max(segments[i].first, segments[i].second));
-        for (int64_t x = lo[0]; x <= hi[0]; ++x)
-            for (int64_t y = lo[1]; y <= hi[1]; ++y)
-                for (int64_t z = lo[2]; z <= hi[2]; ++z)
-                    grid[{x, y, z}].push_back(i);
+        // Steps of half a cell are enough, as lookups read the cells around too.
+        const auto& [a, b] = segments[i];
+        const int steps = std::max(1, int(std::ceil(2.0 * glm::distance(a, b) / cell)));
+        for (int s = 0; s <= steps; ++s)
+            if (auto& in = grid[cellOf(glm::mix(a, b, double(s) / steps))]; in.empty() || in.back() != i)
+                in.push_back(i);
     }
     auto onLine = [&](const glm::dvec3& p, double tolerance) {
         const auto c = cellOf(p);
@@ -1192,14 +1242,13 @@ ModifierWire modifierWireFor(const scene::MeshPtr& cage, const scene::MeshPtr& r
     };
     for (geo::Index e = 0; e < r.edgeCapacity(); ++e)
     {
-        if (!r.edgeValid(e))
+        if (!r.edgeValid(e) || kept.contains(edgeEnds(r, e)))
             continue;
         const glm::dvec3 a = r.position(r.edgePoint(e, 0)), b = r.position(r.edgePoint(e, 1));
         const double tolerance = 0.02 * glm::length(b - a) + 1e-5;
         if (onLine((a + b) * 0.5, tolerance) && onLine(a, tolerance) && onLine(b, tolerance))
             continue;
-        added->edgePoints.push_back(glm::vec3(a));
-        added->edgePoints.push_back(glm::vec3(b));
+        push(added->edgePoints, a, b);
     }
     ModifierWire out{real, added};
     cache[result.get()] = {cage, result, out};

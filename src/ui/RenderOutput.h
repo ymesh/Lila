@@ -64,16 +64,23 @@ struct Frame
 /** The scene at `seconds` through the camera, as Options says. Throws std::runtime_error. */
 LILA_UI_API Frame render(const Options& o, double seconds);
 
-/** Writes a frame by the path's extension: png, jpg, tga, tif, exr (linear light) or psd. Throws std::runtime_error. */
-LILA_UI_API void write(const Frame& f, const std::string& path, bool transparent);
+/**
+ * Writes a frame by the path's extension: png, jpg, tga, tif, exr (linear light) or psd. Transparent colour is straight
+ * unless premultiplied. Throws std::runtime_error.
+ */
+LILA_UI_API void write(const Frame& f, const std::string& path, bool transparent, bool premultiplied = false);
 
 /** The last frame write() wrote, display-encoded; null before any. */
 LILA_UI_API QImage lastImage();
 
-/** Where renders go when nothing says: renders/<scene>.####.png beside the scene, or a Lila Renders folder at home. */
+/** Where renders go when nothing says: renders/<scene>.####.png (or the Render panel's format) beside the scene, or a Lila Renders folder at home. */
 LILA_UI_API std::string defaultPattern();
-/** The video defaultPattern() goes with: renders/<scene>.mp4. */
+/** The video defaultPattern() goes with: renders/<scene>.mp4, or the Render panel's format. */
 LILA_UI_API std::string defaultVideo();
+/** The path's extension, lower case without its dot; empty when it has none. A frame number's # is not one. */
+LILA_UI_API std::string extension(const std::string& path);
+/** path with ext in place of its extension, or added. */
+LILA_UI_API std::string withExtension(std::string path, const std::string& ext);
 /** path with suffix before its frame number run, or before its extension: "a.####.png" + "_tt" is "a_tt.####.png". */
 LILA_UI_API std::string withSuffix(std::string path, const std::string& suffix);
 /**

@@ -1593,21 +1593,11 @@ namespace
 /** The nodes under INPUTS for a mesh: modifiers top first, then the generator. Empty for anything else. */
 std::vector<scene::NodeId> inputsOf(Graph& g, scene::NodeId lead)
 {
-    const scene::Node* n = g.node(lead);
-    if (!n || !n->type().isA("mesh"))
-        return {};
-    std::vector<scene::NodeId> inputs = scene::modifiers::stack(g, lead);
-    std::reverse(inputs.begin(), inputs.end());
-    // The node feeding the bottom of the stack (a generator such as polyCube) comes last, like Maya's INPUTS.
-    scene::PlugRef bottom = inputs.empty() ? scene::PlugRef{lead, scene::MeshNode::kInMesh, -1}
-                                           : scene::PlugRef{inputs.back(), 0, -1};
-    if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
-    {
-        inputs.push_back(src->node);
-        if (const scene::Node* strap = g.node(src->node); strap->type().name == "curveStrap")
+    std::vector<scene::NodeId> inputs = scene::modifiers::inputs(g, lead);
+    if (!inputs.empty())
+        if (const scene::Node* strap = g.node(inputs.back()); strap->type().name == "curveStrap")
             if (const scene::Node* path = curve::strapPathNodeOf(g, *strap))
                 inputs.push_back(path->id());
-    }
     return inputs;
 }
 

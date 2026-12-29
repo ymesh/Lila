@@ -10,11 +10,13 @@
 #include "scene/AnimLayer.h"
 #include "scene/Components.h"
 #include "scene/Graph.h"
+#include "scene/DisplayLayers.h"
 #include "scene/RigUtil.h"
 #include "scene/RotationCurve.h"
 #include "scene/Spaces.h"
 
 #include <algorithm>
+#include <unordered_set>
 #include <cmath>
 #include <format>
 #include <limits>
@@ -102,7 +104,10 @@ std::vector<std::string> attrList(const Args& a)
     return out;
 }
 
-/** Objects or plugs from the args (default the selection), expanded to scalar channels. */
+/**
+ * Objects or plugs from the args (default the selection), expanded to scalar channels. Animated ones of the selection include
+ * what editors show for it (editedPlugs).
+ */
 std::vector<Target> targets(Graph& g, const Args& a, bool animatedOnly)
 {
     std::vector<Target> out;
@@ -151,7 +156,7 @@ std::vector<Target> targets(Graph& g, const Args& a, bool animatedOnly)
                     add(p);
         }
         else if (animatedOnly)
-            for (const AnimatedPlug& ap : animatedPlugs(g, n->id()))
+            for (const AnimatedPlug& ap : a.positional.empty() ? editedPlugs(g, n->id()) : animatedPlugs(g, n->id()))
                 add(ap.plug);
         else
             for (const PlugRef& p : keyablePlugs(g, n->id()))
@@ -588,11 +593,36 @@ std::optional<std::vector<PlugRef>> selectedPointPlugs(Graph& g, NodeId node, bo
     return points->keyPlugs(g, node, ids, create);
 }
 
+std::vector<NodeId> connectedInputs(Graph& g, NodeId node)
+{
+    std::vector<NodeId> out;
+    std::vector<NodeId> open{node};
+    std::unordered_set<NodeId> seen{node};
+    for (size_t i = 0; i < open.size(); ++i)
+        for (const auto& [dst, src] : g.incoming(open[i]))
+        {
+            const Node* n = g.node(src.node);
+            if (!n || n->type().dag || isAnyCurve(*n) || isLayer(*n) || n->type().isA("displayLayer") || !seen.insert(src.node).second)
+                continue;
+            open.push_back(src.node);
+            // A blend's keys belong to the channel it drives, which picks the layer they come from.
+            if (!isBlend(*n))
+                out.push_back(src.node);
+        }
+    return out;
+}
+
 std::vector<AnimatedPlug> editedPlugs(Graph& g, NodeId node)
 {
     const auto points = selectedPointPlugs(g, node, false);
     if (!points)
-        return animatedPlugs(g, node);
+    {
+        std::vector<AnimatedPlug> all = animatedPlugs(g, node);
+        for (NodeId input : connectedInputs(g, node))
+            for (const AnimatedPlug& ap : animatedPlugs(g, input))
+                all.push_back(ap);
+        return all;
+    }
     std::vector<AnimatedPlug> out;
     for (const PlugRef& p : *points)
         if (const NodeId curve = curveFor(g, p))
@@ -1071,7 +1101,19 @@ void registerCommands()
                 throw CommandError("pasteKey: option is merge or replace");
             int count = 0;
             std::vector<PlugRef> rotationsDone;
-            for (const Target& t : targets(g, a, false))
+            std::vector<Target> ts = targets(g, a, false);
+            // Keys copied off an input of the selection (a sweep's Path End) go back onto it, not onto the object's own channels.
+            const size_t own = ts.size();
+            if (a.positional.empty() && attrList(a).empty())
+                for (NodeId id : g.selection())
+                    for (NodeId input : connectedInputs(g, id))
+                        for (const AnimatedPlug& ap : animatedPlugs(g, input))
+                            if (std::ranges::any_of(clip, [&](const ClipChannel& c) { return c.attr == channelName(g, ap.plug); }) &&
+                                std::ranges::none_of(ts, [&](const Target& t) { return t.plug == ap.plug; }))
+                                ts.push_back({ap.plug, ap.curve});
+            if (clip.size() == 1 && ts.size() > own)
+                ts.erase(ts.begin(), ts.begin() + ptrdiff_t(own));
+            for (const Target& t : ts)
             {
                 const ClipChannel* ch = nullptr;
                 std::string name = t.plug.valid() ? channelName(g, t.plug) : g.node(t.curve)->name();

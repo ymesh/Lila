@@ -5,7 +5,7 @@
        {"action": "create.cube", "why": "Start from a primitive placed where you click."},
        {"action": "mesh.extrude", "why": "Pull faces out to build the main forms."},
        {"action": "mesh.insertLoop", "why": "Add edge loops where you need more control."},
-       {"action": "mesh.booleanUnion", "why": "Join, cut or intersect shapes instead of modelling the seams by hand."},
+       {"action": "mesh.boolean", "why": "Join, cut or intersect shapes instead of modelling the seams by hand."},
        {"action": "modifier.autoBevel", "why": "Bevels the hard edges for you and updates as you keep modelling."},
        {"action": "mesh.setNormalAngle", "why": "Sets smooth and hard edges from their angle so the shading reads right."}
      ]},

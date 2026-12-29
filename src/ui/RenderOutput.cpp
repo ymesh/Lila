@@ -8,7 +8,7 @@
 #include "core/Paths.h"
 #include "core/Profile.h"
 #include "core/Progress.h"
-#include "core/VideoWriter.h"
+#include "media/VideoEncode.h"
 #include "io/SceneFile.h"
 #include "ops/Command.h"
 #include "io/UndoRecord.h"
@@ -237,7 +237,7 @@ std::string defaultPattern()
     const std::filesystem::path scene = io::currentPath();
     const std::filesystem::path dir = scene.empty() ? paths::fromUtf8(QDir::homePath().toStdString()) / "Lila Renders" : scene.parent_path() / "renders";
     const std::string stem = scene.empty() ? "untitled" : scene.stem().string();
-    return (dir / (stem + ".####.png")).generic_string();
+    return (dir / (stem + ".####." + scene::renderSettings().output.value("imageFormat", std::string("png")))).generic_string();
 }
 
 std::string defaultVideo()
@@ -246,7 +246,25 @@ std::string defaultVideo()
     const size_t hash = p.find('#');
     if (hash != std::string::npos)
         p.erase(hash > 0 && p[hash - 1] == '.' ? hash - 1 : hash);
-    return p + ".mp4";
+    return p + "." + scene::renderSettings().output.value("container", std::string("mp4"));
+}
+
+std::string extension(const std::string& path)
+{
+    const size_t dot = path.find_last_of('.');
+    const size_t slash = path.find_last_of("/\\");
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash) || path.find('#', dot) != std::string::npos)
+        return {};
+    return lower(path.substr(dot + 1));
+}
+
+std::string withExtension(std::string path, const std::string& ext)
+{
+    if (path.empty())
+        return path;
+    if (const std::string old = extension(path); !old.empty())
+        path.resize(path.size() - old.size() - 1);
+    return path + "." + ext;
 }
 
 std::string withSuffix(std::string path, const std::string& suffix)
@@ -273,7 +291,10 @@ std::string shotPath(const std::string& key, const std::string& shot, bool defau
 {
     const json& o = scene::renderSettings().output;
     if (auto it = o.find(shotKey(key, shot)); !defaultOnly && it != o.end() && it->is_string() && !it->get<std::string>().empty())
-        return it->get<std::string>();
+    {
+        const std::string typed = it->get<std::string>();
+        return extension(typed).empty() ? withExtension(typed, extension(key == "video" ? defaultVideo() : defaultPattern())) : typed;
+    }
     return withSuffix(key == "video" ? defaultVideo() : defaultPattern(), shotKey(key, shot) == key ? "" : "_" + shot);
 }
 
@@ -293,14 +314,26 @@ json setting(const Args& a, const char* key, const json& fallback)
 /** Where a shot's frames go: path and video when the call names either, else the Render panel's by its Write choice. */
 std::pair<std::string, std::string> targets(const Args& a, const std::string& shot)
 {
+    auto checked = [&](std::string video) {
+        if (video.empty())
+            return video;
+        if (extension(video).empty())
+            video = withExtension(video, scene::renderSettings().output.value("container", std::string("mp4")));
+        const std::string ext = extension(video);
+        if (ext != "mp4" && ext != "m4v" && ext != "mkv" && ext != "mov")
+            throw CommandError("a video is an .mp4, .mkv or .mov, not ." + ext);
+        if (ext != "mov" && a.get<std::string>("codec", "") == "prores")
+            throw CommandError("ProRes goes in a .mov, not ." + ext);
+        return video;
+    };
     if (a.has("path") || a.has("video"))
-        return {a.get<std::string>("path", ""), a.get<std::string>("video", "")};
+        return {a.get<std::string>("path", ""), checked(a.get<std::string>("video", ""))};
     const std::string what = setting(a, "write", "video").get<std::string>();
     std::pair<std::string, std::string> out;
     if (what != "video")
         out.first = shotPath("path", shot);
     if (what != "images")
-        out.second = shotPath("video", shot);
+        out.second = checked(shotPath("video", shot));
     return out;
 }
 } // namespace
@@ -691,7 +724,7 @@ QImage lastImage()
     return gLast;
 }
 
-void write(const Frame& f, const std::string& path, bool transparent)
+void write(const Frame& f, const std::string& path, bool transparent, bool premultiplied)
 {
     {
         std::lock_guard lock(gLastMutex);
@@ -723,7 +756,7 @@ void write(const Frame& f, const std::string& path, bool transparent)
         {
             const float a = transparent ? f.bgra[i * 4 + 3] / 255.0f : 1.0f;
             // The picture is over black where coverage is partial; straight alpha divides that back out.
-            const float unmul = a > 1e-3f ? 1.0f / a : 0.0f;
+            const float unmul = premultiplied ? 1.0f : a > 1e-3f ? 1.0f / a : 0.0f;
             out.rgba[i * 4 + 0] = std::min(f.bgra[i * 4 + 2] / 255.0f * unmul, 1.0f);
             out.rgba[i * 4 + 1] = std::min(f.bgra[i * 4 + 1] / 255.0f * unmul, 1.0f);
             out.rgba[i * 4 + 2] = std::min(f.bgra[i * 4 + 0] / 255.0f * unmul, 1.0f);
@@ -757,15 +790,28 @@ void write(const Frame& f, const std::string& path, bool transparent)
 
 namespace
 {
-/** Where a run of frames goes: numbered images, an .mp4, or both. */
+/** Where a run of frames goes: numbered images, a video, or both. */
 struct Sequence
 {
     const char* command = "";
     std::string pattern, video, codec = "h264";
     double quality = 0.6, fps = 24.0;
     int count = 0;
-    bool transparent = false;
+    bool transparent = false, premultiplied = false;
 };
+
+/** Sets a run's video, codec and alpha from the call and the Render panel. path is one targets() returned. */
+void setVideo(Sequence& seq, const Args& a, const std::string& path, bool transparent)
+{
+    seq.video = path;
+    seq.quality = setting(a, "quality", 0.6).get<double>();
+    seq.transparent = transparent;
+    seq.premultiplied = setting(a, "alpha", "straight").get<std::string>() == "premultiplied";
+    // A .mov is there for ProRes; the panel's H.264 or HEVC choice is for the others.
+    seq.codec = extension(path) == "mov" && !a.has("codec") ? "prores" : setting(a, "codec", "h264").get<std::string>();
+    if (transparent && !path.empty() && seq.codec != "prores")
+        log::warn("{}: {} has no transparency, so {} is over black. Render a .mov to keep it", seq.command, seq.codec == "hevc" ? "HEVC" : "H.264", path);
+}
 
 /**
  * Renders seq.count frames with renderAt(i) (the frame and the number its image is named by) and writes them, with a
@@ -776,6 +822,7 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
     progress::Scope scope("Rendering", double(seq.count), progress::Cancellable);
     std::unique_ptr<video::Writer> encoder;
     json written = json::array();
+    int done = 0;
     try
     {
         for (int i = 0; i < seq.count; ++i)
@@ -786,7 +833,7 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
             if (!seq.pattern.empty())
             {
                 const std::string path = framePath(seq.pattern, number);
-                write(f, path, seq.transparent);
+                write(f, path, seq.transparent, seq.premultiplied);
                 if (i == 0 || i + 1 == seq.count)
                     written.push_back(path);
             }
@@ -801,12 +848,14 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
                     vo.fps = seq.fps;
                     vo.codec = seq.codec;
                     vo.quality = seq.quality;
+                    vo.alpha = seq.transparent;
+                    vo.premultiplied = seq.premultiplied;
                     if (auto parent = paths::fromUtf8(seq.video).parent_path(); !parent.empty())
                     {
                         std::error_code ec;
                         std::filesystem::create_directories(parent, ec);
                     }
-                    encoder = video::Writer::open(paths::fromUtf8(seq.video), vo, &err);
+                    encoder = media::openVideoWriter(paths::fromUtf8(seq.video), vo, &err);
                     if (!encoder)
                         throw std::runtime_error(err);
                 }
@@ -814,6 +863,7 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
                     throw std::runtime_error(err);
             }
             scope.step();
+            ++done;
         }
         if (encoder)
         {
@@ -824,13 +874,23 @@ json writeSequence(const Sequence& seq, const std::function<std::pair<Frame, int
     }
     catch (const progress::Cancelled&)
     {
-        if (encoder)
+        if (encoder && render::Renderer::get().deviceLost())
+            encoder->abandon();
+        else if (encoder)
             encoder->finish();
         throw CommandError(std::string(seq.command) + ": cancelled");
     }
     catch (const std::runtime_error& e)
     {
-        throw CommandError(std::string(seq.command) + ": " + e.what());
+        // What was rendered stays playable, unless closing the file needs the driver that just failed.
+        const bool lost = render::Renderer::get().deviceLost();
+        const bool kept = encoder && (!lost || extension(seq.video) == "mkv" || extension(seq.video) == "mov") && encoder->finish();
+        if (encoder && !kept)
+            encoder->abandon();
+        std::string why = std::string(seq.command) + ": " + e.what();
+        if (kept && done > 0)
+            why += std::format(". The first {} frames are in {}", done, seq.video);
+        throw CommandError(why);
     }
     return json{{"frames", seq.count}, {"path", written}, {"video", seq.video}};
 }
@@ -969,7 +1029,11 @@ void registerCommands()
             {"samples", "s", T::Int, nullptr, "Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default.", {}, {}, 1.0,
              4096.0},
             {"motionBlur", "mb", T::Bool, nullptr, "Blur what moves across the camera's shutter."},
-            {"transparent", "tr", T::Bool, nullptr, "No backdrop: alpha is coverage (png, tif, exr, psd)."},
+            {"transparent", "tr", T::Bool, nullptr, "No backdrop: alpha is coverage (png, tif, tga, exr, psd, and a .mov video)."},
+            {"alpha", "", T::String, nullptr,
+             "With transparent: straight (default) keeps full colour at soft edges, premultiplied leaves it mixed with black. An exr is "
+             "always premultiplied.",
+             {"straight", "premultiplied"}},
             {"renderPass", "rp", T::String, nullptr,
              "beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each "
              "object a flat colour from its path, for compositing mattes). The Render panel's choice by default.",
@@ -1060,7 +1124,7 @@ void registerCommands()
             o.hdr = lower(paths::fromUtf8(path).extension().string()) == ".exr";
             try
             {
-                write(render(o, seconds), path, o.transparent);
+                write(render(o, seconds), path, o.transparent, setting(a, "alpha", "straight").get<std::string>() == "premultiplied");
             }
             catch (const std::runtime_error& e)
             {
@@ -1076,22 +1140,22 @@ void registerCommands()
                             "by default, else video.",
                             {"images", "video", "both"}};
     seq.push_back({"path", "p", T::String, nullptr, "Images to write, #### standing for the frame number (added when missing)."});
-    seq.push_back({"video", "v", T::String, nullptr, "An .mp4 to encode the frames into."});
+    seq.push_back({"video", "v", T::String, nullptr, "An .mp4, .mkv or .mov to encode the frames into. A .mkv keeps its frames however the render ends; a .mov is ProRes 4444."});
     seq.push_back(writeFlag);
-    seq.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc.", {"h264", "hevc"}});
-    seq.push_back({"quality", "q", T::Float, nullptr, "Video quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
+    seq.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc; prores (4444, keeps transparency) is the default for a .mov.", {"h264", "hevc", "prores"}});
+    seq.push_back({"quality", "q", T::Float, nullptr, "H.264 and HEVC quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
     seq.push_back({"start", "st", T::Float, nullptr, "First frame. Default is the playback range's."});
     seq.push_back({"end", "en", T::Float, nullptr, "Last frame. Default is the playback range's."});
     seq.push_back({"step", "by", T::Float, nullptr, "Frames between renders (1 by default).", {}, {}, 0.01});
     ops::registerCommand({
         .name = "renderSequence",
-        .doc = "Render a frame range through a camera into an image sequence, an .mp4, or both. Returns {frames, path, video}.",
+        .doc = "Render a frame range through a camera into an image sequence, a video, or both. Returns {frames, path, video}.",
         .flags = seq,
         .undoable = false,
         .run = [optionsFrom](const Args& a) -> json {
             const auto [pattern, videoPath] = targets(a, "range");
             if (pattern.empty() && videoPath.empty())
-                throw CommandError("renderSequence: give path= (images), video= (.mp4) or both");
+                throw CommandError("renderSequence: give path= (images), video= or both");
             Options o = optionsFrom(a);
             o.hdr = !pattern.empty() && lower(paths::fromUtf8(pattern).extension().string()) == ".exr";
             const scene::anim::Playback& pb = scene::anim::playback();
@@ -1105,12 +1169,9 @@ void registerCommands()
             Sequence seq;
             seq.command = "renderSequence";
             seq.pattern = pattern;
-            seq.video = videoPath;
-            seq.codec = setting(a, "codec", "h264").get<std::string>();
-            seq.quality = setting(a, "quality", 0.6).get<double>();
+            setVideo(seq, a, videoPath, o.transparent);
             seq.fps = pb.fps / step;
             seq.count = count;
-            seq.transparent = o.transparent;
             return writeSequence(seq, [&](int i) {
                 const double frame = start + step * i;
                 return std::pair{render(o, scene::anim::secondsOf(frame)), int(std::lround(frame))};
@@ -1120,10 +1181,10 @@ void registerCommands()
 
     std::vector<FlagDef> tt = renderFlags();
     tt.push_back({"path", "p", T::String, nullptr, "Images to write, #### standing for the frame number."});
-    tt.push_back({"video", "v", T::String, nullptr, "An .mp4 to encode the turntable into."});
+    tt.push_back({"video", "v", T::String, nullptr, "An .mp4, .mkv or .mov (ProRes 4444) to encode the turntable into."});
     tt.push_back(writeFlag);
-    tt.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc.", {"h264", "hevc"}});
-    tt.push_back({"quality", "q", T::Float, nullptr, "Video quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
+    tt.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc; prores (4444, keeps transparency) is the default for a .mov.", {"h264", "hevc", "prores"}});
+    tt.push_back({"quality", "q", T::Float, nullptr, "H.264 and HEVC quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
     tt.push_back({"frames", "fr", T::Int, nullptr, "Frames for the whole turn; 120 by default.", {}, {}, 2.0, 10000.0});
     tt.push_back({"turns", "", T::Float, nullptr, "Turns over the frames; 1 by default.", {}, {}, 0.01, 100.0});
     tt.push_back({"spin", "", T::String, nullptr,
@@ -1135,14 +1196,14 @@ void registerCommands()
     tt.push_back({"yaw", "", T::Float, nullptr, "Starting angle around the up axis, degrees; 35 by default.", {}, {}, -360.0, 360.0});
     ops::registerCommand({
         .name = "renderTurntable",
-        .doc = "Render a loop turning around the selection (or everything shown), framed to fit, into images, an .mp4, or both. The last frame stops "
+        .doc = "Render a loop turning around the selection (or everything shown), framed to fit, into images, a video, or both. The last frame stops "
                "one step short of the first, so the video loops. Returns {frames, path, video}.",
         .flags = tt,
         .undoable = false,
         .run = [optionsFrom](const Args& a) -> json {
             const auto [pattern, videoPath] = targets(a, "turntable");
             if (pattern.empty() && videoPath.empty())
-                throw CommandError("renderTurntable: give path= (images), video= (.mp4) or both");
+                throw CommandError("renderTurntable: give path= (images), video= or both");
             Options o = optionsFrom(a);
             o.hdr = !pattern.empty() && lower(paths::fromUtf8(pattern).extension().string()) == ".exr";
             o.orbit = true;
@@ -1154,12 +1215,9 @@ void registerCommands()
             Sequence seq;
             seq.command = "renderTurntable";
             seq.pattern = pattern;
-            seq.video = videoPath;
-            seq.codec = setting(a, "codec", "h264").get<std::string>();
-            seq.quality = setting(a, "quality", 0.6).get<double>();
+            setVideo(seq, a, videoPath, o.transparent);
             seq.fps = scene::anim::playback().fps;
             seq.count = frames;
-            seq.transparent = o.transparent;
             const double now = scene::Graph::current().time();
             if (spin == "turntable")
                 return renderTurntableNode(a, o, seq, frames, turns, now);
@@ -1176,10 +1234,10 @@ void registerCommands()
 
     std::vector<FlagDef> tl = renderFlags();
     tl.push_back({"path", "p", T::String, nullptr, "Images to write, #### standing for the frame number."});
-    tl.push_back({"video", "v", T::String, nullptr, "An .mp4 to encode the timelapse into."});
+    tl.push_back({"video", "v", T::String, nullptr, "An .mp4, .mkv or .mov (ProRes 4444) to encode the timelapse into."});
     tl.push_back(writeFlag);
-    tl.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc.", {"h264", "hevc"}});
-    tl.push_back({"quality", "q", T::Float, nullptr, "Video quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
+    tl.push_back({"codec", "", T::String, nullptr, "Video codec: h264 (default) or hevc; prores (4444, keeps transparency) is the default for a .mov.", {"h264", "hevc", "prores"}});
+    tl.push_back({"quality", "q", T::Float, nullptr, "H.264 and HEVC quality, 0 to 1 (0.6 by default).", {}, {}, 0.0, 1.0});
     tl.push_back({"framesPerStep", "fs", T::Int, nullptr, "Frames each recorded state shows for, 2 by default. Ignored with duration.", {}, {}, 1.0, 1000.0});
     tl.push_back({"duration", "du", T::Float, nullptr,
                   "Seconds the build takes in the video, skipping or holding states to fit. 0 (the default) uses framesPerStep.", {}, {}, 0.0, 3600.0});
@@ -1203,7 +1261,7 @@ void registerCommands()
     tl.push_back({"finaleWireframe", "", T::Bool, nullptr, "Draw the model's edges over it during the closing turn, to show its topology. Off by default."});
     ops::registerCommand({
         .name = "renderTimelapse",
-        .doc = "Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's "
+        .doc = "Render the scene's recorded undo history as a timelapse of the work, into images, a video, or both, with the scene's "
                "lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was "
                "afterwards. Steps that change nothing seen are left out. "
                "Returns {frames, rendered, states, steps, path, video}: states were recorded, steps of them are shown. rendered is lower "
@@ -1219,7 +1277,7 @@ void registerCommands()
                 throw CommandError("renderTimelapse: leave sculpt mode first");
             const auto [pattern, videoPath] = targets(a, "timelapse");
             if (pattern.empty() && videoPath.empty())
-                throw CommandError("renderTimelapse: give path= (images), video= (.mp4) or both");
+                throw CommandError("renderTimelapse: give path= (images), video= or both");
             const ur::Latest latest;
             scene::Graph& g = scene::Graph::current();
             Options o = optionsFrom(a);
@@ -1307,12 +1365,9 @@ void registerCommands()
             Sequence seq;
             seq.command = "renderTimelapse";
             seq.pattern = pattern;
-            seq.video = videoPath;
-            seq.codec = setting(a, "codec", "h264").get<std::string>();
-            seq.quality = setting(a, "quality", 0.6).get<double>();
+            setVideo(seq, a, videoPath, o.transparent);
             seq.fps = fps;
             seq.count = build + hold + finale;
-            seq.transparent = o.transparent;
 
             // Frames that show the same picture are rendered once.
             std::string drawn;

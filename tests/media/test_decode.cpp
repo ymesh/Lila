@@ -4,6 +4,7 @@
 
 #include "media/Decode.h"
 #include "core/VideoWriter.h"
+#include "media/VideoEncode.h"
 #include "media/Media.h"
 
 extern "C"
@@ -331,3 +332,76 @@ TEST_CASE("audio: the sound track of a video file decodes too")
     CHECK_FALSE(media::decodeAudio(path, 48000, &err));
     CHECK(err.find("no audio") != std::string::npos);
 }
+
+namespace
+{
+/** Frames of one flat colour, brighter each time, at the given alpha and mixed with black as renders are. */
+std::unique_ptr<video::Writer> encodeFlat(const fs::path& path, video::Options o, int frames, int alpha)
+{
+    o.width = 160;
+    o.height = 96;
+    o.fps = 24.0;
+    std::string err;
+    auto w = media::openVideoWriter(path, o, &err);
+    REQUIRE_MESSAGE(w, err);
+    std::vector<uint8_t> bgra(size_t(o.width) * o.height * 4);
+    for (int i = 0; i < frames; ++i)
+    {
+        for (size_t p = 0; p < bgra.size(); p += 4)
+        {
+            bgra[p] = bgra[p + 1] = bgra[p + 2] = uint8_t((60 + i) * alpha / 255);
+            bgra[p + 3] = uint8_t(alpha);
+        }
+        REQUIRE_MESSAGE(w->add(bgra.data(), &err), err);
+    }
+    return w;
+}
+} // namespace
+
+TEST_CASE("video: a .mov is ProRes 4444 and keeps alpha, straight or premultiplied")
+{
+    for (bool premultiplied : {false, true})
+    {
+        CAPTURE(premultiplied);
+        const auto path = scratch() / (premultiplied ? "alpha_premultiplied.mov" : "alpha_straight.mov");
+        std::string err;
+        auto w = encodeFlat(path, {.codec = "prores", .alpha = true, .premultiplied = premultiplied}, 10, 128);
+        REQUIRE_MESSAGE(w->finish(&err), err);
+        auto dec = media::VideoDecoder::open(path, 0, &err);
+        REQUIRE_MESSAGE(dec, err);
+        CHECK(dec->info().codec == "prores");
+        CHECK(dec->info().frameCount == 10);
+        media::VideoFramePtr f = dec->frame(5, &err);
+        REQUIRE_MESSAGE(f, err);
+        const size_t mid = (size_t(f->height / 2) * f->width + f->width / 2) * 4;
+        CHECK(std::abs(int(f->rgba[mid + 3]) - 128) <= 2);
+        CHECK(std::abs(int(f->rgba[mid]) - (premultiplied ? 33 : 65)) <= 3);
+    }
+}
+
+#ifdef _WIN32
+TEST_CASE("video: a .mkv plays although the render never finished it")
+{
+    const auto path = scratch() / "cut_short.mkv", copy = scratch() / "cut_short_copy.mkv";
+    auto w = encodeFlat(path, {}, 120, 255);
+    // What a crash would leave: the file as it is on disk now.
+    fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+    std::string err;
+    REQUIRE_MESSAGE(w->finish(&err), err);
+
+    auto whole = media::VideoDecoder::open(path, 0, &err);
+    REQUIRE_MESSAGE(whole, err);
+    CHECK(whole->info().frameCount == 120);
+    auto cut = media::VideoDecoder::open(copy, 0, &err);
+    REQUIRE_MESSAGE(cut, err);
+    CHECK(cut->info().frameCount >= 90);
+    // In order: a file cut short has no index to seek with.
+    media::VideoFramePtr f;
+    for (int i = 0; i <= 60; ++i)
+    {
+        f = cut->frame(i, &err);
+        REQUIRE_MESSAGE(f, err);
+    }
+    CHECK(std::abs(int(f->rgba[(size_t(f->height / 2) * f->width + f->width / 2) * 4]) - 120) <= 5);
+}
+#endif

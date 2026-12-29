@@ -487,6 +487,19 @@ std::vector<NodeId> stack(Graph& g, NodeId mesh)
     return out;
 }
 
+std::vector<NodeId> inputs(Graph& g, NodeId mesh)
+{
+    const Node* n = g.node(mesh);
+    if (!n || !n->type().isA("mesh"))
+        return {};
+    std::vector<NodeId> out = stack(g, mesh);
+    std::reverse(out.begin(), out.end());
+    const PlugRef bottom = out.empty() ? PlugRef{mesh, MeshNode::kInMesh, -1} : PlugRef{out.back(), 0, -1};
+    if (auto src = g.source(bottom); src && g.node(src->node) && !g.node(src->node)->type().dag)
+        out.push_back(src->node);
+    return out;
+}
+
 namespace
 {
 bool isSubdivision(const Node& n)

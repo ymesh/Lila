@@ -291,6 +291,20 @@ VideoInfo probedInfo(const Input& in)
         info.duration = double(st->duration) * av_q2d(st->time_base);
     else if (in.fmt->duration != AV_NOPTS_VALUE)
         info.duration = double(in.fmt->duration) / AV_TIME_BASE;
+    else if (AVPacket* packet = av_packet_alloc())
+    {
+        // A recording cut short by a crash never got its length written, so its last packet gives it.
+        int64_t end = 0;
+        while (av_read_frame(in.fmt, packet) >= 0)
+        {
+            if (packet->stream_index == st->index && packet->pts != AV_NOPTS_VALUE)
+                end = std::max(end, packet->pts + std::max<int64_t>(packet->duration, 0));
+            av_packet_unref(packet);
+        }
+        av_packet_free(&packet);
+        av_seek_frame(in.fmt, st->index, 0, AVSEEK_FLAG_BACKWARD);
+        info.duration = double(end) * av_q2d(st->time_base);
+    }
     info.frameCount = st->nb_frames > 0 ? st->nb_frames : std::max<int64_t>(1, std::llround(info.duration * info.fps));
     return info;
 }

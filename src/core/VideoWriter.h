@@ -16,8 +16,12 @@ struct Options
     int width = 1920;
     int height = 1080;
     double fps = 24.0;
-    /** "h264" or "hevc"; both in an .mp4. */
+    /** "h264" or "hevc"; media::openVideoWriter also takes "prores" (ProRes 4444). */
     std::string codec = "h264";
+    /** Keep the frames' alpha, for a codec that can (ProRes). Frames come over black, as renders do. */
+    bool alpha = false;
+    /** With alpha, leave colour mixed with black at soft edges instead of dividing it back out. */
+    bool premultiplied = false;
     /** Bits per second; 0 picks one from the size, rate and quality. */
     int64_t bitrate = 0;
     /** 0..1, used when bitrate is 0: 0.5 is a good web upload, 1 near lossless. */
@@ -38,6 +42,8 @@ public:
     virtual bool add(const uint8_t* bgra, std::string* err = nullptr) = 0;
     /** Writes the file's index; the writer takes no frames after. */
     virtual bool finish(std::string* err = nullptr) = 0;
+    /** For when the graphics driver has reset: drops the file without calling a hardware encoder, which would crash closing. A software one finishes. */
+    virtual void abandon() = 0;
 };
 
 /** True when this build can encode video at all. */

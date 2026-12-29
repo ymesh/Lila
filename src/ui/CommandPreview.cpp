@@ -322,7 +322,7 @@ glm::dvec3 centroid(const std::vector<Edge>& edges)
 }
 
 /** Runs the command and reverts it, keeping only what it did to the meshes. Nothing outside sees the run. */
-std::optional<Preview> trial(const Resolved& r)
+std::optional<Preview> trial(const Resolved& r, bool limited = true, std::string* why = nullptr)
 {
     LILA_ZONE();
     UndoStack& undo = UndoStack::get();
@@ -332,7 +332,7 @@ std::optional<Preview> trial(const Resolved& r)
     g.evaluate();
     const size_t maxFaces = size_t(PrefStore::get().value<double>("general", kMaxFacesPref, kMaxFacesDefault));
     const size_t faces = selectedFaces(g, maxFaces > 0 ? maxFaces : SIZE_MAX);
-    if ((maxFaces > 0 && faces > maxFaces) || knownSlow(r.command, faces))
+    if (limited && ((maxFaces > 0 && faces > maxFaces) || knownSlow(r.command, faces)))
         return std::nullopt;
     const Shots before = snapshot(g);
     const scene::ComponentMode mode = scene::components::mode();
@@ -359,15 +359,17 @@ std::optional<Preview> trial(const Resolved& r)
             after = snapshot(g);
             ok = true;
         }
-        catch (const std::exception&)
+        catch (const std::exception& e)
         {
+            if (why)
+                *why = e.what();
         }
         undo.cancelChunk();
         // Plain mode switches are not undoable, and a command may make one as it finishes.
         if (scene::components::mode() != mode)
             scene::components::setMode(mode);
     }
-    if (double(time.elapsed()) > PrefStore::get().value<double>("general", kSlowMsPref, kSlowMsDefault))
+    if (limited && double(time.elapsed()) > PrefStore::get().value<double>("general", kSlowMsPref, kSlowMsDefault))
     {
         Slow& slow = gSlow[r.command];
         slow.faces = faces;
@@ -553,6 +555,18 @@ bool show(const json& target, const std::optional<Focus>& focus)
         gPreview->cursorSpot = focusPoint(edges, *focus);
         gPreview->centerSpot = focusPoint(edges, {focus->view, QPointF(focus->view.width * 0.5, focus->view.height * 0.5)});
     }
+    viewportTools::requestRedraw();
+    return gPreview.has_value();
+}
+
+bool showForOptions(const json& target, std::string* why)
+{
+    gPreview.reset();
+    if (std::optional<Resolved> r = resolve(target))
+        gPreview = trial(*r, false, why);
+    // The open option box already lists the settings, and the text would cover the result.
+    if (gPreview)
+        gPreview->lines.clear();
     viewportTools::requestRedraw();
     return gPreview.has_value();
 }

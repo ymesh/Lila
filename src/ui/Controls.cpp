@@ -140,6 +140,7 @@ QToolButton* rowButton(const std::string& actionId, const char* iconName, QWidge
 void addVariants(QToolButton* b, const std::vector<std::string>& variants)
 {
     b->setPopupMode(QToolButton::MenuButtonPopup);
+    b->setToolTip(b->toolTip().replace("Click corner, right-click", "Right-click"));
     auto* menu = new QMenu(b);
     for (const std::string& id : variants)
     {

@@ -3,9 +3,13 @@
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "ops/OptionPresets.h"
+#include "ops/Undo.h"
+#include "scene/Graph.h"
 #include "scene/Plug.h"
+#include "scene/SceneCommands.h"
 #include "ui/Actions.h"
 #include "ui/ChoiceTips.h"
+#include "ui/CommandPreview.h"
 #include "ui/Controls.h"
 #include "ui/FlagFields.h"
 #include "ui/OptionBox.h"
@@ -19,6 +23,9 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QStyleFactory>
+#include <QTimer>
+#include <QToolButton>
+#include <QThread>
 #include <QToolTip>
 
 #include <cstdlib>
@@ -152,6 +159,44 @@ TEST_CASE("Apply in an action's options runs the action itself, and panel button
         if (auto* dlg = qobject_cast<QDialog*>(w); dlg && dlg->isVisible())
             dlg->close();
     QApplication::processEvents();
+}
+
+TEST_CASE("a split button's arrow opens its menu, not the main action's options")
+{
+    ui::actions::add({.id = "test.splitProbe", .label = "Split Probe", .category = "Mesh", .doc = "Probe.", .command = "boxProbe"});
+    QWidget host;
+    QToolButton* split = ui::controls::splitRow("test.splitProbe", {"test.splitProbe"}, "layers-subtract", &host, "Split");
+    QToolButton* plain = ui::controls::row("test.splitProbe", "layers-subtract", &host, "Plain");
+    for (QToolButton* b : {split, plain})
+        b->resize(160, 26);
+    host.show();
+    auto dialog = [] {
+        for (QWidget* w : QApplication::topLevelWidgets())
+            if (auto* d = qobject_cast<QDialog*>(w); d && d->isVisible() && d->windowTitle() == "Split Probe Options")
+                return d;
+        return static_cast<QDialog*>(nullptr);
+    };
+    auto pressCorner = [](QToolButton* b) {
+        const QPoint at(b->width() - 4, b->height() - 4);
+        QMouseEvent press(QEvent::MouseButtonPress, at, b->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(b, &press);
+    };
+    // The menu runs its own event loop, so it is closed from inside.
+    bool menuShown = false;
+    QTimer::singleShot(200, [&] {
+        if (QWidget* menu = QApplication::activePopupWidget())
+        {
+            menuShown = true;
+            menu->close();
+        }
+    });
+    pressCorner(split);
+    CHECK(menuShown);
+    CHECK_FALSE(dialog());
+    pressCorner(plain);
+    REQUIRE(dialog());
+    dialog()->close();
+    ui::actions::remove("test.splitProbe");
 }
 
 TEST_CASE("choice fields give each option its own tip, and the closed combo the current one's")
@@ -325,4 +370,78 @@ TEST_CASE("presets head the box in one menu with the saved ones, and the menu sh
     for (const pr::Preset& p : pr::list("presetProbe"))
         pr::remove(p);
     ops::options::reset("presetProbe");
+}
+
+TEST_CASE("the Boolean window previews the picked operation and applies it only on Apply")
+{
+    static bool registered = false;
+    if (!registered)
+    {
+        if (!ops::find("polyBoolean"))
+        {
+            ops::registerBuiltins();
+            scene::types::registerBuiltins();
+            scene::registerCommands();
+        }
+        registered = true;
+    }
+    scene::Graph& g = scene::Graph::current();
+    ops::execute("newScene", json::object());
+    ops::options::reset("polyBoolean");
+    ops::execute("polyCube", {{"name", "A"}, {"generator", false}});
+    ops::execute("polyCube", {{"name", "B"}, {"generator", false}});
+    ops::execute("move", {{"args", {"B"}}, {"by", {0.3, 0.3, 0.3}}});
+    ops::execute("select", {{"args", {"A", "B"}}});
+    ui::actions::add({.id = "test.boolean", .label = "Boolean...", .category = "Mesh", .doc = "Boolean.", .command = "polyBoolean", .opensOptions = true});
+    CHECK_FALSE(ui::optionBox::available("test.boolean"));
+    const size_t steps = UndoStack::get().undoCount();
+    ui::actions::run(json("test.boolean"));
+
+    QDialog* box = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets())
+        if (w->isVisible() && w->windowTitle() == "Boolean Options")
+            box = qobject_cast<QDialog*>(w);
+    REQUIRE(box);
+    auto wait = [](auto done) {
+        for (int i = 0; i < 200 && !done(); ++i)
+        {
+            QApplication::processEvents();
+            QThread::msleep(10);
+        }
+        return done();
+    };
+    CHECK(wait([] { return ui::commandPreview::showing(); }));
+    CHECK(g.find("B"));
+    CHECK(UndoStack::get().undoCount() == steps);
+
+    auto* strip = box->findChild<ui::controls::Segmented*>();
+    REQUIRE(strip);
+    Q_EMIT strip->picked(2);
+    CHECK_FALSE(ui::commandPreview::showing());
+    CHECK(wait([] { return ui::commandPreview::showing(); }));
+    CHECK(g.find("A"));
+
+    auto* state = box->findChild<QLabel*>("optionPreviewState");
+    REQUIRE(state);
+    ops::execute("select", {{"args", {"A"}}});
+    CHECK(wait([&] { return state->isVisible(); }));
+    CHECK(state->text() == "Select two or more meshes");
+    CHECK_FALSE(ui::commandPreview::showing());
+
+    ops::execute("select", {{"args", {"A", "B"}}});
+    CHECK(wait([] { return ui::commandPreview::showing(); }));
+    for (QPushButton* b : box->findChildren<QPushButton*>())
+        if (b->text() == "Apply and Close")
+        {
+            b->click();
+            break;
+        }
+    // B - A: B keeps the result.
+    CHECK_FALSE(g.find("A"));
+    CHECK(g.find("B"));
+    CHECK_FALSE(ui::commandPreview::showing());
+    ops::execute("undo", json::object());
+    CHECK(g.find("A"));
+    QApplication::processEvents();
+    ops::options::reset("polyBoolean");
 }

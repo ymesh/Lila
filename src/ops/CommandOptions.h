@@ -106,6 +106,11 @@ struct Override
      */
     std::function<std::string()> warning;
     std::vector<std::string> warned;
+    /**
+     * The option box shows the result in the viewports as its fields and the scene change, before Apply. Adjustable commands
+     * only. Null is no preview; an object holds flags the preview sets to its own values, over the fields'.
+     */
+    json preview;
     /** Docs page the option box's help button opens ("curves?id=text"); empty for none. */
     std::string docs;
     /**

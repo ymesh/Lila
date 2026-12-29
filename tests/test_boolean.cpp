@@ -365,3 +365,20 @@ TEST_CASE("live boolean follows the cutter")
     run("move", {{"args", {drill}}, {"by", {-500, 0, 0}}});
     CHECK(meshOf(box).numFaces() == cutFaces);
 }
+
+TEST_CASE("reversed difference cuts the first out of the last, baked and live")
+{
+    for (bool live : {false, true})
+    {
+        CAPTURE(live);
+        run("newScene");
+        const std::string small = run("polyCube", {{"width", 20.0}, {"height", 20.0}, {"depth", 200.0}, {"name", "Small"}, {"generator", false}})[0];
+        const std::string big = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}, {"name", "Big"}, {"generator", false}})[0];
+        CHECK(run("polyBoolean", {{"args", {small, big}}, {"operation", "differenceReversed"}, {"live", live}}) == json(big));
+        const geo::Mesh& m = meshOf(big);
+        CHECK(m.validate(geo::kValidateManifold).empty());
+        CHECK(m.bounds().max.z == doctest::Approx(50.0));
+        CHECK(m.numFaces() > 6);
+        CHECK(run("objExists", {{"args", {small}}}).get<bool>() == live);
+    }
+}

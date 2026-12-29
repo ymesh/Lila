@@ -157,6 +157,12 @@ public:
         return SUCCEEDED(h) || fail(err, hr("finishing the file", h));
     }
 
+    void abandon() override
+    {
+        mWriter = nullptr;
+        mStarted = false;
+    }
+
 private:
     static bool fail(std::string* err, std::string e)
     {

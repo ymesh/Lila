@@ -927,6 +927,7 @@ const std::unordered_map<std::string_view, std::string_view>& defaultIcons()
     {"vcolor.bakeCurvature", "flame"},
     {"vcolor.bakeHeight", "flame"},
     {"vcolor.bakeMaterial", "flame"},
+    {"mesh.boolean", "layers-subtract"},
     {"mesh.booleanUnion", "layers-union"},
     {"mesh.booleanDifference", "layers-subtract"},
     {"mesh.booleanIntersection", "layers-intersect"},

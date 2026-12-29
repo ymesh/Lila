@@ -43,6 +43,8 @@ struct Action
      * finds "blendshape" while "shape" does not.
      */
     std::vector<std::string> keywords;
+    /** Running it opens the command's option box, whose Apply runs the command: for an operation chosen in there. */
+    bool opensOptions = false;
 };
 
 namespace actions

@@ -555,6 +555,30 @@ TEST_CASE("a subdivided mesh's wire runs along its smoothed cage edges")
     CHECK(wire.real->edgePoints.size() + wire.added->edgePoints.size() == size_t(result->numEdges()) * 2);
 }
 
+TEST_CASE("a dense live boolean's wire builds quickly, without lines across the hole")
+{
+    run("newScene");
+    const std::string ball = run("polySphere", {{"radius", 10}, {"subdivisionsAxis", 96}, {"subdivisionsHeight", 48}})[0];
+    const std::string box = run("polyCube", {{"width", 12}, {"height", 8}, {"depth", 30}, {"subdivisionsX", 30}, {"subdivisionsZ", 60}})[0];
+    run("setAttr", {{"args", {box + ".translateY", 5.0}}});
+    run("polyBoolean", {{"args", {ball, box}}, {"live", true}});
+    scene::Graph& g = scene::Graph::current();
+    g.evaluate();
+    const scene::NodeId id = g.find(ball)->id();
+    const scene::MeshPtr cage = scene::modifiers::cage(g, id), result = g.node(id)->as<scene::MeshPtr>(scene::MeshNode::kOutMesh);
+    const auto start = std::chrono::steady_clock::now();
+    const ui::ModifierWire wire = ui::modifierWireFor(cage, result);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(10));
+    REQUIRE(wire.real);
+    double longest = 0.0, longestEdge = 0.0;
+    for (size_t i = 0; i + 1 < wire.real->edgePoints.size(); i += 2)
+        longest = std::max(longest, double(glm::distance(wire.real->edgePoints[i], wire.real->edgePoints[i + 1])));
+    for (geo::Index e = 0; e < cage->edgeCapacity(); ++e)
+        if (cage->edgeValid(e))
+            longestEdge = std::max(longestEdge, cage->edgeLength(e));
+    CHECK(longest <= longestEdge + 1e-4);
+}
+
 TEST_CASE("freezeTransforms carries picked edges, extruded faces and stored normals along")
 {
     run("newScene");

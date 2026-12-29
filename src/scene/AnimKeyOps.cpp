@@ -678,6 +678,9 @@ std::vector<KeySet> keySetsFrom(Graph& g, const Args& a)
     base.all = true;
     for (const std::string& obj : a.objects())
         addName(g, out, obj, base, a.positional.empty());
+    // Two selected objects can share an input, whose keys move once.
+    std::set<std::pair<NodeId, int>> seen;
+    std::erase_if(out, [&](const KeySet& s) { return !seen.insert({s.curve, s.axis}).second; });
     return out;
 }
 

@@ -123,7 +123,15 @@ LILA_SCENE_API std::vector<AnimatedPlug> animatedPlugs(Graph& g, NodeId node);
  * curve); nullopt otherwise. With create, points never keyed get their plugs.
  */
 LILA_SCENE_API std::optional<std::vector<PlugRef>> selectedPointPlugs(Graph& g, NodeId node, bool create);
-/** The animated channels editors show and edit for a selected node: its selected points' when it has some, else all of them. */
+/**
+ * The nodes connected into a node, however far back, that are part of it to an artist: what builds a mesh, its modifiers and
+ * deformers, constraints, drivers. Ends at other objects, whose keys show when they are selected, and at layers.
+ */
+LILA_SCENE_API std::vector<NodeId> connectedInputs(Graph& g, NodeId node);
+/**
+ * The animated channels editors show and edit for a selected node: its selected points' when it has some, else all of its own
+ * and its connectedInputs'.
+ */
 LILA_SCENE_API std::vector<AnimatedPlug> editedPlugs(Graph& g, NodeId node);
 /** What editors call a point's channel ("Point 3 X"). Empty for a channel that goes by its attribute's name. */
 LILA_SCENE_API std::string pointChannelLabel(Graph& g, const PlugRef& plug);

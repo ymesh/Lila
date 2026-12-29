@@ -7762,7 +7762,7 @@ def polyBoolean(*objects: Any, operation: str | None = None, keepCutters: bool |
 
     Args:
         objects: base cutters...
-        operation: union, difference or intersection. One of 'union', 'difference', 'intersection'. Default 'difference'.
+        operation: union, difference (the first minus the rest), differenceReversed (the last minus the rest, and the last keeps the result) or intersection. One of 'union', 'difference', 'differenceReversed', 'intersection'. Default 'difference'.
         keepCutters: Keep the cutter objects (hidden). Default False.
         live: Keep it live instead of baking. There is a boolean modifier per cutter, so moving or editing a cutter updates the cut. The cutters go in a template display layer (BooleanCutters). They show as grey wire you select from the outliner. Default False.
         cleanup: Weld slivers and stray points along the seam. Default True.
@@ -9071,7 +9071,7 @@ def renameTheme(*objects: Any, name: str | None = None, to: str | None = None, n
         to: New name.
     """
 
-def render(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, frame: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, f: float | None = None) -> Any:
+def render(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, alpha: str | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, frame: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, f: float | None = None) -> Any:
     """Render one frame of the scene through a camera, with the post process and lens, and write it. Returns the path.
 
     Args:
@@ -9081,7 +9081,8 @@ def render(camera: str | None = None, width: int | None = None, height: int | No
         scale: Percent of the resolution (screen percentage); 100 by default.
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
-        transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
+        transparent: No backdrop: alpha is coverage (png, tif, tga, exr, psd, and a .mov video). Short form tr.
+        alpha: With transparent: straight (default) keeps full colour at soft edges, premultiplied leaves it mixed with black. An exr is always premultiplied. One of 'straight', 'premultiplied'.
         renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
         wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
@@ -9102,8 +9103,8 @@ def renderMaterialThumbnail(*objects: Any, size: int | None = None, mesh: str | 
         all: Every library material (the scene's sets excluded). Default False.
     """
 
-def renderSequence(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, start: float | None = None, end: float | None = None, step: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, st: float | None = None, en: float | None = None, by: float | None = None) -> Any:
-    """Render a frame range through a camera into an image sequence, an .mp4, or both. Returns {frames, path, video}.
+def renderSequence(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, alpha: str | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, start: float | None = None, end: float | None = None, step: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, st: float | None = None, en: float | None = None, by: float | None = None) -> Any:
+    """Render a frame range through a camera into an image sequence, a video, or both. Returns {frames, path, video}.
 
     Args:
         camera: Camera to render through. Default is the active view's camera. Short form c.
@@ -9112,22 +9113,23 @@ def renderSequence(camera: str | None = None, width: int | None = None, height: 
         scale: Percent of the resolution (screen percentage); 100 by default.
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
-        transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
+        transparent: No backdrop: alpha is coverage (png, tif, tga, exr, psd, and a .mov video). Short form tr.
+        alpha: With transparent: straight (default) keeps full colour at soft edges, premultiplied leaves it mixed with black. An exr is always premultiplied. One of 'straight', 'premultiplied'.
         renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
         wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
         path: Images to write, #### standing for the frame number (added when missing). Short form p.
-        video: An .mp4 to encode the frames into. Short form v.
+        video: An .mp4, .mkv or .mov to encode the frames into. A .mkv keeps its frames however the render ends; a .mov is ProRes 4444. Short form v.
         write: With path and video left out: images, video or both, at the Render panel's paths. The Render panel's choice by default, else video. Short form wr. One of 'images', 'video', 'both'.
-        codec: Video codec: h264 (default) or hevc. One of 'h264', 'hevc'.
-        quality: Video quality, 0 to 1 (0.6 by default). Short form q.
+        codec: Video codec: h264 (default) or hevc; prores (4444, keeps transparency) is the default for a .mov. One of 'h264', 'hevc', 'prores'.
+        quality: H.264 and HEVC quality, 0 to 1 (0.6 by default). Short form q.
         start: First frame. Default is the playback range's. Short form st.
         end: Last frame. Default is the playback range's. Short form en.
         step: Frames between renders (1 by default). Short form by.
     """
 
-def renderTimelapse(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, framesPerStep: int | None = None, duration: float | None = None, undone: bool | None = None, look: str | None = None, spin: str | None = None, turns: float | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, hold: float | None = None, finale: float | None = None, finaleWireframe: bool | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fs: int | None = None, du: float | None = None, tt: str | None = None) -> Any:
-    """Render the scene's recorded undo history as a timelapse of the work, into images, an .mp4, or both, with the scene's lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was afterwards. Steps that change nothing seen are left out. Returns {frames, rendered, states, steps, path, video}: states were recorded, steps of them are shown. rendered is lower than frames where the picture doesn't change.
+def renderTimelapse(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, alpha: str | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, framesPerStep: int | None = None, duration: float | None = None, undone: bool | None = None, look: str | None = None, spin: str | None = None, turns: float | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, hold: float | None = None, finale: float | None = None, finaleWireframe: bool | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fs: int | None = None, du: float | None = None, tt: str | None = None) -> Any:
+    """Render the scene's recorded undo history as a timelapse of the work, into images, a video, or both, with the scene's lights, post process and render settings. Needs a recording (undoHistoryRecord). The scene is put back as it was afterwards. Steps that change nothing seen are left out. Returns {frames, rendered, states, steps, path, video}: states were recorded, steps of them are shown. rendered is lower than frames where the picture doesn't change.
 
     Args:
         camera: Camera to render through. Default is the active view's camera. Short form c.
@@ -9136,15 +9138,16 @@ def renderTimelapse(camera: str | None = None, width: int | None = None, height:
         scale: Percent of the resolution (screen percentage); 100 by default.
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
-        transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
+        transparent: No backdrop: alpha is coverage (png, tif, tga, exr, psd, and a .mov video). Short form tr.
+        alpha: With transparent: straight (default) keeps full colour at soft edges, premultiplied leaves it mixed with black. An exr is always premultiplied. One of 'straight', 'premultiplied'.
         renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
         wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
         path: Images to write, #### standing for the frame number. Short form p.
-        video: An .mp4 to encode the timelapse into. Short form v.
+        video: An .mp4, .mkv or .mov (ProRes 4444) to encode the timelapse into. Short form v.
         write: With path and video left out: images, video or both, at the Render panel's paths. The Render panel's choice by default, else video. Short form wr. One of 'images', 'video', 'both'.
-        codec: Video codec: h264 (default) or hevc. One of 'h264', 'hevc'.
-        quality: Video quality, 0 to 1 (0.6 by default). Short form q.
+        codec: Video codec: h264 (default) or hevc; prores (4444, keeps transparency) is the default for a .mov. One of 'h264', 'hevc', 'prores'.
+        quality: H.264 and HEVC quality, 0 to 1 (0.6 by default). Short form q.
         framesPerStep: Frames each recorded state shows for, 2 by default. Ignored with duration. Short form fs.
         duration: Seconds the build takes in the video, skipping or holding states to fit. 0 (the default) uses framesPerStep. Short form du.
         undone: Show work that was later undone too, as it happened. Off by default, so the video builds straight to the result.
@@ -9159,8 +9162,8 @@ def renderTimelapse(camera: str | None = None, width: int | None = None, height:
         finaleWireframe: Draw the model's edges over it during the closing turn, to show its topology. Off by default.
     """
 
-def renderTurntable(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, frames: int | None = None, turns: float | None = None, spin: str | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fr: int | None = None, tt: str | None = None) -> Any:
-    """Render a loop turning around the selection (or everything shown), framed to fit, into images, an .mp4, or both. The last frame stops one step short of the first, so the video loops. Returns {frames, path, video}.
+def renderTurntable(camera: str | None = None, width: int | None = None, height: int | None = None, scale: float | None = None, samples: int | None = None, motionBlur: bool | None = None, transparent: bool | None = None, alpha: str | None = None, renderPass: str | None = None, wireColor: Sequence[Any] | None = None, passes: str | None = None, path: str | None = None, video: str | None = None, write: str | None = None, codec: str | None = None, quality: float | None = None, frames: int | None = None, turns: float | None = None, spin: str | None = None, turntable: str | None = None, pitch: float | None = None, yaw: float | None = None, *, c: str | None = None, w: int | None = None, h: int | None = None, s: int | None = None, mb: bool | None = None, tr: bool | None = None, rp: str | None = None, wc: Sequence[Any] | None = None, ps: str | None = None, p: str | None = None, v: str | None = None, wr: str | None = None, q: float | None = None, fr: int | None = None, tt: str | None = None) -> Any:
+    """Render a loop turning around the selection (or everything shown), framed to fit, into images, a video, or both. The last frame stops one step short of the first, so the video loops. Returns {frames, path, video}.
 
     Args:
         camera: Camera to render through. Default is the active view's camera. Short form c.
@@ -9169,15 +9172,16 @@ def renderTurntable(camera: str | None = None, width: int | None = None, height:
         scale: Percent of the resolution (screen percentage); 100 by default.
         samples: Jittered frames averaged per picture: antialiasing, depth of field and motion blur; 64 by default. Short form s.
         motionBlur: Blur what moves across the camera's shutter. Short form mb.
-        transparent: No backdrop: alpha is coverage (png, tif, exr, psd). Short form tr.
+        transparent: No backdrop: alpha is coverage (png, tif, tga, exr, psd, and a .mov video). Short form tr.
+        alpha: With transparent: straight (default) keeps full colour at soft edges, premultiplied leaves it mixed with black. An exr is always premultiplied. One of 'straight', 'premultiplied'.
         renderPass: beauty, wireframe (beauty with every edge drawn, for breakdowns), wireOnly (the edges alone, seen through), or id (each object a flat colour from its path, for compositing mattes). The Render panel's choice by default. Short form rp. One of 'beauty', 'wireframe', 'wireOnly', 'id'.
         wireColor: Edge colour for wireframe and wireOnly, linear [r, g, b]. Near black by default. Short form wc.
         passes: Compositing passes beside the beauty in a multilayer EXR, comma separated: depth, normal, motion, cryptoObject, cryptoMaterial, or all. Short form ps.
         path: Images to write, #### standing for the frame number. Short form p.
-        video: An .mp4 to encode the turntable into. Short form v.
+        video: An .mp4, .mkv or .mov (ProRes 4444) to encode the turntable into. Short form v.
         write: With path and video left out: images, video or both, at the Render panel's paths. The Render panel's choice by default, else video. Short form wr. One of 'images', 'video', 'both'.
-        codec: Video codec: h264 (default) or hevc. One of 'h264', 'hevc'.
-        quality: Video quality, 0 to 1 (0.6 by default). Short form q.
+        codec: Video codec: h264 (default) or hevc; prores (4444, keeps transparency) is the default for a .mov. One of 'h264', 'hevc', 'prores'.
+        quality: H.264 and HEVC quality, 0 to 1 (0.6 by default). Short form q.
         frames: Frames for the whole turn; 120 by default. Short form fr.
         turns: Turns over the frames; 1 by default.
         spin: object (the model turns in fixed light), camera (the camera circles, the light stays), lights, or turntable (a turntable node turns its members through the view's own camera). One of 'object', 'camera', 'lights', 'turntable'.

@@ -58,6 +58,8 @@ public:
     /** Runs fn in stop(), once the render thread is gone and before the device is: frees what others keep on it. */
     void addStopHook(std::function<void(VulkanContext& vk)> fn);
     bool running() const;
+    /** True once the graphics driver has reset: nothing draws again until Lila restarts. Any thread. */
+    bool deviceLost() const;
     /** Whether the view's last submitted frame is still waiting to be drawn: one submitted now would only replace it. Any thread. */
     bool framePending(ViewportId id) const;
     /** Draws every viewport's last frame again, for images written since: no new frame from the main thread needed. Any thread. */

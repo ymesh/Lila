@@ -8,6 +8,7 @@
 #include <QPointF>
 
 #include <optional>
+#include <string>
 
 /**
  * What a command would do, drawn in the viewports before it runs: the result replaces the meshes it changes, with the
@@ -67,6 +68,11 @@ struct Focus
  * nothing shown, when it can't be previewed or would change no mesh.
  */
 LILA_UI_API bool show(const nlohmann::json& target, const std::optional<Focus>& focus = std::nullopt);
+/**
+ * show() for an open option box: runs whatever the marking menu's preview prefs and speed limits say. When nothing shows, why
+ * gets the command's error, or stays empty when it would change no mesh.
+ */
+LILA_UI_API bool showForOptions(const nlohmann::json& target, std::string* why);
 LILA_UI_API void clear();
 LILA_UI_API bool showing();
 

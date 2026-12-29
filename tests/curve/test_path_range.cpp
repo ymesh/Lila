@@ -8,6 +8,8 @@
 #include "curve/Sweep.h"
 #include "geo/Mesh.h"
 #include "geo/Primitives.h"
+#include "scene/Anim.h"
+#include "scene/Graph.h"
 
 #include <cmath>
 
@@ -172,4 +174,43 @@ TEST_CASE("path range: keyed pathEnd grows a sweep over time")
     CHECK(meshOf(sw[0])->bounds().max.x == doctest::Approx(50.0));
     run("currentTime", {{"args", {1.0}}});
     CHECK(meshOf(sw[0])->bounds().max.x == doctest::Approx(100.0));
+
+    // The timeline and Delete Key work on the selected mesh, whose keys sit on the sweep that builds it.
+    scene::Graph& g = scene::Graph::current();
+    const scene::NodeId mesh = g.find(sw[0].get<std::string>())->id();
+    CHECK(scene::anim::keyTimes(g, {mesh}) == std::vector<double>{0.0, 1.0});
+    run("select", {{"args", {sw[0]}}});
+    run("copyKey", {{"time", 1.0}});
+    run("pasteKey", {{"time", 2.0}});
+    CHECK(scene::anim::keyTimes(g, {mesh}) == std::vector<double>{0.0, 1.0, 2.0});
+    CHECK(scene::anim::animatedPlugs(g, mesh).empty());
+    run("cutKey", {{"time", 2.0}, {"clear", true}});
+    run("cutKey", {{"time", 1.0}, {"clear", true}});
+    CHECK(scene::anim::keyTimes(g, {mesh}) == std::vector<double>{0.0});
+}
+
+TEST_CASE("keys on everything connected into an object show on its timeline, other objects' keys don't")
+{
+    run("newScene");
+    scene::Graph& g = scene::Graph::current();
+    std::string path = run("curve", {{"type", "poly"}, {"points", pts({D3(0), D3(100, 0, 0)})}, {"name", "Path"}});
+    json sw = run("extrude", {{"args", {path}}, {"radius", 2.0}});
+    const std::string modifier = run("addModifier", {{"args", {sw[0]}}, {"kind", "weightedNormals"}});
+    const std::string constraint = run("pointConstraint", {{"args", {path, sw[0]}}});
+    auto key = [&](const std::string& attr, double time) { run("setKeyframe", {{"args", {attr}}, {"time", time}, {"value", 1.0}}); };
+    const scene::NodeId mesh = g.find(sw[0].get<std::string>())->id();
+
+    key(path + ".translateX", 5.0);
+    CHECK(scene::anim::keyTimes(g, {mesh}).empty());
+
+    key(sw[1].get<std::string>() + ".pathEnd", 1.0);
+    const auto inputs = scene::anim::connectedInputs(g, mesh);
+    for (const std::string& name : {sw[1].get<std::string>(), modifier, constraint})
+    {
+        CAPTURE(name);
+        REQUIRE(g.find(name));
+        CHECK(std::ranges::find(inputs, g.find(name)->id()) != inputs.end());
+    }
+    CHECK(std::ranges::find(inputs, g.find(path)->id()) == inputs.end());
+    CHECK(scene::anim::keyTimes(g, {mesh}) == std::vector<double>{1.0});
 }

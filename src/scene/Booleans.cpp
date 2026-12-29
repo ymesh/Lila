@@ -1,4 +1,5 @@
 #include "ops/Command.h"
+#include "ops/CommandOptions.h"
 #include "ops/Undo.h"
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -9,10 +10,37 @@
 #include "scene/MeshNodes.h"
 #include "scene/Modifiers.h"
 
+#include <algorithm>
+
 namespace lila::scene
 {
 namespace
 {
+/** What the option box says the operation does to the selected meshes, by name. */
+std::string operationNote(const json& values)
+{
+    Graph& g = Graph::current();
+    std::vector<std::string> names;
+    for (NodeId id : g.selection())
+        if (const Node* n = g.node(id); n && n->type().isA("mesh"))
+            names.push_back(n->name());
+    if (names.size() < 2)
+        return {};
+    const std::string op = values.value("operation", "difference");
+    if (op == "differenceReversed")
+        std::rotate(names.begin(), names.end() - 1, names.end());
+    std::string rest = names[1];
+    if (names.size() > 3)
+        rest = std::to_string(names.size() - 1) + " others";
+    else if (names.size() == 3)
+        rest += " and " + names[2];
+    if (op == "union")
+        return names[0] + " joined with " + rest;
+    if (op == "intersection")
+        return "Where " + names[0] + " overlaps " + rest;
+    return names[0] + " minus " + rest;
+}
+
 /** polyBoolean(live=True): a boolean modifier per cutter, wired to it, and the cutters moved to a template layer. */
 json liveBoolean(Graph& g, const std::vector<Node*>& nodes, const Args& a)
 {
@@ -60,7 +88,10 @@ void registerBooleanCommands()
                "Open meshes work too: their holes count as closed for the cut and are open again after. Slivers are welded and the n-gons along the cut are split into quads that carry on the edge loops. It has an "
                "optional rounded fillet and weighted normals. The first object keeps the result, and the others are deleted unless keepCutters=True.",
         .positionalDoc = "base cutters...",
-        .flags = {{"operation", "", T::String, "difference", "union, difference or intersection.", {"union", "difference", "intersection"}},
+        .flags = {{"operation", "", T::String, "difference",
+                   "union, difference (the first minus the rest), differenceReversed (the last minus the rest, and the last keeps the "
+                   "result) or intersection.",
+                   {"union", "difference", "differenceReversed", "intersection"}},
                   {"keepCutters", "", T::Bool, false, "Keep the cutter objects (hidden)."},
                   {"live", "", T::Bool, false,
                    "Keep it live instead of baking. There is a boolean modifier per cutter, so moving or editing a cutter updates "
@@ -82,10 +113,14 @@ void registerBooleanCommands()
 
             auto objs = a.objects();
             if (objs.size() < 2)
-                throw CommandError("polyBoolean: give a base and at least one cutter");
-            auto op = booleanOpFromName(a.get<std::string>("operation", "difference"));
+                throw CommandError("polyBoolean: select two or more meshes");
+            const std::string operation = a.get<std::string>("operation", "difference");
+            const bool reversed = operation == "differenceReversed";
+            auto op = booleanOpFromName(reversed ? "difference" : operation);
             if (!op)
-                throw CommandError("polyBoolean: operation must be union, difference or intersection");
+                throw CommandError("polyBoolean: operation must be union, difference, differenceReversed or intersection");
+            if (reversed)
+                std::rotate(objs.begin(), objs.end() - 1, objs.end());
             Graph& g = Graph::current();
             g.evaluate();
             std::vector<Node*> nodes;
@@ -121,11 +156,11 @@ void registerBooleanCommands()
             if (!r.ok())
                 throw CommandError("polyBoolean: " + (r.badOperand >= 0 ? nodes[r.badOperand]->path() + " " : std::string()) + r.error);
 
-            for (size_t i = 0; i < r.closedHoles.size(); ++i)
+            for (size_t i = 0; i < r.closedHoles.size() && !ops::previewing(); ++i)
                 if (r.closedHoles[i])
                     log::info("polyBoolean: {} is open, so its {} counted as closed for the cut", nodes[i]->path(),
                               r.closedHoles[i] == 1 ? "hole was" : std::to_string(r.closedHoles[i]) + " holes were");
-            for (size_t i = 0; i < r.turnedOutward.size(); ++i)
+            for (size_t i = 0; i < r.turnedOutward.size() && !ops::previewing(); ++i)
                 if (r.turnedOutward[i])
                     log::info("polyBoolean: {}'s faces pointed inwards and were turned outward", nodes[i]->path());
 
@@ -152,5 +187,24 @@ void registerBooleanCommands()
         },
     });
     ops::setAdjustable("polyBoolean");
+    ops::options::Override o;
+    o.order = {"operation", "live", "keepCutters", "cleanup", "snapDistance", "splitNgons", "quadBand", "bandRings", "timeout", "filletWidth", "filletSegments", "hardAngle", "weightedNormals"};
+    o.editors["operation"] = "segmented";
+    o.choices["operation"] = {{"union", "Union"}, {"difference", "A - B"}, {"differenceReversed", "B - A"}, {"intersection", "Intersection"}};
+    o.liveNotes["operation"] = operationNote;
+    o.labels = {{"splitNgons", "Split N-gons"}, {"snapDistance", "Snap Distance (-1 Auto)"}};
+    o.enabledWhen["keepCutters"] = {"live", {"false"}};
+    o.enabledWhen["snapDistance"] = {"cleanup", {"true"}};
+    for (const char* f : {"bandRings", "timeout"})
+        o.enabledWhen[f] = {"quadBand", {"true"}};
+    for (const char* f : {"cleanup", "snapDistance", "splitNgons", "quadBand", "bandRings", "timeout"})
+        o.sections[f] = "Seam";
+    for (const char* f : {"filletWidth", "filletSegments"})
+        o.sections[f] = "Fillet";
+    for (const char* f : {"hardAngle", "weightedNormals"})
+        o.sections[f] = "Shading";
+    // Kept cutters would stand in front of the cut they make.
+    o.preview = {{"live", false}, {"keepCutters", false}};
+    ops::options::setOverride("polyBoolean", std::move(o));
 }
 } // namespace lila::scene

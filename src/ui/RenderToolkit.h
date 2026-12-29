@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -90,11 +91,16 @@ private:
     void addGroup(QWidget* box, QVBoxLayout* v, const QString& heading, std::vector<std::pair<const char*, const char*>> items,
                   std::vector<std::string> more);
     void store(const char* key, const nlohmann::json& value);
+    /** Renders the frames in the two fields from now on. */
+    void storeRange();
+    /** Picks the extension files get, by setting ("imageFormat" or "container"), and gives it to a path typed for the shot. */
+    void pickFormat(const char* setting, const char* path, const std::string& ext);
     /** The output setting holding the current shot's "path" or "video". */
     std::string pathKey(const char* key) const;
     QToolButton* row(const std::string& id, const QString& label, QWidget* parent);
 
     int mSettingsListener = 0;
+    int mPlaybackListener = 0;
     int mPrefsListener = 0;
     int mResultListener = 0;
     QTimer* mRefresh = nullptr;
@@ -121,9 +127,14 @@ private:
     QCheckBox* mFinaleWire = nullptr;
     QCheckBox* mMotionBlur = nullptr;
     QCheckBox* mTransparent = nullptr;
+    controls::Segmented* mAlpha = nullptr;
 
     QWidget* mFramesSection = nullptr;
     QWidget* mRangeBox = nullptr;
+    /** Playback, which follows the timeline, or Custom. */
+    controls::Segmented* mRange = nullptr;
+    /** The last custom range, which Custom goes back to after a turn on Playback. */
+    std::optional<std::pair<double, double>> mCustomRange;
     QDoubleSpinBox* mStart = nullptr;
     QDoubleSpinBox* mEnd = nullptr;
     QDoubleSpinBox* mStep = nullptr;
@@ -155,6 +166,9 @@ private:
     controls::Segmented* mWrite = nullptr;
     QLineEdit* mImages = nullptr;
     QLineEdit* mVideo = nullptr;
+    QComboBox* mImageFormat = nullptr;
+    QComboBox* mVideoFormat = nullptr;
+    QWidget* mNoAlpha = nullptr;
     controls::Segmented* mCodec = nullptr;
     QDoubleSpinBox* mQuality = nullptr;
     QLabel* mWrites = nullptr;

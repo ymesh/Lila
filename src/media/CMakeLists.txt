@@ -1,6 +1,7 @@
 lila_module(lila_media Scene
     Decode.cpp Decode.h DecodeBackend.h
     DecodeMF.cpp
+    VideoEncode.cpp VideoEncode.h
     Media.cpp Media.h
     SoundCues.cpp SoundCues.h
     AudioEngine.cpp AudioEngine.h)

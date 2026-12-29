@@ -4,13 +4,16 @@
 #include "ops/Command.h"
 #include "ops/CommandOptions.h"
 #include "ops/OptionPresets.h"
+#include "ops/Undo.h"
 #include "scene/Graph.h"
 #include "scene/RenderSettings.h"
 #include "core/ExtensionContext.h"
 #include "core/Log.h"
 #include "core/Paths.h"
+#include "core/PrefStore.h"
 #include "core/Workspace.h"
 #include "ui/Actions.h"
+#include "ui/CommandPreview.h"
 #include "ui/Controls.h"
 #include "ui/LocateFlash.h"
 #include "ui/DocsUi.h"
@@ -21,11 +24,13 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QCursor>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QCoreApplication>
@@ -58,6 +63,10 @@ namespace
 {
 constexpr const char* kBoxProperty = "lilaOptionBox";
 constexpr const char* kDecorated = "lilaOptionBoxMenu";
+/** Pref (general): option boxes that can preview their command do. */
+constexpr const char* kPreviewPref = "/optionBox/preview";
+/** Ms a preview waits after a change; one slower than this waits as long as it took, so a slow result never stalls dragging. */
+constexpr int kPreviewDelay = 150;
 
 /** Commands whose flags are switches of a mode or a selection, not settings worth a dialog. */
 bool settingless(const std::string& command)
@@ -238,6 +247,7 @@ public:
                         mPresetMenu->setCurrentIndex(-1);
                     refreshEnabled();
                     scheduleLiveNotes();
+                    queuePreview();
                 }, body);
                 mSetters[flag] = w.set;
                 mDefaults[flag] = f.defaultValue;
@@ -280,6 +290,8 @@ public:
         auto* buttons = new QHBoxLayout();
         buttons->setContentsMargins(12, 4, 12, 0);
         buttons->setSpacing(6);
+        if (over && over->preview.is_object())
+            addPreview(root, buttons);
         buttons->addStretch(1);
         auto* apply = new QPushButton("Apply", this);
         auto* applyClose = new QPushButton("Apply and Close", this);
@@ -302,11 +314,89 @@ public:
     {
         if (mGraphListener >= 0)
             scene::Graph::current().removeListener(mGraphListener);
+        if (mPreviewListener >= 0)
+        {
+            scene::Graph::current().removeListener(mPreviewListener);
+            commandPreview::clear();
+        }
         if (mSettingsListener >= 0)
             scene::removeRenderSettingsListener(mSettingsListener);
     }
 
 private:
+    /** The Preview switch beside Apply, and above them why nothing shows. */
+    void addPreview(QVBoxLayout* root, QHBoxLayout* buttons)
+    {
+        mPreviewState = new QLabel(this);
+        mPreviewState->setObjectName("optionPreviewState");
+        mPreviewState->setWordWrap(true);
+        mPreviewState->setContentsMargins(12, 0, 12, 0);
+        optionDim(mPreviewState);
+        root->addWidget(mPreviewState);
+        mPreview = new QCheckBox("Preview", this);
+        mPreview->setObjectName("optionPreview");
+        mPreview->setToolTip("Show the result in the viewports before applying it");
+        mPreview->setChecked(PrefStore::get().value<bool>("general", kPreviewPref, true));
+        buttons->addWidget(mPreview);
+        connect(mPreview, &QCheckBox::toggled, this, [this](bool on) {
+            PrefStore::get().set("general", kPreviewPref, on);
+            queuePreview();
+        });
+        mPreviewTimer = new QTimer(this);
+        mPreviewTimer->setSingleShot(true);
+        connect(mPreviewTimer, &QTimer::timeout, this, [this] { showPreview(); });
+        mPreviewListener = scene::Graph::current().addListener([this](scene::Change c, scene::NodeId) {
+            if (mPreviewing)
+                return;
+            if (c == scene::Change::Selection)
+                scheduleLiveNotes();
+            queuePreview();
+        });
+        queuePreview();
+    }
+
+    /** Takes the shown result away at once, since it is out of date, and works out the new one shortly. */
+    void queuePreview()
+    {
+        if (!mPreview)
+            return;
+        commandPreview::clear();
+        if (mPreview->isChecked())
+            mPreviewTimer->start(mPreviewDelay);
+        else
+        {
+            mPreviewTimer->stop();
+            mPreviewState->hide();
+        }
+    }
+
+    void showPreview()
+    {
+        // Mid-drag the scene is still changing and its undo step is open.
+        if (UndoStack::get().chunkOpen() || QApplication::mouseButtons() != Qt::NoButton)
+        {
+            mPreviewTimer->start(mPreviewDelay);
+            return;
+        }
+        std::string why;
+        QElapsedTimer time;
+        time.start();
+        mPreviewing = true;
+        json args = pendingCall();
+        if (const opt::Override* o = opt::findOverride(mCommand); o && o->preview.is_object())
+            args.update(o->preview);
+        const bool shown = commandPreview::showForOptions(json{{"command", mCommand}, {"args", args}}, &why);
+        mPreviewing = false;
+        mPreviewDelay = std::clamp(int(time.elapsed()), kPreviewDelay, 2000);
+        if (why.starts_with(mCommand + ": "))
+            why = why.substr(mCommand.size() + 2);
+        if (why.empty())
+            why = "changes nothing";
+        why[0] = char(std::toupper(static_cast<unsigned char>(why[0])));
+        mPreviewState->setText(QString::fromStdString(why));
+        mPreviewState->setVisible(!shown);
+    }
+
     void queueWarning()
     {
         if (mWarningQueued)
@@ -372,8 +462,10 @@ private:
     void run()
     {
         saveSettings();
+        if (mPreview)
+            commandPreview::clear();
         // An action that gathers its own arguments (the selection, a pick order) runs as itself, with these settings.
-        if (const Action* a = actions::find(mAction); a && a->run)
+        if (const Action* a = actions::find(mAction); a && a->run && !a->opensOptions)
             actions::run(json(mAction));
         else
             actions::runWithOptions(mCommand, mCall);
@@ -503,6 +595,7 @@ private:
         remember();
         refreshEnabled();
         scheduleLiveNotes();
+        queuePreview();
     }
 
     /** Embedded: every value is remembered as it changes. */
@@ -524,6 +617,7 @@ private:
         mFilling = false;
         refreshEnabled();
         scheduleLiveNotes();
+        queuePreview();
         if (mPresetMenu)
             mPresetMenu->setCurrentIndex(-1);
     }
@@ -719,6 +813,14 @@ private:
     /** Set while a preset or reset writes the fields, so their change doesn't read as an edit. */
     bool mFilling = false;
     bool mEmbedded = false;
+    /** Null for a command that can't preview. */
+    QCheckBox* mPreview = nullptr;
+    QLabel* mPreviewState = nullptr;
+    QTimer* mPreviewTimer = nullptr;
+    int mPreviewListener = -1;
+    int mPreviewDelay = kPreviewDelay;
+    /** Set while the trial run changes the scene and puts it back, so it doesn't ask for another. */
+    bool mPreviewing = false;
 };
 
 std::map<std::string, QPointer<OptionsDialog>>& dialogs()
@@ -845,7 +947,7 @@ bool available(const std::string& actionId)
     if (customs().contains(actionId))
         return true;
     const Action* a = actions::find(actionId);
-    return a && !a->command.empty() && !settingless(a->command) && opt::hasOptions(a->command, a->call);
+    return a && !a->opensOptions && !a->command.empty() && !settingless(a->command) && opt::hasOptions(a->command, a->call);
 }
 
 std::string optionsAt(const QMenu* menu, QAction* a, int globalX, bool shift)
@@ -1068,6 +1170,8 @@ protected:
             mButton->removeEventFilter(this);
             QCoreApplication::sendEvent(mButton, e);
             mButton->installEventFilter(this);
+            if (!hasCorner())
+                return true;
             QPainter p(mButton);
             p.setRenderHint(QPainter::Antialiasing);
             const QRect r = mButton->rect();
@@ -1085,8 +1189,13 @@ protected:
     }
 
 private:
+    /** A split button's arrow owns the corner, so its options open by right-click or Shift+click only. */
+    bool hasCorner() const { return mButton->popupMode() != QToolButton::MenuButtonPopup; }
+
     bool inCorner(QPoint pos) const
     {
+        if (!hasCorner())
+            return false;
         const QRect r = mButton->rect();
         return pos.x() >= r.right() - kZone && pos.y() >= r.bottom() - kZone;
     }
