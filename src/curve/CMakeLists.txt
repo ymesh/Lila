@@ -81,7 +81,7 @@ foreach(_t lila_curve lila_clipper2)
 endforeach()
 
 lila_module(lila_curve_scene Scene AlongNodes.cpp AlongNodes.h CurveCommands.cpp CurveControls.cpp CurveControls.h CurveDeformCommands.cpp CurveNodes.cpp CurveNodes.h DxfCommands.cpp EdgeToCurve.cpp EdgeToCurve.h PipeNode.cpp PipeNode.h PointKeys.cpp PointKeys.h
-    StripUvAttrs.cpp StripUvAttrs.h Carve.cpp Carve.h PipeToolsNodes.cpp PipeToolsNodes.h
+    Strands.cpp Strands.h StripUvAttrs.cpp StripUvAttrs.h Carve.cpp Carve.h PipeToolsNodes.cpp PipeToolsNodes.h
     CableNode.cpp StitchNode.cpp ContourNode.cpp StrapNode.cpp StrapNode.h NodeHelpers.h EnvironmentNodes.h EzCurve.cpp LiveSurface.cpp
     VehicleCommands.cpp VehicleNodes.cpp VehicleNodes.h
     SketchCommands.cpp SketchNode.h

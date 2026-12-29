@@ -4,7 +4,9 @@
 #include "UsdTestUtil.h"
 
 #include "curve/CurveNodes.h"
+#include "core/ImageIO.h"
 #include "curve/Spline.h"
+#include "curve/Strands.h"
 #include "geo/ColorSets.h"
 #include "scene/Anim.h"
 #include "scene/Camera.h"
@@ -113,11 +115,16 @@ TEST_CASE("usd fixture: basis and NURBS curves")
     json r = importFixture("curves.usda");
     INFO(r.dump());
     CHECK(r["curves"].size() == 5);
-    CHECK(listed(r["skipped"], "widths"));
+    CHECK(!listed(r["skipped"], "widths"));
     const curve::Splines& lines = curve::shapeSplines(graph(), node("Lines").id());
     REQUIRE(lines.size() == 2);
     CHECK(lines[0].kind == curve::Kind::Poly);
     CHECK(lines[1].points.size() == 3);
+    const std::vector<double>* widths = curve::strands::widths(lines[1], false);
+    REQUIRE(widths);
+    CHECK(*widths == std::vector<double>{1.0, 1.0, 1.0});
+    // A couple of curves stay lines, widths or not. (shapeSplines above evaluated them.)
+    CHECK(!curve::strands::drawn(graph(), node("Lines")));
 
     const curve::Splines& bez = curve::shapeSplines(graph(), node("Bezier").id());
     REQUIRE(bez.size() == 1);
@@ -142,6 +149,146 @@ TEST_CASE("usd fixture: basis and NURBS curves")
     REQUIRE(arc.size() == 1);
     for (double u : {0.25, 0.5, 0.75})
         CHECK(glm::length(curve::pointAt(arc[0], u)) == doctest::Approx(10.0).epsilon(1e-5));
+}
+
+TEST_CASE("usd: curve widths of every interpolation land on the points they belong to, in cm")
+{
+    UpAxisScope axis(math::UpAxis::Z);
+    const fs::path file = tempDir() / "curve_widths.usda";
+    auto curves = [](const char* name, const char* shape, const char* counts, int points, const char* widths, const char* interpolation) {
+        std::string p;
+        for (int i = 0; i < points; ++i)
+            p += (i ? ", (" : "(") + std::to_string(i) + ", " + std::to_string(i % 2) + ", 0)";
+        return std::string("def BasisCurves \"") + name + "\" {\n" + shape + "\nint[] curveVertexCounts = " + counts + "\npoint3f[] points = [" + p +
+               "]\nfloat[] widths = " + widths + " (interpolation = \"" + interpolation + "\")\n}\n";
+    };
+    const char* linear = "uniform token type = \"linear\"";
+    const char* bezier = "uniform token type = \"cubic\"\nuniform token basis = \"bezier\"";
+    const char* bspline = "uniform token type = \"cubic\"\nuniform token basis = \"bspline\"";
+    const char* pinned = "uniform token type = \"cubic\"\nuniform token basis = \"bspline\"\nuniform token wrap = \"pinned\"";
+    const char* catmull = "uniform token type = \"cubic\"\nuniform token basis = \"catmullRom\"";
+    std::ofstream(file) << "#usda 1.0\n(\nmetersPerUnit = 0.1\nupAxis = \"Z\"\n)\n"
+                        << curves("Constant", linear, "[2, 3]", 5, "[0.5]", "constant")
+                        << curves("Uniform", linear, "[2, 3]", 5, "[1, 2]", "uniform")
+                        << curves("Anchors", bezier, "[4, 7]", 11, "[1, 2, 3, 4, 5]", "varying")
+                        << curves("BezierVertex", bezier, "[7]", 7, "[1, 9, 9, 2, 9, 9, 3]", "vertex")
+                        << curves("Inner", bspline, "[4, 5]", 9, "[1, 2, 3, 4, 5]", "varying")
+                        << curves("Pinned", pinned, "[4]", 4, "[1, 2, 3, 4]", "vertex")
+                        << curves("Catmull", catmull, "[5]", 5, "[1, 2, 3, 4, 5]", "vertex")
+                        << curves("Wrong", linear, "[2, 3]", 5, "[1, 2, 3]", "vertex");
+    fresh();
+    const json r = run("importUsd", {{"args", {file.generic_string()}}, {"report", true}});
+    INFO(r.dump());
+    auto widths = [](const char* name, size_t c) {
+        const std::vector<double>* w = curve::strands::widths(curve::shapeSplines(graph(), node(name).id()).at(c), false);
+        return w ? *w : std::vector<double>();
+    };
+    using V = std::vector<double>;
+    // 0.1 m to the unit: 10 cm.
+    CHECK(widths("Constant", 1) == V{5, 5, 5});
+    CHECK(widths("Uniform", 0) == V{10, 10});
+    CHECK(widths("Uniform", 1) == V{20, 20, 20});
+    CHECK(widths("Anchors", 0) == V{10, 20});
+    CHECK(widths("Anchors", 1) == V{30, 40, 50});
+    CHECK(widths("BezierVertex", 0) == V{10, 20, 30});
+    CHECK(widths("Inner", 0) == V{10, 10, 20, 20});
+    CHECK(widths("Inner", 1) == V{30, 30, 40, 50, 50});
+    CHECK(widths("Pinned", 0) == V{10, 10, 20, 30, 40, 40});
+    CHECK(widths("Catmull", 0) == V{20, 30, 40});
+    CHECK(widths("Wrong", 0).empty());
+    CHECK(listed(r["warnings"], "Wrong"));
+}
+
+TEST_CASE("usd: large sets of curves with widths are strands, coloured by their material's texture")
+{
+    UpAxisScope axis(math::UpAxis::Z);
+    const fs::path dir = tempDir();
+    // Tile 1001 red below and green above, tile 1002 blue; EXR, so the values are linear.
+    std::vector<float> two(4 * 4 * 4, 1.0f), blue(4 * 4 * 4, 1.0f);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x)
+        {
+            float* a = &two[size_t(y * 4 + x) * 4];
+            a[0] = y >= 2 ? 1.0f : 0.0f, a[1] = y >= 2 ? 0.0f : 1.0f, a[2] = 0.0f;
+            float* b = &blue[size_t(y * 4 + x) * 4];
+            b[0] = b[1] = 0.0f;
+        }
+    image::writeExr(dir / "yarn.1001.exr", 4, 4, two);
+    image::writeExr(dir / "yarn.1002.exr", 4, 4, blue);
+    constexpr int kCurves = 100;
+    std::string counts, points, st, u, v, shown;
+    for (int c = 0; c < kCurves; ++c)
+    {
+        const char* sep = c ? ", " : "";
+        counts += std::string(sep) + "2";
+        points += std::format("{}({}, 0, 0), ({}, 0, 10)", sep, c, c);
+        st += std::string(sep) + "(0.5, 0.1), (0.5, 0.9)";
+        u += std::string(sep) + "1.5";
+        v += std::string(sep) + "0.5";
+        shown += std::string(sep) + "(0.25, 0.5, 0.75)";
+    }
+    const std::string shape = "uniform token type = \"linear\"\nint[] curveVertexCounts = [" + counts + "]\npoint3f[] points = [" + points +
+                              "]\nfloat[] widths = [0.2] (interpolation = \"constant\")\n";
+    const std::string bound = "rel material:binding:full = </Yarn>\n";
+    std::ofstream(dir / "strands.usda") << R"(#usda 1.0
+(
+    metersPerUnit = 0.01
+    upAxis = "Z"
+)
+def Material "Yarn"
+{
+    token outputs:surface.connect = </Yarn/Surface.outputs:surface>
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Yarn/Tex.outputs:rgb>
+        token outputs:surface
+    }
+    def Shader "Tex"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @yarn.<UDIM>.exr@
+        float2 inputs:st.connect = </Yarn/Uv.outputs:result>
+        float3 outputs:rgb
+    }
+    def Shader "Uv"
+    {
+        uniform token info:id = "UsdPrimvarReader_float2"
+        string inputs:varname = "st"
+        float2 outputs:result
+    }
+}
+)" << "def BasisCurves \"Weave\" (prepend apiSchemas = [\"MaterialBindingAPI\"]) {\n" << shape << bound
+                                          << "texCoord2f[] primvars:st = [" << st << "] (interpolation = \"vertex\")\n}\n"
+                                          << "def BasisCurves \"Fuzz\" (prepend apiSchemas = [\"MaterialBindingAPI\"]) {\n" << shape << bound
+                                          << "float[] primvars:surfaceU = [" << u << "] (interpolation = \"uniform\")\n"
+                                          << "float[] primvars:surfaceV = [" << v << "] (interpolation = \"uniform\")\n}\n"
+                                          << "def BasisCurves \"Shown\" {\n" << shape << "color3f[] primvars:displayColor = [" << shown
+                                          << "] (interpolation = \"uniform\")\n}\n";
+    fresh();
+    const json r = run("importUsd", {{"args", {(dir / "strands.usda").generic_string()}}, {"report", true}});
+    INFO(r.dump());
+    auto color = [](const char* name, size_t i) {
+        return curve::strands::color(curve::shapeSplines(graph(), node(name).id()).at(7), i).value_or(glm::dvec3(-1.0));
+    };
+    graph().evaluate();
+    for (const char* name : {"Weave", "Fuzz", "Shown"})
+        CHECK(curve::strands::drawn(graph(), node(name)));
+    CHECK(near(color("Weave", 0), {1, 0, 0}, 1e-3));
+    CHECK(near(color("Weave", 1), {0, 1, 0}, 1e-3));
+    CHECK(near(color("Fuzz", 0), {0, 0, 1}, 1e-3));
+    CHECK(near(color("Shown", 0), {0.25, 0.5, 0.75}, 1e-6));
+
+    // Out and back: widths and colours come home without the material.
+    const fs::path out = dir / "strands_out.usda";
+    run("exportUsd", {{"args", {out.generic_string()}}, {"selectionOnly", false}});
+    fresh();
+    run("importUsd", {{"args", {out.generic_string()}}});
+    CHECK(near(color("Weave", 0), {1, 0, 0}, 1e-3));
+    CHECK(near(color("Weave", 1), {0, 1, 0}, 1e-3));
+    const std::vector<double>* w = curve::strands::widths(curve::shapeSplines(graph(), node("Fuzz").id()).at(3), false);
+    REQUIRE(w);
+    CHECK((*w)[1] == doctest::Approx(0.2));
 }
 
 TEST_CASE("usd fixture: UsdPreviewSurface materials, packed maps and collection bindings")

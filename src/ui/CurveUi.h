@@ -83,7 +83,7 @@ scene::Node* startGroomOn(scene::NodeId scalp);
 /** The groom the groom tools work on: the selection's, else one started on the selected mesh or clay, else the scene's only groom. */
 scene::Node* groomForSelection();
 void syncGroomPalette();
-/** Groom strands on a curve node drawn as hair into a frame (captures; the viewport draws them itself). False: not strands. */
+/** A curve node's strands (curve/Strands.h) drawn as hair into a frame (captures; the viewport draws them itself). False: not strands. */
 bool drawStrandsFor(render::FrameState& frame, const scene::Node& n, const glm::dmat4& world, const ViewInfo& view);
 /** Whether the tools list their keys in the corner of the view. */
 bool groomKeysShown();

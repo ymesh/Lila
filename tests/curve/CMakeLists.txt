@@ -22,6 +22,7 @@ add_executable(lila_curve_tests
     test_roof.cpp
     test_sketch.cpp
     test_stitch.cpp
+    test_strands.cpp
     test_strap.cpp
     test_svg.cpp
     test_text.cpp

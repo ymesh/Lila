@@ -76,7 +76,7 @@ struct PointDraw
 /**
  * How hair strands are laid out, kept on the GPU while the strands only move: per segment its first point and its strand,
  * per strand its first point, point count, thinning rank (float bits: the strand's place in its clump's thinning order, 0
- * to 1, drawn while below the draw's keep) and sRGB colour (R in the low byte).
+ * to 1, drawn while below the draw's keep) and sRGB colour (R in the low byte; the high byte non-zero darkens the root).
  */
 struct StrandLayout
 {

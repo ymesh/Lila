@@ -5,6 +5,7 @@
 
 #include <lila/Anim.h>
 #include <lila/Command.h>
+#include <lila/Curves.h>
 #include <lila/Deformer.h>
 #include <lila/LightingChannels.h>
 #include <lila/Lights.h>
@@ -984,6 +985,39 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
     }
     VtVec3fArray points;
     VtIntArray counts;
+    // Widths and colours go one per point, as Lila holds them: varying is a Bezier's anchors, a polyline's points.
+    const bool groom = curve::strands::fromGroom(g, *g.node(snap.nodes[i].source));
+    auto look = [&](UsdGeomCurves prim, const TfToken& perPoint, auto pointCount) {
+        VtFloatArray widths;
+        VtVec3fArray colors;
+        bool allWidths = !splines.empty(), allColors = allWidths, varies = false;
+        for (const curve::Spline& s : splines)
+        {
+            allWidths = allWidths && curve::strands::widths(s, groom);
+            allColors = allColors && curve::strands::color(s, 0);
+            varies = varies || curve::strands::hasPointColors(s);
+        }
+        for (size_t k = 0; k < splines.size() && (allWidths || allColors); ++k)
+        {
+            const curve::Spline& s = splines[k];
+            const std::vector<double>* w = curve::strands::widths(s, groom);
+            const size_t n = pointCount(k);
+            for (size_t p = 0; allWidths && p < n; ++p)
+                widths.push_back(float((*w)[p % s.size()] / axes.cmPerUnit));
+            for (size_t p = 0; allColors && p < (varies ? n : 1); ++p)
+            {
+                const glm::dvec3 c = *curve::strands::color(s, p % s.size());
+                colors.push_back(GfVec3f(float(c.x), float(c.y), float(c.z)));
+            }
+        }
+        if (allWidths)
+        {
+            prim.CreateWidthsAttr().Set(widths);
+            prim.SetWidthsInterpolation(perPoint);
+        }
+        if (allColors)
+            prim.CreateDisplayColorPrimvar(varies ? perPoint : UsdGeomTokens->uniform).Set(colors);
+    };
     if (allPoly || allBezier)
     {
         UsdGeomBasisCurves bc = UsdGeomBasisCurves::Define(stage, at);
@@ -1014,6 +1048,7 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
         }
         bc.CreatePointsAttr().Set(points);
         bc.CreateCurveVertexCountsAttr().Set(counts);
+        look(bc, allPoly ? UsdGeomTokens->vertex : UsdGeomTokens->varying, [&](size_t k) { return splines[k].size(); });
         VtVec3fArray extent;
         if (UsdGeomPointBased::ComputeExtent(points, &extent))
             bc.CreateExtentAttr().Set(extent);
@@ -1043,6 +1078,12 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
     }
     nc.CreatePointsAttr().Set(points);
     nc.CreateCurveVertexCountsAttr().Set(counts);
+    // A spline that only became NURBS here may have more control points than points, with no width of their own.
+    bool matched = true;
+    for (size_t k = 0; k < splines.size(); ++k)
+        matched = matched && splines[k].kind == curve::Kind::Nurbs;
+    if (matched)
+        look(nc, UsdGeomTokens->vertex, [&](size_t k) { return size_t(counts.cdata()[k]); });
     nc.CreateOrderAttr().Set(order);
     nc.CreateKnotsAttr().Set(knots);
     if (rational)

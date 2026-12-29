@@ -4,6 +4,7 @@
 #include "UsdCommon.h"
 #include "UsdMaterials.h"
 
+#include <lila/Curves.h>
 #include <lila/Interchange.h>
 #include <lila/Lights.h>
 #include <lila/Mesh.h>
@@ -347,6 +348,9 @@ struct LilaSceneIndex::CurveData
     int64_t mode = -1, segments = -1;
     VtIntArray counts;
     VtVec3fArray points;
+    /** Curves drawn as strands: the width and colour at each point. Empty for lines, drawn a few pixels wide. */
+    VtFloatArray widths;
+    VtVec3fArray colors;
     HdContainerDataSourceHandle curves, extent;
     glm::dvec3 centre{0.0};
 };
@@ -474,20 +478,41 @@ std::shared_ptr<const LilaSceneIndex::CurveData> LilaSceneIndex::curveData(const
     d->mode = mode;
     d->segments = segments;
     GfRange3d bounds;
-    for (const curve::Spline& s : curve::splinesOf(v))
-    {
-        const curve::Polyline pl = curve::tessellate(s, o);
-        if (pl.size() < 2)
-            continue;
-        const size_t count = pl.size() + (pl.closed ? 1 : 0);
-        d->counts.push_back(int(count));
-        for (size_t i = 0; i < count; ++i)
+    // Curves with widths of their own are strands, as in the viewport; a groom's without any stay lines.
+    const Graph& g = Graph::current();
+    const bool groom = curve::strands::fromGroom(g, n);
+    if (curve::strands::drawn(g, n) && !curve::splinesOf(v).empty() && curve::strands::widths(curve::splinesOf(v).front(), groom))
+        for (const curve::Spline& s : curve::strands::lines(curve::splinesOf(v)))
         {
-            const glm::dvec3& p = pl.points[i % pl.size()];
-            d->points.push_back(GfVec3f(float(p.x), float(p.y), float(p.z)));
-            bounds.UnionWith(GfVec3d(p.x, p.y, p.z));
+            if (s.size() < 2)
+                continue;
+            const std::vector<double>* widths = curve::strands::widths(s, false);
+            d->counts.push_back(int(s.size()));
+            for (size_t i = 0; i < s.size(); ++i)
+            {
+                const glm::dvec3& p = s.points[i];
+                d->points.push_back(GfVec3f(float(p.x), float(p.y), float(p.z)));
+                bounds.UnionWith(GfVec3d(p.x, p.y, p.z));
+                d->widths.push_back(widths ? float((*widths)[i]) : 0.0f);
+                const glm::dvec3 c = curve::strands::color(s, i).value_or(glm::dvec3(0.18));
+                d->colors.push_back(GfVec3f(float(c.x), float(c.y), float(c.z)));
+            }
         }
-    }
+    else
+        for (const curve::Spline& s : curve::splinesOf(v))
+        {
+            const curve::Polyline pl = curve::tessellate(s, o);
+            if (pl.size() < 2)
+                continue;
+            const size_t count = pl.size() + (pl.closed ? 1 : 0);
+            d->counts.push_back(int(count));
+            for (size_t i = 0; i < count; ++i)
+            {
+                const glm::dvec3& p = pl.points[i % pl.size()];
+                d->points.push_back(GfVec3f(float(p.x), float(p.y), float(p.z)));
+                bounds.UnionWith(GfVec3d(p.x, p.y, p.z));
+            }
+        }
     if (d->counts.empty())
         return nullptr;
     d->curves = HdBasisCurvesSchema::Builder()
@@ -524,8 +549,12 @@ HdContainerDataSourceHandle LilaSceneIndex::nodeSource(const Node& n) const
         e.push_back({HdExtentSchema::GetSchemaToken(), n.curve->extent});
         e.push_back({HdPrimvarsSchema::GetSchemaToken(),
                      container({{HdTokens->points, primvar(VtValue(n.curve->points), HdPrimvarSchemaTokens->vertex, HdPrimvarSchemaTokens->point)},
-                                {HdTokens->widths, primvar(VtValue(VtFloatArray(1, n.width)), HdPrimvarSchemaTokens->constant, TfToken())},
-                                {HdTokens->displayColor, n.own}})});
+                                {HdTokens->widths, n.curve->widths.empty()
+                                                       ? primvar(VtValue(VtFloatArray(1, n.width)), HdPrimvarSchemaTokens->constant, TfToken())
+                                                       : primvar(VtValue(n.curve->widths), HdPrimvarSchemaTokens->vertex, TfToken())},
+                                {HdTokens->displayColor, n.curve->colors.empty() ? n.own
+                                                                                 : primvar(VtValue(n.curve->colors), HdPrimvarSchemaTokens->vertex,
+                                                                                           HdPrimvarSchemaTokens->color)}})});
     }
     else if (n.type == HdPrimTypeTokens->camera)
         e.push_back({HdCameraSchema::GetSchemaToken(), n.own});
@@ -568,6 +597,8 @@ SdfPathVector LilaSceneIndex::GetChildPrimPaths(const SdfPath& path) const
 
 float LilaSceneIndex::curveWidth(const Node& n, const ViewContext& view, float was)
 {
+    if (!n.curve->widths.empty())
+        return 0.0f; // its own, whatever the view
     // Lila draws curves a few pixels wide whatever their distance; Hydra's widths are in scene units.
     const double perPixel = view.unitsPerPixel ? view.unitsPerPixel(glm::dvec3(n.world * glm::dvec4(n.curve->centre, 1.0))) : 0.1;
     const float width = float(std::max(perPixel, 1e-4) * view.curvePixels);
