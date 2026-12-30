@@ -620,7 +620,7 @@ QImage render(const Options& o, Timing* timing, int repeat)
         view.camera = o.lookThrough.empty() && !o.yaw && !o.pitch ? (o.view == "side" ? "right" : o.view == "active" ? "persp" : o.view) : "persp";
         view.ortho = cam.ortho;
         view.film = cam.filmExtents();
-        // Strands (a groom's, or curves imported with widths) show as hair, as in the viewport.
+        // Groom strands show as hair, as in the viewport.
         for (scene::NodeId id : g.nodes())
             if (scene::Node* n = g.node(id); n && n->type().isA("curve") && scene::effectivelyVisible(g, id))
                 drawStrandsFor(s, *n, n->as<glm::dmat4>(scene::Transform::kWorldMatrix), view);

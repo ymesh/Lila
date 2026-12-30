@@ -79,9 +79,8 @@ VSOut strandsVS(uint id : SV_VertexID)
     o.pos = mul(pc.mvp, float4(p + side * ((c.y == 0 ? -0.5 : 0.5) * width), 1.0));
     o.tangent = t;
     o.view = view;
+    o.t = float(seg.x + c.x - strand.x) / last;
     const uint color = strand.w;
-    // The colour's high byte asks for hair's darker root; yarn and other imported curves have none.
-    o.t = (color >> 24) != 0u ? float(seg.x + c.x - strand.x) / last : 1.0;
     o.color = srgbToLinear(float3(color & 0xff, (color >> 8) & 0xff, (color >> 16) & 0xff) / 255.0);
     o.seed = rank;
     return o;

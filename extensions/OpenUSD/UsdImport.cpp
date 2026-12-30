@@ -2,7 +2,6 @@
 
 #include "UsdAttributes.h"
 #include "UsdBackend.h"
-#include "UsdCurves.h"
 #include "UsdLoadStates.h"
 #include "UsdPick.h"
 
@@ -648,8 +647,6 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
         nc.GetOrderAttr().Get(&order, t);
         nc.GetKnotsAttr().Get(&knots, t);
         nc.GetPointWeightsAttr().Get(&weights, t);
-        const CurveLook look(prim, CurveLayout(counts, CurveLayout::Varying::Points), im.axes.cmPerUnit, t, im.r.warnings);
-        std::vector<size_t> from;
         size_t p0 = 0, k0 = 0;
         for (size_t c = 0; c < counts.size(); ++c)
         {
@@ -658,10 +655,8 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             curve::Spline s;
             s.kind = curve::Kind::Nurbs;
             s.degree = std::clamp(ord - 1, 1, 7);
-            from.clear();
             for (size_t i = 0; i < n && p0 + i < points.size(); ++i)
             {
-                from.push_back(i);
                 s.points.push_back(lila(points[p0 + i]));
                 if (weights.size() == points.size())
                     s.weights.push_back(weights[p0 + i]);
@@ -673,10 +668,7 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             if (ord - 1 != s.degree)
                 im.r.warnings.push_back(std::format("{}: curve {} of order {} clamped to degree {}", where, c, ord, s.degree));
             if (std::string why; curve::isValid(s, &why))
-            {
-                look.apply(s, c, from);
                 out.push_back(std::move(s));
-            }
             else
                 im.r.warnings.push_back(std::format("{}: curve {} skipped: {}", where, c, why));
         }
@@ -690,14 +682,6 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
     const TfToken wrap = valueOr<TfToken>(bc.GetWrapAttr(), t, UsdGeomTokens->nonperiodic);
     const bool periodic = wrap == UsdGeomTokens->periodic;
     const bool pinned = wrap == UsdGeomTokens->pinned;
-    using Varying = CurveLayout::Varying;
-    const Varying varying = type == UsdGeomTokens->linear     ? Varying::Points
-                            : basis == UsdGeomTokens->bezier ? Varying::Anchors
-                            : periodic || pinned             ? Varying::Points
-                                                             : Varying::Inner;
-    const CurveLook look(prim, CurveLayout(counts, varying), im.axes.cmPerUnit, t, im.r.warnings);
-    // The prim's point each spline point is; the points pinned curves gain at their ends take the end's.
-    std::vector<size_t> from;
     size_t p0 = 0;
     for (size_t c = 0; c < counts.size(); ++c)
     {
@@ -706,17 +690,12 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
         for (size_t i = 0; i < n && p0 + i < points.size(); ++i)
             cv.push_back(lila(points[p0 + i]));
         p0 += n;
-        const size_t own = cv.size();
-        auto pointOf = [&](size_t i) { return pinned ? std::min(i > 0 ? i - 1 : 0, own - 1) : i; };
-        from.clear();
         curve::Spline s;
         s.closed = periodic;
         if (type == UsdGeomTokens->linear)
         {
             s.kind = curve::Kind::Poly;
             s.points = cv;
-            for (size_t i = 0; i < own; ++i)
-                from.push_back(i);
         }
         else if (basis == UsdGeomTokens->bezier)
         {
@@ -737,7 +716,6 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             {
                 const glm::dvec3 p = cv[a * 3];
                 s.points.push_back(p);
-                from.push_back(a * 3);
                 s.handleR.push_back(a * 3 + 1 < cv.size() ? cv[a * 3 + 1] : p);
                 s.handleL.push_back(a > 0 ? cv[a * 3 - 1] : periodic ? cv.back() : p);
                 s.typeL.push_back(curve::HandleType::Free);
@@ -754,8 +732,6 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
                 cv.push_back(2.0 * cv[cv.size() - 1] - cv[cv.size() - 2]);
             }
             s.points = cv;
-            for (size_t i = 0; i < cv.size(); ++i)
-                from.push_back(pointOf(i));
             if (!periodic)
                 for (size_t k = 0; k < cv.size() + 4; ++k)
                     s.knots.push_back(double(k));
@@ -780,7 +756,6 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             for (long i = first; i <= last; ++i)
             {
                 s.points.push_back(at(i));
-                from.push_back(pointOf(size_t(i)));
                 s.handleR.push_back(at(i) + (at(i + 1) - at(i - 1)) / 6.0);
                 s.handleL.push_back(at(i) - (at(i + 1) - at(i - 1)) / 6.0);
                 s.typeL.push_back(curve::HandleType::Aligned);
@@ -793,13 +768,12 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             continue;
         }
         if (std::string why; curve::isValid(s, &why))
-        {
-            look.apply(s, c, from);
             out.push_back(std::move(s));
-        }
         else
             im.r.warnings.push_back(std::format("{}: curve {} skipped: {}", where, c, why));
     }
+    if (VtFloatArray widths; bc.GetWidthsAttr().Get(&widths, t) && !widths.empty())
+        im.r.skipped.push_back(std::format("{}: curve widths", where));
     return out;
 }
 

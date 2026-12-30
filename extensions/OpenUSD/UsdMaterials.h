@@ -12,7 +12,6 @@
 
 #include <functional>
 #include <map>
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -139,18 +138,6 @@ private:
     std::set<std::string> mOwnSettings; // made from Lila's customData
     int mExtracted = 0;
 };
-
-/** What a UsdPreviewSurface's diffuse color is: a value, or a texture and how to read it. */
-struct PreviewColor
-{
-    pxr::GfVec3f value{0.18f}; // linear; with a file, what shows where it has nothing
-    std::string file;          // resolved, <UDIM> kept
-    std::string primvar = "st";
-    pxr::GfVec4f scale{1.0f}, bias{0.0f};
-    bool srgb = false;
-};
-/** Null for a material without a UsdPreviewSurface. */
-std::optional<PreviewColor> previewColor(const pxr::UsdShadeMaterial& m);
 
 namespace mtlx
 {

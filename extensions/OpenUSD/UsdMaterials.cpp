@@ -9,10 +9,8 @@
 #include <pxr/usd/ar/resolver.h>
 #include <pxr/usd/sdf/assetPath.h>
 #include <pxr/usd/sdf/layer.h>
-#include <pxr/usd/sdf/propertySpec.h>
 #include <pxr/usd/usdShade/connectableAPI.h>
 #include <pxr/usd/usdShade/shader.h>
-#include <pxr/usd/usdShade/udimUtils.h>
 
 #include <algorithm>
 #include <cmath>
@@ -782,47 +780,5 @@ void MaterialReader::applyOwnSettings(scene::NodeId id, const std::string& attrs
         {
         }
     }
-}
-
-std::optional<PreviewColor> previewColor(const UsdShadeMaterial& m)
-{
-    const UsdShadeShader surface = m.ComputeSurfaceSource();
-    if (!surface || shaderId(surface) != kPreviewSurface)
-        return std::nullopt;
-    PreviewColor c;
-    const TextureUse use = textureOf(surface, "diffuseColor");
-    if (!use.tex)
-    {
-        inputValue(surface, "diffuseColor", &c.value);
-        return c;
-    }
-    c.scale = use.scale;
-    c.bias = use.bias;
-    if (GfVec4f fallback; inputValue(use.tex, "fallback", &fallback))
-        c.value = GfVec3f(fallback[0], fallback[1], fallback[2]);
-    if (SdfAssetPath asset; inputValue(use.tex, "file", &asset))
-    {
-        c.file = asset.GetResolvedPath();
-        // A <UDIM> path names no file, so USD leaves it unresolved: its tiles are looked for from the layer that wrote it.
-        if (c.file.empty() && UsdShadeUdimUtils::IsUdimIdentifier(asset.GetAssetPath()))
-            for (const UsdAttribute& a : use.tex.GetInput(TfToken("file")).GetValueProducingAttributes())
-                for (const SdfPropertySpecHandle& spec : a.GetPropertyStack())
-                    if (c.file.empty() && spec->HasDefaultValue())
-                        c.file = UsdShadeUdimUtils::ResolveUdimPath(asset.GetAssetPath(), spec->GetLayer());
-        if (c.file.empty())
-            c.file = asset.GetAssetPath();
-    }
-    // Auto is sRGB for the 8-bit formats; float images are linear.
-    std::string ext = utf8(utf8Path(c.file).extension());
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
-    c.srgb = use.colorSpace == "sRGB" || (use.colorSpace != "raw" && ext != ".exr" && ext != ".hdr");
-    Source st = sourceOf(use.tex.GetInput(TfToken("st")));
-    if (st.connected && shaderId(st.shader) == kTransform2d)
-        st = sourceOf(st.shader.GetInput(TfToken("in")));
-    if (TfToken var; st.connected && inputValue(st.shader, "varname", &var))
-        c.primvar = var.GetString();
-    else if (std::string name; st.connected && inputValue(st.shader, "varname", &name))
-        c.primvar = name;
-    return c;
 }
 } // namespace lila::usd
