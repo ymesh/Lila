@@ -761,9 +761,11 @@ render::FrameState ViewportWidget::buildFrame(const RenderView* rv)
     const scene::sceneIndex::Hierarchy& hierarchy = scene::sceneIndex::hierarchy(g, inherit);
     if (aids)
     {
-        for (scene::Node* n : scene::sceneIndex::matching(g, "pointProvider", [](const scene::Node& n) { return scene::components::pointProvider(n); }))
-            if (const scene::NodeId id = n->id(); id != mLookThrough && hierarchy.visible(id) && mIsolation.shows(id) && scene::selectionMask::shown(*n))
-                aidMeshes.push_back({nullptr, shownWorld(*n), scene::objectBounds(g, id)});
+        // Only the bounding box aid draws for curves, and their bounds go through every point.
+        if (displayAids::on(mHudPanel, displayAids::Aid::BoundingBoxes))
+            for (scene::Node* n : scene::sceneIndex::matching(g, "pointProvider", [](const scene::Node& n) { return scene::components::pointProvider(n); }))
+                if (const scene::NodeId id = n->id(); id != mLookThrough && hierarchy.visible(id) && mIsolation.shows(id) && scene::selectionMask::shown(*n))
+                    aidMeshes.push_back({nullptr, shownWorld(*n), scene::objectBounds(g, id)});
         displayAids::draw(s, painter, view, mHudPanel, aidMeshes, devicePixelRatioF());
     }
     // Locators and extension node types. Highlighted draws last: with an equal-depth test the later line wins, so a
