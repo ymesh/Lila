@@ -113,6 +113,36 @@ TEST_CASE("subdivide splits only the selected faces")
     CHECK(faces(cube) == 24);
     run("undo");
 
+    // Without Smooth the whole mesh is split and keeps its shape, its uvs and the cube's hard edges.
+    const auto sizes = [&] {
+        const json info = run("meshInfo", {{"args", {cube}}});
+        return json{info["boundsMin"], info["boundsMax"]};
+    };
+    const auto hardEdges = [](const geo::Mesh& m) {
+        const auto hard = m.edgeAttrs().get<bool>(geo::attr::kHard);
+        size_t n = 0;
+        for (geo::Index e = 0; e < m.edgeCapacity(); ++e)
+            n += m.edgeValid(e) && !hard.empty() && hard[e];
+        return n;
+    };
+    const json before = sizes();
+    const size_t boxHard = hardEdges(meshOf(cube));
+    CHECK(boxHard == 12);
+    run("polySubdivide", {{"args", {cube}}, {"smoothMesh", false}, {"levels", 3}});
+    CHECK(faces(cube) == 6 * 64);
+    CHECK(sizes() == before);
+    const geo::Mesh split = meshOf(cube);
+    size_t onBox = 0;
+    for (geo::Index p = 0; p < split.pointCapacity(); ++p)
+        if (split.pointValid(p))
+        {
+            const glm::dvec3 q = glm::abs(split.position(p));
+            onBox += std::abs(std::max({q.x, q.y, q.z}) - 50.0) < 1e-9;
+        }
+    CHECK(onBox == split.numPoints());
+    CHECK(hardEdges(split) == boxHard * 8);
+    run("undo");
+
     // A call saved before faces could be subdivided still means the whole mesh.
     std::string name = "polySubdivide";
     CHECK(ops::upgradeCall(name, json::object(), 1)["wholeMesh"] == true);

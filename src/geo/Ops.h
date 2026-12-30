@@ -225,6 +225,8 @@ LILA_SCENE_API std::vector<Index> dissolvePoints(Mesh& mesh, std::span<const Ind
  * surface keeps its shape. Returns the new faces.
  */
 LILA_SCENE_API std::vector<Index> subdivideFaces(Mesh& mesh, std::span<const Index> faces, int levels = 1, bool smooth = false);
+/** The whole mesh split as subdivideFaces does without smooth: more faces, the same shape, uvs, hard edges and creases. */
+LILA_SCENE_API Mesh subdivideFlat(const Mesh& mesh, int levels = 1);
 
 /** Splits each face into a fan of triangles around a new centre point. Returns the new faces. */
 LILA_SCENE_API std::vector<Index> pokeFaces(Mesh& mesh, std::span<const Index> faces);

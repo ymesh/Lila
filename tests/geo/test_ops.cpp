@@ -176,6 +176,31 @@ TEST_CASE("ops: extrude")
     CHECK(r.sides.size() == 8);
 }
 
+TEST_CASE("ops: insetting the zero-area sides of a flat extrude leaves their points in place")
+{
+    for (const glm::dvec3& way : {glm::dvec3(0, 1, 0), glm::dvec3(1, 0, 0), glm::dvec3(0, 0, 1)})
+    {
+        Mesh cube = makeCube();
+        const auto before = cube.bounds();
+        const std::vector<Index> sides = extrudeFaces(cube, std::vector<Index>{faceFacing(cube, way)}, {}).sides;
+        REQUIRE(sides.size() == 4);
+        for (Index side : sides)
+        {
+            Mesh m = cube;
+            ExtrudeOptions inset;
+            inset.inset = 5.0;
+            extrudeFaces(m, std::vector<Index>{side}, inset);
+            for (Index p = 0; p < m.pointCapacity(); ++p)
+                if (m.pointValid(p))
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        CHECK(std::isfinite(m.position(p)[k]));
+                        CHECK(std::abs(m.position(p)[k]) <= std::max(std::abs(before.max[k]), std::abs(before.min[k])) + 1e-9);
+                    }
+        }
+    }
+}
+
 TEST_CASE("ops: extrude distances are world distances under a scaled object")
 {
     for (const double mirror : {1.0, -1.0})

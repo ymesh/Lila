@@ -4,6 +4,7 @@
 #include "core/PrefStore.h"
 #include "core/Profile.h"
 #include "curve/CurveNodes.h"
+#include "curve/StrandDisplay.h"
 #include "curve/Tessellate.h"
 #include "geo/Lasso.h"
 #include "ops/Command.h"
@@ -19,12 +20,17 @@
 #include "ui/ViewportDisplay.h"
 #include "ui/ViewportToolMath.h"
 
+#include <glm/gtc/packing.hpp>
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cctype>
 #include <limits>
 #include <unordered_map>
 #include <cmath>
 #include <map>
+#include <span>
 #include <set>
 
 namespace lila::ui
@@ -57,6 +63,15 @@ std::map<scene::NodeId, Cached>& curveCache()
     return c;
 }
 
+void tessellateAll(std::span<const curve::Spline> splines, const curve::TessOptions& o, std::vector<curve::Polyline>& out)
+{
+    out.resize(splines.size());
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, splines.size(), 64), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t i = r.begin(); i < r.end(); ++i)
+            out[i] = curve::tessellate(splines[i], o);
+    });
+}
+
 const std::vector<curve::Polyline>& linesOf(const scene::Node& n)
 {
     const scene::PlugValue& v = n.value(CurveShape::kLocal);
@@ -75,8 +90,7 @@ const std::vector<curve::Polyline>& linesOf(const scene::Node& n)
     o.perSpan = int(std::max<int64_t>(1, seg));
     o.chordError = 0.01;
     o.maxAngle = 0.07;
-    for (const curve::Spline& s : curve::splinesOf(v))
-        c.lines.push_back(curve::tessellate(s, o));
+    tessellateAll(curve::splinesOf(v), o, c.lines);
     return c.lines;
 }
 
@@ -102,18 +116,21 @@ const std::vector<curve::Polyline>& mirrorLinesOf(const scene::Node& n)
     o.perSpan = int(std::max<int64_t>(1, seg));
     o.chordError = 0.01;
     o.maxAngle = 0.07;
-    const curve::Splines& all = curve::splinesOf(v);
-    for (size_t k = curve::ownSplineCount(n); k < all.size(); ++k)
-        c.lines.push_back(curve::tessellate(all[k], o));
+    const std::span<const curve::Spline> all(curve::splinesOf(v));
+    tessellateAll(all.subspan(std::min(all.size(), curve::ownSplineCount(n))), o, c.lines);
     return c.lines;
+}
+
+glm::vec4 overlaySrgb(const glm::vec4& c)
+{
+    auto enc = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f; };
+    return {enc(c.r), enc(c.g), enc(c.b), c.a};
 }
 
 /** The soft select falloff colour for the overlay painter, which takes sRGB. */
 glm::vec4 softFill(float weight, bool grayscale)
 {
-    const glm::vec4 c = viewportDisplay::falloffColor(weight, grayscale);
-    auto enc = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f; };
-    return {enc(c.r), enc(c.g), enc(c.b), c.a};
+    return overlaySrgb(viewportDisplay::falloffColor(weight, grayscale));
 }
 
 /** The node is being edited: vertex mode with it selected or holding selected points. */
@@ -140,19 +157,6 @@ glm::vec4 curveColor(const drawOverrides::DrawContext& c)
     return c.color;
 }
 
-/** Hair: a curve showing a groom's strands. */
-bool strandCurves(const scene::Node& n)
-{
-    const std::optional<scene::PlugRef> from = scene::Graph::current().source({n.id(), CurveShape::kCreate, -1});
-    if (!from)
-        return false;
-    const scene::Node* src = scene::Graph::current().node(from->node);
-    return src && src->type().isA("groom") && from->attr == src->type().attrIndex("outStrands");
-}
-
-/** A strand's width where the graph gives none, scene units: GroomLab's Width node default, about a human hair in cm. */
-constexpr float kDefaultStrandWidth = 0.007f;
-
 uint64_t mix64(uint64_t x)
 {
     x ^= x >> 33;
@@ -166,21 +170,27 @@ uint64_t mix64(uint64_t x)
 struct StrandEntry
 {
     const void* data = nullptr;
+    int64_t mode = -1, segments = -1;
+    double width = 0.0;
+    bool groom = false;
     std::shared_ptr<const render::StrandCloud> cloud;
-    /** What the layout was made for: each strand's point count and id. */
+    /** What the layout was made for: each strand's point count and id, and the colour. */
     uint64_t layoutSignature = 0;
     glm::dvec3 centre{0.0};
     double radius = 0.0;
 };
 
-/** The strands' layout identity: their point counts and ids, so moving strands keep it. */
-uint64_t layoutSignature(const curve::Splines& splines)
+/** One spline as a strand: points along it, xyz and width; empty for fewer than two. */
+using StrandPoints = std::vector<glm::vec4>;
+
+/** The strands' layout identity: their point counts, ids and colour, so moving strands keep it. */
+uint64_t layoutSignature(const curve::Splines& splines, const std::vector<StrandPoints>& strands, uint32_t color)
 {
-    uint64_t h = mix64(splines.size());
-    for (const curve::Spline& s : splines)
+    uint64_t h = mix64(splines.size() ^ (uint64_t(color) << 32));
+    for (size_t k = 0; k < splines.size(); ++k)
     {
-        const auto id = s.attrs.find("id");
-        h = mix64(h ^ (uint64_t(s.size()) * 0x9e3779b97f4a7c15ull) ^ (id == s.attrs.end() ? 0 : uint64_t(id->second)));
+        const auto id = splines[k].attrs.find("id");
+        h = mix64(h ^ (uint64_t(strands[k].size()) * 0x9e3779b97f4a7c15ull) ^ (id == splines[k].attrs.end() ? 0 : uint64_t(id->second)));
     }
     return h;
 }
@@ -189,7 +199,7 @@ uint64_t layoutSignature(const curve::Splines& splines)
  * Segments and strands for the renderer. Each strand's rank spreads its clump's strands evenly over 0 to 1, so thinning
  * keeps every clump, each with the same share of its strands.
  */
-std::shared_ptr<const render::StrandLayout> strandLayout(const curve::Splines& splines)
+std::shared_ptr<const render::StrandLayout> strandLayout(const curve::Splines& splines, const std::vector<StrandPoints>& strands, uint32_t color)
 {
     auto layout = std::make_shared<render::StrandLayout>();
     std::map<double, std::vector<size_t>> clumps;
@@ -209,15 +219,14 @@ std::shared_ptr<const render::StrandLayout> strandLayout(const curve::Splines& s
         for (size_t i = 0; i < members.size(); ++i)
             rank[members[i]] = (float(i) + float(key(members[i]) % 1000) / 1000.0f) / float(members.size());
     }
-    constexpr uint32_t kHair = 0xff2f4c6eu; // sRGB (110, 76, 47)
     uint32_t first = 0;
     for (size_t k = 0; k < splines.size(); ++k)
     {
-        const uint32_t count = uint32_t(splines[k].size());
+        const uint32_t count = uint32_t(strands[k].size());
         if (count >= 2)
         {
             const uint32_t strand = uint32_t(layout->strands.size());
-            layout->strands.push_back({first, count, glm::floatBitsToUint(rank[k]), kHair});
+            layout->strands.push_back({first, count, glm::floatBitsToUint(rank[k]), color});
             for (uint32_t i = 0; i + 1 < count; ++i)
                 layout->segments.push_back({first + i, strand});
             first += count;
@@ -227,51 +236,89 @@ std::shared_ptr<const render::StrandLayout> strandLayout(const curve::Splines& s
     return layout;
 }
 
-/** The strands for the renderer: their points each time the curve's data changes, the layout while it holds. */
-const StrandEntry& strandEntry(const scene::Node& n, const curve::Splines& splines)
+/** Points along a spline with their widths: a poly's own points, any other kind tessellated. */
+StrandPoints strandPoints(const curve::Spline& sp, const curve::TessOptions& o, double width, bool groom)
 {
+    StrandPoints out;
+    const std::vector<double>* widths = curve::pointWidths(sp, groom);
+    if (groom || sp.kind == curve::Kind::Poly)
+        for (size_t i = 0; i < sp.size(); ++i)
+            out.emplace_back(glm::vec3(sp.points[i]), float(widths ? (*widths)[i] : width));
+    else
+    {
+        const curve::Polyline pl = curve::tessellate(sp, o);
+        for (size_t i = 0; i < pl.size(); ++i)
+            out.emplace_back(glm::vec3(pl.points[i]), float(widths ? curve::pointValueAt(sp, *widths, width, pl.params[i]) : width));
+    }
+    if (out.size() < 2)
+        return {};
+    if (sp.closed)
+        out.push_back(out.front());
+    return out;
+}
+
+/** The strands for the renderer: their points each time the curve's data changes, the layout while it holds. */
+const StrandEntry& strandEntry(const scene::Node& n, const scene::PlugValue& v)
+{
+    LILA_ZONE();
+
     static std::unordered_map<scene::NodeId, StrandEntry> cache;
-    const scene::PlugValue& v = n.value(CurveShape::kLocal);
     const auto* d = std::get_if<scene::DataPtr>(&v);
     const void* data = d ? d->get() : nullptr;
+    const int64_t mode = n.as<int64_t>(CurveShape::kTessMode), segments = n.as<int64_t>(CurveShape::kTessSegments);
+    const double width = curve::strandWidth(n);
+    const bool groom = curve::showsGroom(n);
+    const uint32_t color = glm::packUnorm4x8(overlaySrgb(glm::vec4(glm::vec3(curve::strandColor(n)), 1.0f)));
     StrandEntry& e = cache[n.id()];
-    if (e.cloud && e.data == data)
+    const bool sameShape = e.cloud && e.data == data && e.mode == mode && e.segments == segments && e.width == width && e.groom == groom;
+    if (sameShape && e.cloud->layout->strands.empty())
+        return e;
+    if (sameShape && e.cloud->layout->strands.front().w == color)
         return e;
     e.data = data;
+    e.mode = mode;
+    e.segments = segments;
+    e.width = width;
+    e.groom = groom;
+    const curve::Splines& splines = curve::splinesOf(v);
+    curve::TessOptions o;
+    o.mode = curve::TessMode(std::clamp<int64_t>(mode, 0, 2));
+    o.perSpan = int(std::max<int64_t>(1, segments));
+    o.maxAngle = 0.2; // coarser than the lines: strands are thin and there are many
+    std::vector<StrandPoints> strands(splines.size());
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, splines.size(), 256), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t k = r.begin(); k < r.end(); ++k)
+            strands[k] = strandPoints(splines[k], o, width, groom);
+    });
     auto cloud = std::make_shared<render::StrandCloud>();
-    const uint64_t signature = layoutSignature(splines);
-    cloud->layout = e.cloud && signature == e.layoutSignature ? e.cloud->layout : strandLayout(splines);
+    const uint64_t signature = layoutSignature(splines, strands, color);
+    cloud->layout = e.cloud && signature == e.layoutSignature ? e.cloud->layout : strandLayout(splines, strands, color);
     e.layoutSignature = signature;
     cloud->points.reserve(cloud->layout->points);
     glm::dvec3 lo(std::numeric_limits<double>::max()), hi(-std::numeric_limits<double>::max());
-    for (const curve::Spline& sp : splines)
-    {
-        if (sp.size() < 2)
-            continue;
-        // GroomLab's strands carry width 1 until a Width node gives them widths in scene units.
-        const auto wi = sp.pointAttrs.find("width");
-        static const std::vector<double> none;
-        const bool unset = wi == sp.pointAttrs.end() || std::all_of(wi->second.begin(), wi->second.end(), [](double x) { return x == 1.0; });
-        const std::vector<double>& w = unset ? none : wi->second;
-        for (size_t i = 0; i < sp.size(); ++i)
+    for (const StrandPoints& strand : strands)
+        for (const glm::vec4& p : strand)
         {
-            const glm::dvec3& p = sp.points[i];
-            cloud->points.emplace_back(glm::vec3(p), i < w.size() ? float(w[i]) : kDefaultStrandWidth);
-            lo = glm::min(lo, p);
-            hi = glm::max(hi, p);
+            cloud->points.push_back(p);
+            lo = glm::min(lo, glm::dvec3(p));
+            hi = glm::max(hi, glm::dvec3(p));
         }
-    }
-    e.centre = 0.5 * (lo + hi);
-    e.radius = 0.5 * glm::length(hi - lo);
+    const bool any = !cloud->points.empty();
+    e.centre = any ? 0.5 * (lo + hi) : glm::dvec3(0.0);
+    e.radius = any ? 0.5 * glm::length(hi - lo) : 0.0;
     e.cloud = std::move(cloud);
     return e;
 }
 
 /** The strands for the renderer, thinned and widened for how big they are on screen. */
-render::StrandDraw strandDraw(const scene::Node& n, const curve::Splines& splines, const glm::dmat4& world, const ViewInfo& view)
+render::StrandDraw strandDraw(const scene::Node& n, const glm::dmat4& nodeWorld, const ViewInfo& view)
 {
-    const StrandEntry& e = strandEntry(n, splines);
+    // With symmetry on, only the world-space splines hold the mirrored side.
+    const bool mirrored = curve::symmetryAxis(n) >= 0;
+    const glm::dmat4 world = mirrored ? glm::dmat4(1.0) : nodeWorld;
+    const StrandEntry& e = strandEntry(n, n.value(mirrored ? CurveShape::kWorldSpace : CurveShape::kLocal));
     render::StrandDraw d;
+    d.rootShade = e.groom ? d.rootShade : 1.0f;
     d.cloud = e.cloud;
     d.world = world;
     const glm::dvec3 centre = xf(world, e.centre);
@@ -284,12 +331,65 @@ render::StrandDraw strandDraw(const scene::Node& n, const curve::Splines& spline
     return d;
 }
 
-void drawStrands(drawOverrides::DrawContext& c, const curve::Splines& splines)
+void drawStrands(drawOverrides::DrawContext& c)
 {
-    render::StrandDraw d = strandDraw(c.node, splines, c.world, c.view);
+    render::StrandDraw d = strandDraw(c.node, c.world, c.view);
     if (c.highlight != drawOverrides::Highlight::None)
         d.tint = glm::vec3(c.color);
     c.frame.strands.push_back(std::move(d));
+}
+
+/** The picked points of a set too large to show every point of while editing. */
+void drawPickedPoints(drawOverrides::DrawContext& c, const curve::Splines& splines)
+{
+    constexpr size_t kMost = 20000;
+    size_t shown = 0;
+    for (uint32_t id : scene::components::selected(c.node.id(), scene::ComponentMode::Vertex))
+    {
+        size_t si, pi;
+        curve::PointRole role;
+        curve::decodeComponent(id, &si, &pi, &role);
+        if (role != curve::PointRole::Point || si >= splines.size() || pi >= splines[si].size())
+            continue;
+        if (const auto q = c.view.project(xf(c.world, splines[si].points[pi])))
+        {
+            c.painter.disc(*q, 5.0f, kPointRim, 16);
+            c.painter.disc(*q, 3.5f, kPointSelected, 16);
+        }
+        if (++shown == kMost)
+            return;
+    }
+}
+
+size_t segmentCount(const curve::Polyline& pl) { return pl.closed ? pl.size() : (pl.size() ? pl.size() - 1 : 0); }
+
+/** Adds every segment to the halo and the body lines; colorOf(line, segment) gives its colour and runs on worker threads. */
+template <class ColorOf>
+void addSegments(const std::vector<curve::Polyline>& lines, const glm::dmat4& world, std::vector<render::LineVertex>& halo,
+                 std::vector<render::LineVertex>& body, ColorOf&& colorOf)
+{
+    std::vector<size_t> first(lines.size() + 1, 0);
+    for (size_t li = 0; li < lines.size(); ++li)
+        first[li + 1] = first[li] + 2 * segmentCount(lines[li]);
+    const size_t halo0 = halo.size(), body0 = body.size();
+    halo.resize(halo0 + first.back());
+    body.resize(body0 + first.back());
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, lines.size(), 64), [&](const tbb::blocked_range<size_t>& r) {
+        for (size_t li = r.begin(); li < r.end(); ++li)
+        {
+            const curve::Polyline& pl = lines[li];
+            for (size_t i = 0, segs = segmentCount(pl); i < segs; ++i)
+            {
+                const glm::dvec3 a(xf(world, pl.points[i])), b(xf(world, pl.points[(i + 1) % pl.size()]));
+                const glm::vec4 color = colorOf(li, i);
+                const size_t at = first[li] + 2 * i;
+                halo[halo0 + at] = {a, kHalo};
+                halo[halo0 + at + 1] = {b, kHalo};
+                body[body0 + at] = {a, color};
+                body[body0 + at + 1] = {b, color};
+            }
+        }
+    });
 }
 
 void drawCurve(drawOverrides::DrawContext& c)
@@ -299,9 +399,12 @@ void drawCurve(drawOverrides::DrawContext& c)
     const scene::Node& n = c.node;
     const curve::Splines& splines = curve::splinesOf(n.value(CurveShape::kLocal));
     bool edit = editing(n);
-    if (!edit && strandCurves(n))
+    // Editing shows lines, but a set too large for them stays strands.
+    if (curve::showsStrands(n) && (!edit || curve::isLargeSet(n)))
     {
-        drawStrands(c, splines);
+        drawStrands(c);
+        if (edit)
+            drawPickedPoints(c, splines);
         return;
     }
     using HL = drawOverrides::Highlight;
@@ -313,32 +416,10 @@ void drawCurve(drawOverrides::DrawContext& c)
     const sketchUi::Display* sketch = color == themeLinear("curve", kCurve) ? sketchUi::display(n) : nullptr;
     const glm::vec4 fixedColor = sketchUi::constrainedColor();
     const std::vector<curve::Polyline>& lines = linesOf(n);
-    for (size_t li = 0; li < lines.size(); ++li)
-    {
-        const curve::Polyline& pl = lines[li];
-        size_t segs = pl.closed ? pl.size() : (pl.size() ? pl.size() - 1 : 0);
-        for (size_t i = 0; i < segs; ++i)
-        {
-            glm::dvec3 a(xf(c.world, pl.points[i])), b(xf(c.world, pl.points[(i + 1) % pl.size()]));
-            const glm::vec4& col = sketch && sketchUi::spanFixed(*sketch, splines, li, pl.params[i]) ? fixedColor : color;
-            halo.push_back({a, kHalo});
-            halo.push_back({b, kHalo});
-            body.push_back({a, col});
-            body.push_back({b, col});
-        }
-    }
-    for (const curve::Polyline& pl : mirrorLinesOf(n))
-    {
-        size_t segs = pl.closed ? pl.size() : (pl.size() ? pl.size() - 1 : 0);
-        for (size_t i = 0; i < segs; ++i)
-        {
-            glm::vec3 a(pl.points[i]), b(pl.points[(i + 1) % pl.size()]);
-            halo.push_back({a, kHalo});
-            halo.push_back({b, kHalo});
-            body.push_back({a, color});
-            body.push_back({b, color});
-        }
-    }
+    addSegments(lines, c.world, halo, body, [&](size_t li, size_t i) {
+        return sketch && sketchUi::spanFixed(*sketch, splines, li, lines[li].params[i]) ? fixedColor : color;
+    });
+    addSegments(mirrorLinesOf(n), glm::dmat4(1.0), halo, body, [&](size_t, size_t) { return color; });
     if (n.as<bool>(CurveShape::kDisplayComb))
     {
         double scale = n.as<double>(CurveShape::kCombScale);
@@ -618,10 +699,9 @@ void registerCurveActions()
 
 bool drawStrandsFor(render::FrameState& frame, const scene::Node& n, const glm::dmat4& world, const ViewInfo& view)
 {
-    if (!strandCurves(n))
+    if (!curve::showsStrands(n))
         return false;
-    const curve::Splines& splines = curve::splinesOf(n.value(CurveShape::kLocal));
-    frame.strands.push_back(strandDraw(n, splines, world, view));
+    frame.strands.push_back(strandDraw(n, world, view));
     return true;
 }
 

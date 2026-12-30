@@ -1,4 +1,5 @@
 #include "curve/CurveNodes.h"
+#include "curve/StrandDisplay.h"
 
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -997,6 +998,16 @@ void registerTypes()
                           .doc = "Sketch constraints and dimensions between its points, lines and circles, as JSON (see sketchInfo)."});
     t.ownAttrs.push_back({.name = "groomSurface", .type = PlugType::String, .defaultValue = std::string(), .flags = kIn,
                           .doc = "Mesh the curves' roots grow from: curve sculpting keeps them on it and plants new ones there."});
+    AttrDef as = eAttr("displayAs", {"Auto", "Lines", "Strands"}, 0, "Lines are a few pixels wide at any distance. Strands have real widths and shading, like hair and yarn.");
+    as.enumDocs = {"Strands for grooms and for sets of 100,000 points or more, lines for the rest.", {}, {}};
+    t.ownAttrs.push_back(std::move(as));
+    AttrDef color = vAttr("strandColor", kDefaultStrandColor, "The colour strands draw in.", "Strands");
+    color.flags |= AttrColor;
+    t.ownAttrs.push_back(std::move(color));
+    AttrDef width = fAttr("strandWidth", kDefaultStrandWidth, "Strand width where the points have no width of their own, cm.", "Strands", 0.0);
+    width.softMax = 1.0;
+    width.step = 0.001;
+    t.ownAttrs.push_back(std::move(width));
     t.ownAttrs.push_back(eAttr("symmetry", {"off", "x", "y", "z"}, 0,
                                "Mirror the curve across the plane facing this axis: the copy follows every edit, and history built from the "
                                "curve (pipes, sweeps) gets both sides."));

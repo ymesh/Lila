@@ -49,6 +49,7 @@ struct Timing
     double reflectionMs = 0.0, flareMs = 0.0, dofMs = 0.0, motionBlurMs = 0.0;
     int reflections = 0; // 0 environment only, 1 screen space, 2 ray traced
     std::string reflectionNote;
+    std::string linesNote;
 };
 
 /**

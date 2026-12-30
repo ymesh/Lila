@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -97,6 +98,9 @@ private:
     std::set<std::string> mPackagedNames;
     std::vector<std::pair<fs::path, std::string>> mPackaged;
 };
+
+/** The material's base colour where it is a plain value (linear); none for a textured one or a surface Lila can't read. */
+std::optional<glm::dvec3> constantBaseColor(const pxr::UsdShadeMaterial& m);
 
 class MaterialReader
 {

@@ -4,6 +4,7 @@
 #include "UsdTestUtil.h"
 
 #include "curve/CurveNodes.h"
+#include "curve/StrandDisplay.h"
 #include "curve/Spline.h"
 #include "geo/ColorSets.h"
 #include "scene/Anim.h"
@@ -113,7 +114,7 @@ TEST_CASE("usd fixture: basis and NURBS curves")
     json r = importFixture("curves.usda");
     INFO(r.dump());
     CHECK(r["curves"].size() == 5);
-    CHECK(listed(r["skipped"], "widths"));
+    CHECK_FALSE(listed(r["skipped"], "widths"));
     const curve::Splines& lines = curve::shapeSplines(graph(), node("Lines").id());
     REQUIRE(lines.size() == 2);
     CHECK(lines[0].kind == curve::Kind::Poly);
@@ -142,6 +143,43 @@ TEST_CASE("usd fixture: basis and NURBS curves")
     REQUIRE(arc.size() == 1);
     for (double u : {0.25, 0.5, 0.75})
         CHECK(glm::length(curve::pointAt(arc[0], u)) == doctest::Approx(10.0).epsilon(1e-5));
+}
+
+TEST_CASE("usd fixture: curve widths and colours")
+{
+    UpAxisScope axis(math::UpAxis::Z);
+    json r = importFixture("curve_widths.usda");
+    INFO(r.dump());
+    // The stage is in metres.
+    auto widths = [&](const char* name, size_t spline) {
+        const curve::Splines& s = curve::shapeSplines(graph(), node(name).id());
+        REQUIRE(s.size() > spline);
+        const std::vector<double>* w = curve::pointWidths(s[spline], false);
+        REQUIRE(w);
+        return *w;
+    };
+    auto same = [](const std::vector<double>& a, const std::vector<double>& b) {
+        REQUIRE(a.size() == b.size());
+        for (size_t i = 0; i < a.size(); ++i)
+            CHECK(a[i] == doctest::Approx(b[i]).epsilon(1e-5));
+    };
+    same(widths("Vertex", 0), {100, 200});
+    same(widths("Vertex", 1), {300, 400, 500});
+    same(widths("Uniform", 1), {200, 200, 200});
+    // The first curve has too few points for a Bezier and is skipped; its values must not go to the next.
+    same(widths("Bezier", 0), {300, 400, 500});
+    // A pinned b-spline has a phantom point at each end.
+    same(widths("Pinned", 0), {100, 100, 200, 300, 400, 400});
+    same(widths("Nurbs", 0), {100, 200, 300, 400});
+
+    const Node& plain = node("Constant");
+    CHECK(curve::strandWidth(plain) == doctest::Approx(50.0));
+    CHECK_FALSE(curve::pointWidths(curve::shapeSplines(graph(), plain.id())[0], false));
+    CHECK(near(curve::strandColor(plain), {0.2, 0.4, 0.6}, 1e-6));
+    CHECK(near(curve::strandColor(node("Vertex")), {0.8, 0.1, 0.05}, 1e-6));
+    CHECK(near(curve::strandColor(node("Uniform")), curve::kDefaultStrandColor, 1e-9));
+
+    CHECK(listed(r["warnings"], "Short: fewer widths"));
 }
 
 TEST_CASE("usd fixture: UsdPreviewSurface materials, packed maps and collection bindings")

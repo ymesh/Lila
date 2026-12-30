@@ -1,5 +1,6 @@
 #include "render/Renderer.h"
 
+#include "render/LineBudget.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 #include "core/Profile.h"
@@ -532,7 +533,7 @@ struct StrandsPush
     glm::vec4 upTint{0.0f, 1.0f, 0.0f, 0.0f}; // xyz object-space up, w the highlight as RGBA8 bits (0 none)
     VkDeviceAddress header = 0;               // StrandHeader: the cloud's points, segments and strands
     uint32_t frame = 0;
-    uint32_t pad = 0;
+    float rootShade = 1.0f;
 };
 static_assert(sizeof(StrandsPush) == 128, "matches StrandsPush in strands.slang");
 
@@ -1721,7 +1722,7 @@ struct Renderer::Impl
             vkDestroySurfaceKHR(vk.instance, v.surface, nullptr);
     }
 
-    /** The most one frame's line and overlay vertices may take; more is cut with a message, never written past the buffer. */
+    /** The most one frame's line and overlay vertices may take; past it the largest sets are cut (fitLineBudget), with a message. */
     static constexpr size_t kMaxLineBytes = size_t(1) << 30;
     /** The last problem reported for the lines buffer, so a problem lasting many frames is logged once. */
     std::string linesProblem;
@@ -7292,43 +7293,50 @@ struct Renderer::Impl
                                                      &s.inkStrokes, &s.inkHidden};
         constexpr int kInkStrokeSet = 13;
         constexpr int kLineSets = int(std::size(lineSets));
-        uint32_t lineFirst[kLineSets];
-        size_t lineBytes = 0;
-        for (int i = 0; i < kLineSets; ++i)
-        {
-            lineFirst[i] = uint32_t(lineBytes / sizeof(GpuLineVertex));
-            lineBytes += lineSets[i]->size() * sizeof(GpuLineVertex);
-        }
         // Debug drawing follows the fixed sets: each line batch, then its triangles.
         const size_t debugBatches = s.debugLines ? s.debugLines->size() : 0;
-        std::vector<uint32_t> debugFirst(debugBatches + 1);
+        auto debugVerts = [&](size_t i) { return i < debugBatches ? &(*s.debugLines)[i].vertices : s.debugTris.get(); };
+        std::vector<size_t> wanted;
+        for (const std::vector<LineVertex>* set : lineSets)
+            wanted.push_back(set->size() * sizeof(GpuLineVertex));
         for (size_t i = 0; i <= debugBatches; ++i)
+            wanted.push_back(debugVerts(i) ? debugVerts(i)->size() * sizeof(GpuLineVertex) : 0);
+        wanted.push_back(s.overlayTris.size() * sizeof(OverlayVertex));
+        const std::vector<size_t> fitted = fitLineBudget(wanted, kMaxLineBytes);
+
+        size_t lineBytes = 0;
+        // Six vertices are both whole lines and whole triangles, so a cut set never ends partway through either.
+        auto place = [&](size_t set, uint32_t& first, uint32_t& count) {
+            const size_t verts = fitted[set] / sizeof(GpuLineVertex);
+            first = uint32_t(lineBytes / sizeof(GpuLineVertex));
+            count = uint32_t(fitted[set] == wanted[set] ? verts : verts / 6 * 6);
+            lineBytes += count * sizeof(GpuLineVertex);
+        };
+        uint32_t lineFirst[kLineSets], lineCount[kLineSets];
+        for (int i = 0; i < kLineSets; ++i)
+            place(size_t(i), lineFirst[i], lineCount[i]);
+        std::vector<uint32_t> debugFirst(debugBatches + 1), debugCount(debugBatches + 1);
+        for (size_t i = 0; i <= debugBatches; ++i)
+            place(size_t(kLineSets) + i, debugFirst[i], debugCount[i]);
+        size_t trisDrawn = fitted.back() / sizeof(OverlayVertex) / 3 * 3;
+        const size_t trisBytes = trisDrawn * sizeof(OverlayVertex);
+
+        std::string linesNote;
+        if (fitted != wanted)
         {
-            debugFirst[i] = uint32_t(lineBytes / sizeof(GpuLineVertex));
-            const std::vector<LineVertex>* verts = i < debugBatches ? &(*s.debugLines)[i].vertices : s.debugTris.get();
-            lineBytes += verts ? verts->size() * sizeof(GpuLineVertex) : 0;
-        }
-        // Past kMaxLineBytes the overlay's last triangles are cut, or with too many lines nothing from the buffer is drawn.
-        size_t trisDrawn = s.overlayTris.size();
-        bool linesOk = lineBytes <= kMaxLineBytes;
-        if (!linesOk)
-        {
-            trisDrawn = 0;
-            reportLines(std::format("{} MB of lines in one frame, more than {} MB. Lines and overlay are not drawn", lineBytes >> 20, kMaxLineBytes >> 20));
-        }
-        else if (lineBytes + trisDrawn * sizeof(OverlayVertex) > kMaxLineBytes)
-        {
-            trisDrawn = (kMaxLineBytes - lineBytes) / sizeof(OverlayVertex) / 3 * 3;
-            reportLines(std::format("{} MB of overlay in one frame, more than {} MB. The rest is not drawn", s.overlayTris.size() * sizeof(OverlayVertex) >> 20,
-                                    kMaxLineBytes >> 20));
+            const size_t all = std::accumulate(wanted.begin(), wanted.end(), size_t(0));
+            linesNote = std::format("Partly hidden, {} MB over", std::max<size_t>(1, (all - kMaxLineBytes) >> 20));
+            reportLines(std::format("{} MB of lines and overlay in one frame, more than {} MB. The largest sets are cut short", all >> 20, kMaxLineBytes >> 20));
         }
         else
             reportLines({});
-        const size_t trisBytes = trisDrawn * sizeof(OverlayVertex);
-        if (linesOk && lineBytes + trisBytes)
-            linesOk = ensureLines(f, lineBytes + trisBytes);
+        const bool linesOk = !(lineBytes + trisBytes) || ensureLines(f, lineBytes + trisBytes);
         if (!linesOk)
+        {
             trisDrawn = 0;
+            linesNote = "Hidden, out of memory";
+        }
+        v.timing.linesNote = std::move(linesNote);
         if (linesOk && lineBytes + trisBytes)
         {
             GpuLineVertex* mapped = static_cast<GpuLineVertex*>(f.linesMapped);
@@ -7337,20 +7345,20 @@ struct Renderer::Impl
             for (int i = 0; i < kLineSets; ++i)
             {
                 // Overlay is already in NDC; every other set is world-space, and all but tris3d (triangles) are line lists.
-                writeLineVertices(lineSets[i]->data(), mapped + lineFirst[i], lineSets[i]->size(), i == 3 ? nullptr : &s.renderOrigin);
+                writeLineVertices(lineSets[i]->data(), mapped + lineFirst[i], lineCount[i], i == 3 ? nullptr : &s.renderOrigin);
                 if (i != 2 && i != 3 && i < kInkStrokeSet)
-                    clipLineList(lineSets[i]->data(), mapped + lineFirst[i], lineSets[i]->size(), clipViewProj, s.renderOrigin, behind);
+                    clipLineList(lineSets[i]->data(), mapped + lineFirst[i], lineCount[i], clipViewProj, s.renderOrigin, behind);
                 // Strokes draw into the scene target, which stores colours compressed and before the tonemap.
                 if (i >= kInkStrokeSet)
-                    for (GpuLineVertex* vtx = mapped + lineFirst[i]; vtx != mapped + lineFirst[i] + lineSets[i]->size(); ++vtx)
+                    for (GpuLineVertex* vtx = mapped + lineFirst[i]; vtx != mapped + lineFirst[i] + lineCount[i]; ++vtx)
                         vtx->color = glm::vec4(sceneFromDisplay(glm::vec3(vtx->color), s.gamma), vtx->color.a);
             }
             for (size_t i = 0; i <= debugBatches; ++i)
-                if (const std::vector<LineVertex>* verts = i < debugBatches ? &(*s.debugLines)[i].vertices : s.debugTris.get())
+                if (const std::vector<LineVertex>* verts = debugVerts(i))
                 {
-                    writeLineVertices(verts->data(), mapped + debugFirst[i], verts->size(), &s.renderOrigin);
+                    writeLineVertices(verts->data(), mapped + debugFirst[i], debugCount[i], &s.renderOrigin);
                     if (i < debugBatches)
-                        clipLineList(verts->data(), mapped + debugFirst[i], verts->size(), clipViewProj, s.renderOrigin, behind);
+                        clipLineList(verts->data(), mapped + debugFirst[i], debugCount[i], clipViewProj, s.renderOrigin, behind);
                 }
             std::memcpy(static_cast<char*>(f.linesMapped) + lineBytes, s.overlayTris.data(), trisBytes);
         }
@@ -7729,15 +7737,14 @@ struct Renderer::Impl
         // Hidden strokes first: the ones in front then cover them where both reach.
         for (const auto& [set, pipeline] : {std::pair{kInkStrokeSet + 1, inkHiddenPipeline}, std::pair{kInkStrokeSet, inkStrokePipeline}})
         {
-            const std::vector<LineVertex>& verts = *lineSets[set];
-            if (!linesOk || !pipeline || verts.empty() || s.xray)
+            if (!linesOk || !pipeline || !lineCount[set] || s.xray)
                 continue;
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             const LinesPush lp{vpScene, depthPull(s.proj, v.extent.height, s.inkStrokePull)};
             vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-            vkCmdDraw(cmd, uint32_t(verts.size()), 1, lineFirst[set], 0);
+            vkCmdDraw(cmd, lineCount[set], 1, lineFirst[set], 0);
         }
         if (aoFast)
         {
@@ -7930,7 +7937,7 @@ struct Renderer::Impl
             vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-            vkCmdDraw(cmd, uint32_t(s.lines.size()), 1, 0, 0);
+            vkCmdDraw(cmd, lineCount[0], 1, lineFirst[0], 0);
         }
 
         // Selected edges draw between the other on-top lines and tris3d, so hover ribbons stay over them.
@@ -7948,8 +7955,7 @@ struct Renderer::Impl
         drawPoints(cmd, f, s, vpF, v.extent.height);
         for (const Biased& b : biased)
         {
-            const std::vector<LineVertex>& verts = *lineSets[b.set];
-            if (!linesOk || !b.pipeline || verts.empty())
+            if (!linesOk || !b.pipeline || !lineCount[b.set])
                 continue;
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, b.pipeline);
             if (b.width > 0.0f)
@@ -7958,7 +7964,7 @@ struct Renderer::Impl
             vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-            vkCmdDraw(cmd, uint32_t(verts.size()), 1, lineFirst[b.set], 0);
+            vkCmdDraw(cmd, lineCount[b.set], 1, lineFirst[b.set], 0);
         }
 
         // Debug drawing: depth-tested lines and triangles here, the on-top lines over the x-ray joints.
@@ -7976,7 +7982,7 @@ struct Renderer::Impl
                 vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
                 VkDeviceSize offset = 0;
                 vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-                vkCmdDraw(cmd, uint32_t(batch.vertices.size()), 1, debugFirst[i], 0);
+                vkCmdDraw(cmd, debugCount[i], 1, debugFirst[i], 0);
             }
         };
         if (linesOk && s.debugTris && !s.debugTris->empty() && tris3dPipeline)
@@ -7986,7 +7992,7 @@ struct Renderer::Impl
             vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-            vkCmdDraw(cmd, uint32_t(s.debugTris->size()), 1, debugFirst[debugBatches], 0);
+            vkCmdDraw(cmd, debugCount[debugBatches], 1, debugFirst[debugBatches], 0);
         }
         drawDebugLines(false);
 
@@ -7997,7 +8003,7 @@ struct Renderer::Impl
             vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-            vkCmdDraw(cmd, uint32_t(s.linesXray.size()), 1, lineFirst[4], 0);
+            vkCmdDraw(cmd, lineCount[4], 1, lineFirst[4], 0);
         }
         drawDebugLines(true);
 
@@ -8008,7 +8014,7 @@ struct Renderer::Impl
             vkCmdPushConstants(cmd, linesLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lp), &lp);
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.lines, &offset);
-            vkCmdDraw(cmd, uint32_t(s.overlay.size()), 1, lineFirst[3], 0);
+            vkCmdDraw(cmd, lineCount[3], 1, lineFirst[3], 0);
         }
 
         if (overlayTrisPipeline && trisDrawn)
@@ -9784,6 +9790,7 @@ struct Renderer::Impl
             p.upTint = glm::vec4(glm::normalize(glm::vec3(inv * glm::vec4(camUp, 0.0f))), glm::uintBitsToFloat(tint));
             p.header = addressOf(it->second.header);
             p.frame = uint32_t(frameCounter % 4096);
+            p.rootShade = d.rootShade;
             vkCmdPushConstants(cmd, strandsLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             vkCmdDraw(cmd, 6 * it->second.count, 1, 0, 0);
         }

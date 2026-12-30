@@ -200,7 +200,7 @@ def addModifier(*objects: Any, kind: str | None = None, params: Any | None = Non
     - proxyNormals: Proxy Normals: shading normals from a soft stand-in for the mesh (its blurred hull, a sphere, a capsule or another mesh), so stylized hair, faces and foliage shade as one simple volume. Live: follows the mesh and the source.
     - solidify: Gives a surface thickness: an inner shell offset along the normals, joined to the outer one at open borders. Use it to turn planes and open shells into solid panels.
     - splitRings: Subdivides one way as a live modifier. It adds loops across the rings of the edges or faces selected when it was added, curved to the surface. Without a selection it splits the whole mesh.
-    - subdivision: Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface.
+    - subdivision: Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface, or turn Smooth off to only add faces.
     - surfaceFlow: Flows the mesh onto a surface (FlowAlongSrf): its XZ footprint maps onto the surface's UV rectangle, or a rectangular patch of quads, and its height follows the surface normal. Editing or moving the surface updates it.
     - transferAttributes: Live Transfer Attributes. It copies UVs, normals, color sets, positions or named layers from a source mesh. Editing or moving the source updates this mesh without baking. Apply bakes the result.
     - triangulate: Splits every face into triangles. Use it to see, or lock in, the triangulation an engine will get.
@@ -6438,7 +6438,7 @@ def measureSelection() -> Any:
     """Measure the selection without making nodes. 2 vertices or objects give distance and dx/dy/dz, 3 an angle, and edges total and per-edge length. A closed edge loop or 4+ vertices give a best-fit circle, and faces area and perimeter. One object gives its bounding box (and diameter when it is cylinder-like), a measure node its value. Returns a dict with lengths in cm. 'value' and 'text' are the headline in the display unit (/units/linear)."""
 
 def measureView(view: str | None = None, lookThrough: str | None = None, yaw: float | None = None, pitch: float | None = None, width: int | None = None, height: int | None = None, display: str | None = None, isolate: bool | None = None, objects: Sequence[Any] | None = None, frameSelection: bool | None = None, grid: bool | None = None, showSelection: bool | None = None, samples: int | None = None, label: bool | None = None, overlays: bool | None = None, hud: bool | None = None, frames: int | None = None, ambientOcclusion: bool | None = None, *, v: str | None = None, lt: str | None = None, w: int | None = None, h: int | None = None, d: str | None = None, fs: bool | None = None, ov: bool | None = None, ao: bool | None = None) -> Any:
-    """Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms. It has the ambient occlusion and post pass shares, and the render thread's time recording it: {gpuMs, aoMs, cpuMs, aoCpuMs, reflectionMs, flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), frames}. 0 where the GPU has no timestamps.
+    """Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms. It has the ambient occlusion and post pass shares, and the render thread's time recording it: {gpuMs, aoMs, cpuMs, aoCpuMs, reflectionMs, flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), linesNote (why some lines aren't drawn), frames}. 0 where the GPU has no timestamps.
 
     Args:
         view: active, persp, three-quarter, front, back, left, right, side, top, bottom. Short form v. One of 'active', 'persp', 'three-quarter', 'front', 'back', 'left', 'right', 'side', 'top', 'bottom'. Default 'active'.
@@ -8318,14 +8318,15 @@ def polyStraighten(spacing: str | None = None, fitLine: bool | None = None, stre
         strength: How far toward the shape, 0 to 1. Soft selection fades it further. Default 1.0.
     """
 
-def polySubdivide(*objects: Any, levels: int | None = None, smooth: bool | None = None, wholeMesh: bool | None = None, keepHardEdges: bool | None = None, uvs: str | None = None, uvCorners: str | None = None) -> Any:
-    """Split the selected faces into quads, or Catmull-Clark subdivide whole meshes (crease-aware) when objects are given or no faces are selected. Selected faces keep the shape of the surface unless smooth is on, and the faces beside them gain points along the shared edges.
+def polySubdivide(*objects: Any, levels: int | None = None, smooth: bool | None = None, wholeMesh: bool | None = None, smoothMesh: bool | None = None, keepHardEdges: bool | None = None, uvs: str | None = None, uvCorners: str | None = None) -> Any:
+    """Split the selected faces into quads, or subdivide whole meshes when objects are given or no faces are selected. Whole meshes are smoothed with Catmull-Clark (crease-aware) unless smoothMesh is off. Selected faces keep the shape of the surface unless smooth is on, and the faces beside them gain points along the shared edges.
 
     Args:
         objects: objects.
         levels: Subdivision levels. Default 1.
         smooth: Selected faces: round the surface inside the selection. Its border stays in place. Default False.
         wholeMesh: Subdivide the whole mesh even when faces are selected. Default False.
+        smoothMesh: Whole meshes: round the surface. Off splits every face and keeps the mesh's shape, uvs and hard edges. Default True.
         keepHardEdges: Keep normals split along hard edges. Off smooths the shading across them. Default False.
         uvs: Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them like the points. One of 'fitSurface', 'blend'. Default 'fitSurface'.
         uvCorners: Island corner uvs: keep or smooth. One of 'keep', 'smooth'. Default 'keep'.
@@ -14725,7 +14726,7 @@ def viewportRenderers() -> Any:
     """The renderers a viewport can draw with, Lila's own first: [{id, name, doc}]."""
 
 def viewportStats() -> Any:
-    """The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws the view, rendererStats holds what it reports."""
+    """The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer, linesNote (why some lines aren't drawn)}. pathSamples is how many samples the path-traced view has added up (0 when it is off). The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws the view, rendererStats holds what it reports."""
 
 def viewportToast(*objects: Any, all: bool | None = None, duration: float | None = None, error: bool | None = None, warning: bool | None = None, a: bool | None = None, d: float | None = None, e: bool | None = None, w: bool | None = None) -> Any:
     """Pop up a short message in the bottom-right corner of the active viewport. It fades out after duration. Showing the same text again restarts it instead of adding another.

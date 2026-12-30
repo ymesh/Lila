@@ -1,15 +1,18 @@
 #include "geo/Ops.h"
 
 #include "core/Profile.h"
+#include "geo/SurfaceCholesky.h"
 
 #include <Eigen/Sparse>
 #include <Eigen/SparseCholesky>
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_reduce.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <functional>
 #include <list>
 #include <map>
 #include <memory>
@@ -523,6 +526,16 @@ namespace fit
 {
 using SpMat = Eigen::SparseMatrix<double>;
 
+/** Each group's corners, end to end. */
+struct GroupCorners
+{
+    std::vector<Index> corners;
+    std::vector<size_t> first = {0};
+
+    size_t size() const { return first.size() - 1; }
+    std::span<const Index> operator[](size_t g) const { return std::span(corners).subspan(first[g], first[g + 1] - first[g]); }
+};
+
 /**
  * A mesh's uv islands for one island layer: its corners grouped per point within an island (the points of the island's
  * own surface), each group on the island's border or inside it.
@@ -532,8 +545,11 @@ struct Islands
     std::vector<Index> groupOfCorner;
     std::vector<uint8_t> border;
     std::vector<Index> islandOfGroup;
-    std::vector<std::vector<Index>> groupCorners;
+    GroupCorners groupCorners;
     std::vector<std::vector<Index>> faces; // per island
+    /** Per island, its groups inside it and on its border, and per group its place in that list. */
+    std::vector<std::vector<Index>> interiorOf, borderOf;
+    std::vector<int> slot;
 };
 
 Islands islandsOf(const Mesh& m, const Attribute& layer)
@@ -565,14 +581,13 @@ Islands islandsOf(const Mesh& m, const Attribute& layer)
                 continue;
             const Index g = Index(is.border.size());
             is.border.push_back(0);
-            is.groupCorners.emplace_back();
             is.groupOfCorner[start] = g;
             stack.assign(1, start);
             while (!stack.empty())
             {
                 const Index c = stack.back();
                 stack.pop_back();
-                is.groupCorners[g].push_back(c);
+                is.groupCorners.corners.push_back(c);
                 for (Index e : {m.cornerEdge(c), m.cornerEdge(m.cornerPrev(c))})
                 {
                     if (!joins(e))
@@ -589,6 +604,7 @@ Islands islandsOf(const Mesh& m, const Attribute& layer)
                     }
                 }
             }
+            is.groupCorners.first.push_back(is.groupCorners.corners.size());
         }
     }
     // Islands: groups joined through the faces they share.
@@ -625,29 +641,65 @@ Islands islandsOf(const Mesh& m, const Attribute& layer)
     for (Index f = 0; f < m.faceCapacity(); ++f)
         if (m.faceValid(f))
             is.faces[is.islandOfGroup[is.groupOfCorner[m.faceCorner(f)]]].push_back(f);
+    is.interiorOf.resize(is.faces.size());
+    is.borderOf.resize(is.faces.size());
+    is.slot.assign(is.border.size(), -1);
+    for (Index island = 0; island < is.faces.size(); ++island)
+        for (Index f : is.faces[island])
+            m.forEachFaceCorner(f, [&](Index c) {
+                const Index g = is.groupOfCorner[c];
+                if (is.slot[g] >= 0)
+                    return;
+                std::vector<Index>& to = is.border[g] ? is.borderOf[island] : is.interiorOf[island];
+                is.slot[g] = int(to.size());
+                to.push_back(g);
+            });
     return is;
 }
 
 /** One island's interior system: the cotan Laplacian over its interior groups and their couplings to its border. */
 struct System
 {
-    std::vector<Index> interior; // groups, in unknown order
-    std::vector<Index> border;   // groups
+    const std::vector<Index>& interior; // groups, in unknown order
+    const std::vector<Index>& border;   // groups
     SpMat a;                     // interior x interior
     SpMat b;                     // interior x border: rhs = b * border values
+    std::vector<glm::dvec3> at;  // where each unknown is on the surface
 };
 
-struct Factor
+class Factor
 {
-    Eigen::SimplicialLDLT<SpMat> ldlt;
+public:
+    Factor(const SpMat& a, std::span<const glm::dvec3> at)
+    {
+        LILA_ZONE();
+
+        mLarge = a.rows() >= kLarge && mParallel.compute(a, at);
+        ok = mLarge;
+        if (mLarge)
+            return;
+        mLdlt.compute(a);
+        ok = mLdlt.info() == Eigen::Success;
+    }
+
+    Eigen::MatrixXd solve(const Eigen::MatrixXd& b) const { return mLarge ? mParallel.solve(b) : Eigen::MatrixXd(mLdlt.solve(b)); }
+
     bool ok = false;
+
+private:
+    /** Smaller systems factor in a few milliseconds, and a mesh's many small islands already run side by side. */
+    static constexpr Eigen::Index kLarge = 4000;
+
+    bool mLarge = false;
+    Eigen::SimplicialLDLT<SpMat> mLdlt;
+    SurfaceCholesky mParallel;
 };
 
 /** Factorisations by matrix content, so re-evaluating an unchanged surface (new uvs, more probe layers) skips them. */
 class FactorCache
 {
 public:
-    std::shared_ptr<const Factor> get(const SpMat& a)
+    std::shared_ptr<const Factor> get(const SpMat& a, std::span<const glm::dvec3> at)
     {
         const uint64_t key = hashOf(a);
         {
@@ -659,9 +711,7 @@ public:
                     return it->factor;
                 }
         }
-        auto f = std::make_shared<Factor>();
-        f->ldlt.compute(a);
-        f->ok = f->ldlt.info() == Eigen::Success;
+        const auto f = std::make_shared<const Factor>(a, at);
         std::lock_guard lock(mMutex);
         mEntries.push_front({key, a.rows(), a.nonZeros(), f});
         mNonZeros += size_t(a.nonZeros());
@@ -715,84 +765,121 @@ FactorCache& factorCache()
 /** Cotan weights of the island's faces on the mesh's surface; a quad averages both of its diagonals. */
 System systemOf(const Mesh& m, const Islands& is, Index island)
 {
-    System s;
-    // Per group, its row among the unknowns or column among the knowns; reused across islands, cleared after.
-    thread_local std::vector<int> slot;
-    if (slot.size() < is.groupCorners.size())
-        slot.resize(is.groupCorners.size(), -1);
-    struct Clear
-    {
-        System& s;
-        ~Clear()
-        {
-            for (const std::vector<Index>* v : {&s.border, &s.interior})
-                for (Index g : *v)
-                    slot[g] = -1;
-        }
-    } clear{s};
-    for (Index f : is.faces[island])
-        m.forEachFaceCorner(f, [&](Index c) {
-            const Index g = is.groupOfCorner[c];
-            if (slot[g] >= 0)
-                return;
-            std::vector<Index>& to = is.border[g] ? s.border : s.interior;
-            slot[g] = int(to.size());
-            to.push_back(g);
-        });
+    LILA_ZONE();
+
+    System s{.interior = is.interiorOf[island], .border = is.borderOf[island]};
     if (s.interior.empty() || s.border.empty())
         return s;
-    std::vector<Eigen::Triplet<double>> ta, tb;
-    auto half = [&](Index g, Index o, double w) {
-        if (is.border[g])
-            return;
-        const int r = slot[g];
-        ta.emplace_back(r, r, w);
-        if (is.border[o])
-            tb.emplace_back(r, slot[o], w);
-        else
-            ta.emplace_back(r, slot[o], -w);
-    };
-    auto addTri = [&](Index c0, Index c1, Index c2, double tw) {
-        const Index cs[3] = {c0, c1, c2};
-        for (int k = 0; k < 3; ++k)
-        {
-            const Index ci = cs[(k + 1) % 3], cj = cs[(k + 2) % 3];
-            const glm::dvec3 pk = m.position(m.cornerPoint(cs[k]));
-            const glm::dvec3 u = m.position(m.cornerPoint(ci)) - pk, v = m.position(m.cornerPoint(cj)) - pk;
-            const double sn = glm::length(glm::cross(u, v));
-            if (sn <= 1e-300)
-                continue;
-            const double w = 0.5 * tw * glm::dot(u, v) / sn;
-            const Index gi = is.groupOfCorner[ci], gj = is.groupOfCorner[cj];
-            half(gi, gj, w);
-            half(gj, gi, w);
-        }
-    };
-    std::vector<Index> fc;
-    for (Index f : is.faces[island])
+    // Rows gather their own faces, a block of rows at a time, so blocks run side by side and add up in a fixed order.
+    constexpr size_t kRows = 4096;
+    struct Block
     {
-        fc = m.faceCorners(f);
-        if (fc.size() == 4)
+        std::vector<std::pair<int, double>> a, b;
+        std::vector<int> aCount, bCount;
+    };
+    const size_t n = s.interior.size();
+    std::vector<Block> blocks((n + kRows - 1) / kRows);
+    s.at.resize(n);
+    tbb::parallel_for(size_t(0), blocks.size(), [&](size_t k) {
+        Block& out = blocks[k];
+        std::vector<Index> fc;
+        std::vector<std::pair<int, double>> inside, outside;
+        auto add = [](std::vector<std::pair<int, double>>& to, int at, double w) {
+            for (auto& [i, sum] : to)
+                if (i == at)
+                {
+                    sum += w;
+                    return;
+                }
+            to.push_back({at, w});
+        };
+        for (size_t row = k * kRows; row < std::min(n, (k + 1) * kRows); ++row)
         {
-            addTri(fc[0], fc[1], fc[2], 0.5);
-            addTri(fc[0], fc[2], fc[3], 0.5);
-            addTri(fc[1], fc[2], fc[3], 0.5);
-            addTri(fc[1], fc[3], fc[0], 0.5);
+            inside.assign(1, {int(row), 0.0});
+            outside.clear();
+            const std::span<const Index> corners = is.groupCorners[s.interior[row]];
+            s.at[row] = m.position(m.cornerPoint(corners.front()));
+            for (Index c : corners)
+            {
+                // Couples c to `to` by the cotangent of the angle opposite their edge.
+                auto couple = [&](Index to, Index opposite, double tw) {
+                    const glm::dvec3 p = m.position(m.cornerPoint(opposite));
+                    const glm::dvec3 u = m.position(m.cornerPoint(c)) - p, v = m.position(m.cornerPoint(to)) - p;
+                    const double sn = glm::length(glm::cross(u, v));
+                    if (sn <= 1e-300)
+                        return;
+                    const double w = 0.5 * tw * glm::dot(u, v) / sn;
+                    const Index g = is.groupOfCorner[to];
+                    inside[0].second += w;
+                    if (is.border[g])
+                        add(outside, is.slot[g], w);
+                    else
+                        add(inside, is.slot[g], -w);
+                };
+                auto addTri = [&](Index c0, Index c1, Index c2, double tw) {
+                    const Index cs[3] = {c0, c1, c2};
+                    for (int i = 0; i < 3; ++i)
+                        if (cs[i] == c)
+                        {
+                            couple(cs[(i + 1) % 3], cs[(i + 2) % 3], tw);
+                            couple(cs[(i + 2) % 3], cs[(i + 1) % 3], tw);
+                        }
+                };
+                fc = m.faceCorners(m.cornerFace(c));
+                if (fc.size() == 4)
+                {
+                    addTri(fc[0], fc[1], fc[2], 0.5);
+                    addTri(fc[0], fc[2], fc[3], 0.5);
+                    addTri(fc[1], fc[2], fc[3], 0.5);
+                    addTri(fc[1], fc[3], fc[0], 0.5);
+                }
+                else
+                    for (size_t i = 1; i + 1 < fc.size(); ++i)
+                        addTri(fc[0], fc[i], fc[i + 1], 1.0);
+            }
+            std::sort(inside.begin(), inside.end());
+            std::sort(outside.begin(), outside.end());
+            out.a.insert(out.a.end(), inside.begin(), inside.end());
+            out.b.insert(out.b.end(), outside.begin(), outside.end());
+            out.aCount.push_back(int(inside.size()));
+            out.bCount.push_back(int(outside.size()));
         }
-        else
-            for (size_t i = 1; i + 1 < fc.size(); ++i)
-                addTri(fc[0], fc[i], fc[i + 1], 1.0);
-    }
-    const auto n = Eigen::Index(s.interior.size());
-    s.a.resize(n, n);
-    s.a.setFromTriplets(ta.begin(), ta.end());
-    s.b.resize(n, Eigen::Index(s.border.size()));
-    s.b.setFromTriplets(tb.begin(), tb.end());
+    });
+    auto fill = [&](auto& to, size_t columns, auto Block::*entries, auto Block::*counts) {
+        to.resize(Eigen::Index(n), Eigen::Index(columns));
+        std::vector<size_t> first(blocks.size() + 1, 0);
+        int* outer = to.outerIndexPtr();
+        outer[0] = 0;
+        size_t row = 0;
+        for (size_t k = 0; k < blocks.size(); ++k)
+        {
+            first[k + 1] = first[k] + (blocks[k].*entries).size();
+            for (int c : blocks[k].*counts)
+            {
+                outer[row + 1] = outer[row] + c;
+                ++row;
+            }
+        }
+        to.resizeNonZeros(Eigen::Index(first.back()));
+        tbb::parallel_for(size_t(0), blocks.size(), [&](size_t k) {
+            size_t at = first[k];
+            for (const auto& [i, w] : blocks[k].*entries)
+            {
+                to.innerIndexPtr()[at] = i;
+                to.valuePtr()[at++] = w;
+            }
+        });
+    };
+    // Symmetric, so its rows are its columns.
+    fill(s.a, n, &Block::a, &Block::aCount);
+    Eigen::SparseMatrix<double, Eigen::RowMajor> b;
+    fill(b, s.border.size(), &Block::b, &Block::bCount);
+    s.b = b;
     return s;
 }
 
 /** A layer's value at a group, whose corners agree up to float noise. */
-glm::dvec2 groupValue(std::span<const glm::vec2> uv, const std::vector<Index>& corners)
+glm::dvec2 groupValue(std::span<const glm::vec2> uv, std::span<const Index> corners)
 {
     glm::dvec2 sum(0.0);
     for (Index c : corners)
@@ -1320,7 +1407,7 @@ FitIslandRecord recordIsland(const Islands& is, std::span<const BorderBlend> ble
     auto id = [&](Index g) {
         auto [it, added] = local.emplace(g, Index(r.groups.size()));
         if (added)
-            r.groups.push_back(is.groupCorners[g]);
+            r.groups.emplace_back(is.groupCorners[g].begin(), is.groupCorners[g].end());
         return it->second;
     };
     for (Index g : s.border)
@@ -1391,6 +1478,8 @@ constexpr std::string_view kSpacingProxy = "__fitSpacing@";
 /** An island layer's border loops, each a cycle of border groups with the island on its left. Pinched loops are left out. */
 std::vector<std::vector<Index>> borderLoops(const Mesh& m, const Islands& is)
 {
+    LILA_ZONE();
+
     auto cornerAt = [&](Index c, Index p) { return m.cornerPoint(c) == p ? c : m.cornerNext(c); };
     std::unordered_map<Index, Index> next;
     std::unordered_set<Index> pinched;
@@ -1631,19 +1720,20 @@ std::vector<glm::dvec2> layLoop(const Mesh& m, const Islands& is, std::span<cons
  */
 std::unordered_map<Index, double> flattenedTurns(const Mesh& m, const Islands& is, const System& sys)
 {
+    LILA_ZONE();
+
     std::unordered_map<Index, double> out;
     for (Index g : sys.border)
         out[g] = std::numbers::pi - angleSum(m, is, g);
     if (sys.interior.empty())
         return out;
     Eigen::VectorXd k(Eigen::Index(sys.interior.size()));
-    for (size_t i = 0; i < sys.interior.size(); ++i)
-        k[Eigen::Index(i)] = 2.0 * std::numbers::pi - angleSum(m, is, sys.interior[i]);
-    const std::shared_ptr<const Factor> f = factorCache().get(sys.a);
+    tbb::parallel_for(size_t(0), sys.interior.size(), [&](size_t i) { k[Eigen::Index(i)] = 2.0 * std::numbers::pi - angleSum(m, is, sys.interior[i]); });
+    const std::shared_ptr<const Factor> f = factorCache().get(sys.a, sys.at);
     if (!f->ok)
         return out;
     // u = -A^-1 K flattens the inside; the border turns by L_BI u = -b^T u more.
-    const Eigen::VectorXd bend = sys.b.transpose() * f->ldlt.solve(k);
+    const Eigen::VectorXd bend = sys.b.transpose() * f->solve(k);
     if (!bend.allFinite())
         return out;
     for (size_t i = 0; i < sys.border.size(); ++i)
@@ -1660,6 +1750,8 @@ std::unordered_map<Index, double> flattenedTurns(const Mesh& m, const Islands& i
  */
 void addSpacingProxies(Mesh& m)
 {
+    LILA_ZONE();
+
     std::set<std::string> islandLayers;
     for (size_t l = 0; l < m.cornerAttrs().layerCount(); ++l)
         if (const Attribute& a = m.cornerAttrs().layer(l); a.type() == AttrType::Float2)
@@ -1738,15 +1830,16 @@ void addSpacingProxies(Mesh& m)
                 xb(Eigen::Index(k), 0) = v.x;
                 xb(Eigen::Index(k), 1) = v.y;
             }
-            const std::shared_ptr<const Factor> f = factorCache().get(sys.a);
+            const std::shared_ptr<const Factor> f = factorCache().get(sys.a, sys.at);
             if (!f->ok)
                 return;
-            const Eigen::MatrixXd xi = f->ldlt.solve(sys.b * xb);
+            const Eigen::MatrixXd xi = f->solve(sys.b * xb);
             if (!xi.allFinite())
                 return;
-            for (size_t k = 0; k < sys.interior.size(); ++k)
+            tbb::parallel_for(size_t(0), sys.interior.size(), [&](size_t k) {
                 for (Index c : is.groupCorners[sys.interior[k]])
                     proxy[c] = glm::vec2(float(xi(Eigen::Index(k), 0)), float(xi(Eigen::Index(k), 1)));
+            });
         });
     }
 }
@@ -1758,8 +1851,13 @@ void addSpacingProxies(Mesh& m)
 bool foldsIsland(const Mesh& m, const Islands& is, Index island, std::span<const glm::vec2> set, std::span<const BorderBlend> blends,
                  std::span<const BorderTurn> turns, std::span<const CornerApex> apexes, const System& s, const Factor* f)
 {
+    LILA_ZONE();
+
     std::unordered_map<Index, glm::dvec2> fitted;
+    Eigen::MatrixXd inside; // the interior's fill, once solved
     auto value = [&](Index g) {
+        if (inside.rows() && !is.border[g])
+            return glm::dvec2(inside(is.slot[g], 0), inside(is.slot[g], 1));
         const auto it = fitted.find(g);
         return it != fitted.end() ? it->second : groupValue(set, is.groupCorners[g]);
     };
@@ -1794,10 +1892,8 @@ bool foldsIsland(const Mesh& m, const Islands& is, Index island, std::span<const
             xb(Eigen::Index(k), 0) = v.x;
             xb(Eigen::Index(k), 1) = v.y;
         }
-        const Eigen::MatrixXd xi = f->ldlt.solve(s.b * xb);
-        if (xi.allFinite())
-            for (size_t k = 0; k < s.interior.size(); ++k)
-                fitted[s.interior[k]] = {xi(Eigen::Index(k), 0), xi(Eigen::Index(k), 1)};
+        if (Eigen::MatrixXd xi = f->solve(s.b * xb); xi.allFinite())
+            inside = std::move(xi);
     }
 
     // A corner that turned the island's way before and turns against it after has folded its face over a neighbour.
@@ -1813,15 +1909,20 @@ bool foldsIsland(const Mesh& m, const Islands& is, Index island, std::span<const
     }
     const double side = area < 0.0 ? -1.0 : 1.0;
     auto turn = [side](glm::dvec2 a, glm::dvec2 b, glm::dvec2 c) { return side * ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)); };
-    bool folds = false;
-    for (Index face : is.faces[island])
-        m.forEachFaceCorner(face, [&](Index c) {
-            const Index a = m.cornerPrev(c), b = m.cornerNext(c);
-            if (turn(set[a], set[c], set[b]) > 0.0 &&
-                turn(value(is.groupOfCorner[a]), value(is.groupOfCorner[c]), value(is.groupOfCorner[b])) < 0.0)
-                folds = true;
-        });
-    return folds;
+    const std::vector<Index>& faces = is.faces[island];
+    return tbb::parallel_reduce(
+        tbb::blocked_range<size_t>(0, faces.size(), kRefineGrain), false,
+        [&](const tbb::blocked_range<size_t>& r, bool folds) {
+            for (size_t k = r.begin(); k < r.end() && !folds; ++k)
+                m.forEachFaceCorner(faces[k], [&](Index c) {
+                    const Index a = m.cornerPrev(c), b = m.cornerNext(c);
+                    if (turn(set[a], set[c], set[b]) > 0.0 &&
+                        turn(value(is.groupOfCorner[a]), value(is.groupOfCorner[c]), value(is.groupOfCorner[b])) < 0.0)
+                        folds = true;
+                });
+            return folds;
+        },
+        std::logical_or<>());
 }
 
 /**
@@ -1874,7 +1975,7 @@ void fitSurface(Mesh& m)
             const System s = systemOf(m, is, island);
             std::shared_ptr<const Factor> f;
             if (!s.interior.empty() && !s.border.empty())
-                if (f = factorCache().get(s.a); !f->ok)
+                if (f = factorCache().get(s.a, s.at); !f->ok)
                     f.reset();
             if (foldsIsland(m, is, island, set, blends, turns, apexes, s, f.get()))
                 return;
@@ -1928,17 +2029,16 @@ void fitSurface(Mesh& m)
                     xb(k, Eigen::Index(l) * 2 + 1) = v.y;
                 }
             const Eigen::MatrixXd rhs = s.b * xb;
-            const Eigen::MatrixXd xi = f->ldlt.solve(rhs);
+            const Eigen::MatrixXd xi = f->solve(rhs);
             if (!xi.allFinite())
                 return;
             for (size_t l = 0; l < spans.size(); ++l)
-                for (size_t k = 0; k < s.interior.size(); ++k)
-                {
+                tbb::parallel_for(size_t(0), s.interior.size(), [&](size_t k) {
                     const auto r = Eigen::Index(k), col = Eigen::Index(l) * 2;
                     const glm::vec2 v(float(xi(r, col)), float(xi(r, col + 1)));
                     for (Index c : is.groupCorners[s.interior[k]])
                         spans[l][c] = v;
-                }
+                });
         });
     }
 }
@@ -1963,7 +2063,7 @@ void FitFill::solve(std::span<const double> border, std::span<double> interior, 
     const auto nb = mImpl->b.cols(), ni = mImpl->b.rows(), k = Eigen::Index(columns);
     const Eigen::Map<const Eigen::MatrixXd> x(border.data(), nb, k);
     Eigen::Map<Eigen::MatrixXd> y(interior.data(), ni, k);
-    y = mImpl->factor->ldlt.solve(mImpl->b * x);
+    y = mImpl->factor->solve(mImpl->b * x);
 }
 
 void FitFill::solveTransposed(std::span<const double> g, std::span<double> border, size_t columns) const
@@ -1972,7 +2072,7 @@ void FitFill::solveTransposed(std::span<const double> g, std::span<double> borde
     const Eigen::Map<const Eigen::MatrixXd> x(g.data(), ni, k);
     Eigen::Map<Eigen::MatrixXd> y(border.data(), nb, k);
     // The system is symmetric, so the transpose of A^-1 B is B^T A^-1.
-    y = mImpl->b.transpose() * mImpl->factor->ldlt.solve(x);
+    y = mImpl->b.transpose() * mImpl->factor->solve(x);
 }
 
 FitRecorder::FitRecorder() : mOuter(fit::tRecorder)

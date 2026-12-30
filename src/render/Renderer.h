@@ -49,6 +49,7 @@ public:
         /** The reflections the last frame drew: 0 environment only, 1 screen space, 2 ray traced; and why, when not as asked. */
         int reflections = 0;
         std::string reflectionNote;
+        std::string linesNote; // what is missing when the lines and overlay did not all draw; empty when they did
         double reflectionMs = 0.0; // GPU time of the reflection passes; 0 when they did not run
         double flareMs = 0.0, dofMs = 0.0, motionBlurMs = 0.0; // the same for lens flares, depth of field and motion blur
     };

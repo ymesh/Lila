@@ -7,6 +7,7 @@
 
 #include <lila/Anim.h>
 #include <lila/Command.h>
+#include <lila/Curves.h>
 #include <lila/Deformer.h>
 #include <lila/LightingChannels.h>
 #include <lila/Lights.h>
@@ -33,6 +34,7 @@
 #include <pxr/usd/usdGeom/capsule.h>
 #include <pxr/usd/usdGeom/cone.h>
 #include <pxr/usd/usdGeom/cube.h>
+#include <pxr/usd/usdGeom/curves.h>
 #include <pxr/usd/usdGeom/cylinder.h>
 #include <pxr/usd/usdGeom/gprim.h>
 #include <pxr/usd/usdGeom/mesh.h>
@@ -630,8 +632,76 @@ std::optional<geo::Mesh> tessellate(Importer& im, const UsdPrim& prim, UsdTimeCo
     return m;
 }
 
-/** Splines of a BasisCurves or NurbsCurves prim, Lila space. */
-curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
+/** A curves prim's widths in cm. One width for all of them is kept as such, the rest go on the splines' points. */
+class CurveWidths
+{
+public:
+    CurveWidths(const UsdPrim& prim, UsdTimeCode t, double cmPerUnit) : mScale(cmPerUnit)
+    {
+        const UsdGeomCurves curves(prim);
+        // Hydra reads primvars:widths over the widths attribute.
+        if (UsdGeomPrimvar pv = UsdGeomPrimvarsAPI(prim).GetPrimvar(TfToken("widths")); pv && pv.HasAuthoredValue())
+        {
+            pv.ComputeFlattened(&mValues, t);
+            mInterpolation = pv.GetInterpolation();
+        }
+        else
+        {
+            curves.GetWidthsAttr().Get(&mValues, t);
+            mInterpolation = curves.GetWidthsInterpolation();
+        }
+        // Files often leave the interpolation out for a single width.
+        if (mValues.size() == 1)
+            mInterpolation = UsdGeomTokens->constant;
+    }
+
+    bool empty() const { return mValues.empty(); }
+    std::optional<double> constant() const
+    {
+        return !mValues.empty() && mInterpolation == UsdGeomTokens->constant ? std::optional(double(mValues[0]) * mScale) : std::nullopt;
+    }
+    /** Some curves had too few values for their widths. */
+    bool missing() const { return mMissing; }
+
+    /** Moves on to the prim's next curve, which has this many vertex and varying values in the file. */
+    void next(size_t vertices, size_t varyings)
+    {
+        const bool perVertex = mInterpolation == UsdGeomTokens->vertex, perVarying = mInterpolation == UsdGeomTokens->varying;
+        mFirst += mCount;
+        mCount = perVertex ? vertices : perVarying ? varyings : 1;
+    }
+
+    /** Gives s the current curve's widths. vertexOf and varyingOf say which value each point takes, a fraction for between two. */
+    template <class V, class W> void apply(curve::Spline& s, V&& vertexOf, W&& varyingOf)
+    {
+        if (mValues.empty() || constant())
+            return;
+        const size_t first = mFirst, count = mCount;
+        const bool perVertex = mInterpolation == UsdGeomTokens->vertex, perVarying = mInterpolation == UsdGeomTokens->varying;
+        if (!count || first + count > mValues.size())
+        {
+            mMissing = true;
+            return;
+        }
+        std::vector<double>& w = s.pointAttrs[curve::kWidthAttr];
+        for (size_t i = 0; i < s.size(); ++i)
+        {
+            const double at = std::clamp(perVertex ? double(vertexOf(i)) : perVarying ? double(varyingOf(i)) : 0.0, 0.0, double(count - 1));
+            const size_t a = size_t(at), b = std::min(a + 1, count - 1);
+            w.push_back(glm::mix(double(mValues[first + a]), double(mValues[first + b]), at - double(a)) * mScale);
+        }
+    }
+
+private:
+    VtFloatArray mValues;
+    TfToken mInterpolation;
+    double mScale;
+    size_t mFirst = 0, mCount = 0; // the current curve's values
+    bool mMissing = false;
+};
+
+/** Splines of a BasisCurves or NurbsCurves prim, Lila space, with their widths. */
+curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t, CurveWidths& widths)
 {
     curve::Splines out;
     const std::string where = prim.GetPath().GetString();
@@ -665,6 +735,9 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
                 s.knots.push_back(knots[k0 + i]);
             p0 += n;
             k0 += n + size_t(ord);
+            const size_t varyings = n >= size_t(ord) ? n - size_t(ord) + 2 : 0;
+            widths.next(n, varyings);
+            widths.apply(s, [](size_t i) { return i; }, [&](size_t i) { return n > 1 ? double(i) * double(varyings - 1) / double(n - 1) : 0.0; });
             if (ord - 1 != s.degree)
                 im.r.warnings.push_back(std::format("{}: curve {} of order {} clamped to degree {}", where, c, ord, s.degree));
             if (std::string why; curve::isValid(s, &why))
@@ -682,10 +755,21 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
     const TfToken wrap = valueOr<TfToken>(bc.GetWrapAttr(), t, UsdGeomTokens->nonperiodic);
     const bool periodic = wrap == UsdGeomTokens->periodic;
     const bool pinned = wrap == UsdGeomTokens->pinned;
+    // Phantom points at a pinned curve's ends shift its points by one against the file's.
+    const bool linear = type == UsdGeomTokens->linear, bezier = !linear && basis == UsdGeomTokens->bezier;
+    const double shift = linear || bezier || periodic ? 0.0 : basis == UsdGeomTokens->bspline ? (pinned ? -1.0 : 0.0) : (pinned ? 0.0 : 1.0);
+    auto varyingCount = [&](size_t n) {
+        if (linear || pinned)
+            return n;
+        if (bezier)
+            return periodic ? n / 3 : (n + 2) / 3;
+        return periodic ? n : n - std::min<size_t>(n, 2);
+    };
     size_t p0 = 0;
     for (size_t c = 0; c < counts.size(); ++c)
     {
         const size_t n = size_t(std::max(0, counts[c]));
+        widths.next(n, varyingCount(n));
         std::vector<glm::dvec3> cv;
         for (size_t i = 0; i < n && p0 + i < points.size(); ++i)
             cv.push_back(lila(points[p0 + i]));
@@ -767,13 +851,14 @@ curve::Splines convertCurves(Importer& im, const UsdPrim& prim, UsdTimeCode t)
             im.r.skipped.push_back(std::format("{}: curve basis {}", where, basis.GetString()));
             continue;
         }
+        // An open b-spline's first point shapes the curve before it starts, so its varying values begin one point in.
+        const double varyingShift = !linear && !bezier && !periodic && basis == UsdGeomTokens->bspline ? -1.0 : 0.0;
+        widths.apply(s, [&](size_t i) { return double(bezier ? i * 3 : i) + shift; }, [&](size_t i) { return double(i) + varyingShift; });
         if (std::string why; curve::isValid(s, &why))
             out.push_back(std::move(s));
         else
             im.r.warnings.push_back(std::format("{}: curve {} skipped: {}", where, c, why));
     }
-    if (VtFloatArray widths; bc.GetWidthsAttr().Get(&widths, t) && !widths.empty())
-        im.r.skipped.push_back(std::format("{}: curve widths", where));
     return out;
 }
 
@@ -1112,6 +1197,29 @@ struct Builder
     }
 
     /** The node's rest transform, and whether it animates. */
+    /** The strand width and colour of a curves prim, and how Lila last showed it. */
+    void curveDisplay(const UsdPrim& prim, NodeId id, const CurveWidths& widths)
+    {
+        const scene::NodeType& type = im.g.node(id)->type();
+        auto set = [&](const char* attr, scene::PlugValue v) { im.g.setValue({id, type.attrIndex(attr), -1}, std::move(v)); };
+        if (const std::optional<double> w = widths.constant(); w && *w > 0.0)
+            set("strandWidth", *w);
+        VtVec3fArray shown;
+        if (std::optional<glm::dvec3> c = constantBaseColor(UsdShadeMaterialBindingAPI(prim).ComputeBoundMaterial()))
+            set("strandColor", *c);
+        else if (UsdGeomGprim(prim).GetDisplayColorAttr().Get(&shown, im.restTime) && !shown.empty())
+        {
+            // A strand set has one colour in Lila, so many average to it.
+            glm::dvec3 sum(0.0);
+            for (const GfVec3f& x : shown)
+                sum += glm::dvec3(x[0], x[1], x[2]);
+            set("strandColor", sum / double(shown.size()));
+        }
+        const VtDictionary d = lilaData(prim);
+        if (auto it = d.find("displayAs"); it != d.end() && it->second.IsHolding<int>())
+            set("displayAs", int64_t(std::clamp(it->second.UncheckedGet<int>(), 0, 2)));
+    }
+
     void place(const UsdPrim& prim, NodeId node, NodeId parent)
     {
         if (!prim.IsA<UsdGeomXformable>())
@@ -1678,9 +1786,13 @@ struct Builder
         }
         if ((prim.IsA<UsdGeomBasisCurves>() || prim.IsA<UsdGeomNurbsCurves>()) && curveType)
         {
-            curve::Splines s = convertCurves(im, prim, im.restTime);
+            CurveWidths widths(prim, im.restTime, im.axes.cmPerUnit);
+            curve::Splines s = convertCurves(im, prim, im.restTime, widths);
+            if (widths.missing())
+                im.r.warnings.push_back(std::format("{}: fewer widths than its curves need, so some have none", path));
             NodeId id = makeNode(prim, *curveType, parent, "Curve");
             place(prim, id, parent);
+            curveDisplay(prim, id, widths);
             if (!s.empty())
                 im.g.setValue({id, curve::CurveShape::kCreate, -1}, curve::makeCurveData(std::move(s)));
             im.r.curves.push_back(id);

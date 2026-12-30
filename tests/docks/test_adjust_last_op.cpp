@@ -123,6 +123,41 @@ TEST_CASE("scrubbing an Adjust Last Op field re-runs the op instead of finding t
     CHECK_FALSE(showsText(&editor, "busy"));
 }
 
+TEST_CASE("the Subdivide popup shows one Smooth, and the smoothing options only while it is on")
+{
+    installOnce();
+    ops::execute("newScene", json::object());
+    UndoStack::get().clear();
+    const std::string cube = ops::execute("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];
+    auto rows = [](std::initializer_list<const char*> names) {
+        ui::LastOpEditor editor;
+        editor.refresh();
+        editor.show();
+        QApplication::processEvents();
+        std::vector<int> out;
+        for (const char* name : names)
+        {
+            int visible = 0;
+            for (QWidget* w : editor.findChildren<QWidget*>())
+            {
+                const QVariant text = w->property("text");
+                visible += w->isVisible() && text.isValid() && text.toString() == name;
+            }
+            out.push_back(visible);
+        }
+        return out;
+    };
+    ops::execute("select", {{"args", {cube}}});
+    ops::execute("polySubdivide", json::object(), CallSource::UI);
+    CHECK(rows({"Smooth", "Keep Hard Edges", "UVs", "UV Corners"}) == std::vector<int>{1, 1, 1, 1});
+    scene::lastOp::rerun({{"smoothMesh", false}});
+    CHECK(rows({"Smooth", "Keep Hard Edges", "UVs", "UV Corners"}) == std::vector<int>{1, 0, 0, 0});
+    ops::execute("undo", json::object());
+    ops::execute("selectComponents", {{"args", {cube}}, {"faces", {0}}});
+    ops::execute("polySubdivide", json::object(), CallSource::UI);
+    CHECK(rows({"Smooth", "Keep Hard Edges", "UVs", "UV Corners"}) == std::vector<int>{1, 0, 0, 0});
+}
+
 TEST_CASE("Escape after an extrude keeps it and ends its handles")
 {
     installOnce();

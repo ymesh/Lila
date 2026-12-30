@@ -434,6 +434,21 @@ TEST_CASE("hydra: Lila's curves draw as basis curves a few pixels wide")
     CHECK(coveredIn(storm.draw("curve_moved"), 64, kSize) < ring / 4);
 }
 
+TEST_CASE("hydra: curves shown as strands draw at their own width")
+{
+    fresh();
+    run("curve", {{"type", "poly"}, {"points", {{-100.0, 0.0, 0.0}, {100.0, 0.0, 0.0}}}, {"name", "Strand"}});
+    Storm storm;
+    if (!storm.session)
+        return;
+    const int line = coveredRows(storm.draw("strand_line"), 0, kSize);
+    run("setAttr", {{"args", {"Strand.strandWidth", 40.0}}});
+    CHECK(line > 40);
+    CHECK(coveredRows(storm.draw("strand_still_line"), 0, kSize) == line);
+    run("setAttr", {{"args", {"Strand.displayAs", "Strands"}}});
+    CHECK(coveredRows(storm.draw("strand_wide"), 0, kSize) > line * 3);
+}
+
 TEST_CASE("hydra: with curves in the scene, a camera move alone still skips the scene sync")
 {
     fresh();

@@ -270,24 +270,24 @@ void LastOpEditor::updateRows()
     if (!o || !op)
         return;
     const CommandDef* def = ops::find(mCommand);
-    auto conditions = o->enabledWhen;
-    conditions.insert(o->popupWhen.begin(), o->popupWhen.end());
-    for (const auto& [flag, when] : conditions)
-    {
-        auto row = mRows.find(flag);
-        if (row == mRows.end())
-            continue;
+    auto met = [&](const std::pair<std::string, std::vector<std::string>>& when) {
         json v = mPending.contains(when.first) ? mPending[when.first] : nullptr;
         if (v.is_null() && def)
             for (const FlagDef& f : def->flags)
                 if (f.name == when.first)
                     v = lo::flagValue(*op, f);
         const std::string value = v.is_boolean() ? (v.get<bool>() ? "true" : "false") : v.is_string() ? v.get<std::string>() : std::string();
-        const bool on = std::ranges::find(when.second, value) != when.second.end();
-        for (QWidget* w : {row->second.first, row->second.second})
-            if (w)
-                w->setVisible(on);
-    }
+        return std::ranges::find(when.second, value) != when.second.end();
+    };
+    std::map<std::string, bool> shown;
+    for (const auto* conditions : {&o->enabledWhen, &o->popupWhen})
+        for (const auto& [flag, when] : *conditions)
+            shown[flag] = met(when) && (!shown.contains(flag) || shown[flag]);
+    for (const auto& [flag, on] : shown)
+        if (auto row = mRows.find(flag); row != mRows.end())
+            for (QWidget* w : {row->second.first, row->second.second})
+                if (w)
+                    w->setVisible(on);
 }
 
 void LastOpEditor::applyPending()

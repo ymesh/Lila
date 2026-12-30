@@ -84,6 +84,6 @@ lila_module(lila_curve_scene Scene AlongNodes.cpp AlongNodes.h CurveCommands.cpp
     StripUvAttrs.cpp StripUvAttrs.h Carve.cpp Carve.h PipeToolsNodes.cpp PipeToolsNodes.h
     CableNode.cpp StitchNode.cpp ContourNode.cpp StrapNode.cpp StrapNode.h NodeHelpers.h EnvironmentNodes.h EzCurve.cpp LiveSurface.cpp
     VehicleCommands.cpp VehicleNodes.cpp VehicleNodes.h
-    SketchCommands.cpp SketchNode.h
+    SketchCommands.cpp SketchNode.h StrandDisplay.cpp StrandDisplay.h
     PlanarNodes.cpp PlanarNodes.h TurntableBase.cpp TurntableBase.h)
 target_link_libraries(lila_curve_scene PUBLIC lila_curve lila_scene lila_brush lila_io)

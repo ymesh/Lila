@@ -1,0 +1,98 @@
+#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Material "Red"
+{
+    token outputs:surface.connect = </Red/Surface.outputs:surface>
+
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor = (0.8, 0.1, 0.05)
+        token outputs:surface
+    }
+}
+
+def Xform "Widths"
+{
+    def BasisCurves "Vertex" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </Red>
+        uniform token type = "linear"
+        int[] curveVertexCounts = [2, 3]
+        point3f[] points = [(0, 0, 0), (10, 0, 0), (0, 5, 0), (5, 5, 0), (10, 5, 0)]
+        float[] widths = [1, 2, 3, 4, 5] (
+            interpolation = "vertex"
+        )
+    }
+
+    def BasisCurves "Uniform"
+    {
+        uniform token type = "linear"
+        int[] curveVertexCounts = [2, 3]
+        point3f[] points = [(0, 0, 0), (10, 0, 0), (0, 5, 0), (5, 5, 0), (10, 5, 0)]
+        float[] widths = [1, 2] (
+            interpolation = "uniform"
+        )
+    }
+
+    def BasisCurves "Constant"
+    {
+        uniform token type = "linear"
+        int[] curveVertexCounts = [2]
+        point3f[] points = [(0, 0, 0), (10, 0, 0)]
+        color3f[] primvars:displayColor = [(0.2, 0.4, 0.6)]
+        float[] widths = [0.5] (
+            interpolation = "constant"
+        )
+    }
+
+    def BasisCurves "Short"
+    {
+        uniform token type = "linear"
+        int[] curveVertexCounts = [3]
+        point3f[] points = [(0, 0, 0), (10, 0, 0), (20, 0, 0)]
+        float[] widths = [1, 2] (
+            interpolation = "vertex"
+        )
+    }
+
+    def BasisCurves "Bezier"
+    {
+        uniform token type = "cubic"
+        uniform token basis = "bezier"
+        int[] curveVertexCounts = [3, 7]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 0, 0), (1, 2, 0), (3, 2, 0), (4, 0, 0), (5, -2, 0), (7, -2, 0), (8, 0, 0)]
+        float[] widths = [1, 3, 4, 5] (
+            interpolation = "varying"
+        )
+    }
+
+    def BasisCurves "Pinned"
+    {
+        uniform token type = "cubic"
+        uniform token basis = "bspline"
+        uniform token wrap = "pinned"
+        int[] curveVertexCounts = [4]
+        point3f[] points = [(0, 0, 0), (2, 3, 0), (4, 0, 0), (6, 3, 0)]
+        float[] widths = [1, 2, 3, 4] (
+            interpolation = "vertex"
+        )
+    }
+
+    def NurbsCurves "Nurbs"
+    {
+        int[] curveVertexCounts = [4]
+        int[] order = [4]
+        double[] knots = [0, 0, 0, 0, 1, 1, 1, 1]
+        point3f[] points = [(0, 0, 0), (2, 3, 0), (4, 0, 0), (6, 3, 0)]
+        float[] widths = [1, 4] (
+            interpolation = "varying"
+        )
+    }
+}

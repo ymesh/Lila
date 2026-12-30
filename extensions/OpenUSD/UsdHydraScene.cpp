@@ -4,6 +4,7 @@
 #include "UsdCommon.h"
 #include "UsdMaterials.h"
 
+#include <lila/Curves.h>
 #include <lila/Interchange.h>
 #include <lila/Lights.h>
 #include <lila/Mesh.h>
@@ -22,6 +23,7 @@
 #include <pxr/imaging/hd/cameraSchema.h>
 #include <pxr/imaging/hd/extentSchema.h>
 #include <pxr/imaging/hd/geomSubsetSchema.h>
+#include <pxr/imaging/hd/legacyDisplayStyleSchema.h>
 #include <pxr/imaging/hd/light.h>
 #include <pxr/imaging/hd/lightSchema.h>
 #include <pxr/imaging/hd/materialBindingSchema.h>
@@ -345,6 +347,12 @@ struct LilaSceneIndex::CurveData
 {
     const void* source = nullptr;
     int64_t mode = -1, segments = -1;
+    /** Drawn as strands: widths in scene units, one per point, and their own colour. */
+    bool strands = false;
+    double plainWidth = 0.0;
+    glm::dvec3 strandColor{0.0};
+    VtFloatArray widths;
+    HdContainerDataSourceHandle color;
     VtIntArray counts;
     VtVec3fArray points;
     HdContainerDataSourceHandle curves, extent;
@@ -460,9 +468,13 @@ std::shared_ptr<const LilaSceneIndex::CurveData> LilaSceneIndex::curveData(const
     const scene::DataPtr* data = std::get_if<scene::DataPtr>(&v);
     const void* source = data ? data->get() : nullptr;
     const int64_t mode = n.as<int64_t>(CurveShape::kTessMode), segments = n.as<int64_t>(CurveShape::kTessSegments);
-    if (auto it = mNodes.find(n.id()); it != mNodes.end() && it->second.curve && it->second.curve->source == source &&
-                                       it->second.curve->mode == mode && it->second.curve->segments == segments)
-        return it->second.curve;
+    const bool strands = curve::showsStrands(n), groom = strands && curve::showsGroom(n);
+    const double plainWidth = curve::strandWidth(n);
+    const glm::dvec3 strandColor = curve::strandColor(n);
+    if (auto it = mNodes.find(n.id()); it != mNodes.end() && it->second.curve)
+        if (const CurveData& c = *it->second.curve; c.source == source && c.mode == mode && c.segments == segments && c.strands == strands &&
+                                                    (!strands || (c.plainWidth == plainWidth && c.strandColor == strandColor)))
+            return it->second.curve;
     // Tessellated as the viewport's curve drawer does; a closed line repeats its first point.
     curve::TessOptions o;
     o.mode = curve::TessMode(std::clamp<int64_t>(mode, 0, 2));
@@ -473,6 +485,12 @@ std::shared_ptr<const LilaSceneIndex::CurveData> LilaSceneIndex::curveData(const
     d->source = source;
     d->mode = mode;
     d->segments = segments;
+    d->strands = strands;
+    d->plainWidth = plainWidth;
+    d->strandColor = strandColor;
+    if (strands)
+        d->color = primvar(VtValue(VtVec3fArray(1, GfVec3f(float(strandColor.x), float(strandColor.y), float(strandColor.z)))),
+                           HdPrimvarSchemaTokens->constant, HdPrimvarSchemaTokens->color);
     GfRange3d bounds;
     for (const curve::Spline& s : curve::splinesOf(v))
     {
@@ -481,6 +499,9 @@ std::shared_ptr<const LilaSceneIndex::CurveData> LilaSceneIndex::curveData(const
             continue;
         const size_t count = pl.size() + (pl.closed ? 1 : 0);
         d->counts.push_back(int(count));
+        const std::vector<double>* own = strands ? curve::pointWidths(s, groom) : nullptr;
+        for (size_t i = 0; strands && i < count; ++i)
+            d->widths.push_back(float(own ? curve::pointValueAt(s, *own, plainWidth, pl.params[i % pl.size()]) : plainWidth));
         for (size_t i = 0; i < count; ++i)
         {
             const glm::dvec3& p = pl.points[i % pl.size()];
@@ -522,9 +543,13 @@ HdContainerDataSourceHandle LilaSceneIndex::nodeSource(const Node& n) const
     {
         e.push_back({HdBasisCurvesSchema::GetSchemaToken(), n.curve->curves});
         e.push_back({HdExtentSchema::GetSchemaToken(), n.curve->extent});
+        // Storm ignores widths on unrefined curves and draws them as thin lines.
+        if (n.curve->strands)
+            e.push_back({HdLegacyDisplayStyleSchema::GetSchemaToken(), HdLegacyDisplayStyleSchema::Builder().SetRefineLevel(retained(2)).Build()});
         e.push_back({HdPrimvarsSchema::GetSchemaToken(),
                      container({{HdTokens->points, primvar(VtValue(n.curve->points), HdPrimvarSchemaTokens->vertex, HdPrimvarSchemaTokens->point)},
-                                {HdTokens->widths, primvar(VtValue(VtFloatArray(1, n.width)), HdPrimvarSchemaTokens->constant, TfToken())},
+                                {HdTokens->widths, n.curve->strands ? primvar(VtValue(n.curve->widths), HdPrimvarSchemaTokens->vertex, TfToken())
+                                                                    : primvar(VtValue(VtFloatArray(1, n.width)), HdPrimvarSchemaTokens->constant, TfToken())},
                                 {HdTokens->displayColor, n.own}})});
     }
     else if (n.type == HdPrimTypeTokens->camera)
@@ -600,7 +625,7 @@ void LilaSceneIndex::syncView(const ViewContext& view)
     HdSceneIndexObserver::DirtiedPrimEntries dirtied;
     for (auto& [id, n] : mNodes)
     {
-        if (!n.curve)
+        if (!n.curve || n.curve->strands)
             continue;
         const float width = curveWidth(n, view, n.width);
         if (width == n.width)
@@ -682,7 +707,7 @@ void LilaSceneIndex::sync(Graph& g, const ViewContext& view, const std::function
             n.curve = curveData(*sn);
             if (!n.curve)
                 continue;
-            n.own = curveColor;
+            n.own = n.curve->strands ? n.curve->color : curveColor;
             n.width = curveWidth(n, view, was != mNodes.end() ? was->second.width : 0.0f);
         }
         else if (sn->type().isA("camera"))
@@ -705,6 +730,8 @@ void LilaSceneIndex::sync(Graph& g, const ViewContext& view, const std::function
                 locators.insert(HdXformSchema::GetDefaultLocator());
             if (o.visible != n.visible)
                 locators.insert(HdVisibilitySchema::GetDefaultLocator());
+            if (o.curve && n.curve && o.curve->strands != n.curve->strands)
+                locators.insert(HdLegacyDisplayStyleSchema::GetDefaultLocator());
             if (o.mesh != n.mesh || o.curve != n.curve || o.width != n.width)
             {
                 locators.insert(HdPrimvarsSchema::GetDefaultLocator());

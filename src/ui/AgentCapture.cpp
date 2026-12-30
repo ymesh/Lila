@@ -661,7 +661,8 @@ QImage render(const Options& o, Timing* timing, int repeat)
         throw std::runtime_error("capture failed: " + err);
     if (timing)
         *timing = {stats.gpuMs,         stats.aoMs,  stats.cpuMs,          stats.aoCpuMs,     stats.reflectionMs,
-                   stats.flareMs,       stats.dofMs, stats.motionBlurMs,   stats.reflections, stats.reflectionNote};
+                   stats.flareMs,       stats.dofMs, stats.motionBlurMs,   stats.reflections, stats.reflectionNote,
+                   stats.linesNote};
     QImage img(bgra.data(), w, h, w * 4, QImage::Format_ARGB32);
     return img.convertToFormat(QImage::Format_RGB32);
 }
@@ -1123,7 +1124,7 @@ void registerCommands()
         .name = "measureView",
         .doc = "Draw the scene offscreen several times like captureView and return the median GPU time per frame in ms. It has the "
                "ambient occlusion and post pass shares, and the render thread's time recording it: {gpuMs, aoMs, cpuMs, aoCpuMs, reflectionMs, "
-               "flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), frames}. 0 where the GPU has no timestamps.",
+               "flareMs, dofMs, motionBlurMs, reflections (which ran), reflectionNote (why not what was asked), linesNote (why some lines aren't drawn), frames}. 0 where the GPU has no timestamps.",
         .flags = mflags,
         .undoable = false,
         .run = [](const Args& a) -> json {
@@ -1152,13 +1153,14 @@ void registerCommands()
                         {"motionBlurMs", t.motionBlurMs},
                         {"reflections", kReflections[std::clamp(t.reflections, 0, 2)]},
                         {"reflectionNote", t.reflectionNote},
+                        {"linesNote", t.linesNote},
                         {"frames", frames}};
         },
     });
 
     ops::registerCommand({
         .name = "viewportStats",
-        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
+        .doc = "The active viewport's last finished frame as the GPU measured it: {frames, gpuMs, aoMs, cpuMs, meshDrawCalls, meshUploads, streamedTextures, streamedMB, pathSamples, renderer, linesNote (why some lines aren't drawn)}. pathSamples is how many samples the path-traced view has added up (0 when it is off). "
                "The frames value counts frames drawn so far, so two calls apart give the frame rate. meshUploads counts GPU mesh copies the same way. Unlike measureView it times what the "
                "view really draws, components and highlights included. When an external renderer such as a Hydra delegate draws "
                "the view, rendererStats holds what it reports.",
@@ -1170,7 +1172,7 @@ void registerCommands()
             const render::Renderer::FrameStats st = vp->frameStats();
             json out{{"frames", st.frames}, {"gpuMs", st.gpuMs}, {"aoMs", st.aoMs}, {"cpuMs", st.cpuMs}, {"meshDrawCalls", st.meshDrawCalls},
                      {"meshUploads", st.meshUploads}, {"streamedTextures", st.streamedTextures},
-                     {"streamedMB", double(st.streamedBytes) / 1048576.0}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}};
+                     {"streamedMB", double(st.streamedBytes) / 1048576.0}, {"pathSamples", st.pathSamples}, {"renderer", viewportRenderers::selected(vp->hudPanel())}, {"linesNote", st.linesNote}};
             if (json rs = viewportRenderers::stats(vp->hudPanel()); !rs.is_null())
                 out["rendererStats"] = std::move(rs);
             return out;

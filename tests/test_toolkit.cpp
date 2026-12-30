@@ -302,6 +302,25 @@ TEST_CASE("adjusting the last operation re-runs it as one undo step")
     CHECK(run("modifiers", {{"args", {cube}}}).empty());
     CHECK(faces(cube) == 6);
 
+    // Turning Smooth off in the popup keeps the box, and carries over to the modifier.
+    run("select", {{"args", {cube}}});
+    runUi("polySubdivide");
+    const auto corners = [&] {
+        const geo::Mesh m = meshOf(cube);
+        int n = 0;
+        for (geo::Index p = 0; p < m.pointCapacity(); ++p)
+            n += m.pointValid(p) && glm::length(glm::abs(m.position(p)) - glm::dvec3(50.0)) < 1e-9;
+        return n;
+    };
+    CHECK(corners() == 0);
+    lo::rerun({{"smoothMesh", false}});
+    CHECK(faces(cube) == 24);
+    CHECK(corners() == 8);
+    lo::makeNonDestructive();
+    CHECK(run("modifiers", {{"args", {cube}}}).size() == 1);
+    CHECK(faces(cube) == 24);
+    CHECK(corners() == 8);
+
     // Subdividing only some faces has no modifier, and adjusting it keeps to those faces.
     run("newScene");
     cube = run("polyCube", {{"width", 100.0}, {"height", 100.0}, {"depth", 100.0}})[0];

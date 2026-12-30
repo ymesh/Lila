@@ -282,7 +282,8 @@ Index longestEdge(const geo::Mesh& mesh, Index f)
     double len = -1.0;
     mesh.forEachFaceCorner(f, [&](Index c) {
         double l = mesh.edgeLength(mesh.cornerEdge(c));
-        if (l > len)
+        // The first edge counts whatever its length, so a face with NaN points still has one.
+        if (best == kInvalid || l > len)
         {
             len = l;
             best = mesh.cornerEdge(c);

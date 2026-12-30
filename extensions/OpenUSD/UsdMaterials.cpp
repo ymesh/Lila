@@ -437,6 +437,26 @@ TextureUse textureOf(const UsdShadeShader& surface, const char* inputName)
 }
 } // namespace
 
+std::optional<glm::dvec3> constantBaseColor(const UsdShadeMaterial& m)
+{
+    if (!m)
+        return std::nullopt;
+    for (const TfToken& context : {UsdShadeTokens->universalRenderContext, TfToken("mtlx"), TfToken("arnold"), TfToken("ri")})
+    {
+        const UsdShadeShader surface = m.ComputeSurfaceSource({context});
+        if (!surface)
+            continue;
+        for (const char* name : {"diffuseColor", "base_color", "baseColor"})
+        {
+            const UsdShadeInput in = surface.GetInput(TfToken(name));
+            GfVec3f c;
+            if (in && !sourceOf(in).shader && inputValue(surface, name, &c))
+                return glm::dvec3(c[0], c[1], c[2]);
+        }
+    }
+    return std::nullopt;
+}
+
 std::string MaterialReader::texturePath(const UsdShadeShader& tex, const std::string& material)
 {
     SdfAssetPath asset;

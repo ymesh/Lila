@@ -558,6 +558,26 @@ nlohmann::json ViewportWidget::inspect(const std::optional<QRectF>& pick)
     return out;
 }
 
+namespace
+{
+std::string frameNotes(const render::Renderer::FrameStats& stats) { return stats.reflectionNote + '\n' + stats.linesNote; }
+} // namespace
+
+void ViewportWidget::watchFrameNotes(int triesLeft)
+{
+    mHudNotesWatched = triesLeft > 0;
+    if (!mHudNotesWatched)
+        return;
+    QTimer::singleShot(200, this, [this, triesLeft] {
+        const render::Renderer::FrameStats stats = render::Renderer::get().stats(mId);
+        if (stats.frames == mHudNotesFrame)
+            return watchFrameNotes(triesLeft - 1);
+        mHudNotesWatched = false;
+        if (frameNotes(stats) != mHudNotes)
+            requestFrame();
+    });
+}
+
 void ViewportWidget::drawHud(OverlayPainter& p)
 {
     double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -607,6 +627,13 @@ void ViewportWidget::drawHud(OverlayPainter& p)
     ctx.textureReads = stats.streamReads;
     if (!stats.reflectionNote.empty())
         ctx.fallbacks.emplace_back("Reflections:", QString::fromStdString(stats.reflectionNote));
+    if (!stats.linesNote.empty())
+        ctx.fallbacks.emplace_back("Lines:", QString::fromStdString(stats.linesNote));
+    // The stats are the last finished frame's, so this frame's own notes come after it is drawn.
+    mHudNotes = frameNotes(stats);
+    mHudNotesFrame = stats.frames;
+    if (!mHudNotesWatched)
+        watchFrameNotes(100);
     if (const std::string note = viewportDisplay::colorNote(); !note.empty())
         ctx.fallbacks.emplace_back("Colour:", QString::fromStdString(note));
     std::vector<QRectF> drawn;

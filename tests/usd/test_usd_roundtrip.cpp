@@ -3,6 +3,7 @@
 #include "UsdTestUtil.h"
 
 #include "curve/CurveNodes.h"
+#include "curve/StrandDisplay.h"
 #include "curve/Spline.h"
 #include "geo/ColorSets.h"
 #include "geo/Normals.h"
@@ -766,6 +767,56 @@ TEST_CASE("usd round trip: curves")
             CHECK(near(curve::pointAt(back[0], u), curve::pointAt(s, u), 1e-3));
         }
     }
+}
+
+TEST_CASE("usd round trip: curve widths and strand display")
+{
+    fresh();
+    Graph& g = graph();
+    curve::Spline poly;
+    poly.points = {{0, 0, 0}, {10, 0, 0}, {10, 5, 3}};
+    poly.pointAttrs[curve::kWidthAttr] = {0.5, 0.25, 0.1};
+    curve::Spline bez;
+    bez.kind = curve::Kind::Bezier;
+    bez.closed = true;
+    bez.points = {{0, 0, 0}, {10, 0, 0}, {5, 8, 0}};
+    bez.normalize();
+    bez.pointAttrs[curve::kWidthAttr] = {1, 2, 3};
+    curve::Spline nurbs;
+    nurbs.kind = curve::Kind::Nurbs;
+    nurbs.points = {{0, 0, 0}, {5, 10, 0}, {10, -5, 2}, {15, 0, 0}, {20, 4, 1}};
+    nurbs.pointAttrs[curve::kWidthAttr] = {1, 2, 3, 2, 1};
+    curve::Spline bare;
+    bare.points = {{0, 0, 0}, {1, 0, 0}};
+    const std::vector<std::pair<std::string, curve::Spline>> made = {{"Poly", poly}, {"Loop", bez}, {"Nurbs", nurbs}, {"Bare", bare}};
+    for (const auto& [name, s] : made)
+    {
+        Node* n = g.createNode(*types::find("curve"), name, kNoNode, false);
+        g.setValue({n->id(), curve::CurveShape::kCreate, -1}, curve::makeCurveData({s}));
+    }
+    run("setAttr", {{"args", {"Bare.displayAs", "Strands"}}});
+    run("setAttr", {{"args", {"Bare.strandColor", {0.25, 0.5, 0.75}}}});
+    run("setAttr", {{"args", {"Bare.strandWidth", 0.3}}});
+    const fs::path file = tempDir() / "curve_widths.usda";
+    run("exportUsd", {{"args", {file.generic_string()}}, {"selectionOnly", false}});
+
+    fresh();
+    run("importUsd", {{"args", {file.generic_string()}}});
+    for (const auto& [name, s] : made)
+    {
+        INFO(name);
+        const curve::Splines& back = curve::shapeSplines(graph(), node(name).id());
+        REQUIRE(back.size() == 1);
+        const std::vector<double>* was = curve::pointWidths(s, false);
+        const std::vector<double>* now = curve::pointWidths(back[0], false);
+        REQUIRE((was != nullptr) == (now != nullptr));
+        for (size_t i = 0; was && i < was->size(); ++i)
+            CHECK((*now)[i] == doctest::Approx((*was)[i]).epsilon(1e-5));
+    }
+    CHECK(curve::displayAs(node("Bare")) == curve::DisplayAs::Strands);
+    CHECK(curve::displayAs(node("Poly")) == curve::DisplayAs::Auto);
+    CHECK(near(curve::strandColor(node("Bare")), {0.25, 0.5, 0.75}, 1e-6));
+    CHECK(curve::strandWidth(node("Bare")) == doctest::Approx(0.3));
 }
 
 TEST_CASE("usd takes as variants")

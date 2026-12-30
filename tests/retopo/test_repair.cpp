@@ -125,6 +125,17 @@ TEST_CASE("repair checks: zero-area faces")
     CHECK(m.faceArea(0) == doctest::Approx(1.0));
 }
 
+TEST_CASE("repair checks: every check runs on a mesh with NaN points")
+{
+    geo::Mesh m = geo::makeCube();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (Index p = 0; p < m.pointCapacity(); ++p)
+        m.setPosition(p, glm::dvec3(nan));
+    retopo::RepairOptions o;
+    o.checks.fill(true);
+    CHECK_NOTHROW(retopo::findIssues(m, o));
+}
+
 TEST_CASE("repair checks: non-manifold edges and vertices")
 {
     geo::Mesh f = fin();

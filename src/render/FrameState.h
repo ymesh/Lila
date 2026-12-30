@@ -106,6 +106,8 @@ struct StrandDraw
     float widthScale = 1.0f;
     /** Highlight colour (linear) mixed in for a selected or preselected node; black for none. */
     glm::vec3 tint{0.0f};
+    /** Brightness at the strand's start, rising to full a third of the way along: hair darkens at its roots. */
+    float rootShade = 0.35f;
 };
 
 /**

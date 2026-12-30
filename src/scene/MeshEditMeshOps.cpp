@@ -275,13 +275,14 @@ void registerMeshEditMeshOpsCommands()
 
     ops::registerCommand({
         .name = "polySubdivide",
-        .doc = "Split the selected faces into quads, or Catmull-Clark subdivide whole meshes (crease-aware) when objects are given "
-               "or no faces are selected. Selected faces keep the shape of the surface unless smooth is on, and the faces "
+        .doc = "Split the selected faces into quads, or subdivide whole meshes when objects are given or no faces are selected. "
+               "Whole meshes are smoothed with Catmull-Clark (crease-aware) unless smoothMesh is off. Selected faces keep the shape of the surface unless smooth is on, and the faces "
                "beside them gain points along the shared edges.",
         .positionalDoc = "objects",
         .flags = {{"levels", "", T::Int, 1, "Subdivision levels.", {}, {}, 1.0, 5.0},
                   {"smooth", "", T::Bool, false, "Selected faces: round the surface inside the selection. Its border stays in place."},
                   {"wholeMesh", "", T::Bool, false, "Subdivide the whole mesh even when faces are selected."},
+                  {"smoothMesh", "", T::Bool, true, "Whole meshes: round the surface. Off splits every face and keeps the mesh's shape, uvs and hard edges."},
                   {"keepHardEdges", "", T::Bool, false, "Keep normals split along hard edges. Off smooths the shading across them."},
                   {"uvs", "", T::String, "fitSurface", "Island interior uvs: fitSurface spreads them evenly over the smoothed surface. blend smooths them "
                                                        "like the points.",
@@ -303,6 +304,11 @@ void registerMeshEditMeshOpsCommands()
             {
                 Node& n = meshArg(name, "polySubdivide");
                 PlugRef base = basePlug(n);
+                if (!a.get<bool>("smoothMesh", true))
+                {
+                    g.setValue(base, MeshPtr(std::make_shared<geo::Mesh>(geo::subdivideFlat(baseMesh(base), std::clamp(a.get<int>("levels"), 1, 5)))));
+                    continue;
+                }
                 geo::SubdivideOptions o;
                 o.levels = std::clamp(a.get<int>("levels"), 1, 5);
                 o.keepHardEdges = a.get<bool>("keepHardEdges", false);

@@ -23,7 +23,7 @@ struct StrandsPush
     float4 upTint;
     StrandHeader* header;
     uint frame;
-    uint pad;
+    float rootShade;
 };
 
 [[vk::push_constant]] StrandsPush pc;
@@ -108,7 +108,7 @@ float4 strandsPS(VSOut i) : SV_Target
     // Two lobes: a sharp white one and a broader one tinted by the hair.
     const float primary = pow(sinTH, 90.0) * 0.3;
     const float secondary = pow(sinTH, 18.0) * 0.25;
-    float3 base = i.color * lerp(0.35, 1.0, smoothstep(0.0, 0.3, i.t));
+    float3 base = i.color * lerp(pc.rootShade, 1.0, smoothstep(0.0, 0.3, i.t));
     const uint tint = asuint(pc.upTint.w);
     if (tint != 0u)
         base = lerp(base, float3(tint & 0xff, (tint >> 8) & 0xff, (tint >> 16) & 0xff) / 255.0, 0.4);

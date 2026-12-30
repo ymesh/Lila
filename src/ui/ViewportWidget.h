@@ -322,6 +322,8 @@ private:
     double mLockedWarnMs = 0.0;
     scene::isolation::Set mIsolation;
     void drawHud(OverlayPainter& p);
+    /** Draws once more when the frame now rendering turns out to have other notes than the HUD shows. */
+    void watchFrameNotes(int triesLeft);
     void drawViewIndicator(OverlayPainter& p);
     /** The HUD's view cube in the top-right corner, keeping its visible faces for viewCubeClick. */
     void drawViewCube(OverlayPainter& p);
@@ -432,6 +434,10 @@ private:
     std::vector<float> mBackdropBright; // OverlayPainter::classifyBackdrop state, so overlay colors switch with hysteresis
     std::deque<std::pair<double, uint64_t>> mFrameSamples; // (ms, frames the renderer drew) over the last second, for the HUD
     bool mHudRefreshQueued = false;
+    /** The frame notes (reflections, lines) the HUD shows, and the timer watching for a finished frame that changes them. */
+    std::string mHudNotes;
+    uint64_t mHudNotesFrame = 0; // frames finished when it was last drawn
+    bool mHudNotesWatched = false;
     std::unique_ptr<MeshDrawCache, MeshDrawCacheDelete> mMeshDraws;
     /** Bumped by every redraw request that isn't the camera's: tools, prefs, playback, texture arrivals, extension state. */
     uint64_t mDisplayEpoch = 1;

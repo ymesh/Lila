@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "render/DrawBatches.h"
+#include "render/LineBudget.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -28,6 +29,16 @@ MeshDraw drawAt(const std::shared_ptr<RenderMesh>& mesh, float x)
     return d;
 }
 } // namespace
+
+TEST_CASE("line budget: a huge set is cut and the others keep everything")
+{
+    using Bytes = std::vector<size_t>;
+    CHECK(fitLineBudget({10, 20, 30}, 60) == Bytes{10, 20, 30});
+    CHECK(fitLineBudget({10, 5000, 0, 20}, 100) == Bytes{10, 70, 0, 20});
+    // A curve's halo and its line are the same size, and stay so.
+    CHECK(fitLineBudget({10, 5000, 5000}, 110) == Bytes{10, 50, 50});
+    CHECK(fitLineBudget({}, 10).empty());
+}
 
 TEST_CASE("Draw batches: draws sharing a mesh and materials become one instanced batch")
 {

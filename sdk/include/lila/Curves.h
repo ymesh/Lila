@@ -6,4 +6,5 @@
 #include "curve/CurveNodes.h"
 #include "curve/Spline.h"
 #include "curve/Stitch.h"
+#include "curve/StrandDisplay.h"
 #include "curve/Tessellate.h"

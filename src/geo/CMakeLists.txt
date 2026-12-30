@@ -48,6 +48,8 @@ lila_module(lila_geo Scene
     QuadPairing.cpp
     RenderMesh.cpp
     Subdivide.cpp
+    SurfaceCholesky.cpp
+    SurfaceCholesky.h
     Symmetry.cpp
     SymmetryRadial.cpp
     Topology.cpp

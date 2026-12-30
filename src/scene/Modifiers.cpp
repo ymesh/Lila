@@ -200,8 +200,10 @@ std::vector<ModifierType> modifierTypes()
              return m;
          }},
         {"subdivisionModifier",
-         "Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface.",
+         "Smooths the mesh with Catmull-Clark subdivision. Use it to turn a low-poly cage into a smooth high-poly surface, or "
+         "turn Smooth off to only add faces.",
          {param("levels", PlugType::Int, int64_t(1), "Subdivision levels, 0 to 4. Each level about quadruples the face count; 0 passes the mesh through.", 0.0, 4.0),
+          param("smooth", PlugType::Bool, true, "Round the surface. When off, every face is split and the mesh keeps its shape, uvs and hard edges."),
           param("keepHardEdges", PlugType::Bool, false, "Keep normals split along hard edges. When off, the shading is smoothed across them."),
           param("uvs", PlugType::Enum, int64_t(1),
                 "How island interiors get their uvs. fitSurface spreads them evenly over the smoothed surface, so rounded "
@@ -213,7 +215,9 @@ std::vector<ModifierType> modifierTypes()
              o.keepHardEdges = flagOf(n, "keepHardEdges");
              o.uvs = geo::SubdivideUvs(std::clamp<int64_t>(intOf(n, "uvs"), 0, 1));
              o.uvCorners = geo::SubdivideUvCorners(std::clamp<int64_t>(intOf(n, "uvCorners"), 0, 1));
-             return o.levels == 0 ? in : geo::subdivide(in, o);
+             if (o.levels == 0)
+                 return in;
+             return flagOf(n, "smooth") ? geo::subdivide(in, o) : geo::subdivideFlat(in, o.levels);
          }},
         {"bevelModifier",
          "Bevels every edge sharper than an angle so hard corners catch the light. A quick live bevel; Auto Bevel has finer "

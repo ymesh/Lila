@@ -540,7 +540,7 @@ void makeNonDestructive()
             throw CommandError("makeNonDestructive: the Mirror modifier mirrors in object space. Use Pivot or Bounding Box");
     }
     else if (kind == "subdivision")
-        params = {{"levels", value("levels")}};
+        params = {{"levels", value("levels")}, {"smooth", value("smoothMesh")}};
     else if (kind == "splitRings")
         params = {{"count", value("count")}, {"direction", value("direction") == "across" ? 1 : 0}, {"edgeFlow", value("edgeFlow")}};
     // The modifier takes the selected faces or edges as addModifier creates it, once undo has put the selection back.

@@ -381,7 +381,13 @@ ExtrudeResult extrudeRegion(Mesh& mesh, const std::vector<Index>& faces, const R
         for (const BoundaryCorner& bc : boundary)
         {
             const glm::dvec3 d = mesh.position(bc.b) - mesh.position(bc.a);
-            const glm::dvec3 inward = glm::normalize(glm::cross(faceN[mesh.cornerFace(bc.corner)], d));
+            const Index f = mesh.cornerFace(bc.corner);
+            const glm::dvec3 across = glm::cross(faceN[f], d);
+            const double acrossLen = glm::length(across);
+            // Zero-area faces, such as the sides of an extrude not pulled out yet, have no inward direction.
+            if (acrossLen <= 1e-12 || mesh.faceArea(f) <= 1e-12)
+                continue;
+            const glm::dvec3 inward = across / acrossLen;
             for (Index p : {dup[bc.a], dup[bc.b]})
             {
                 auto& s = perp[p];

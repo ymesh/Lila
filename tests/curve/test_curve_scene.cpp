@@ -4,6 +4,7 @@
 #include "TestUtil.h"
 
 #include "curve/CurveNodes.h"
+#include "curve/StrandDisplay.h"
 #include "curve/Tessellate.h"
 #include "geo/Mesh.h"
 #include "math/MathCore.h"
@@ -164,6 +165,38 @@ TEST_CASE("curve to curve history")
     CHECK(!run("objExists", {{"args", {b2}}}).get<bool>());
     json parts = run("detachCurve", {{"args", {a2}}, {"parameter", 1.0}});
     CHECK(parts.size() == 2);
+}
+
+TEST_CASE("curves draw as strands when asked, or by themselves once the set is very large")
+{
+    run("newScene");
+    const std::string few = run("curve", {{"type", "poly"}, {"points", pts({D3(0), D3(5, 0, 0)})}});
+    scene::Graph& g = scene::Graph::current();
+    const scene::Node* n = g.find(few);
+    REQUIRE(n);
+    CHECK_FALSE(curve::showsStrands(*n));
+    run("setAttr", {{"args", {few + ".displayAs", "Strands"}}});
+    CHECK(curve::showsStrands(*n));
+    run("setAttr", {{"args", {few + ".displayAs", "Auto"}}});
+
+    curve::Spline s;
+    s.points.assign(100, D3(0));
+    auto fill = [&](size_t splines) {
+        g.setValue({n->id(), curve::CurveShape::kCreate, -1}, curve::makeCurveData(curve::Splines(splines, s)));
+        curve::shapeSplines(g, n->id());
+    };
+    fill(curve::kAutoStrandPoints / 100 - 1);
+    CHECK_FALSE(curve::showsStrands(*n));
+    fill(curve::kAutoStrandPoints / 100);
+    CHECK(curve::showsStrands(*n));
+    run("setAttr", {{"args", {few + ".displayAs", "Lines"}}});
+    CHECK_FALSE(curve::showsStrands(*n));
+
+    // A width of 1 is a real width, except on a groom, where it means not set yet.
+    s.pointAttrs[curve::kWidthAttr].assign(100, 1.0);
+    CHECK(curve::pointWidths(s, false));
+    CHECK_FALSE(curve::pointWidths(s, true));
+    run("newScene");
 }
 
 TEST_CASE("revolve axis and sweep up default to the scene up axis")

@@ -663,6 +663,22 @@ std::vector<Index> subdivideFaces(Mesh& mesh, std::span<const Index> faces, int 
     return cur;
 }
 
+Mesh subdivideFlat(const Mesh& mesh, int levels)
+{
+    LILA_ZONE();
+
+    Mesh out = mesh;
+    removeFitSpacing(out);
+    std::vector<Index> all;
+    all.reserve(out.numFaces());
+    for (Index f = 0; f < out.faceCapacity(); ++f)
+        if (out.faceValid(f))
+            all.push_back(f);
+    subdivideFaces(out, all, levels);
+    out.compact();
+    return out;
+}
+
 std::vector<Index> spinEdges(Mesh& mesh, std::span<const Index> edges)
 {
     LILA_ZONE();

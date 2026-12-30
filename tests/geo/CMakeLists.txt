@@ -1,3 +1,5 @@
+find_package(Eigen3 CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
 add_executable(lila_geo_tests
     main.cpp
     test_bevel.cpp
@@ -20,6 +22,7 @@ add_executable(lila_geo_tests
     test_radial_symmetry.cpp
     test_split_random.cpp
     test_stl_ply.cpp
+    test_surface_cholesky.cpp
     test_triangulate.cpp)
-target_link_libraries(lila_geo_tests PRIVATE LilaScene doctest::doctest)
+target_link_libraries(lila_geo_tests PRIVATE LilaScene doctest::doctest Eigen3::Eigen TBB::tbb)
 add_test(NAME lila_geo_tests COMMAND lila_geo_tests)
