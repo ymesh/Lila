@@ -1035,9 +1035,7 @@ void Writer::writeCurves(size_t i, const SdfPath& at)
             weights.push_back(h.w);
             rational = rational || std::abs(h.w - 1.0) > 1e-12;
         }
-        // Not insert: VtArray::insert grows to the exact size, so each spline would copy every knot before it.
-        for (double k : kv)
-            knots.push_back(k);
+        knots.insert(knots.end(), kv.begin(), kv.end());
         counts.push_back(int(cv.size()));
         order.push_back(s.degree + 1);
     }
